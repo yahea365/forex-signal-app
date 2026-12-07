@@ -6,9 +6,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.net.Uri;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -18,7 +18,7 @@ import android.webkit.WebViewClient;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
-    private static final String CHANNEL_ID = "forex_local_preview";
+    private static final String CHANNEL_ID = "elia_trade_alerts";
     private static final int REQUEST_NOTIFICATIONS = 7412;
     private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
     private WebView webView;
@@ -31,10 +31,8 @@ public final class MainActivity extends Activity {
         webView.setBackgroundColor(0xFF0B1220);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
-        webView.getSettings().setAllowFileAccess(true);
+        webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
-        webView.getSettings().setAllowFileAccessFromFileURLs(false);
-        webView.getSettings().setAllowUniversalAccessFromFileURLs(false);
         webView.getSettings().setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
         webView.getSettings().setSupportMultipleWindows(false);
@@ -46,33 +44,30 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isPackagedAsset(request.getUrl());
+                return !isAllowedAppUrl(request.getUrl());
             }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !isPackagedAsset(Uri.parse(url == null ? "" : url));
+                return !isAllowedAppUrl(Uri.parse(url == null ? "" : url));
             }
         });
         setContentView(webView);
-        webView.loadUrl("file:///android_asset/www/index.html");
+        webView.loadUrl(BuildConfig.API_BASE_URL + "/");
     }
 
-
-    private static boolean isPackagedAsset(Uri uri) {
-        if (uri == null || !"file".equals(uri.getScheme()) || uri.getAuthority() != null) return false;
-        String decoded = Uri.decode(uri.getPath() == null ? "" : uri.getPath());
-        if (!decoded.startsWith("/android_asset/www/") || decoded.contains("\\")) return false;
-        for (String segment : decoded.split("/")) {
-            if ("..".equals(segment) || ".".equals(segment)) return false;
-        }
-        return true;
+    private static boolean isAllowedAppUrl(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        if (!BuildConfig.API_HOST.equalsIgnoreCase(uri.getHost())) return false;
+        int port = uri.getPort() == -1 ? 443 : uri.getPort();
+        return port == BuildConfig.API_PORT && uri.getUserInfo() == null;
     }
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "اعلان‌های محلی برنامه", NotificationManager.IMPORTANCE_DEFAULT);
-            channel.setDescription("اعلان آزمایشی محلی؛ بدون اتصال به سرور یا سیگنال زنده");
+                CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("هشدارهای برنامه Elia Trade");
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
         }
@@ -101,8 +96,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public boolean showNotification(String rawTitle, String rawBody) {
             if (!hasPermission()) return false;
-            final String title = safeText(rawTitle, "تحلیلگر هوشمند فارکس", 64);
-            final String body = safeText(rawBody, "اعلان محلی برنامه", 180);
+            final String title = safeText(rawTitle, "Elia Trade", 64);
+            final String body = safeText(rawBody, "هشدار برنامه", 180);
             runOnUiThread(() -> {
                 Notification.Builder builder = new Notification.Builder(MainActivity.this, CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_stat_notification)
@@ -118,7 +113,7 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface
         public String getBuildMode() {
-            return "offline-preview";
+            return "online";
         }
     }
 

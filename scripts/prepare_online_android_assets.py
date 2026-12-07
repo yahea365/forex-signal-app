@@ -28,10 +28,10 @@ def prepare(api_url: str, root: Path = ROOT):
         shutil.rmtree(target)
     target.mkdir(parents=True)
     shutil.copy2(source / "index.html", target / "index.html")
+    (target / "static").mkdir(exist_ok=True)
     for item in source.iterdir():
         if item.is_file() and item.name not in ("index.html", "manifest.webmanifest", "sw.js"):
             shutil.copy2(item, target / "static" / item.name)
-    (target / "static").mkdir(exist_ok=True)
     for name in ("manifest.webmanifest", "sw.js"):
         if (source / name).is_file():
             shutil.copy2(source / name, target / name)

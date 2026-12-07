@@ -2,30 +2,41 @@ plugins {
     id 'com.android.application'
 }
 
+def fxApiBaseUrl = providers.gradleProperty('FX_API_BASE_URL').orElse('').get().trim()
+if (fxApiBaseUrl.isEmpty()) {
+    throw new GradleException('FX_API_BASE_URL is required. Build only after the real HTTPS backend URL exists.')
+}
+def fxApiUri
+try { fxApiUri = new URI(fxApiBaseUrl) } catch (Exception ignored) {
+    throw new GradleException('FX_API_BASE_URL is not a valid URL.')
+}
+if (fxApiUri.scheme != 'https' || !fxApiUri.host || fxApiUri.userInfo != null ||
+        !(fxApiUri.path == null || fxApiUri.path == '' || fxApiUri.path == '/') ||
+        fxApiUri.query != null || fxApiUri.fragment != null) {
+    throw new GradleException('FX_API_BASE_URL must be a public HTTPS origin without path, query, or credentials.')
+}
+def fxApiOrigin = fxApiUri.toASCIIString().replaceAll('/+$', '')
+
 android {
     namespace 'app.forex.signal.analyst'
     compileSdk 35
-
     defaultConfig {
         applicationId 'app.forex.signal.analyst'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '0.2.0-online'
+        versionCode 2
+        versionName '0.3.0-online'
+        buildConfigField 'String', 'API_BASE_URL', "\"${fxApiOrigin}\""
+        buildConfigField 'String', 'API_HOST', "\"${fxApiUri.host}\""
+        buildConfigField 'int', 'API_PORT', "${fxApiUri.port == -1 ? 443 : fxApiUri.port}"
     }
-
+    buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-
     buildTypes {
-        debug {
-            applicationIdSuffix '.debug'
-            versionNameSuffix '-debug'
-        }
-        release {
-            minifyEnabled false
-        }
+        debug { applicationIdSuffix '.debug'; versionNameSuffix '-debug' }
+        release { minifyEnabled false }
     }
 }

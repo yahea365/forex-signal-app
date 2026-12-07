@@ -16,5 +16,7 @@ services:
         sync: false
       - key: FX_TOKEN_SECRET
         generateValue: true
+      - key: FX_ALLOWED_ORIGINS
+        value: "null,capacitor://localhost"
       - key: FX_DATA_PROVIDER
         value: disabled

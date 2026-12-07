@@ -1,0 +1,48 @@
+name: Backend validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "requirements.txt"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "main.py"
+      - "requirements.txt"
+      - ".github/workflows/backend-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Compile backend
+        run: python -m py_compile main.py
+      - name: Import API and verify routes
+        run: |
+          python - <<'PY'
+          from main import app
+          paths = {route.path for route in app.routes}
+          required = {
+              "/api/health", "/api/auth/login", "/api/scan/status",
+              "/api/scan/start", "/api/scan/stop", "/api/scan/now",
+              "/api/results/latest", "/api/scans", "/api/history",
+              "/api/providers/status", "/api/readiness",
+              "/api/market-status", "/api/release/readiness"
+          }
+          missing = sorted(required - paths)
+          if missing:
+              raise SystemExit(f"Missing API routes: {missing}")
+          print(f"Validated {len(required)} required API routes.")
+          PY

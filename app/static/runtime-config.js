@@ -1,4 +1,4 @@
-/* Public runtime settings only. Never place Do not put credentials in this public file. */
+/* Public runtime settings only. Never place credentials in this file. */
 (function (root) {
   'use strict';
   root.FX_RUNTIME_CONFIG = Object.freeze({

@@ -123,12 +123,12 @@ def scan_status(authorization: Optional[str] = Header(default=None)):
 @app.post("/api/scan/start")
 def scan_start(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    return {"ok": True, "message": "درخواست ثبت شد؛ موتور تحلیل تا اتصال منبع داده معتبر اجرا نمی‌شود."}
+    return {"ok": True, "active": False, "message": "موتور تحلیل هنوز فعال نیست؛ ابتدا منبع داده زنده باید متصل و اعتبارسنجی شود."}
 
 @app.post("/api/scan/stop")
 def scan_stop(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    return {"ok": True, "message": "درخواست توقف ثبت شد."}
+    return {"ok": True, "active": False, "message": "درخواست توقف ثبت شد؛ چرخه پس‌زمینه‌ای فعال نبود."}
 
 def empty_result():
     stamp = int(time.time() * 1000)

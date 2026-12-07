@@ -43,6 +43,8 @@ jobs:
         run: python scripts/prepare_online_android_assets.py --api-url "$FX_API_BASE_URL"
       - name: Verify Android internet permission
         run: grep -q 'android.permission.INTERNET' android-offline-shell/app/src/main/AndroidManifest.xml
+      - name: Remove device-local Android SDK override
+        run: rm -f android-offline-shell/local.properties
       - name: Build online APK
         working-directory: android-offline-shell
         env:

@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-online-apk:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -44,9 +44,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Package verified online web assets
+      - name: Select deployed Railway API origin
         env:
-          FX_API_BASE_URL: ${{ inputs.api_base_url }}
+          FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+        run: |
+          echo "FX_API_BASE_URL=$FX_API_BASE_URL" >> "$GITHUB_ENV"
+          echo "Using Railway API origin: $FX_API_BASE_URL"
+      - name: Verify live Railway backend
+        run: curl --fail --silent --show-error --max-time 20 "$FX_API_BASE_URL/healthz"
+      - name: Package verified online web assets
         run: python scripts/prepare_online_android_assets.py --api-url "$FX_API_BASE_URL"
       - name: Verify Android internet permission
         run: grep -q 'android.permission.INTERNET' android-offline-shell/app/src/main/AndroidManifest.xml
@@ -64,7 +70,7 @@ jobs:
       - name: Build online APK
         working-directory: android-offline-shell
         env:
-          FX_API_BASE_URL: ${{ inputs.api_base_url }}
+          FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" assembleDebug
       - name: Audit online APK
         run: |

@@ -4,9 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "Public HTTPS API origin for the deployed Elia Trade service"
+        description: "Public HTTPS origin of the deployed Elia Trade backend (no path)"
         required: true
-        default: "https://elia-trade.onrender.com"
         type: string
 
 permissions:
@@ -38,14 +37,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Package online web assets
+      - name: Package verified online web assets
         run: python scripts/prepare_online_android_assets.py --api-url "${{ inputs.api_base_url }}"
       - name: Verify Android internet permission
-        run: |
-          grep -q 'android.permission.INTERNET' android-offline-shell/app/src/main/AndroidManifest.xml
+        run: grep -q 'android.permission.INTERNET' android-offline-shell/app/src/main/AndroidManifest.xml
       - name: Build online APK
         working-directory: android-offline-shell
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon -PFX_API_BASE_URL="${{ inputs.api_base_url }}" assembleDebug
       - name: Audit online APK
         run: |
           python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"

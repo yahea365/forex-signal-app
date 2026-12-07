@@ -2,12 +2,12 @@
 """Package the hosted Elia Trade UI with an explicit HTTPS API origin."""
 import argparse
 import json
-import re
 import shutil
 from pathlib import Path
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
+
 
 def prepare(api_url: str, root: Path = ROOT):
     parsed = urlsplit(api_url.strip())
@@ -35,15 +35,23 @@ def prepare(api_url: str, root: Path = ROOT):
     for name in ("manifest.webmanifest", "sw.js"):
         if (source / name).is_file():
             shutil.copy2(source / name, target / name)
-    runtime = ("/* Generated public API origin; no credentials. */\\n"
+
+    # Real newline characters are required: a literal backslash-n would keep
+    # the runtime assignment inside the preceding JavaScript line comment.
+    runtime = ("/* Generated public API origin; no credentials. */\n"
                "(function(root){'use strict';root.FX_RUNTIME_CONFIG=Object.freeze("
                + json.dumps({"apiBaseUrl": origin}, separators=(",", ":"))
-               + ");})(typeof window!=='undefined'?window:globalThis);\\n")
-    (target / "static" / "runtime-config.js").write_text(runtime, encoding="utf-8")
-    config = json.loads((target / "static" / "runtime-config.js").read_text().split("Object.freeze(", 1)[1].split(")", 1)[0])
+               + ");})(typeof window!=='undefined'?window:globalThis);\n")
+    runtime_path = target / "static" / "runtime-config.js"
+    runtime_path.write_text(runtime, encoding="utf-8")
+    generated = runtime_path.read_text(encoding="utf-8")
+    if "*/\n(function(root)" not in generated or generated.endswith("\\n"):
+        raise SystemExit("Generated runtime JavaScript is not newline-delimited")
+    config = json.loads(generated.split("Object.freeze(", 1)[1].split(")", 1)[0])
     if config["apiBaseUrl"] != origin:
         raise SystemExit("Runtime API origin verification failed")
     return {"ok": True, "api_origin": origin, "web_files": sum(1 for p in target.rglob("*") if p.is_file())}
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

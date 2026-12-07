@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'android-offline-shell/**'
+      - 'app/static/**'
       - 'scripts/prepare_online_android_assets.py'
       - 'scripts/audit_android_apk.py'
       - '.github/workflows/android-online-apk.yml'

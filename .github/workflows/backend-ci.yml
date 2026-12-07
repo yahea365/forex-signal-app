@@ -7,6 +7,9 @@ on:
       - "main.py"
       - "requirements.txt"
       - "tests/**"
+      - "scripts/prepare_online_android_assets.py"
+      - ".github/workflows/android-online-apk.yml"
+      - "android-offline-shell/app/src/main/AndroidManifest.xml"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:

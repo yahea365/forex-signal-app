@@ -1,0 +1,64 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+TEMP_DB = tempfile.NamedTemporaryFile(delete=False)
+TEMP_DB.close()
+os.environ["FX_DATABASE_PATH"] = TEMP_DB.name
+os.environ["FX_ADMIN_USERNAME"] = "test-admin"
+os.environ["FX_ADMIN_PASSWORD"] = "test-password"
+os.environ["FX_TOKEN_SECRET"] = "test-secret-with-sufficient-length"
+os.environ["FX_ALLOWED_ORIGINS"] = "capacitor://localhost"
+
+from fastapi.testclient import TestClient
+from main import app
+
+class ApiContractTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.token = self.client.post("/api/auth/login", json={
+            "username": "test-admin", "password": "test-password"
+        }).json()["access_token"]
+        self.headers = {"Authorization": f"Bearer {self.token}"}
+
+    def tearDown(self):
+        self.client.close()
+
+    def test_health_is_public(self):
+        response = self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+
+    def test_private_routes_require_auth(self):
+        for path in ("/api/scan/status", "/api/readiness", "/api/results/latest",
+                     "/api/providers/status", "/api/release/readiness"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 401)
+
+    def test_scan_never_fabricates_signals_without_market_data(self):
+        response = self.client.post("/api/scan/now", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["data_valid"])
+        self.assertEqual(payload["signals"], [])
+        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
+        for symbol in payload["symbols"].values():
+            self.assertEqual(set(symbol), {"SCALP", "SWING"})
+            for mode in symbol.values():
+                self.assertEqual(mode["status"], "NO_TRADE")
+                self.assertIsNone(mode["entry"])
+
+    def test_scan_history_is_persisted(self):
+        self.client.post("/api/scan/now", headers=self.headers)
+        response = self.client.get("/api/scans?limit=5", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertGreaterEqual(len(response.json()["items"]), 1)
+
+    def test_logout_revokes_token(self):
+        response = self.client.post("/api/auth/logout", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/scan/status", headers=self.headers).status_code, 401)
+
+if __name__ == "__main__":
+    unittest.main()

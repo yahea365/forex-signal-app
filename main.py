@@ -6,6 +6,7 @@ import os
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -30,19 +31,25 @@ app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credenti
 def utcnow():
     return datetime.now(timezone.utc).isoformat()
 
+@contextmanager
 def db():
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("""CREATE TABLE IF NOT EXISTS scans (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, recorded_at TEXT NOT NULL,
-        signals INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 4,
-        strategy_version TEXT NOT NULL)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS revoked_tokens (
-        token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)""")
-    conn.commit()
-    return conn
-
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS scans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, recorded_at TEXT NOT NULL,
+            signals INTEGER NOT NULL DEFAULT 0, waiting INTEGER NOT NULL DEFAULT 4,
+            strategy_version TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS revoked_tokens (
+            token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)""")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 def token_for(username: str, expires: int) -> str:
     payload = base64.urlsafe_b64encode(f"{username}:{expires}:{secrets.token_urlsafe(8)}".encode()).decode().rstrip("=")
     signature = hmac.new(TOKEN_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()

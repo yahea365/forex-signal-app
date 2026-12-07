@@ -52,6 +52,15 @@ jobs:
         run: grep -q 'android.permission.INTERNET' android-offline-shell/app/src/main/AndroidManifest.xml
       - name: Remove device-local Android SDK override
         run: rm -f android-offline-shell/local.properties
+      - name: Use official Google Maven on GitHub runners
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android-offline-shell/settings.gradle")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("maven { url 'https://maven.aliyun.com/repository/google' }", "google()")
+          p.write_text(s, encoding="utf-8")
+          PY
       - name: Build online APK
         working-directory: android-offline-shell
         env:
@@ -100,6 +109,15 @@ jobs:
         run: python scripts/prepare_online_android_assets.py --api-url "https://ci.invalid"
       - name: Remove device-local Android SDK override
         run: rm -f android-offline-shell/local.properties
+      - name: Use official Google Maven on GitHub runners
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android-offline-shell/settings.gradle")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("maven { url 'https://maven.aliyun.com/repository/google' }", "google()")
+          p.write_text(s, encoding="utf-8")
+          PY
       - name: Compile online Android shell
         working-directory: android-offline-shell
         run: gradle --no-daemon -PFX_API_BASE_URL="https://ci.invalid" assembleDebug

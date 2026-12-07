@@ -11,9 +11,9 @@ services:
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: FX_ADMIN_USERNAME
-        sync: false
+        value: eliaadmin
       - key: FX_ADMIN_PASSWORD
-        sync: false
+        generateValue: true
       - key: FX_TOKEN_SECRET
         generateValue: true
       - key: FX_ALLOWED_ORIGINS

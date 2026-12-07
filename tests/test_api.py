@@ -49,6 +49,14 @@ class ApiContractTests(unittest.TestCase):
                 self.assertEqual(mode["status"], "NO_TRADE")
                 self.assertIsNone(mode["entry"])
 
+    def test_start_does_not_claim_worker_is_running(self):
+        response = self.client.post("/api/scan/start", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["active"])
+        status = self.client.get("/api/scan/status", headers=self.headers)
+        self.assertFalse(status.json()["active"])
+        self.assertFalse(status.json()["worker_alive"])
+
     def test_scan_history_is_persisted(self):
         self.client.post("/api/scan/now", headers=self.headers)
         response = self.client.get("/api/scans?limit=5", headers=self.headers)

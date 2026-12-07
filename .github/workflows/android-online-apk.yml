@@ -1,6 +1,12 @@
 name: Build online Android APK
 
 on:
+  push:
+    paths:
+      - 'android-offline-shell/**'
+      - 'scripts/prepare_online_android_assets.py'
+      - 'scripts/audit_android_apk.py'
+      - '.github/workflows/android-online-apk.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
@@ -13,6 +19,7 @@ permissions:
 
 jobs:
   build-online-apk:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -63,3 +70,38 @@ jobs:
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
+  validate-online-build:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare CI-only online bundle
+        run: python scripts/prepare_online_android_assets.py --api-url "https://ci.invalid"
+      - name: Remove device-local Android SDK override
+        run: rm -f android-offline-shell/local.properties
+      - name: Compile online Android shell
+        working-directory: android-offline-shell
+        run: gradle --no-daemon -PFX_API_BASE_URL="https://ci.invalid" assembleDebug
+      - name: Audit CI-only APK (not published)
+        run: python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"

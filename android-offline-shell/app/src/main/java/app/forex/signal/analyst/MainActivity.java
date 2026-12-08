@@ -9,6 +9,8 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -26,9 +28,12 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         createNotificationChannel();
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF0B1220);
+        webView.setFocusable(true);
+        webView.setFocusableInTouchMode(true);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
         webView.getSettings().setAllowFileAccess(false);
@@ -53,6 +58,7 @@ public final class MainActivity extends Activity {
             }
         });
         setContentView(webView);
+        webView.requestFocus(View.FOCUS_DOWN);
         webView.loadUrl(BuildConfig.API_BASE_URL + "/");
     }
 

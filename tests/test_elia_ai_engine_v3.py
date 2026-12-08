@@ -29,4 +29,30 @@ class EngineV3Tests(unittest.TestCase):
         import inspect, elia_ai_engine_v3
         self.assertIn("Counter-trend is allowed", inspect.getdoc(elia_ai_engine_v3.scalp))
 
+    def test_invalid_quote_fails_closed(self):
+        s=MarketSnapshot("EURUSD",float("nan"),1.0801,m5=bars(),m15=bars())
+        result=analyze(s)
+        self.assertEqual(result["market_status"],"WAIT")
+        self.assertIn("قیمت Bid/Ask نامعتبر", result["blocked_reasons"])
+
+    def test_invalid_news_risk_fails_closed(self):
+        s=MarketSnapshot("EURUSD",1.08,1.0801,news_risk=1.5,m5=bars(),m15=bars())
+        result=analyze(s)
+        self.assertEqual(result["market_status"],"WAIT")
+        self.assertTrue(any("ریسک خبر" in x for x in result["blocked_reasons"]))
+
+    def test_swing_blocks_oversold_sell_exhaustion(self):
+        from elia_ai_engine_v3 import swing
+        def falling(n=240):
+            out=[]; p=1.1200
+            for i in range(n):
+                q=p-0.00012
+                out.append(Bar(str(i),p,p+0.00005,q-0.00005,q))
+                p=q
+            return out
+        down=falling()
+        s=MarketSnapshot("EURUSD",down[-1].close-0.00005,down[-1].close,
+                         h1=down,h4=down)
+        self.assertIsNone(swing(s))
+
 if __name__=="__main__": unittest.main()

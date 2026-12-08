@@ -447,7 +447,7 @@ function renderNewsEvent(e){
  const impact=classifyNewsImpact(e),forecast=e.forecast??'—',previous=e.previous??'—',actual=e.actual??'—';
  const faImpact=impact.fa;
  const rawImportance=String(e.impact||'').trim().toLowerCase();
- const importance=rawImportance==='high'||rawImportance==='3'?'high':(['medium','moderate','med','2'].includes(rawImportance)?'medium':(['low','1'].includes(rawImportance)?'low':'unknown'));
+ const importance=/high|very high/.test(rawImportance)||rawImportance==='3'?'high':(/medium|moderate|med/.test(rawImportance)||rawImportance==='2'?'medium':(/low/.test(rawImportance)||rawImportance==='1'?'low':'unknown'));
  const importanceLabel=importance==='high'?'اهمیت بالا':importance==='medium'?'اهمیت متوسط':importance==='low'?'کم اهمیت / Low':'اهمیت نامشخص';
  const importanceClass=importance==='high'?'news-importance-high':importance==='medium'?'news-importance-medium':'news-importance-low';
  const currency=['USD','EUR','GBP'].includes(String(e.currency||'').toUpperCase())?'<span class="news-currency">'+esc(String(e.currency).toUpperCase())+'</span>':esc(e.currency||'');

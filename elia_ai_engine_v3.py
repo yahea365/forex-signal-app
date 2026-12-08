@@ -110,11 +110,19 @@ def _cost_pips(s: MarketSnapshot) -> float:
 
 def _quality(s: MarketSnapshot) -> tuple[bool,list[str]]:
     why=[]
-    if s.bid<=0 or s.ask<=s.bid: why.append("قیمت Bid/Ask نامعتبر")
-    if s.data_age_seconds>90: why.append("داده قیمت قدیمی‌تر از ۹۰ ثانیه")
+    if (not isfinite(s.bid) or not isfinite(s.ask) or
+        s.bid<=0 or s.ask<=s.bid):
+        why.append("قیمت Bid/Ask نامعتبر")
+    if not isfinite(s.data_age_seconds) or s.data_age_seconds<0 or s.data_age_seconds>90:
+        why.append("سن داده نامعتبر یا بیش از ۹۰ ثانیه")
+    if not isfinite(s.news_risk) or not 0.0<=s.news_risk<=1.0:
+        why.append("شاخص ریسک خبر خارج از بازه معتبر ۰ تا ۱")
     if s.news_risk>=0.9 and s.event_minutes is not None and abs(s.event_minutes)<=10:
         why.append("ریسک خبر بسیار مهم در بازه نزدیک انتشار")
-    if _cost_pips(s)>2.5: why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
+    if s.dxy_bias is not None and (not isfinite(s.dxy_bias) or not -1.0<=s.dxy_bias<=1.0):
+        why.append("شاخص جهت DXY خارج از بازه معتبر")
+    if isfinite(s.bid) and isfinite(s.ask) and s.ask>s.bid and _cost_pips(s)>2.5:
+        why.append("اسپرد بیش از سقف محافظه‌کارانه ۲.۵ پیپ")
     return not why,why
 
 def scalp(s: MarketSnapshot) -> Optional[Signal]:
@@ -163,7 +171,7 @@ def swing(s: MarketSnapshot) -> Optional[Signal]:
     if not t1 or t1!=t4: return None
     bars=s.h1; atr=_atr(bars); rsi=_rsi(bars)
     # Avoid late entries at exhaustion extremes.
-    if (t1>0 and rsi>76) or (t1<0 and rsi<24): return None
+    if (t1>0 and rsi>=70) or (t1<0 and rsi<=30): return None
     last=bars[-1]; entry=s.ask if t1>0 else s.bid
     sl_dist=max(1.8*atr,_pip(s.symbol)*12)
     tp_dist=max(2.4*atr,_pip(s.symbol)*18)
@@ -179,7 +187,7 @@ def multi_day(s: MarketSnapshot) -> Optional[Signal]:
     h4,d1=_trend(s.h4),_trend(s.d1)
     if not h4 or h4!=d1: return None
     bars=s.d1; atr=_atr(bars); rsi=_rsi(bars)
-    if (h4>0 and rsi>78) or (h4<0 and rsi<22): return None
+    if (h4>0 and rsi>=72) or (h4<0 and rsi<=28): return None
     d="BUY" if h4>0 else "SELL"; entry=s.ask if h4>0 else s.bid
     # Adaptive targets: never hard-code 300 pips.
     distances=[1.5*atr,2.5*atr,4.0*atr]

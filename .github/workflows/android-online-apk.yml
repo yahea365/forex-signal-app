@@ -1,4 +1,5 @@
 name: Build online Android APK
+# Release path: build, audit, then upload without emulator boot dependency
 
 on:
   push:

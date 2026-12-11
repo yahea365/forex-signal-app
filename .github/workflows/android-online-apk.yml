@@ -1,5 +1,5 @@
 name: Build online Android APK
-# Release path: build, audit, then upload without emulator boot dependency
+# Release path: build, install on an Android 14 emulator, launch, audit, then upload
 
 on:
   push:
@@ -35,9 +35,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: platform-tools emulator
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -74,6 +74,31 @@ jobs:
         env:
           FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" clean assembleDebug
+      - name: Install and boot Android 14 emulator
+        timeout-minutes: 12
+        run: |
+          echo "no" | avdmanager create avd --force --name elia_android_14 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+          nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd elia_android_14 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > /tmp/elia-emulator.log 2>&1 &
+          adb start-server
+          adb wait-for-device
+          for i in $(seq 1 240); do
+            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')"
+            if [ "$booted" = "1" ]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1" || { cat /tmp/elia-emulator.log; exit 1; }
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+      - name: Verify APK installation and launch on Android 14
+        run: |
+          APK="android-offline-shell/app/build/outputs/apk/debug/app-debug.apk"
+          adb install --no-streaming "$APK"
+          adb shell pm path app.elia.quant.v137.debug
+          adb shell monkey -p app.elia.quant.v137.debug -c android.intent.category.LAUNCHER 1
+          sleep 5
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'app.elia.quant.v137.debug'
+          echo "ANDROID_14_INSTALL_AND_LAUNCH=PASS" | tee android-offline-shell/app/build/outputs/apk/debug/device-install-verification.txt
       - name: Audit online APK
         run: |
           python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia.quant.v137.debug --sdk "$ANDROID_SDK_ROOT"
@@ -85,6 +110,7 @@ jobs:
           path: |
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/debug/device-install-verification.txt
           if-no-files-found: error
           retention-days: 14
   validate-online-build:

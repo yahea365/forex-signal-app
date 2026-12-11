@@ -82,17 +82,25 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
-          script: echo "ANDROID_14_EMULATOR_BOOT=PASS"
-      - name: Verify APK installation and launch on Android 14 (API 34)
-        run: |
-          APK="android-offline-shell/app/build/outputs/apk/debug/app-debug.apk"
-          adb install --no-streaming "$APK"
-          adb shell pm path app.elia.quant.v137.debug
-          adb shell monkey -p app.elia.quant.v137.debug -c android.intent.category.LAUNCHER 1
-          sleep 5
-          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'app.elia.quant.v137.debug'
-          echo "ANDROID_14_INSTALL_AND_LAUNCH=PASS" | tee android-offline-shell/app/build/outputs/apk/debug/device-install-verification.txt
+          disable-linux-hw-accel: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          script: |
+            set -euo pipefail
+            APK="android-offline-shell/app/build/outputs/apk/debug/app-debug.apk"
+            adb wait-for-device
+            for i in $(seq 1 60); do
+              BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+              [ "$BOOT" = "1" ] && break
+              sleep 2
+            done
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+            adb install --no-streaming "$APK"
+            adb shell pm path app.elia.quant.v137.debug
+            adb shell monkey -p app.elia.quant.v137.debug -c android.intent.category.LAUNCHER 1
+            sleep 8
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -q 'app.elia.quant.v137.debug'
+            mkdir -p android-offline-shell/app/build/outputs/apk/debug
+            echo "ANDROID_14_INSTALL_AND_LAUNCH=PASS" > android-offline-shell/app/build/outputs/apk/debug/device-install-verification.txt
       - name: Audit online APK
         run: |
           python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia.quant.v137.debug --sdk "$ANDROID_SDK_ROOT"

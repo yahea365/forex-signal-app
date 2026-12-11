@@ -37,7 +37,7 @@ jobs:
         with:
           packages: platform-tools emulator
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+        run: sdkmanager "platforms;android-34" "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -74,10 +74,10 @@ jobs:
         env:
           FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" clean assembleDebug
-      - name: Install and boot Android 14 emulator
+      - name: Install and boot Android 14 (API 34) emulator
         timeout-minutes: 12
         run: |
-          echo "no" | avdmanager create avd --force --name elia_android_14 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+          echo "no" | avdmanager create avd --force --name elia_android_14 --package "system-images;android-34;google_apis;x86_64" --device "pixel_2"
           nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd elia_android_14 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > /tmp/elia-emulator.log 2>&1 &
           adb start-server
           adb wait-for-device
@@ -90,7 +90,7 @@ jobs:
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
-      - name: Verify APK installation and launch on Android 14
+      - name: Verify APK installation and launch on Android 14 (API 34)
         run: |
           APK="android-offline-shell/app/build/outputs/apk/debug/app-debug.apk"
           adb install --no-streaming "$APK"

@@ -76,9 +76,11 @@ jobs:
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" clean assembleDebug
       - name: Install and boot Android 14 (API 34) emulator
         timeout-minutes: 12
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         run: |
           echo "no" | avdmanager create avd --force --name elia_android_14 --package "system-images;android-34;google_apis;x86_64" --device "pixel_2"
-          nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd elia_android_14 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data > /tmp/elia-emulator.log 2>&1 &
+          nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd elia_android_14 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off -no-snapshot -wipe-data > /tmp/elia-emulator.log 2>&1 &
           adb start-server
           adb wait-for-device
           for i in $(seq 1 240); do

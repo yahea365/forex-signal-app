@@ -73,6 +73,18 @@ jobs:
         env:
           FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" assembleDebug
+      - name: Install and launch APK on Android 14 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb install -r android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am force-stop app.elia.quant.v137.debug
+            adb shell monkey -p app.elia.quant.v137.debug 1
+            sleep 5
+            adb shell dumpsys package app.elia.quant.v137.debug | grep -q 'versionName=1.3.7-online-debug'
       - name: Audit online APK
         run: |
           python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia.quant.v137.debug --sdk "$ANDROID_SDK_ROOT"

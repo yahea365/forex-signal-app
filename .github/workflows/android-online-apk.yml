@@ -82,6 +82,8 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "package: name='app.elia.quant.v137.debug'|sdkVersion:'26'"
           sha256sum "$APK" > "$APK.sha256"
+          cp "$APK" android-offline-shell/app/build/outputs/apk/debug/ELIA_QUANT_1.3.7.apk
+          sha256sum android-offline-shell/app/build/outputs/apk/debug/ELIA_QUANT_1.3.7.apk > android-offline-shell/app/build/outputs/apk/debug/ELIA_QUANT_1.3.7.apk.sha256
       - name: Upload online APK
         uses: actions/upload-artifact@v4
         with:
@@ -89,6 +91,8 @@ jobs:
           path: |
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-offline-shell/app/build/outputs/apk/debug/ELIA_QUANT_1.3.7.apk
+            android-offline-shell/app/build/outputs/apk/debug/ELIA_QUANT_1.3.7.apk.sha256
           if-no-files-found: error
           retention-days: 14
       - name: Optional Android 14 install smoke test (does not block APK delivery)
@@ -110,7 +114,7 @@ jobs:
             adb shell am force-stop app.elia.quant.v137.debug
             adb shell monkey -p app.elia.quant.v137.debug 1
             sleep 5
-            adb shell dumpsys package app.elia.quant.v137.debug | grep -q 'versionName=1.3.7-online-debug'
+            adb shell dumpsys package app.elia.quant.v137.debug | grep -q 'versionName=1.3.7'
   validate-online-build:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

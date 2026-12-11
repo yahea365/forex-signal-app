@@ -74,24 +74,16 @@ jobs:
         env:
           FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" clean assembleDebug
-      - name: Install and boot Android 14 (API 34) emulator
-        timeout-minutes: 12
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
-        run: |
-          echo "no" | avdmanager create avd --force --name elia_android_14 --package "system-images;android-34;google_apis;x86_64" --device "pixel_2"
-          nohup "$ANDROID_SDK_ROOT/emulator/emulator" -avd elia_android_14 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -accel off -no-snapshot -wipe-data > /tmp/elia-emulator.log 2>&1 &
-          adb start-server
-          adb wait-for-device
-          for i in $(seq 1 240); do
-            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')"
-            if [ "$booted" = "1" ]; then break; fi
-            sleep 2
-          done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1" || { cat /tmp/elia-emulator.log; exit 1; }
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
+      - name: Boot Android 14 (API 34) emulator with managed runner
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect
+          script: echo "ANDROID_14_EMULATOR_BOOT=PASS"
       - name: Verify APK installation and launch on Android 14 (API 34)
         run: |
           APK="android-offline-shell/app/build/outputs/apk/debug/app-debug.apk"

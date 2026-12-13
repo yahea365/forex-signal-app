@@ -34,6 +34,10 @@ uvicorn main:app --host 0.0.0.0 --port $PORT
 - `FX_DATABASE_PATH`: مسیر پایگاه داده روی Volume
 - `FX_ALLOWED_ORIGINS`: مبدأهای مجاز
 - `FX_DATA_PROVIDER=disabled` تا زمان اتصال و اعتبارسنجی منبع داده
+- `FX_DUKASCOPY_BRIDGE_URL` و `FX_DUKASCOPY_BRIDGE_TOKEN`: فقط پس از راه‌اندازی JForex bridge مستقل؛ API رسمی JForex به نشست احرازهویت‌شده نیاز دارد و یک REST عمومیِ بدون احراز هویت برای قیمت زنده فرض نمی‌شود.
+
+### قرارداد اتصال Dukascopy
+Backend فقط Snapshot امضاشده/احرازشده از مسیر `/v1/market/snapshot` در Bridge را می‌پذیرد. خروجی باید `provider=dukascopy-jforex`، شناسه Snapshot، زمان دریافت و Bid/Ask تازه برای هر دو EURUSD و GBPUSD داشته باشد. داده ناقص، قدیمی، Spread نامعتبر یا منبع با هویت متفاوت رد می‌شود. در این حالت هر سه افق SCALP/SWING/MULTI_DAY در WAIT می‌مانند.
 
 Health check: `/healthz` یا `/api/health`.
 
@@ -45,6 +49,7 @@ Workflow ساخت آنلاین فقط با اجرای دستی فعال می‌�
 - API مستقل با نام سرویس ELIA 98 و مسیر health check: پیاده‌سازی شده.
 - مسیر پایگاه داده مستقل و قابل اتصال به Volume: پیاده‌سازی شده.
 - آزمون‌های Backend و ساخت Android در GitHub Actions: در حال اجرا/اعتبارسنجی.
-- سرویس Railway اختصاصی، Volume، داده زنده و موتورهای سیگنال: هنوز راه‌اندازی و تأیید نشده‌اند.
+- سرویس Railway اختصاصی و Volume مستقل: ایجاد شده‌اند؛ Health check سرویس پس از استقرار اولیه موفق بوده است.
+- Dukascopy JForex bridge، داده زنده تأییدشده و موتورهای سیگنال: هنوز راه‌اندازی و تأیید نشده‌اند.
 
 تا پیش از اتصال منبع قیمت معتبر و آزمون آن، API عمداً سیگنال صادر نمی‌کند. داده مصنوعی یا خروجی آزمایشی به‌عنوان سیگنال واقعی نمایش داده نمی‌شود.

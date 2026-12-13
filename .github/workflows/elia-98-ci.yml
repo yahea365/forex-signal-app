@@ -15,11 +15,12 @@ on:
       - 'scripts/audit_android_apk.py'
       - '.github/workflows/elia-98-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [main, feature/elia-98-independent-app]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
       - 'main.py'
+      - 'elia98_market_data.py'
       - 'tests/**'
       - 'requirements.txt'
       - 'Procfile'

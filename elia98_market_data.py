@@ -113,16 +113,19 @@ class BiQuoteMarketData:
         except (TypeError, ValueError, OverflowError) as exc:
             raise MarketDataError(f"{symbol} Bid/Ask is invalid.") from exc
         source = str(payload.get("source") or "").strip()
+        spread_pips = (ask - bid) / 0.0001 if ask >= bid > 0 else float("inf")
+        max_spread_pips = 0.8 if symbol == "EURUSD" else 1.2
         if (
             stamp is None
             or bid <= 0
             or ask < bid
+            or spread_pips > max_spread_pips
             or payload.get("stale") is True
             or payload.get("marketState") != "open"
             or not 0 <= now_ms - stamp <= max_age_ms
             or not source
         ):
-            raise MarketDataError(f"{symbol} quote is stale, closed, or unattributed.")
+            raise MarketDataError(f"{symbol} quote is stale, closed, unattributed, or has excessive spread.")
         return {
             "bid": bid,
             "ask": ask,
@@ -130,7 +133,7 @@ class BiQuoteMarketData:
             "source": "BiQuote:" + source,
             "provider": "BiQuote",
             "market_state": "open",
-            "spread_pips": round((ask - bid) / 0.0001, 3),
+            "spread_pips": round(spread_pips, 3),
         }
 
     @staticmethod

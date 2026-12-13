@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from elia98_market_data import DukascopyJForexBridge, MarketDataError
+from elia98_market_data import EliaQuantSharedFeed
 
 APP_VERSION = "1.0.0-elia98-cloud-api"
 ROOT = Path(__file__).resolve().parent
@@ -25,8 +25,9 @@ ADMIN_USER = os.getenv("FX_ADMIN_USERNAME", "")
 ADMIN_PASSWORD = os.getenv("FX_ADMIN_PASSWORD", "")
 TOKEN_SECRET = os.getenv("FX_TOKEN_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("FX_ALLOWED_ORIGINS", "capacitor://localhost").split(",") if x.strip()]
-DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "disabled").lower()
-DUKASCOPY_BRIDGE = DukascopyJForexBridge()
+DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "elia_quant_shared_feed").lower()
+SHARED_FEED = EliaQuantSharedFeed()
+_LAST_MARKET_SNAPSHOT = None
 app = FastAPI(title="ELIA 98 API", version=APP_VERSION)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
@@ -97,7 +98,7 @@ def health():
             "timestamp": utcnow(), "data_provider": DATA_PROVIDER,
             "backend_configured": bool(TOKEN_SECRET and ADMIN_USER and ADMIN_PASSWORD),
             "scan_active": False, "worker_alive": False,
-            "dukascopy_bridge_configured": DUKASCOPY_BRIDGE.configured}
+            "market_provider": DATA_PROVIDER, "market_provider_configured": True}
 
 @app.post("/api/auth/login")
 def login(body: LoginBody):
@@ -183,42 +184,70 @@ def signal_history(limit: int = 20, authorization: Optional[str] = Header(defaul
 @app.get("/api/providers/status")
 def providers_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    configured = DUKASCOPY_BRIDGE.configured
-    state = "configured_not_verified" if configured else "missing_configuration"
+    snapshot = _LAST_MARKET_SNAPSHOT if isinstance(_LAST_MARKET_SNAPSHOT, dict) else {}
+    report = snapshot.get("report") if isinstance(snapshot.get("report"), dict) else {}
     return {"providers": {
-        "prices": {"provider": "dukascopy-jforex", "state": state, "configured": configured},
-        "dxy": {"state": "missing_configuration", "configured": False},
-        "news": {"state": "missing_configuration", "configured": False}},
-        "quote_data": {"state": "no_fresh_quotes", "symbols": {}},
-        "message": ("اتصال Dukascopy JForex تنظیم شده اما باید Snapshot زنده اعتبارسنجی شود." if configured else "برای داده زنده Dukascopy، Bridge احرازهویت‌شده JForex و تنظیم URL/Token لازم است.")}
+        "prices": {"provider": "BiQuote", "state": "configured_no_key",
+                   "configured": True, "history_provider": "Dukascopy public ticks"},
+        "dxy": {"provider": "BiQuote", "state": (snapshot.get("dxy") or {}).get("state", "not_checked"),
+                "configured": True},
+        "news": {"provider": "BiQuote Economic Calendar",
+                 "state": (snapshot.get("news") or {}).get("state", "not_checked"),
+                 "configured": True}},
+        "quote_data": {"state": snapshot.get("state", "not_checked"),
+                       "symbols": report.get("quotes", {})},
+        "history": report.get("history", {}),
+        "message": "قیمت لحظه‌ای از BiQuote و تاریخچه کندل از تیک‌های عمومی Dukascopy دریافت می‌شود؛ حساب JForex لازم نیست."}
 
 @app.get("/api/market/snapshot")
 def market_snapshot(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    try:
-        snapshot = DUKASCOPY_BRIDGE.fetch_snapshot()
-    except MarketDataError as exc:
-        raise HTTPException(503, str(exc))
+    global _LAST_MARKET_SNAPSHOT
+    snapshot = SHARED_FEED.fetch_snapshot()
+    _LAST_MARKET_SNAPSHOT = snapshot
     return snapshot
 
 @app.get("/api/readiness")
 def readiness(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    symbols = {s: {"quote_ready": False, "spread_pips": None,
-                   "scalp_ready": False, "swing_ready": False, "multi_day_ready": False,
-                   "timeframes": {}, "scalp_blockers": ["داده قیمت زنده تأیید نشده"],
-                   "swing_blockers": ["داده قیمت زنده تأیید نشده"],
-                   "multi_day_blockers": ["داده قیمت زنده تأیید نشده"]}
-               for s in ("EURUSD", "GBPUSD")}
-    return {"ready": False, "message": "آمادگی تحلیل مسدود است تا داده زنده معتبر دریافت و آزموده شود.",
-            "context": {"dxy": False, "news": False}, "symbols": symbols}
+    snapshot = _LAST_MARKET_SNAPSHOT if isinstance(_LAST_MARKET_SNAPSHOT, dict) else {}
+    bars = snapshot.get("bars") if isinstance(snapshot.get("bars"), dict) else {}
+    quotes = snapshot.get("quotes") if isinstance(snapshot.get("quotes"), dict) else {}
+    symbols = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        frames = bars.get(symbol) if isinstance(bars.get(symbol), dict) else {}
+        counts = {frame: len(frames.get(frame) or []) for frame in ("M5", "M15", "H1", "H4", "D1", "W1")}
+        quote_ready = symbol in quotes
+        scalp_ready = quote_ready and counts["M5"] >= 20 and counts["M15"] >= 20
+        swing_ready = quote_ready and counts["H1"] >= 20 and counts["H4"] >= 20 and counts["D1"] >= 5
+        multi_ready = quote_ready and counts["H4"] >= 20 and counts["D1"] >= 5 and counts["W1"] >= 1
+        symbols[symbol] = {"quote_ready": quote_ready,
+            "spread_pips": quotes.get(symbol, {}).get("spread_pips"),
+            "scalp_ready": scalp_ready, "swing_ready": swing_ready,
+            "multi_day_ready": multi_ready,
+            "timeframes": {frame: {"bars": count, "ready": count >= (20 if frame in ("M5", "M15", "H1", "H4") else 5 if frame == "D1" else 1)}
+                           for frame, count in counts.items()},
+            "scalp_blockers": [] if scalp_ready else ["داده قیمت یا تاریخچه M5/M15 کافی نیست"],
+            "swing_blockers": [] if swing_ready else ["داده قیمت یا تاریخچه H1/H4/D1 کافی نیست"],
+            "multi_day_blockers": [] if multi_ready else ["داده قیمت یا تاریخچه H4/D1/W1 کافی نیست"]}
+    all_quotes = all(item["quote_ready"] for item in symbols.values())
+    return {"ready": all_quotes, "analysis_ready": False,
+            "message": "داده بازار بررسی شده است؛ فعال‌سازی موتورهای تحلیلی پس از آزمون مستقل آن‌ها انجام می‌شود." if all_quotes else "هنوز Snapshot تازه برای هر دو جفت‌ارز دریافت نشده است.",
+            "context": {"dxy": (snapshot.get("dxy") or {}).get("state") == "FRESH",
+                        "news": (snapshot.get("news") or {}).get("state") == "AVAILABLE"},
+            "symbols": symbols, "data_valid": bool(snapshot.get("data_valid"))}
 
 @app.get("/api/market-status")
 def market_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    return {"generated_at_ms": int(time.time() * 1000), "provider": {"connected": False, "started": False},
-            "dxy": {"provider_status": {"status": "NOT_CONFIGURED"}},
-            "news": {"status": "NOT_CONFIGURED", "source": None}}
+    snapshot = _LAST_MARKET_SNAPSHOT if isinstance(_LAST_MARKET_SNAPSHOT, dict) else {}
+    return {"generated_at_ms": int(time.time() * 1000),
+            "provider": {"connected": bool(snapshot.get("data_valid")),
+                         "started": True, "name": "BiQuote + Dukascopy public history",
+                         "state": snapshot.get("state", "NOT_CHECKED")},
+            "dxy": {"provider_status": {"status": (snapshot.get("dxy") or {}).get("state", "NOT_CHECKED")}},
+            "news": {"status": (snapshot.get("news") or {}).get("state", "NOT_CHECKED"),
+                     "source": (snapshot.get("news") or {}).get("source")}}
 
 @app.get("/api/release/readiness")
 def release_readiness(authorization: Optional[str] = Header(default=None)):

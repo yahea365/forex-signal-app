@@ -179,6 +179,34 @@ class BiQuoteMarketData:
             )
         return result[-200:]
 
+    def fetch_quotes(self, now_ms: int | None = None) -> dict[str, Any]:
+        """Refresh only the two live quotes; used by the dashboard's five-second status poll."""
+        now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        quotes: dict[str, Any] = {}
+        report: dict[str, Any] = {}
+        for symbol in SYMBOLS:
+            try:
+                raw = self._get_json(BASE + f"/api/{symbol}", {"allowStale": "false"})
+                quote = self.validate_quote(symbol, raw, now_ms=now,
+                                            max_age_ms=self.max_quote_age_ms)
+                quotes[symbol] = quote
+                report[symbol] = {"state": "FRESH", "age_ms": now - quote["ts"],
+                                  "spread_pips": quote["spread_pips"],
+                                  "source": quote["source"]}
+            except MarketDataError as exc:
+                report[symbol] = {"state": "UNAVAILABLE", "reason": str(exc)}
+        self.last_report["quotes"] = report
+        candle_report = self.last_report.get("candles") or {}
+        candle_ready = all(
+            int((((candle_report.get(symbol) or {}).get(frame) or {}).get("count")) or 0) >= 60
+            for symbol in SYMBOLS for frame in FRAMES
+        )
+        quotes_ready = all(report.get(symbol, {}).get("state") == "FRESH" for symbol in SYMBOLS)
+        self.last_report["state"] = ("READY" if quotes_ready and candle_ready else
+                                     "PARTIAL" if quotes_ready or candle_report else "WAIT")
+        self.last_success_ms = now if quotes_ready else self.last_success_ms
+        return quotes
+
     def fetch_candles(self, symbol: str, timeframe: str,
                       now_ms: int | None = None) -> list[dict[str, Any]]:
         """Fetch one validated, closed BiQuote OHLC series for chart/structure views."""
@@ -197,7 +225,7 @@ class BiQuoteMarketData:
             "state": "READY", "count": len(candles),
             "last_bar_ts": candles[-1]["ts"], "source": "BiQuote OHLC",
         }
-        self.last_report.setdefault("state", "PARTIAL")
+        self.last_report["state"] = "PARTIAL" if self.last_report.get("state") == "not_checked" else self.last_report.get("state", "PARTIAL")
         return candles
 
     def _fetch_dxy(self, now_ms: int) -> dict[str, Any]:

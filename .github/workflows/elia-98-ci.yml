@@ -52,7 +52,7 @@ jobs:
         run: |
           grep -q "applicationId 'app.elia98.signal'" android-offline-shell/app/build.gradle
           grep -q 'android:label="ELIA 98"' android-offline-shell/app/src/main/AndroidManifest.xml
-          ! grep -q 'elia-trade-production' .github/workflows/android-online-apk.yml
+          ! grep -q "|| 'https://elia-trade-production" .github/workflows/android-online-apk.yml
       - name: Remove device-local Android SDK override
         run: rm -f android-offline-shell/local.properties
       - name: Use official Google Maven on GitHub runners

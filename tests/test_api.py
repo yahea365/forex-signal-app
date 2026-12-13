@@ -38,7 +38,7 @@ class ApiContractTests(unittest.TestCase):
 
     def test_private_routes_require_auth(self):
         for path in ("/api/scan/status", "/api/readiness", "/api/results/latest",
-                     "/api/providers/status", "/api/release/readiness"):
+                     "/api/providers/status", "/api/release/readiness", "/api/market/snapshot"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 401)
 
@@ -50,10 +50,18 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(payload["signals"], [])
         self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
         for symbol in payload["symbols"].values():
-            self.assertEqual(set(symbol), {"SCALP", "SWING"})
+            self.assertEqual(set(symbol), {"SCALP", "SWING", "MULTI_DAY"})
             for mode in symbol.values():
                 self.assertEqual(mode["status"], "NO_TRADE")
                 self.assertIsNone(mode["entry"])
+
+
+    def test_scan_history_records_six_waiting_pair_horizon_slots(self):
+        self.client.post("/api/scan/now", headers=self.headers)
+        response = self.client.get("/api/scans?limit=1", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["items"][0]["waiting"], 6)
+        self.assertEqual(response.json()["items"][0]["signals"], 0)
 
     def test_start_does_not_claim_worker_is_running(self):
         response = self.client.post("/api/scan/start", headers=self.headers)

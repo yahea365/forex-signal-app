@@ -67,7 +67,7 @@ class BiQuoteMarketData:
         self,
         http_client: Any | None = None,
         timeout_seconds: float = 7.0,
-        max_quote_age_ms: int = 30_000,
+        max_quote_age_ms: int = 10_000,
     ):
         self.http = http_client or httpx.Client(timeout=timeout_seconds)
         self.owns_http = http_client is None
@@ -103,7 +103,7 @@ class BiQuoteMarketData:
 
     @staticmethod
     def validate_quote(
-        symbol: str, payload: Any, *, now_ms: int, max_age_ms: int = 30_000
+        symbol: str, payload: Any, *, now_ms: int, max_age_ms: int = 10_000
     ) -> dict[str, Any]:
         if symbol not in SYMBOLS or not isinstance(payload, dict):
             raise MarketDataError("Unexpected symbol or quote payload.")

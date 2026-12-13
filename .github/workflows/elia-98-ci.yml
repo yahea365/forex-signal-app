@@ -20,6 +20,7 @@ on:
       - 'android-offline-shell/**'
       - 'app/static/**'
       - 'main.py'
+      - 'elia98_market_data.py'
       - 'tests/**'
       - 'requirements.txt'
       - 'Procfile'

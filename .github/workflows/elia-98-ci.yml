@@ -6,6 +6,10 @@ on:
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
+      - 'main.py'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'Procfile'
       - 'scripts/prepare_online_android_assets.py'
       - 'scripts/audit_android_apk.py'
       - '.github/workflows/elia-98-ci.yml'
@@ -14,6 +18,10 @@ on:
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
+      - 'main.py'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'Procfile'
       - 'scripts/prepare_online_android_assets.py'
       - 'scripts/audit_android_apk.py'
       - '.github/workflows/elia-98-ci.yml'

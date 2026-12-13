@@ -16,6 +16,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from elia98_market_data import DukascopyJForexBridge, MarketDataError
+
 APP_VERSION = "1.0.0-elia98-cloud-api"
 ROOT = Path(__file__).resolve().parent
 DB_PATH = Path(os.getenv("FX_DATABASE_PATH", str(ROOT / "elia98.sqlite3")))
@@ -24,6 +26,7 @@ ADMIN_PASSWORD = os.getenv("FX_ADMIN_PASSWORD", "")
 TOKEN_SECRET = os.getenv("FX_TOKEN_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("FX_ALLOWED_ORIGINS", "capacitor://localhost").split(",") if x.strip()]
 DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "disabled").lower()
+DUKASCOPY_BRIDGE = DukascopyJForexBridge()
 app = FastAPI(title="ELIA 98 API", version=APP_VERSION)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
@@ -93,7 +96,8 @@ def health():
     return {"ok": True, "service": "elia-98-api", "version": APP_VERSION,
             "timestamp": utcnow(), "data_provider": DATA_PROVIDER,
             "backend_configured": bool(TOKEN_SECRET and ADMIN_USER and ADMIN_PASSWORD),
-            "scan_active": False, "worker_alive": False}
+            "scan_active": False, "worker_alive": False,
+            "dukascopy_bridge_configured": DUKASCOPY_BRIDGE.configured}
 
 @app.post("/api/auth/login")
 def login(body: LoginBody):
@@ -137,7 +141,7 @@ def empty_result():
     symbols = {}
     for symbol in ("EURUSD", "GBPUSD"):
         symbols[symbol] = {}
-        for mode, frames in (("SCALP", "M5/M15"), ("SWING", "H1/H4/D1")):
+        for mode, frames in (("SCALP", "M5/M15"), ("SWING", "H1/H4/D1"), ("MULTI_DAY", "H4/D1/W1")):
             symbols[symbol][mode] = {
                 "symbol": symbol, "mode": mode, "side": "WAIT", "score": 0,
                 "entry": None, "stop_loss": None, "take_profits": [],
@@ -155,7 +159,7 @@ def scan_now(authorization: Optional[str] = Header(default=None)):
     result = empty_result()
     with db() as conn:
         conn.execute("INSERT INTO scans(recorded_at, signals, waiting, strategy_version) VALUES (?,?,?,?)",
-                     (result["generated_at"], 0, 4, APP_VERSION))
+                     (result["generated_at"], 0, 6, APP_VERSION))
     return result
 
 @app.get("/api/results/latest")
@@ -179,22 +183,32 @@ def signal_history(limit: int = 20, authorization: Optional[str] = Header(defaul
 @app.get("/api/providers/status")
 def providers_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    configured = DATA_PROVIDER not in ("", "disabled", "none")
+    configured = DUKASCOPY_BRIDGE.configured
     state = "configured_not_verified" if configured else "missing_configuration"
     return {"providers": {
-        "prices": {"state": state, "configured": configured},
+        "prices": {"provider": "dukascopy-jforex", "state": state, "configured": configured},
         "dxy": {"state": "missing_configuration", "configured": False},
         "news": {"state": "missing_configuration", "configured": False}},
         "quote_data": {"state": "no_fresh_quotes", "symbols": {}},
-        "message": "هیچ منبع قیمت زنده‌ای برای صدور سیگنال تأیید نشده است."}
+        "message": ("اتصال Dukascopy JForex تنظیم شده اما باید Snapshot زنده اعتبارسنجی شود." if configured else "برای داده زنده Dukascopy، Bridge احرازهویت‌شده JForex و تنظیم URL/Token لازم است.")}
+
+@app.get("/api/market/snapshot")
+def market_snapshot(authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    try:
+        snapshot = DUKASCOPY_BRIDGE.fetch_snapshot()
+    except MarketDataError as exc:
+        raise HTTPException(503, str(exc))
+    return snapshot
 
 @app.get("/api/readiness")
 def readiness(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
     symbols = {s: {"quote_ready": False, "spread_pips": None,
-                   "scalp_ready": False, "swing_ready": False,
+                   "scalp_ready": False, "swing_ready": False, "multi_day_ready": False,
                    "timeframes": {}, "scalp_blockers": ["داده قیمت زنده تأیید نشده"],
-                   "swing_blockers": ["داده قیمت زنده تأیید نشده"]}
+                   "swing_blockers": ["داده قیمت زنده تأیید نشده"],
+                   "multi_day_blockers": ["داده قیمت زنده تأیید نشده"]}
                for s in ("EURUSD", "GBPUSD")}
     return {"ready": False, "message": "آمادگی تحلیل مسدود است تا داده زنده معتبر دریافت و آزموده شود.",
             "context": {"dxy": False, "news": False}, "symbols": symbols}

@@ -40,7 +40,9 @@ class ApiContractTests(unittest.TestCase):
 
     def test_private_routes_require_auth(self):
         for path in ("/api/scan/status", "/api/readiness", "/api/results/latest",
-                     "/api/providers/status", "/api/release/readiness", "/api/market/snapshot"):
+                     "/api/providers/status", "/api/release/readiness", "/api/market/snapshot",
+                     "/api/market-candles?symbol=EURUSD&timeframe=M5",
+                     "/api/market-structure?symbol=EURUSD&timeframe=M5", "/api/market-context"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 401)
 
@@ -61,6 +63,13 @@ class ApiContractTests(unittest.TestCase):
                  "low": base + i * 0.00001 - 0.00020,
                  "close": base + i * 0.00001 + 0.00005,
                  "complete": True} for i in range(60)]
+
+    def test_scan_status_does_not_claim_analysis_worker_active(self):
+        response = self.client.get("/api/scan/status", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["active"])
+        self.assertFalse(response.json()["worker_alive"])
+        self.assertIn("has_market_snapshot", response.json())
 
     def test_market_candles_route_returns_biquote_chart_contract(self):
         with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=self._chart_bars()):

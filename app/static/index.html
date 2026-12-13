@@ -371,7 +371,21 @@ function drawDxyChart(svgId,candles,withForecast=false){
  const first=new Date(rows[0].ts),lastDate=new Date(rows.at(-1).ts);out+='<text x="'+L+'" y="'+(H-8)+'" font-size="12" fill="currentColor">'+first.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})+'</text><text x="'+(W-R)+'" y="'+(H-8)+'" text-anchor="end" font-size="12" fill="currentColor">'+lastDate.toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})+'</text>';
  svg.setAttribute('viewBox','0 0 '+W+' '+H);svg.innerHTML=out;applyChartZoom(svgId);if(meta)meta.textContent='منبع: تاریخچهٔ واقعی DXY · '+rows.length+' کندل بسته H1 · آخرین مقدار '+last.toFixed(3)+' · EMA20: '+ema(20).at(-1).toFixed(3)+' · EMA50: '+ema(50).at(-1).toFixed(3)+' · زمان تهران';
 }
-function renderDxyCharts(dx){const candles=Array.isArray(dx?.candles)?dx.candles:[];drawDxyChart('dxyCurrentChart',candles,false);drawDxyChart('dxyForecastChart',candles,true)}
+function renderDxyCharts(dx){
+ const candles=Array.isArray(dx?.candles)?dx.candles:[];
+ if(candles.length>=22){try{localStorage.setItem('elia_quant_chart_history_v1:DXY:H1',JSON.stringify({savedAt:Date.now(),candles}))}catch(e){}}
+ drawDxyChart('dxyCurrentChart',candles,false);drawDxyChart('dxyForecastChart',candles,true);
+}
+function restoreDxyChartHistory(){
+ try{
+  const raw=localStorage.getItem('elia_quant_chart_history_v1:DXY:H1');if(!raw)return;
+  const item=JSON.parse(raw);if(!Array.isArray(item?.candles)||item.candles.length<22)return;
+  drawDxyChart('dxyCurrentChart',item.candles,false);drawDxyChart('dxyForecastChart',item.candles,true);
+  const age=Math.max(0,Date.now()-Number(item.savedAt||Date.now()));
+  const meta=$('dxyChartMeta');if(meta)meta.textContent+=' · آخرین تاریخچهٔ ذخیره‌شده روی دستگاه · '+Math.floor(age/3600000)+' ساعت پیش؛ داده زنده در دسترس نیست.';
+ }catch(e){}
+}
+restoreDxyChartHistory();
 
 const chartZoomStates=new Map(),chartPointers=new Map();
 function applyChartZoom(svgId){const svg=$(svgId);if(!svg)return;const vb=(svg.getAttribute('viewBox')||'0 0 900 340').split(/\s+/).map(Number),baseW=vb[2]||900,baseH=vb[3]||340;const z=chartZoomStates.get(svgId)||{scale:1,cx:baseW/2,cy:baseH/2};const w=baseW/z.scale,h=baseH/z.scale;const x=Math.max(0,Math.min(baseW-w,z.cx-w/2)),y=Math.max(0,Math.min(baseH-h,z.cy-h/2));svg.setAttribute('viewBox',x+' '+y+' '+w+' '+h)}

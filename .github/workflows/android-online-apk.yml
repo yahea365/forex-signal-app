@@ -44,6 +44,13 @@ jobs:
         run: |
           echo "FX_API_BASE_URL=$FX_API_BASE_URL" >> "$GITHUB_ENV"
           echo "Using Railway API origin: $FX_API_BASE_URL"
+      - name: Reject reference application backend
+        env:
+          FX_API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          case "$FX_API_BASE_URL" in
+            *elia-trade-production-*) echo "Refusing to build ELIA 98 against the reference app backend."; exit 1 ;;
+          esac
       - name: Verify live Railway backend
         run: curl --fail --silent --show-error --max-time 20 "$FX_API_BASE_URL/healthz"
       - name: Package verified online web assets

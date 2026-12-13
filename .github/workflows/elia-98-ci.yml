@@ -42,6 +42,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Run backend contract and online bundle tests
+        run: python -m unittest discover -s tests -v
       - name: Prepare CI-only ELIA 98 bundle
         run: python scripts/prepare_online_android_assets.py --api-url "https://ci.invalid"
       - name: Verify isolated Android identity

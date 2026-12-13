@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from elia98_market_data import DukascopyJForexBridge, MarketDataError
+from elia98_market_data import BiQuoteMarketData, MarketDataError
 
 APP_VERSION = "1.0.0-elia98-cloud-api"
 ROOT = Path(__file__).resolve().parent
@@ -25,8 +25,8 @@ ADMIN_USER = os.getenv("FX_ADMIN_USERNAME", "")
 ADMIN_PASSWORD = os.getenv("FX_ADMIN_PASSWORD", "")
 TOKEN_SECRET = os.getenv("FX_TOKEN_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("FX_ALLOWED_ORIGINS", "capacitor://localhost").split(",") if x.strip()]
-DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "disabled").lower()
-DUKASCOPY_BRIDGE = DukascopyJForexBridge()
+DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "biquote").lower()
+MARKET_DATA = BiQuoteMarketData()
 app = FastAPI(title="ELIA 98 API", version=APP_VERSION)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
@@ -97,7 +97,7 @@ def health():
             "timestamp": utcnow(), "data_provider": DATA_PROVIDER,
             "backend_configured": bool(TOKEN_SECRET and ADMIN_USER and ADMIN_PASSWORD),
             "scan_active": False, "worker_alive": False,
-            "dukascopy_bridge_configured": DUKASCOPY_BRIDGE.configured}
+            "market_provider": "BiQuote", "market_data_configured": MARKET_DATA.configured}
 
 @app.post("/api/auth/login")
 def login(body: LoginBody):
@@ -183,23 +183,38 @@ def signal_history(limit: int = 20, authorization: Optional[str] = Header(defaul
 @app.get("/api/providers/status")
 def providers_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    configured = DUKASCOPY_BRIDGE.configured
-    state = "configured_not_verified" if configured else "missing_configuration"
-    return {"providers": {
-        "prices": {"provider": "dukascopy-jforex", "state": state, "configured": configured},
-        "dxy": {"state": "missing_configuration", "configured": False},
-        "news": {"state": "missing_configuration", "configured": False}},
-        "quote_data": {"state": "no_fresh_quotes", "symbols": {}},
-        "message": ("اتصال Dukascopy JForex تنظیم شده اما باید Snapshot زنده اعتبارسنجی شود." if configured else "برای داده زنده Dukascopy، Bridge احرازهویت‌شده JForex و تنظیم URL/Token لازم است.")}
+    status = MARKET_DATA.status()
+    quotes = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
+    fresh = sum(1 for symbol in ("EURUSD", "GBPUSD")
+                if quotes.get(symbol, {}).get("state") == "FRESH")
+    return {
+        "providers": {
+            "prices": {"provider": "BiQuote", "state": status.get("state", "not_checked"),
+                       "configured": True, "read_only": True},
+            "dxy": {"provider": "BiQuote DXY", "state": status.get("dxy", "not_checked"),
+                    "configured": True},
+            "news": {"provider": "BiQuote Economic Calendar",
+                     "state": status.get("news", "not_checked"), "configured": True},
+        },
+        "quote_data": {"state": "both_pairs_fresh" if fresh == 2 else
+                       "one_pair_fresh" if fresh == 1 else "no_fresh_quotes",
+                       "symbols": quotes},
+        "snapshot_id": status.get("snapshot_id"),
+        "last_success_ms": status.get("last_success_ms"),
+        "read_only": True,
+        "execution_enabled": False,
+        "message": "داده‌ها مستقیماً از endpointهای فقط‌خواندنی BiQuote دریافت می‌شوند؛ سلامت زنده فقط پس از دریافت Snapshot تأیید می‌شود."
+    }
+
 
 @app.get("/api/market/snapshot")
 def market_snapshot(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
     try:
-        snapshot = DUKASCOPY_BRIDGE.fetch_snapshot()
+        return MARKET_DATA.fetch_snapshot()
     except MarketDataError as exc:
         raise HTTPException(503, str(exc))
-    return snapshot
+
 
 @app.get("/api/readiness")
 def readiness(authorization: Optional[str] = Header(default=None)):

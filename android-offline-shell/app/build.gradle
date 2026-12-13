@@ -21,11 +21,11 @@ android {
     namespace 'app.forex.signal.analyst'
     compileSdk 34
     defaultConfig {
-        applicationId 'app.forex.signal.analyst'
+        applicationId 'app.elia98.signal'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '0.3.2-online'
+        versionCode 1
+        versionName '1.0.0-elia98-online'
         buildConfigField 'String', 'API_BASE_URL', "\"${fxApiOrigin}\""
         buildConfigField 'String', 'API_HOST', "\"${fxApiUri.host}\""
         buildConfigField 'int', 'API_PORT', "${fxApiUri.port == -1 ? 443 : fxApiUri.port}"

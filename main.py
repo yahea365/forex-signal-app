@@ -282,7 +282,7 @@ def release_readiness(authorization: Optional[str] = Header(default=None)):
         {"label": "احراز هویت", "state": "PASS" if ADMIN_USER and ADMIN_PASSWORD and TOKEN_SECRET else "BLOCKED",
          "detail": "تنظیمات ورود سرور بررسی شد."},
         {"label": "پایگاه داده", "state": "PASS", "detail": "SQLite در دسترس است؛ ماندگاری روی فضای ابری به دیسک پایدار نیاز دارد."},
-        {"label": "داده زنده بازار", "state": "BLOCKED", "detail": "منبع قیمت، DXY و کنترل تازگی هنوز پیکربندی و اعتبارسنجی نشده‌اند."},
+        {"label": "داده زنده بازار", "state": "BLOCKED", "detail": "Adapter عمومی BiQuote پیاده‌سازی شده؛ Snapshot زنده، تازگی ۱۰ ثانیه‌ای و تاریخچه کندل باید در اجرای Railway تأیید شوند."},
         {"label": "آزمون HTTPS عمومی", "state": "EXTERNAL", "detail": "پس از استقرار روی دامنه عمومی باید بررسی شود."},
         {"label": "اعلان Push", "state": "BLOCKED", "detail": "زیرساخت اعلان Push هنوز پیاده‌سازی نشده است."},
         {"label": "APK آنلاین", "state": "BLOCKED", "detail": "API origin واقعی HTTPS باید به ساخت اندروید تزریق و آزموده شود."},

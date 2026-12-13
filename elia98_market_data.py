@@ -179,6 +179,27 @@ class BiQuoteMarketData:
             )
         return result[-200:]
 
+    def fetch_candles(self, symbol: str, timeframe: str,
+                      now_ms: int | None = None) -> list[dict[str, Any]]:
+        """Fetch one validated, closed BiQuote OHLC series for chart/structure views."""
+        symbol = str(symbol).upper()
+        timeframe = str(timeframe).upper()
+        if symbol not in SYMBOLS or timeframe not in FRAMES:
+            raise MarketDataError("Unsupported symbol or timeframe.")
+        now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        interval, _duration = FRAMES[timeframe]
+        payload = self._get_json(
+            BASE + f"/api/{symbol}/ohlc",
+            {"interval": interval, "limit": 200},
+        )
+        candles = self.validate_bars(symbol, timeframe, payload, now_ms=now)
+        self.last_report.setdefault("candles", {}).setdefault(symbol, {})[timeframe] = {
+            "state": "READY", "count": len(candles),
+            "last_bar_ts": candles[-1]["ts"], "source": "BiQuote OHLC",
+        }
+        self.last_report.setdefault("state", "PARTIAL")
+        return candles
+
     def _fetch_dxy(self, now_ms: int) -> dict[str, Any]:
         tick = self._get_json(BASE + "/api/DXY", {"allowStale": "false"})
         stamp = _timestamp(tick.get("timestamp") or tick.get("lastQuoteAt"))
@@ -303,6 +324,33 @@ class BiQuoteMarketData:
             "advisory_only": True,
             "full_pair_gate_clear": False,
         }
+
+    def fetch_market_context(self, now_ms: int | None = None) -> dict[str, Any]:
+        """Fetch BiQuote DXY and calendar context in the shape used by the ELIA 98 UI."""
+        now = int(time.time() * 1000) if now_ms is None else int(now_ms)
+        try:
+            dxy = self._fetch_dxy(now)
+            dxy["candles"] = dxy.get("bars") or []
+            dxy["status"] = "valid" if dxy.get("status") == "FRESH" else "unknown"
+            dxy["reason"] = None if dxy["status"] == "valid" else "DXY spot/history is incomplete or stale."
+            self.last_report["dxy"] = "FRESH" if dxy["status"] == "valid" else "PARTIAL"
+        except MarketDataError as exc:
+            dxy = {"status": "unknown", "trend": "UNKNOWN", "value": None,
+                   "candles": [], "source": "BiQuote DXY", "reason": str(exc)}
+            self.last_report["dxy"] = "UNAVAILABLE"
+        try:
+            news = self._fetch_news(now)
+            news["reason"] = ("تقویم اقتصادی BiQuote دریافت شد."
+                              if news.get("coverage_complete") else
+                              "پوشش تقویم اقتصادی کامل تأیید نشده است.")
+            self.last_report["news"] = "READY" if news.get("coverage_complete") else "PARTIAL"
+        except MarketDataError as exc:
+            news = {"status": "unknown", "source": "BiQuote Economic Calendar",
+                    "checked_at": now, "events": [], "coverage_complete": False,
+                    "advisory_only": True, "reason": str(exc)}
+            self.last_report["news"] = "UNAVAILABLE"
+        return {"dxy": dxy, "forex_calendar": news, "news": news,
+                "fetched_at": now, "source": "BiQuote", "read_only": True}
 
     def fetch_snapshot(self, now_ms: int | None = None) -> dict[str, Any]:
         now = int(time.time() * 1000) if now_ms is None else int(now_ms)

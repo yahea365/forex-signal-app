@@ -42,7 +42,8 @@ class ApiContractTests(unittest.TestCase):
         for path in ("/api/scan/status", "/api/readiness", "/api/results/latest",
                      "/api/providers/status", "/api/release/readiness", "/api/market/snapshot",
                      "/api/market-candles?symbol=EURUSD&timeframe=M5",
-                     "/api/market-structure?symbol=EURUSD&timeframe=M5", "/api/market-context"):
+                     "/api/market-structure?symbol=EURUSD&timeframe=M5", "/api/market-context",
+                     "/api/engines/status", "/api/engine-runs"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 401)
 
@@ -101,6 +102,32 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["dxy"]["status"], "valid")
         self.assertIn("forex_calendar", response.json())
+
+    def test_engine_status_exposes_eight_independent_unresolved_slots(self):
+        response = self.client.get("/api/engines/status", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["engine_count"], 8)
+        self.assertFalse(payload["analysis_ready"])
+        self.assertFalse(payload["execution_enabled"])
+        self.assertEqual(len(payload["engines"]), 8)
+        self.assertTrue(all(not item["enabled"] for item in payload["engines"]))
+        self.assertTrue(all(item["method_mapping_status"] == "UNRESOLVED"
+                            for item in payload["engines"]))
+
+    def test_scan_now_persists_48_wait_only_engine_outputs(self):
+        response = self.client.post("/api/scan/now", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(len(payload["engine_outputs"]), 48)
+        self.assertEqual(len(payload["decisions"]), 6)
+        self.assertEqual(payload["signals"], [])
+        self.assertTrue(all(item["side"] == "WAIT" for item in payload["engine_outputs"]))
+        self.assertTrue(all(item["method_ids"] == [] for item in payload["engine_outputs"]))
+        stored = self.client.get("/api/engine-runs?run_id="+payload["run_id"],
+                                 headers=self.headers)
+        self.assertEqual(stored.status_code, 200)
+        self.assertEqual(stored.json()["count"], 48)
 
     def test_scan_never_fabricates_signals_without_market_data(self):
         response = self.client.post("/api/scan/now", headers=self.headers)

@@ -42,6 +42,15 @@ class ApiContractTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 401)
 
+    def test_readiness_does_not_claim_ready_before_a_validated_snapshot(self):
+        response = self.client.get("/api/readiness", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["ready"])
+        self.assertFalse(payload["analysis_ready"])
+        self.assertFalse(payload["execution_enabled"])
+        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
+
     def test_scan_never_fabricates_signals_without_market_data(self):
         response = self.client.post("/api/scan/now", headers=self.headers)
         self.assertEqual(response.status_code, 200)

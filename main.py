@@ -219,21 +219,60 @@ def market_snapshot(authorization: Optional[str] = Header(default=None)):
 @app.get("/api/readiness")
 def readiness(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    symbols = {s: {"quote_ready": False, "spread_pips": None,
-                   "scalp_ready": False, "swing_ready": False, "multi_day_ready": False,
-                   "timeframes": {}, "scalp_blockers": ["داده قیمت زنده تأیید نشده"],
-                   "swing_blockers": ["داده قیمت زنده تأیید نشده"],
-                   "multi_day_blockers": ["داده قیمت زنده تأیید نشده"]}
-               for s in ("EURUSD", "GBPUSD")}
-    return {"ready": False, "message": "آمادگی تحلیل مسدود است تا داده زنده معتبر دریافت و آزموده شود.",
-            "context": {"dxy": False, "news": False}, "symbols": symbols}
+    status = MARKET_DATA.status()
+    quote_report = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
+    candle_report = status.get("candles") if isinstance(status.get("candles"), dict) else {}
+    symbols = {}
+    for symbol in ("EURUSD", "GBPUSD"):
+        quote = quote_report.get(symbol) if isinstance(quote_report.get(symbol), dict) else {}
+        frames = candle_report.get(symbol) if isinstance(candle_report.get(symbol), dict) else {}
+        counts = {frame: int((frames.get(frame) or {}).get("count") or 0)
+                  for frame in ("M5", "M15", "H1", "H4", "D1")}
+        quote_ready = quote.get("state") == "FRESH"
+        scalp_ready = quote_ready and counts["M5"] >= 60 and counts["M15"] >= 60
+        swing_ready = quote_ready and counts["H1"] >= 60 and counts["H4"] >= 60 and counts["D1"] >= 60
+        multi_day_ready = quote_ready and counts["H4"] >= 60 and counts["D1"] >= 60
+        symbols[symbol] = {
+            "quote_ready": quote_ready,
+            "spread_pips": quote.get("spread_pips"),
+            "scalp_ready": scalp_ready,
+            "swing_ready": swing_ready,
+            "multi_day_ready": multi_day_ready,
+            "timeframes": {frame: {"bars": count, "ready": count >= 60}
+                           for frame, count in counts.items()},
+            "scalp_blockers": [] if scalp_ready else ["قیمت تازه یا تاریخچه M5/M15 کافی نیست"],
+            "swing_blockers": [] if swing_ready else ["قیمت تازه یا تاریخچه H1/H4/D1 کافی نیست"],
+            "multi_day_blockers": [] if multi_day_ready else ["قیمت تازه یا تاریخچه H4/D1 کافی نیست"],
+        }
+    ready = status.get("state") == "READY" and all(x["quote_ready"] for x in symbols.values())
+    return {
+        "ready": ready,
+        "analysis_ready": False,
+        "message": ("داده بازار معتبر دریافت شده؛ موتورهای تحلیلی هنوز باید مستقل فعال و آزموده شوند."
+                    if ready else "داده کامل و تازه برای هر دو جفت‌ارز هنوز تأیید نشده است."),
+        "context": {"dxy": status.get("dxy") in ("FRESH", "PARTIAL"),
+                    "news": status.get("news") == "READY"},
+        "symbols": symbols,
+        "data_valid": ready,
+        "provider": "BiQuote",
+        "execution_enabled": False,
+    }
 
 @app.get("/api/market-status")
 def market_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    return {"generated_at_ms": int(time.time() * 1000), "provider": {"connected": False, "started": False},
-            "dxy": {"provider_status": {"status": "NOT_CONFIGURED"}},
-            "news": {"status": "NOT_CONFIGURED", "source": None}}
+    status = MARKET_DATA.status()
+    return {
+        "generated_at_ms": int(time.time() * 1000),
+        "provider": {"connected": status.get("state") == "READY",
+                     "started": status.get("state") != "not_checked", "name": "BiQuote",
+                     "state": status.get("state", "NOT_CHECKED")},
+        "dxy": {"provider_status": {"status": status.get("dxy", "NOT_CHECKED")}},
+        "news": {"status": status.get("news", "NOT_CHECKED"),
+                 "source": "BiQuote Economic Calendar"},
+        "read_only": True,
+        "execution_enabled": False,
+    }
 
 @app.get("/api/release/readiness")
 def release_readiness(authorization: Optional[str] = Header(default=None)):
@@ -243,7 +282,7 @@ def release_readiness(authorization: Optional[str] = Header(default=None)):
         {"label": "احراز هویت", "state": "PASS" if ADMIN_USER and ADMIN_PASSWORD and TOKEN_SECRET else "BLOCKED",
          "detail": "تنظیمات ورود سرور بررسی شد."},
         {"label": "پایگاه داده", "state": "PASS", "detail": "SQLite در دسترس است؛ ماندگاری روی فضای ابری به دیسک پایدار نیاز دارد."},
-        {"label": "داده زنده بازار", "state": "BLOCKED", "detail": "منبع قیمت، DXY و کنترل تازگی هنوز پیکربندی و اعتبارسنجی نشده‌اند."},
+        {"label": "داده زنده بازار", "state": "BLOCKED", "detail": "Adapter عمومی BiQuote پیاده‌سازی شده؛ Snapshot زنده، تازگی ۱۰ ثانیه‌ای و تاریخچه کندل باید در اجرای Railway تأیید شوند."},
         {"label": "آزمون HTTPS عمومی", "state": "EXTERNAL", "detail": "پس از استقرار روی دامنه عمومی باید بررسی شود."},
         {"label": "اعلان Push", "state": "BLOCKED", "detail": "زیرساخت اعلان Push هنوز پیاده‌سازی نشده است."},
         {"label": "APK آنلاین", "state": "BLOCKED", "detail": "API origin واقعی HTTPS باید به ساخت اندروید تزریق و آزموده شود."},

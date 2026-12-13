@@ -1,0 +1,81 @@
+name: ELIA 98 isolated Android CI
+
+on:
+  push:
+    branches: [feature/elia-98-independent-app]
+    paths:
+      - 'android-offline-shell/**'
+      - 'app/static/**'
+      - 'main.py'
+      - 'elia98_market_data.py'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'Procfile'
+      - 'scripts/prepare_online_android_assets.py'
+      - 'scripts/audit_android_apk.py'
+      - '.github/workflows/elia-98-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'android-offline-shell/**'
+      - 'app/static/**'
+      - 'main.py'
+      - 'tests/**'
+      - 'requirements.txt'
+      - 'Procfile'
+      - 'scripts/prepare_online_android_assets.py'
+      - 'scripts/audit_android_apk.py'
+      - '.github/workflows/elia-98-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android-identity-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Run backend contract and online bundle tests
+        run: python -m unittest discover -s tests -v
+      - name: Prepare CI-only ELIA 98 bundle
+        run: python scripts/prepare_online_android_assets.py --api-url "https://ci.invalid"
+      - name: Verify isolated Android identity
+        run: |
+          grep -q "applicationId 'app.elia98.signal'" android-offline-shell/app/build.gradle
+          grep -q 'android:label="ELIA 98"' android-offline-shell/app/src/main/AndroidManifest.xml
+          ! grep -q "|| 'https://elia-trade-production" .github/workflows/android-online-apk.yml
+          grep -q 'd.get("service") == "elia-98-api"' .github/workflows/android-online-apk.yml
+      - name: Remove device-local Android SDK override
+        run: rm -f android-offline-shell/local.properties
+      - name: Use official Google Maven on GitHub runners
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("android-offline-shell/settings.gradle")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("maven { url 'https://maven.aliyun.com/repository/google' }", "google()")
+          p.write_text(s, encoding="utf-8")
+          PY
+      - name: Build ELIA 98 debug APK (CI only)
+        working-directory: android-offline-shell
+        run: gradle --no-daemon -PFX_API_BASE_URL="https://ci.invalid" assembleDebug
+      - name: Audit ELIA 98 package identity
+        run: python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia98.signal.debug --sdk "$ANDROID_SDK_ROOT"

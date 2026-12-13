@@ -1,17 +1,10 @@
 name: Build online Android APK
 
 on:
-  push:
-    paths:
-      - 'android-offline-shell/**'
-      - 'app/static/**'
-      - 'scripts/prepare_online_android_assets.py'
-      - 'scripts/audit_android_apk.py'
-      - '.github/workflows/android-online-apk.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "Public HTTPS origin of the deployed Elia Trade backend (no path)"
+        description: "Public HTTPS origin of the dedicated ELIA 98 Railway backend (must not be the reference app backend; no path)"
         required: true
         type: string
 
@@ -20,7 +13,7 @@ permissions:
 
 jobs:
   build-online-apk:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -47,12 +40,20 @@ jobs:
           python-version: "3.12"
       - name: Select deployed Railway API origin
         env:
-          FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+          FX_API_BASE_URL: ${{ inputs.api_base_url }}
         run: |
           echo "FX_API_BASE_URL=$FX_API_BASE_URL" >> "$GITHUB_ENV"
           echo "Using Railway API origin: $FX_API_BASE_URL"
-      - name: Verify live Railway backend
-        run: curl --fail --silent --show-error --max-time 20 "$FX_API_BASE_URL/healthz"
+      - name: Reject reference application backend
+        env:
+          FX_API_BASE_URL: ${{ inputs.api_base_url }}
+        run: |
+          case "$FX_API_BASE_URL" in
+            *elia-trade-production-*) echo "Refusing to build ELIA 98 against the reference app backend."; exit 1 ;;
+          esac
+      - name: Verify dedicated ELIA 98 Railway backend
+        run: |
+          curl --fail --silent --show-error --max-time 20 "$FX_API_BASE_URL/healthz" | python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("service") == "elia-98-api", "Backend identity mismatch: expected elia-98-api"; assert "elia98" in d.get("version", "").lower(), "Backend version is not ELIA 98"'
       - name: Package verified online web assets
         run: python scripts/prepare_online_android_assets.py --api-url "$FX_API_BASE_URL"
       - name: Verify Android internet permission
@@ -71,62 +72,18 @@ jobs:
       - name: Build online APK
         working-directory: android-offline-shell
         env:
-          FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+          FX_API_BASE_URL: ${{ inputs.api_base_url }}
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" assembleDebug
       - name: Audit online APK
         run: |
-          python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"
+          python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia98.signal.debug --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk > android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
       - name: Upload online APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-trade-online-debug-apk
+          name: elia-98-online-debug-apk
           path: |
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
-  validate-online-build:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Prepare CI-only online bundle
-        run: python scripts/prepare_online_android_assets.py --api-url "https://ci.invalid"
-      - name: Remove device-local Android SDK override
-        run: rm -f android-offline-shell/local.properties
-      - name: Use official Google Maven on GitHub runners
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path("android-offline-shell/settings.gradle")
-          s = p.read_text(encoding="utf-8")
-          s = s.replace("maven { url 'https://maven.aliyun.com/repository/google' }", "google()")
-          p.write_text(s, encoding="utf-8")
-          PY
-      - name: Compile online Android shell
-        working-directory: android-offline-shell
-        run: gradle --no-daemon -PFX_API_BASE_URL="https://ci.invalid" assembleDebug
-      - name: Audit CI-only APK (not published)
-        run: python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"

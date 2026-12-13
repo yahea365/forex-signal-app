@@ -21,7 +21,7 @@ import android.webkit.WebViewClient;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class MainActivity extends Activity {
-    private static final String CHANNEL_ID = "elia_trade_news_alerts_v2";
+    private static final String CHANNEL_ID = "elia_98_news_alerts_v1";
     private static final int REQUEST_NOTIFICATIONS = 7412;
     private static final AtomicInteger NOTIFICATION_IDS = new AtomicInteger(100);
     private WebView webView;
@@ -69,8 +69,8 @@ public final class MainActivity extends Activity {
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "اعلان‌های Elia Trade", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("هشدارهای سیگنال و اخبار مهم Elia Trade");
+                CHANNEL_ID, "اعلان‌های ELIA 98", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("هشدارهای سیگنال و اخبار مهم ELIA 98");
             channel.enableVibration(true);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
@@ -100,7 +100,7 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public boolean showNotification(String rawTitle, String rawBody) {
             if (!hasPermission()) return false;
-            final String title = safeText(rawTitle, "Elia Trade", 64);
+            final String title = safeText(rawTitle, "ELIA 98", 64);
             final String body = safeText(rawBody, "هشدار برنامه", 180);
             runOnUiThread(() -> {
                 Notification.Builder builder = new Notification.Builder(MainActivity.this, CHANNEL_ID)
@@ -121,8 +121,8 @@ public final class MainActivity extends Activity {
             String key = safeText(stableKey, "news-alert", 180);
             int requestCode = key.hashCode() & 0x7fffffff;
             Intent intent = new Intent(MainActivity.this, NewsAlertReceiver.class);
-            intent.setAction("app.forex.signal.analyst.NEWS_ALERT." + key);
-            intent.putExtra("title", safeText(rawTitle, "Elia Trade", 64));
+            intent.setAction("app.elia98.signal.NEWS_ALERT." + key);
+            intent.putExtra("title", safeText(rawTitle, "ELIA 98", 64));
             intent.putExtra("body", safeText(rawBody, "هشدار خبر مهم", 180));
             intent.putExtra("notification_id", requestCode);
             PendingIntent pending = PendingIntent.getBroadcast(MainActivity.this, requestCode, intent,

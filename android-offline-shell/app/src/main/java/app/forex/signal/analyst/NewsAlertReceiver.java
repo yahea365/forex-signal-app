@@ -11,7 +11,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 public final class NewsAlertReceiver extends BroadcastReceiver {
-    private static final String CHANNEL_ID = "elia_trade_news_alerts_v2";
+    private static final String CHANNEL_ID = "elia_98_news_alerts_v1";
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
@@ -19,7 +19,7 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
         if (manager == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL_ID) == null) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID,
-                "هشدار صوتی اخبار مهم Elia Trade", NotificationManager.IMPORTANCE_HIGH);
+                "هشدار صوتی اخبار مهم ELIA 98", NotificationManager.IMPORTANCE_HIGH);
             channel.setDescription("هشدارهای زمان‌بندی‌شده اخبار مهم");
             channel.enableVibration(true);
             channel.setSound(Settings.System.DEFAULT_NOTIFICATION_URI,
@@ -32,7 +32,7 @@ public final class NewsAlertReceiver extends BroadcastReceiver {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             ? new Notification.Builder(context, CHANNEL_ID) : new Notification.Builder(context);
         builder.setSmallIcon(R.drawable.ic_stat_notification)
-            .setContentTitle(title == null ? "Elia Trade" : title)
+            .setContentTitle(title == null ? "ELIA 98" : title)
             .setContentText(body == null ? "هشدار خبر اقتصادی مهم" : body)
             .setStyle(new Notification.BigTextStyle().bigText(body == null ? "هشدار خبر اقتصادی مهم" : body))
             .setAutoCancel(true).setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)

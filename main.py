@@ -178,7 +178,7 @@ def empty_result():
         int((((candle_report.get(symbol) or {}).get(frame) or {}).get("count")) or 0) >= 60
         for symbol in ("EURUSD", "GBPUSD") for frame in ("M5", "M15", "H1", "H4", "D1")
     )
-    data_valid = bool(quote_ready and candle_ready)
+    data_valid = bool(quote_ready and candle_ready and provider_status.get("snapshot_id"))
     snapshot_id = provider_status.get("snapshot_id")
     engine_outputs = build_engine_outputs(data_valid=data_valid, snapshot_id=snapshot_id,
                                           created_at_ms=stamp)

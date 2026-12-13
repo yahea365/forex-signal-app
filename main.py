@@ -122,8 +122,11 @@ def logout(authorization: Optional[str] = Header(default=None)):
 @app.get("/api/scan/status")
 def scan_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
+    status = MARKET_DATA.status()
+    has_snapshot = bool(status.get("quotes") or status.get("candles"))
     return {"active": False, "worker_alive": False,
-            "last_error": "چرخه خودکار تا اتصال و اعتبارسنجی منبع داده فعال نیست.",
+            "interval_seconds": 5, "has_market_snapshot": has_snapshot,
+            "last_error": "موتورهای تحلیل مستقل هنوز فعال نشده‌اند؛ فقط مسیر داده بازار آماده‌سازی شده است.",
             "error_count": 0, "last_scan": None}
 
 @app.post("/api/scan/start")
@@ -349,15 +352,20 @@ def readiness(authorization: Optional[str] = Header(default=None)):
 @app.get("/api/market-status")
 def market_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
+    MARKET_DATA.fetch_quotes()
     status = MARKET_DATA.status()
+    quotes = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
+    fresh_quotes = sum(1 for symbol in ("EURUSD", "GBPUSD")
+                       if (quotes.get(symbol) or {}).get("state") == "FRESH")
     return {
         "generated_at_ms": int(time.time() * 1000),
-        "provider": {"connected": status.get("state") == "READY",
-                     "started": status.get("state") != "not_checked", "name": "BiQuote",
+        "provider": {"connected": fresh_quotes == 2,
+                     "started": True, "name": "BiQuote",
                      "state": status.get("state", "NOT_CHECKED")},
         "dxy": {"provider_status": {"status": status.get("dxy", "NOT_CHECKED")}},
         "news": {"status": status.get("news", "NOT_CHECKED"),
                  "source": "BiQuote Economic Calendar"},
+        "quote_data": quotes,
         "read_only": True,
         "execution_enabled": False,
     }

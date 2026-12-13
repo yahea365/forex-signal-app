@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TEMP_DB = tempfile.NamedTemporaryFile(delete=False)
@@ -12,6 +13,7 @@ os.environ["FX_TOKEN_SECRET"] = "test-secret-with-sufficient-length"
 os.environ["FX_ALLOWED_ORIGINS"] = "capacitor://localhost"
 
 from fastapi.testclient import TestClient
+import main
 from main import app
 
 class ApiContractTests(unittest.TestCase):
@@ -41,6 +43,25 @@ class ApiContractTests(unittest.TestCase):
                      "/api/providers/status", "/api/release/readiness", "/api/market/snapshot"):
             with self.subTest(path=path):
                 self.assertEqual(self.client.get(path).status_code, 401)
+
+    def test_provider_status_uses_shared_biquote_and_dukascopy_sources(self):
+        response = self.client.get("/api/providers/status", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["providers"]["prices"]["provider"], "BiQuote")
+        self.assertEqual(payload["providers"]["prices"]["history_provider"], "Dukascopy public ticks")
+        self.assertNotIn("dukascopy-jforex", str(payload).lower())
+
+    def test_market_snapshot_uses_shared_feed_adapter(self):
+        snapshot = {"provider": "elia-quant-shared-feed", "state": "READY",
+                    "data_valid": True, "quotes": {"EURUSD": {}, "GBPUSD": {}},
+                    "bars": {}, "dxy": {"state": "FRESH"}, "news": {"state": "AVAILABLE"},
+                    "report": {"quotes": {}, "history": {}}}
+        with mock.patch.object(main.SHARED_FEED, "fetch_snapshot", return_value=snapshot):
+            response = self.client.get("/api/market/snapshot", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["provider"], "elia-quant-shared-feed")
+        self.assertTrue(response.json()["data_valid"])
 
     def test_scan_never_fabricates_signals_without_market_data(self):
         response = self.client.post("/api/scan/now", headers=self.headers)

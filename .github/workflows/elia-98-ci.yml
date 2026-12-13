@@ -2,7 +2,7 @@ name: ELIA 98 isolated Android CI
 
 on:
   push:
-    branches: [feature/elia-98-independent-app]
+    branches: [feature/elia-98-independent-app, feature/elia-98-quant-shared-feed]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
@@ -15,11 +15,12 @@ on:
       - 'scripts/audit_android_apk.py'
       - '.github/workflows/elia-98-ci.yml'
   pull_request:
-    branches: [main]
+    branches: [main, feature/elia-98-independent-app]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'
       - 'main.py'
+      - 'elia98_market_data.py'
       - 'tests/**'
       - 'requirements.txt'
       - 'Procfile'

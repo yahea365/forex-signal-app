@@ -226,9 +226,25 @@ def empty_result():
 def scan_now(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
     result = empty_result()
+    recorded = result["generated_at"]
     with db() as conn:
         conn.execute("INSERT INTO scans(recorded_at, signals, waiting, strategy_version) VALUES (?,?,?,?)",
-                     (result["generated_at"], 0, 6, APP_VERSION))
+                     (recorded, 0, 6, APP_VERSION))
+        conn.execute("""INSERT OR REPLACE INTO scan_runs
+            (run_id, recorded_at, snapshot_id, data_valid, engine_count,
+             engine_waiting, waiting, signals, strategy_version)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
+            (result["run_id"], recorded, result.get("snapshot_id"),
+             int(result["data_valid"]), result["engine_count"],
+             result["engine_waiting"], len(result["decisions"]), 0, APP_VERSION))
+        for item in result["engine_outputs"]:
+            conn.execute("""INSERT OR REPLACE INTO engine_run_records
+                (run_id, engine_id, symbol, horizon, status, side, reason_code,
+                 recorded_at, snapshot_id, payload_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (result["run_id"], item["engine_id"], item["symbol"], item["horizon"],
+                 item["status"], item["side"], item["reason_code"], recorded,
+                 item.get("snapshot_id"), json.dumps(item, ensure_ascii=False)))
     return result
 
 @app.get("/api/results/latest")
@@ -240,14 +256,62 @@ def latest(authorization: Optional[str] = Header(default=None)):
 def scan_history(limit: int = 20, authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
     with db() as conn:
-        rows = conn.execute("SELECT id, recorded_at, signals, waiting, strategy_version FROM scans ORDER BY id DESC LIMIT ?",
-                            (max(1, min(limit, 100)),)).fetchall()
+        rows = conn.execute("""SELECT run_id, recorded_at, snapshot_id, data_valid,
+            engine_count, engine_waiting, waiting, signals, strategy_version
+            FROM scan_runs ORDER BY recorded_at DESC LIMIT ?""",
+            (max(1, min(limit, 100)),)).fetchall()
     return {"items": [dict(row) for row in rows]}
 
 @app.get("/api/history")
 def signal_history(limit: int = 20, authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
-    return {"items": []}
+    with db() as conn:
+        rows = conn.execute("""SELECT signal_id, created_at, updated_at, symbol,
+            horizon, side, status, confidence, entry, stop_loss, tp1, tp2, tp3,
+            outcome, snapshot_id, method_ids_json, payload_json
+            FROM signal_lifecycle ORDER BY created_at DESC LIMIT ?""",
+            (max(1, min(limit, 100)),)).fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["method_ids"] = json.loads(item.pop("method_ids_json") or "[]")
+            item["details"] = json.loads(item.pop("payload_json") or "{}")
+        except (TypeError, ValueError):
+            item["method_ids"], item["details"] = [], {}
+        items.append(item)
+    return {"items": items, "count": len(items),
+            "message": "فقط سیگنال‌های تأییدشده در تاریخچه ثبت می‌شوند؛ موتورهای در حال توسعه سیگنال ساختگی تولید نمی‌کنند."}
+
+
+@app.get("/api/engines/status")
+def engines_status(authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    return {"engines": engine_registry(), "engine_count": 8,
+            "independent": True, "horizons": ["SCALP", "SWING", "MULTI_DAY"],
+            "method_mapping_policy": "Do not infer historical METHOD assignments.",
+            "analysis_ready": False, "execution_enabled": False}
+
+
+@app.get("/api/engine-runs")
+def engine_runs(run_id: Optional[str] = None, limit: int = 100,
+                authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    with db() as conn:
+        if run_id:
+            rows = conn.execute("""SELECT payload_json FROM engine_run_records
+                WHERE run_id=? ORDER BY symbol, horizon, engine_id LIMIT ?""",
+                (run_id, max(1, min(limit, 500)))).fetchall()
+        else:
+            rows = conn.execute("""SELECT payload_json FROM engine_run_records
+                ORDER BY id DESC LIMIT ?""", (max(1, min(limit, 500)),)).fetchall()
+    items = []
+    for row in rows:
+        try:
+            items.append(json.loads(row["payload_json"]))
+        except (TypeError, ValueError):
+            continue
+    return {"items": items, "count": len(items)}
 
 @app.get("/api/providers/status")
 def providers_status(authorization: Optional[str] = Header(default=None)):

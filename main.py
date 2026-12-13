@@ -1,4 +1,4 @@
-"""Elia Trade cloud API. Safe by default: no signal without validated market data."""
+"""ELIA 98 cloud API. Independent service; safe by default without validated market data."""
 import base64
 import hashlib
 import hmac
@@ -16,15 +16,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-APP_VERSION = "0.2.0-cloud-api"
+APP_VERSION = "1.0.0-elia98-cloud-api"
 ROOT = Path(__file__).resolve().parent
-DB_PATH = Path(os.getenv("FX_DATABASE_PATH", str(ROOT / "elia_trade.sqlite3")))
+DB_PATH = Path(os.getenv("FX_DATABASE_PATH", str(ROOT / "elia98.sqlite3")))
 ADMIN_USER = os.getenv("FX_ADMIN_USERNAME", "")
 ADMIN_PASSWORD = os.getenv("FX_ADMIN_PASSWORD", "")
 TOKEN_SECRET = os.getenv("FX_TOKEN_SECRET", "")
 ALLOWED_ORIGINS = [x.strip() for x in os.getenv("FX_ALLOWED_ORIGINS", "capacitor://localhost").split(",") if x.strip()]
 DATA_PROVIDER = os.getenv("FX_DATA_PROVIDER", "disabled").lower()
-app = FastAPI(title="Elia Trade API", version=APP_VERSION)
+app = FastAPI(title="ELIA 98 API", version=APP_VERSION)
 app.add_middleware(CORSMiddleware, allow_origins=ALLOWED_ORIGINS, allow_credentials=False,
                    allow_methods=["GET", "POST"], allow_headers=["Authorization", "Content-Type"])
 
@@ -33,6 +33,7 @@ def utcnow():
 
 @contextmanager
 def db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
@@ -86,9 +87,10 @@ class LoginBody(BaseModel):
     username: str
     password: str
 
+@app.get("/healthz")
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "elia-trade-api", "version": APP_VERSION,
+    return {"ok": True, "service": "elia-98-api", "version": APP_VERSION,
             "timestamp": utcnow(), "data_provider": DATA_PROVIDER,
             "backend_configured": bool(TOKEN_SECRET and ADMIN_USER and ADMIN_PASSWORD),
             "scan_active": False, "worker_alive": False}

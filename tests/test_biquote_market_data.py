@@ -54,6 +54,15 @@ class BiQuoteValidationTests(unittest.TestCase):
         with self.assertRaises(MarketDataError):
             BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
 
+    def test_rejects_spread_above_pair_limit(self):
+        payload = {
+            "bid": 1.08000, "ask": 1.08010,
+            "timestamp": "2027-01-15T08:00:00Z",
+            "source": "test-provider", "marketState": "open",
+        }
+        with self.assertRaises(MarketDataError):
+            BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
+
     def test_accepts_only_closed_valid_candles(self):
         rows = []
         for index in range(60):

@@ -1,17 +1,10 @@
 name: Build online Android APK
 
 on:
-  push:
-    paths:
-      - 'android-offline-shell/**'
-      - 'app/static/**'
-      - 'scripts/prepare_online_android_assets.py'
-      - 'scripts/audit_android_apk.py'
-      - '.github/workflows/android-online-apk.yml'
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "Public HTTPS origin of the deployed Elia Trade backend (no path)"
+        description: "Public HTTPS origin of the dedicated ELIA 98 Railway backend (must not be the reference app backend; no path)"
         required: true
         type: string
 
@@ -20,7 +13,7 @@ permissions:
 
 jobs:
   build-online-apk:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -47,7 +40,7 @@ jobs:
           python-version: "3.12"
       - name: Select deployed Railway API origin
         env:
-          FX_API_BASE_URL: ${{ github.event_name == 'workflow_dispatch' && inputs.api_base_url || 'https://elia-trade-production-2bbc5907.up.railway.app' }}
+          FX_API_BASE_URL: ${{ inputs.api_base_url }}
         run: |
           echo "FX_API_BASE_URL=$FX_API_BASE_URL" >> "$GITHUB_ENV"
           echo "Using Railway API origin: $FX_API_BASE_URL"
@@ -75,19 +68,19 @@ jobs:
         run: gradle --no-daemon -PFX_API_BASE_URL="$FX_API_BASE_URL" assembleDebug
       - name: Audit online APK
         run: |
-          python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.forex.signal.analyst.debug --sdk "$ANDROID_SDK_ROOT"
+          python scripts/audit_android_apk.py android-offline-shell/app/build/outputs/apk/debug/app-debug.apk --app-id app.elia98.signal.debug --sdk "$ANDROID_SDK_ROOT"
           sha256sum android-offline-shell/app/build/outputs/apk/debug/app-debug.apk > android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
       - name: Upload online APK
         uses: actions/upload-artifact@v4
         with:
-          name: elia-trade-online-debug-apk
+          name: elia-98-online-debug-apk
           path: |
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk
             android-offline-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
   validate-online-build:
-    if: github.event_name == 'push'
+    if: false # CI-only validation is handled by the dedicated ELIA 98 test workflow.
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

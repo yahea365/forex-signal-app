@@ -12,6 +12,8 @@ os.environ["FX_TOKEN_SECRET"] = "test-secret-with-sufficient-length"
 os.environ["FX_ALLOWED_ORIGINS"] = "capacitor://localhost"
 
 from fastapi.testclient import TestClient
+from unittest import mock
+import main
 from main import app
 
 class ApiContractTests(unittest.TestCase):
@@ -50,6 +52,46 @@ class ApiContractTests(unittest.TestCase):
         self.assertFalse(payload["analysis_ready"])
         self.assertFalse(payload["execution_enabled"])
         self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
+
+    def _chart_bars(self):
+        base = 1.0800
+        return [{"ts": 1_800_000_000_000 - (60-i) * 300_000,
+                 "open": base + i * 0.00001,
+                 "high": base + i * 0.00001 + 0.00020,
+                 "low": base + i * 0.00001 - 0.00020,
+                 "close": base + i * 0.00001 + 0.00005,
+                 "complete": True} for i in range(60)]
+
+    def test_market_candles_route_returns_biquote_chart_contract(self):
+        with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=self._chart_bars()):
+            response = self.client.get("/api/market-candles?symbol=EURUSD&timeframe=M5",
+                                       headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["valid"])
+        self.assertEqual(payload["source"], "BiQuote OHLC")
+        self.assertEqual(len(payload["candles"]), 60)
+
+    def test_market_structure_route_returns_atr_and_zones_contract(self):
+        with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=self._chart_bars()):
+            response = self.client.get("/api/market-structure?symbol=GBPUSD&timeframe=H1",
+                                       headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["valid"])
+        self.assertGreater(payload["atr"], 0)
+        self.assertIn("support_zones", payload)
+        self.assertIn("resistance_zones", payload)
+
+    def test_market_context_route_exposes_dxy_and_news_for_dashboard(self):
+        context = {"dxy": {"status": "valid", "value": 104.5, "candles": []},
+                   "forex_calendar": {"events": [], "coverage_complete": True},
+                   "news": {"events": [], "coverage_complete": True}}
+        with mock.patch.object(main.MARKET_DATA, "fetch_market_context", return_value=context):
+            response = self.client.get("/api/market-context", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["dxy"]["status"], "valid")
+        self.assertIn("forex_calendar", response.json())
 
     def test_scan_never_fabricates_signals_without_market_data(self):
         response = self.client.post("/api/scan/now", headers=self.headers)

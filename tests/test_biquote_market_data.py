@@ -14,7 +14,7 @@ class BiQuoteValidationTests(unittest.TestCase):
             "source": "test-provider", "marketState": "open", "stale": False,
         }
         quote = BiQuoteMarketData.validate_quote(
-            "EURUSD", payload, now_ms=self.now, max_age_ms=30_000
+            "EURUSD", payload, now_ms=self.now, max_age_ms=10_000
         )
         self.assertEqual(quote["provider"], "BiQuote")
         self.assertAlmostEqual(quote["spread_pips"], 0.8)
@@ -27,6 +27,17 @@ class BiQuoteValidationTests(unittest.TestCase):
         }
         with self.assertRaises(MarketDataError):
             BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
+
+    def test_rejects_quote_older_than_ten_seconds(self):
+        payload = {
+            "bid": 1.08000, "ask": 1.08008,
+            "timestamp": "2027-01-15T07:59:49Z",
+            "source": "test-provider", "marketState": "open", "stale": False,
+        }
+        with self.assertRaises(MarketDataError):
+            BiQuoteMarketData.validate_quote(
+                "EURUSD", payload, now_ms=self.now, max_age_ms=10_000
+            )
 
     def test_rejects_closed_market(self):
         payload = {

@@ -379,10 +379,29 @@ function changeChartZoom(svgId,factor){const svg=$(svgId),vb=(svg?.getAttribute(
 function resetChartZoom(svgId){const svg=$(svgId),vb=(svg?.getAttribute('viewBox')||'0 0 900 340').split(/\s+/).map(Number);chartZoomStates.set(svgId,{scale:1,cx:(vb[2]||900)/2,cy:(vb[3]||340)/2});applyChartZoom(svgId)}
 document.querySelectorAll('[data-chart-zoom]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.chartId,act=b.dataset.chartZoom;if(act==='in')changeChartZoom(id,1.35);else if(act==='out')changeChartZoom(id,1/1.35);else resetChartZoom(id)}));
 ['candleChart','gbpCandleChart','dxyCurrentChart','dxyForecastChart'].forEach(id=>{const svg=$(id);if(!svg)return;svg.addEventListener('wheel',e=>{e.preventDefault();changeChartZoom(id,e.deltaY<0?1.18:1/1.18)},{passive:false});svg.addEventListener('pointerdown',e=>{svg.setPointerCapture(e.pointerId);chartPointers.set(e.pointerId,{x:e.clientX,y:e.clientY});if(chartPointers.size===1)svg.dataset.dragStart=String(e.clientX)});svg.addEventListener('pointermove',e=>{if(!chartPointers.has(e.pointerId))return;const old=chartPointers.get(e.pointerId),now={x:e.clientX,y:e.clientY};chartPointers.set(e.pointerId,now);const vb=(svg.getAttribute('viewBox')||'0 0 900 340').split(/\s+/).map(Number);const z=chartZoomStates.get(id)||{scale:1,cx:(vb[2]||900)/2,cy:(vb[3]||340)/2};if(chartPointers.size===1&&z.scale>1){const box=svg.getBoundingClientRect();z.cx-=(now.x-old.x)/box.width*(vb[2]||900)/z.scale;const vb=(svg.getAttribute('viewBox')||'0 0 900 340').split(/\s+/).map(Number);z.cy+=(now.y-old.y)/box.height*(vb[3]||340)/z.scale;chartZoomStates.set(id,z);applyChartZoom(id)}else if(chartPointers.size===2){const pts=[...chartPointers.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);if(svg.dataset.pinchDist){const prev=Number(svg.dataset.pinchDist);if(prev>0)changeChartZoom(id,dist/prev)}svg.dataset.pinchDist=String(dist)}});const end=e=>{chartPointers.delete(e.pointerId);if(chartPointers.size<2)delete svg.dataset.pinchDist};svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end)});
+function chartHistoryKey(symbol,timeframe){return 'elia_quant_chart_history_v1:'+symbol+':'+timeframe}
+function saveChartHistory(symbol,timeframe,payload){
+ try{if(payload&&payload.valid&&Array.isArray(payload.candles)&&payload.candles.length>=2){localStorage.setItem(chartHistoryKey(symbol,timeframe),JSON.stringify({savedAt:Date.now(),payload:{...payload,symbol,timeframe,source:'تاریخچهٔ ذخیره‌شده روی دستگاه'}}))}}catch(e){}
+}
+function readChartHistory(symbol,timeframe){
+ try{const raw=localStorage.getItem(chartHistoryKey(symbol,timeframe));if(!raw)return null;const item=JSON.parse(raw);if(!item?.payload?.valid||!Array.isArray(item.payload.candles)||item.payload.candles.length<2)return null;return item}catch(e){return null}
+}
 async function loadOneChart(symbol, timeframe, svgId, metaId){
  const meta=$(metaId);meta.textContent='در حال دریافت کندل‌های '+symbol+' · '+timeframe+'…';
- try{const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe})}
- catch(e){meta.textContent='خطای دریافت نمودار: '+e.message;$(svgId).innerHTML=''}
+ try{
+  const d=await api('/api/market-candles?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));
+  if(d&&d.valid&&Array.isArray(d.candles)&&d.candles.length>=2){saveChartHistory(symbol,timeframe,d);drawCandlestickChart(svgId,metaId,{...d,symbol,timeframe,source:d.source||'دادهٔ دریافت‌شده از سرور'})}
+  else throw new Error(d?.message||'تاریخچهٔ معتبر از سرور دریافت نشد');
+ }catch(e){
+  const cached=readChartHistory(symbol,timeframe);
+  if(cached){
+   const age=Math.max(0,Date.now()-Number(cached.savedAt||Date.now()));
+   drawCandlestickChart(svgId,metaId,{...cached.payload,symbol,timeframe,source:'تاریخچهٔ قبلی دستگاه · '+new Date(cached.savedAt).toLocaleString('fa-IR')});
+   meta.textContent+=' · بازار بسته/داده زنده در دسترس نیست؛ نمایش آخرین تاریخچهٔ ذخیره‌شده ('+Math.floor(age/3600000)+' ساعت پیش).';
+  }else{
+   meta.textContent='داده زنده در دسترس نیست و هنوز تاریخچه‌ای روی این دستگاه ذخیره نشده است؛ برای نمایش همیشگی باید تاریخچهٔ اولیه از سرور/منبع داده دریافت شود. ('+e.message+')';
+  }
+ }
 }
 async function loadBothCharts(){
  if(!localStorage.getItem('fx_access_token'))return;

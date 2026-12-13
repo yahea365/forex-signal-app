@@ -30,6 +30,12 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["ok"])
 
+    def test_healthz_alias_is_public_and_identifies_elia98(self):
+        response = self.client.get("/healthz")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["service"], "elia-98-api")
+        self.assertIn("elia98", response.json()["version"])
+
     def test_private_routes_require_auth(self):
         for path in ("/api/scan/status", "/api/readiness", "/api/results/latest",
                      "/api/providers/status", "/api/release/readiness"):

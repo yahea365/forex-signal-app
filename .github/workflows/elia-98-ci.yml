@@ -2,7 +2,7 @@ name: ELIA 98 isolated Android CI
 
 on:
   push:
-    branches: [feature/elia-98-independent-app]
+    branches: [feature/elia-98-independent-app, feature/elia-98-quant-shared-feed]
     paths:
       - 'android-offline-shell/**'
       - 'app/static/**'

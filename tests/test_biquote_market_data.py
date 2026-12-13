@@ -55,17 +55,24 @@ class BiQuoteValidationTests(unittest.TestCase):
             BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
 
     def test_accepts_only_closed_valid_candles(self):
-        payload = {"bars": [
-            {"openTime": "2027-01-15T07:55:00Z", "open": 1.08, "high": 1.081,
-             "low": 1.079, "close": 1.0805, "isOpen": False},
-            {"openTime": "2027-01-15T08:00:00Z", "open": 1.08, "high": 1.081,
+        rows = []
+        for index in range(60):
+            rows.append({
+                "openTime": self.now - (60 - index) * 300_000,
+                "open": 1.0800, "high": 1.0810, "low": 1.0790,
+                "close": 1.0805, "isOpen": False,
+            })
+        rows.extend([
+            {"openTime": self.now, "open": 1.08, "high": 1.081,
              "low": 1.079, "close": 1.0805, "isOpen": True},
-            {"openTime": "2027-01-15T07:50:00Z", "open": 1.08, "high": 1.079,
+            {"openTime": self.now - 61 * 300_000, "open": 1.08, "high": 1.079,
              "low": 1.081, "close": 1.0805, "isOpen": False},
-        ]}
-        bars = BiQuoteMarketData.validate_bars("EURUSD", "M5", payload, now_ms=self.now)
-        self.assertEqual(len(bars), 1)
-        self.assertTrue(bars[0]["complete"])
+        ])
+        bars = BiQuoteMarketData.validate_bars(
+            "EURUSD", "M5", {"bars": rows}, now_ms=self.now
+        )
+        self.assertEqual(len(bars), 60)
+        self.assertTrue(all(bar["complete"] for bar in bars))
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(MarketDataError):

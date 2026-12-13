@@ -122,7 +122,7 @@ public final class MainActivity extends Activity {
             int requestCode = key.hashCode() & 0x7fffffff;
             Intent intent = new Intent(MainActivity.this, NewsAlertReceiver.class);
             intent.setAction("app.elia98.signal.NEWS_ALERT." + key);
-            intent.putExtra("title", safeText(rawTitle, "Elia Trade", 64));
+            intent.putExtra("title", safeText(rawTitle, "ELIA 98", 64));
             intent.putExtra("body", safeText(rawBody, "هشدار خبر مهم", 180));
             intent.putExtra("notification_id", requestCode);
             PendingIntent pending = PendingIntent.getBroadcast(MainActivity.this, requestCode, intent,

@@ -204,6 +204,16 @@ class BiQuoteMarketData:
         quotes_ready = all(report.get(symbol, {}).get("state") == "FRESH" for symbol in SYMBOLS)
         self.last_report["state"] = ("READY" if quotes_ready and candle_ready else
                                      "PARTIAL" if quotes_ready or candle_report else "WAIT")
+        if quotes_ready and candle_ready:
+            identity_parts = [str(now)]
+            identity_parts.extend(str(report[symbol].get("source")) + ":" +
+                                  str(report[symbol].get("age_ms")) for symbol in SYMBOLS)
+            for symbol in SYMBOLS:
+                for frame in sorted(FRAMES):
+                    identity_parts.append(str((((candle_report.get(symbol) or {}).get(frame) or {}).get("last_bar_ts"))))
+            self.last_report["snapshot_id"] = sha256(("BiQuote|" + "|".join(identity_parts)).encode()).hexdigest()[:24]
+        else:
+            self.last_report["snapshot_id"] = None
         self.last_success_ms = now if quotes_ready else self.last_success_ms
         return quotes
 

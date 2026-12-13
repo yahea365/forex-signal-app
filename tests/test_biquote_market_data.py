@@ -3,6 +3,27 @@ import unittest
 from elia98_market_data import BiQuoteMarketData, MarketDataError
 
 
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self.payload
+
+
+class FakeHttpClient:
+    def __init__(self, payload):
+        self.payload = payload
+        self.urls = []
+
+    def get(self, url, **kwargs):
+        self.urls.append(url)
+        return FakeResponse(self.payload)
+
+
 class BiQuoteValidationTests(unittest.TestCase):
     def setUp(self):
         self.now = 1_800_000_000_000
@@ -93,6 +114,32 @@ class BiQuoteValidationTests(unittest.TestCase):
         )
         self.assertEqual(len(bars), 60)
         self.assertTrue(all(bar["complete"] for bar in bars))
+
+    def test_fetch_candles_uses_biquote_ohlc_and_updates_readiness(self):
+        rows = []
+        for index in range(60):
+            rows.append({
+                "openTime": self.now - (60-index) * 300_000,
+                "open": 1.0800, "high": 1.0810, "low": 1.0790,
+                "close": 1.0805, "isOpen": False,
+            })
+        client = FakeHttpClient({"bars": rows})
+        feed = BiQuoteMarketData(http_client=client)
+        candles = feed.fetch_candles("EURUSD", "M5", now_ms=self.now)
+        self.assertEqual(len(candles), 60)
+        self.assertIn("/api/EURUSD/ohlc", client.urls[0])
+        self.assertEqual(feed.status()["candles"]["EURUSD"]["M5"]["count"], 60)
+
+    def test_fetch_quotes_requires_fresh_quotes_for_both_pairs(self):
+        payload = {"bid": 1.08, "ask": 1.08008,
+                   "timestamp": self.now, "source": "test-provider",
+                   "marketState": "open", "stale": False}
+        client = FakeHttpClient(payload)
+        feed = BiQuoteMarketData(http_client=client, max_quote_age_ms=10_000)
+        quotes = feed.fetch_quotes(now_ms=self.now)
+        self.assertEqual(set(quotes), {"EURUSD", "GBPUSD"})
+        self.assertEqual(feed.status()["quotes"]["EURUSD"]["state"], "FRESH")
+        self.assertEqual(len(client.urls), 2)
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(MarketDataError):

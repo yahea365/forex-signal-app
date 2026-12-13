@@ -2,10 +2,12 @@
 import base64
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import sqlite3
 import time
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from elia98_market_data import BiQuoteMarketData, MarketDataError
+from engine_contracts import (build_decisions, build_engine_outputs, engine_registry)
 
 APP_VERSION = "1.0.0-elia98-cloud-api"
 ROOT = Path(__file__).resolve().parent
@@ -47,6 +50,28 @@ def db():
             strategy_version TEXT NOT NULL)""")
         conn.execute("""CREATE TABLE IF NOT EXISTS revoked_tokens (
             token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS scan_runs (
+            run_id TEXT PRIMARY KEY, recorded_at TEXT NOT NULL, snapshot_id TEXT,
+            data_valid INTEGER NOT NULL, engine_count INTEGER NOT NULL,
+            engine_waiting INTEGER NOT NULL, waiting INTEGER NOT NULL,
+            signals INTEGER NOT NULL, strategy_version TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS engine_run_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
+            engine_id TEXT NOT NULL, symbol TEXT NOT NULL, horizon TEXT NOT NULL,
+            status TEXT NOT NULL, side TEXT NOT NULL, reason_code TEXT NOT NULL,
+            recorded_at TEXT NOT NULL, snapshot_id TEXT, payload_json TEXT NOT NULL,
+            UNIQUE(run_id, engine_id, symbol, horizon))""")
+        conn.execute("""CREATE INDEX IF NOT EXISTS idx_engine_run_records_run
+            ON engine_run_records(run_id, engine_id, symbol, horizon)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS signal_lifecycle (
+            signal_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+            symbol TEXT NOT NULL, horizon TEXT NOT NULL, side TEXT NOT NULL,
+            status TEXT NOT NULL, confidence REAL, entry REAL, stop_loss REAL,
+            tp1 REAL, tp2 REAL, tp3 REAL, outcome TEXT, snapshot_id TEXT,
+            method_ids_json TEXT NOT NULL, payload_json TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS signal_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, signal_id TEXT NOT NULL,
+            event_type TEXT NOT NULL, occurred_at TEXT NOT NULL, payload_json TEXT NOT NULL)""")
         yield conn
         conn.commit()
     except Exception:
@@ -141,20 +166,61 @@ def scan_stop(authorization: Optional[str] = Header(default=None)):
 
 def empty_result():
     stamp = int(time.time() * 1000)
+    provider_status = MARKET_DATA.status()
+    quote_report = provider_status.get("quotes") if isinstance(provider_status.get("quotes"), dict) else {}
+    candle_report = provider_status.get("candles") if isinstance(provider_status.get("candles"), dict) else {}
+    quote_ready = all(
+        (quote_report.get(symbol) or {}).get("state") == "FRESH"
+        and 0 <= stamp - int((quote_report.get(symbol) or {}).get("age_ms", 99_999)) <= 10_000
+        for symbol in ("EURUSD", "GBPUSD")
+    )
+    candle_ready = all(
+        int((((candle_report.get(symbol) or {}).get(frame) or {}).get("count")) or 0) >= 60
+        for symbol in ("EURUSD", "GBPUSD") for frame in ("M5", "M15", "H1", "H4", "D1")
+    )
+    data_valid = bool(quote_ready and candle_ready)
+    snapshot_id = provider_status.get("snapshot_id")
+    engine_outputs = build_engine_outputs(data_valid=data_valid, snapshot_id=snapshot_id,
+                                          created_at_ms=stamp)
+    run_id = engine_outputs[0]["run_id"] if engine_outputs else uuid.uuid4().hex
+    decisions = build_decisions(engine_outputs=engine_outputs, data_valid=data_valid)
     symbols = {}
     for symbol in ("EURUSD", "GBPUSD"):
         symbols[symbol] = {}
-        for mode, frames in (("SCALP", "M5/M15"), ("SWING", "H1/H4/D1"), ("MULTI_DAY", "H4/D1/W1")):
+        for mode, frames in (("SCALP", "M5/M15"), ("SWING", "H1/H4/D1"),
+                             ("MULTI_DAY", "H4/D1")):
+            reason_code = ("ENGINE_SPEC_UNRESOLVED" if data_valid else
+                           "MARKET_DATA_NOT_VALIDATED")
             symbols[symbol][mode] = {
                 "symbol": symbol, "mode": mode, "side": "WAIT", "score": 0,
                 "entry": None, "stop_loss": None, "take_profits": [],
                 "status": "NO_TRADE", "timeframes": frames,
-                "reason": "داده زنده معتبر و تأییدشده در دسترس نیست؛ برای جلوگیری از سیگنال ساختگی، فعلاً معامله نکنید.",
-                "warnings": ["NO_VALIDATED_LIVE_DATA"]
+                "reason": ("هویت و نگاشت مستند موتورهای مستقل هنوز تعیین نشده است."
+                           if data_valid else
+                           "داده زنده معتبر و تازه در دسترس نیست؛ برای جلوگیری از سیگنال ساختگی، فعلاً معامله نکنید."),
+                "warnings": [reason_code],
             }
-    return {"generated_at_ms": stamp, "generated_at": utcnow(),
-            "strategy_version": APP_VERSION, "signals": [], "symbols": symbols,
-            "data_valid": False, "message": "منبع داده زنده هنوز اعتبارسنجی نشده است."}
+    return {
+        "run_id": run_id,
+        "snapshot_id": snapshot_id,
+        "generated_at_ms": stamp,
+        "generated_at": utcnow(),
+        "strategy_version": APP_VERSION,
+        "signals": [],
+        "symbols": symbols,
+        "engine_registry": engine_registry(),
+        "engine_outputs": engine_outputs,
+        "decisions": decisions,
+        "engine_count": len(engine_registry()),
+        "engine_waiting": len(engine_outputs),
+        "data_valid": data_valid,
+        "analysis_ready": False,
+        "execution_enabled": False,
+        "message": ("داده معتبر است؛ هشت موتور مستقل تا تکمیل هویت تاریخی، نگاشت روش‌ها و پیاده‌سازی معتبر در WAIT باقی می‌مانند."
+                    if data_valid else
+                    "داده بازار هنوز معتبر نیست؛ هشت موتور مستقل و شش افق/جفت‌ارز در WAIT باقی می‌مانند."),
+    }
+
 
 @app.post("/api/scan/now")
 def scan_now(authorization: Optional[str] = Header(default=None)):

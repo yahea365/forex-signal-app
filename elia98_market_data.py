@@ -55,7 +55,7 @@ def _valid_ohlc(row: Any, *, duration_ms: int, now_ms: int) -> dict[str, Any] | 
     if not isinstance(row, dict):
         return None
     try:
-        stamp = int(row.get("ts", row.get("timestamp")))
+        stamp = _timestamp(row.get("ts", row.get("timestamp")))
         opened, high, low, close = (float(row[k]) for k in ("open", "high", "low", "close"))
     except (TypeError, ValueError, KeyError, OverflowError):
         return None

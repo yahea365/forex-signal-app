@@ -216,6 +216,94 @@ def market_snapshot(authorization: Optional[str] = Header(default=None)):
         raise HTTPException(503, str(exc))
 
 
+@app.get("/api/market-candles")
+def market_candles(symbol: str, timeframe: str,
+                   authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    try:
+        candles = MARKET_DATA.fetch_candles(symbol, timeframe)
+    except MarketDataError as exc:
+        raise HTTPException(503, str(exc))
+    return {"valid": True, "symbol": symbol.upper(), "timeframe": timeframe.upper(),
+            "candles": candles, "source": "BiQuote OHLC",
+            "message": "کندل‌های بسته و اعتبارسنجی‌شده دریافت شدند."}
+
+
+@app.get("/api/market-structure")
+def market_structure(symbol: str, timeframe: str,
+                     authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    try:
+        candles = MARKET_DATA.fetch_candles(symbol, timeframe)
+    except MarketDataError as exc:
+        raise HTTPException(503, str(exc))
+    closes = [float(row["close"]) for row in candles]
+    highs = [float(row["high"]) for row in candles]
+    lows = [float(row["low"]) for row in candles]
+    true_ranges = []
+    for index, row in enumerate(candles):
+        previous = closes[index - 1] if index else closes[index]
+        true_ranges.append(max(highs[index] - lows[index],
+                               abs(highs[index] - previous),
+                               abs(lows[index] - previous)))
+    atr = sum(true_ranges[-14:]) / min(14, len(true_ranges))
+    last_close = closes[-1]
+    def ema(values, period):
+        alpha = 2.0 / (period + 1.0)
+        value = values[0]
+        for item in values[1:]:
+            value = item * alpha + value * (1.0 - alpha)
+        return value
+    fast, slow = ema(closes[-min(100, len(closes)):], 20), ema(closes[-min(150, len(closes)):], 50)
+    slope = closes[-1] - closes[-min(7, len(closes))]
+    state = ("UPTREND" if fast > slow and slope > 0 else
+             "DOWNTREND" if fast < slow and slope < 0 else "RANGE")
+    pivot_lows, pivot_highs = [], []
+    for index in range(2, len(candles) - 2):
+        window_low = [float(x["low"]) for x in candles[index-2:index+3]]
+        window_high = [float(x["high"]) for x in candles[index-2:index+3]]
+        if lows[index] <= min(window_low) and lows[index] < last_close:
+            pivot_lows.append(lows[index])
+        if highs[index] >= max(window_high) and highs[index] > last_close:
+            pivot_highs.append(highs[index])
+    tolerance = max(atr * 0.18, last_close * 0.00002)
+    def zones(levels, support):
+        clusters = []
+        for level in sorted(levels):
+            if clusters and level - clusters[-1]["upper"] <= tolerance:
+                clusters[-1]["levels"].append(level)
+                clusters[-1]["upper"] = max(clusters[-1]["upper"], level)
+            else:
+                clusters.append({"levels": [level], "lower": level, "upper": level})
+        output = []
+        for cluster in clusters:
+            center = sum(cluster["levels"]) / len(cluster["levels"])
+            if (support and center >= last_close) or (not support and center <= last_close):
+                continue
+            distance = abs(last_close - center) / atr if atr > 0 else None
+            output.append({"lower": cluster["lower"] - tolerance / 2,
+                           "upper": cluster["upper"] + tolerance / 2,
+                           "strength": "strong" if len(cluster["levels"]) >= 3 else "moderate",
+                           "touches": len(cluster["levels"]),
+                           "distance_atr": round(distance, 2) if distance is not None else None})
+        return output
+    support_zones = sorted(zones(pivot_lows, True), key=lambda x: x["upper"], reverse=True)[:5]
+    resistance_zones = sorted(zones(pivot_highs, False), key=lambda x: x["lower"])[:5]
+    return {"valid": True, "symbol": symbol.upper(), "timeframe": timeframe.upper(),
+            "source": "BiQuote OHLC · pivots + ATR14 + EMA20/EMA50",
+            "last_close": last_close, "atr": atr,
+            "support": support_zones[0]["upper"] if support_zones else min(lows[-20:]),
+            "resistance": resistance_zones[0]["lower"] if resistance_zones else max(highs[-20:]),
+            "support_zones": support_zones, "resistance_zones": resistance_zones,
+            "state": state, "candles_used": len(candles), "execution_enabled": False}
+
+
+@app.get("/api/market-context")
+def market_context(authorization: Optional[str] = Header(default=None)):
+    require_auth(authorization)
+    return MARKET_DATA.fetch_market_context()
+
+
 @app.get("/api/readiness")
 def readiness(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
@@ -238,7 +326,7 @@ def readiness(authorization: Optional[str] = Header(default=None)):
             "scalp_ready": scalp_ready,
             "swing_ready": swing_ready,
             "multi_day_ready": multi_day_ready,
-            "timeframes": {frame: {"bars": count, "ready": count >= 60}
+            "timeframes": {frame: {"bars": count, "closed_valid": count, "ready": count >= 60}
                            for frame, count in counts.items()},
             "scalp_blockers": [] if scalp_ready else ["قیمت تازه یا تاریخچه M5/M15 کافی نیست"],
             "swing_blockers": [] if swing_ready else ["قیمت تازه یا تاریخچه H1/H4/D1 کافی نیست"],

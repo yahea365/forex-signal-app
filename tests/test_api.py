@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 TEMP_DB = tempfile.NamedTemporaryFile(delete=False)
@@ -56,7 +57,7 @@ class ApiContractTests(unittest.TestCase):
                     "data_valid": True, "quotes": {"EURUSD": {}, "GBPUSD": {}},
                     "bars": {}, "dxy": {"state": "FRESH"}, "news": {"state": "AVAILABLE"},
                     "report": {"quotes": {}, "history": {}}}
-        with unittest.mock.patch.object(main.SHARED_FEED, "fetch_snapshot", return_value=snapshot):
+        with mock.patch.object(main.SHARED_FEED, "fetch_snapshot", return_value=snapshot):
             response = self.client.get("/api/market/snapshot", headers=self.headers)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["provider"], "elia-quant-shared-feed")

@@ -265,7 +265,7 @@ def market_status(authorization: Optional[str] = Header(default=None)):
     return {
         "generated_at_ms": int(time.time() * 1000),
         "provider": {"connected": status.get("state") == "READY",
-                     "started": True, "name": "BiQuote",
+                     "started": status.get("state") != "not_checked", "name": "BiQuote",
                      "state": status.get("state", "NOT_CHECKED")},
         "dxy": {"provider_status": {"status": status.get("dxy", "NOT_CHECKED")}},
         "news": {"status": status.get("news", "NOT_CHECKED"),

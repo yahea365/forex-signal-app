@@ -225,6 +225,7 @@ def empty_result():
 @app.post("/api/scan/now")
 def scan_now(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
+    MARKET_DATA.fetch_quotes()
     result = empty_result()
     recorded = result["generated_at"]
     with db() as conn:

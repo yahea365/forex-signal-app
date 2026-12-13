@@ -171,7 +171,7 @@ def empty_result():
     candle_report = provider_status.get("candles") if isinstance(provider_status.get("candles"), dict) else {}
     quote_ready = all(
         (quote_report.get(symbol) or {}).get("state") == "FRESH"
-        and 0 <= stamp - int((quote_report.get(symbol) or {}).get("age_ms", 99_999)) <= 10_000
+        and 0 <= int((quote_report.get(symbol) or {}).get("age_ms", 99_999)) <= 10_000
         for symbol in ("EURUSD", "GBPUSD")
     )
     candle_ready = all(

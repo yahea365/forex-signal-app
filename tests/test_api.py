@@ -10,6 +10,7 @@ os.environ["FX_ADMIN_USERNAME"] = "test-admin"
 os.environ["FX_ADMIN_PASSWORD"] = "test-password"
 os.environ["FX_TOKEN_SECRET"] = "test-secret-with-sufficient-length"
 os.environ["FX_ALLOWED_ORIGINS"] = "capacitor://localhost"
+os.environ["ELIA_QUANT_READONLY_TOKEN"] = "test-readonly-secret"
 
 from fastapi.testclient import TestClient
 from unittest import mock
@@ -102,6 +103,32 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["dxy"]["status"], "valid")
         self.assertIn("forex_calendar", response.json())
+
+    def test_dedicated_readonly_token_is_limited_to_market_get_routes(self):
+        readonly_headers = {"X-Elia-Quant-Readonly": "test-readonly-secret"}
+        with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=self._chart_bars()):
+            candles = self.client.get(
+                "/api/market-candles?symbol=EURUSD&timeframe=M5",
+                headers=readonly_headers)
+        self.assertEqual(candles.status_code, 200)
+        self.assertTrue(candles.json()["valid"])
+        context_data = {"dxy": {"status": "valid"}, "news": {"events": []},
+                        "forex_calendar": {"events": []}}
+        with mock.patch.object(main.MARKET_DATA, "fetch_market_context", return_value=context_data):
+            context = self.client.get("/api/market-context", headers=readonly_headers)
+        self.assertEqual(context.status_code, 200)
+        self.assertEqual(context.json()["dxy"]["status"], "valid")
+        self.assertEqual(self.client.get("/api/readiness", headers=readonly_headers).status_code, 401)
+        self.assertEqual(self.client.get(
+            "/api/market-structure?symbol=EURUSD&timeframe=M5",
+            headers=readonly_headers).status_code, 401)
+        self.assertEqual(self.client.post("/api/scan/now", headers=readonly_headers).status_code, 401)
+
+    def test_wrong_readonly_token_does_not_grant_market_data_access(self):
+        response = self.client.get(
+            "/api/market-candles?symbol=EURUSD&timeframe=M5",
+            headers={"X-Elia-Quant-Readonly": "wrong-token"})
+        self.assertEqual(response.status_code, 401)
 
     def test_engine_status_exposes_eight_independent_unresolved_slots(self):
         response = self.client.get("/api/engines/status", headers=self.headers)

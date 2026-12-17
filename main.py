@@ -111,6 +111,13 @@ def verify_token(authorization: Optional[str]):
 def require_auth(authorization: Optional[str]):
     return verify_token(authorization)
 
+def require_market_data_auth(authorization: Optional[str], readonly_token: Optional[str]):
+    """Allow a dedicated service token on exactly two market-data GET routes."""
+    expected = os.getenv("ELIA_QUANT_READONLY_TOKEN", "")
+    if expected and readonly_token and hmac.compare_digest(expected, readonly_token):
+        return {"username": "elia-forex-research-agent", "role": "read_only"}
+    return require_auth(authorization)
+
 class LoginBody(BaseModel):
     username: str
     password: str
@@ -351,8 +358,9 @@ def market_snapshot(authorization: Optional[str] = Header(default=None)):
 
 @app.get("/api/market-candles")
 def market_candles(symbol: str, timeframe: str,
-                   authorization: Optional[str] = Header(default=None)):
-    require_auth(authorization)
+                   authorization: Optional[str] = Header(default=None),
+                   readonly_token: Optional[str] = Header(default=None, alias="X-Elia-Quant-Readonly")):
+    require_market_data_auth(authorization, readonly_token)
     try:
         candles = MARKET_DATA.fetch_candles(symbol, timeframe)
     except MarketDataError as exc:
@@ -432,8 +440,9 @@ def market_structure(symbol: str, timeframe: str,
 
 
 @app.get("/api/market-context")
-def market_context(authorization: Optional[str] = Header(default=None)):
-    require_auth(authorization)
+def market_context(authorization: Optional[str] = Header(default=None),
+                   readonly_token: Optional[str] = Header(default=None, alias="X-Elia-Quant-Readonly")):
+    require_market_data_auth(authorization, readonly_token)
     return MARKET_DATA.fetch_market_context()
 
 

@@ -67,3 +67,41 @@ def test_snapshot_cycle_does_not_invent_external_features():
     features = result["market_feature_evidence"]["latest_features"]
     assert features["SPREAD_BPS"] is None
     assert features["DXY_RETURN_Z"] is None
+
+
+def test_snapshot_cycle_consumes_persisted_forecast_error_need_for_same_symbol():
+    prior = {
+        "need_id": "NEED-FORECAST-MISS-1",
+        "need_type": "DIRECTIONAL_FORECAST_ERROR",
+        "status": "RESEARCH_NEEDED",
+        "context": {"family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+                    "market_regime": "TRENDING", "timeframe": "M5"},
+        "required_features": ["EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT"],
+    }
+    result = run_snapshot_research_cycle(
+        snapshot(), [], timestamp_semantics="BAR_CLOSE",
+        prior_needs=[prior],
+    )
+    assert result["need_report"]["persisted_prior_need_count"] == 1
+    assert any(item["need_id"] == "NEED-FORECAST-MISS-1"
+               for item in result["need_report"]["needs"])
+    assert any(item["need_id"] == "NEED-FORECAST-MISS-1"
+               for item in result["invention"]["proposals"])
+
+
+def test_snapshot_cycle_does_not_borrow_prior_need_from_another_symbol():
+    prior = {
+        "need_id": "NEED-OTHER-PAIR",
+        "need_type": "DIRECTIONAL_FORECAST_ERROR",
+        "status": "RESEARCH_NEEDED",
+        "context": {"family": "SCALP", "symbol": "GBPUSD", "session": "LONDON",
+                    "market_regime": "TRENDING", "timeframe": "M5"},
+        "required_features": ["EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT"],
+    }
+    result = run_snapshot_research_cycle(
+        snapshot(), [], timestamp_semantics="BAR_CLOSE",
+        prior_needs=[prior],
+    )
+    assert result["need_report"]["persisted_prior_need_count"] == 0
+    assert all(item["need_id"] != "NEED-OTHER-PAIR"
+               for item in result["need_report"]["needs"])

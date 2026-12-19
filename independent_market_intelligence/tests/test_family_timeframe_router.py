@@ -1,0 +1,87 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def rows_for(timeframe_minutes: int, count: int = 80):
+    start = datetime(2026, 12, 19, 8, tzinfo=timezone.utc)
+    rows = []
+    price = 1.08
+    for i in range(count):
+        close = price * (1 + 0.0001 * i)
+        open_ = price * (1 + 0.0001 * max(0, i - 1))
+        rows.append({
+            "timestamp": (start + timedelta(minutes=timeframe_minutes * i)).isoformat(),
+            "open": open_,
+            "high": max(open_, close) * 1.0002,
+            "low": min(open_, close) * 0.9998,
+            "close": close,
+        })
+    return rows
+
+
+def meta(rows, timeframe, snapshot_id):
+    return {
+        "data_source": "isolated-test-fixture",
+        "data_version": "v1",
+        "timeframe": timeframe,
+        "source_timestamp": rows[-1]["timestamp"],
+        "snapshot_id": snapshot_id,
+    }
+
+
+def test_family_timeframe_endpoint_keeps_family_snapshots_separate():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    multi_day = rows_for(60)
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {
+            "SCALP": {"EURUSD": scalp},
+            "MULTI_DAY": {"EURUSD": multi_day},
+        },
+        "snapshot_metadata": {
+            "SCALP": {"EURUSD": meta(scalp, "M5", "scalp-m5-snapshot")},
+            "MULTI_DAY": {"EURUSD": meta(multi_day, "H1", "multi-day-h1-snapshot")},
+        },
+    })
+    assert response.status_code == 200, response.json()
+    payload = response.json()
+    assert payload["mode"] == "SHADOW_RESEARCH"
+    assert payload["families_analyzed"] == ["SCALP", "MULTI_DAY"]
+    scalp_meta = payload["family_results"]["SCALP"]["snapshots"]["EURUSD"]
+    multi_meta = payload["family_results"]["MULTI_DAY"]["snapshots"]["EURUSD"]
+    assert scalp_meta["timeframe"] == "M5"
+    assert multi_meta["timeframe"] == "H1"
+    assert scalp_meta["snapshot_id"] != multi_meta["snapshot_id"]
+    assert scalp_meta["horizon"]["horizon_bars"] == 3
+    assert multi_meta["horizon"]["horizon_bars"] == 48
+    assert payload["cross_family_data_policy"] == "NO_CROSS_FAMILY_CANDLE_SUBSTITUTION"
+    assert payload["signal_delivery"] == "DISABLED"
+    assert payload["trade_execution"] == "DISABLED"
+    assert payload["promotion"] == "DISABLED"
+
+
+def test_family_timeframe_endpoint_rejects_timestamp_provenance_mismatch():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    bad_meta = meta(scalp, "M5", "bad-provenance")
+    bad_meta["source_timestamp"] = (datetime.fromisoformat(scalp[-1]["timestamp"]) +
+                                    timedelta(minutes=5)).isoformat()
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {"SCALP": {"EURUSD": bad_meta}},
+    })
+    assert response.status_code == 422
+    assert "must match its latest candle" in response.json()["detail"]
+
+
+def test_family_timeframe_endpoint_rejects_missing_family_metadata():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {},
+    })
+    assert response.status_code == 422

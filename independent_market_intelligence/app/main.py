@@ -36,6 +36,7 @@ from app.research.tool_evidence_evaluator import evaluate_tool_evidence
 from app.research.walk_forward_replay import replay_tool_specs
 from app.research.market_feature_extractor import build_feature_timeline
 from app.research.snapshot_research_cycle import run_snapshot_research_cycle
+from app.research.vigilance import start_research_vigilance, stop_research_vigilance
 from app.research.tool_comparison_registry import ToolComparisonRegistry
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
@@ -79,10 +80,19 @@ def authorize(authorization: str | None):
     if not API_TOKEN or not hmac.compare_digest(supplied,API_TOKEN):
         raise HTTPException(status_code=401,detail="Unauthorized")
 
+VIGILANCE_HANDLE=None
+
 @asynccontextmanager
 async def lifespan(app):
+    global VIGILANCE_HANDLE
     start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS)
+    VIGILANCE_HANDLE=start_research_vigilance(
+        TWELVE_DATA,SNAPSHOTS,PERFORMANCE_MEMORY,RESEARCH_NEEDS,
+        TOOL_HYPOTHESES,EVALUATOR_FEEDBACK,DATA_DIR,
+    )
     yield
+    stop_research_vigilance(VIGILANCE_HANDLE)
+    VIGILANCE_HANDLE=None
     stop_scheduler()
 
 app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
@@ -797,6 +807,39 @@ def list_persisted_tool_hypotheses(limit:int=Query(default=1000,ge=1,le=10000),
         "event_count":TOOL_HYPOTHESES.count(),
         "status":"HYPOTHESIS_ONLY",
         "operational_promotion":"DISABLED",
+    }
+
+
+@app.get("/api/research/vigilance/status")
+def read_research_vigilance_status(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    if VIGILANCE_HANDLE is None:
+        return {
+            "enabled":False,
+            "status":"DISABLED_OR_NOT_CONFIGURED",
+            "required_configuration":[
+                "IMI_ENABLE_RESEARCH_VIGILANCE=true",
+                "IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_STATUS=APPROVED_BY_OPERATOR",
+                "IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_REFERENCE",
+                "IMI_RESEARCH_VIGILANCE_TIMESTAMP_SEMANTICS=BAR_OPEN_OR_BAR_CLOSE",
+                "TWELVEDATA_API_KEY",
+            ],
+            "automatic_evaluation":"DISABLED",
+            "operational_promotion":"DISABLED",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
+    scheduler,worker=VIGILANCE_HANDLE
+    return {
+        "enabled":bool(scheduler.running),
+        "status":"RUNNING" if scheduler.running else "STOPPED",
+        "interval_seconds":int(os.getenv("IMI_RESEARCH_VIGILANCE_INTERVAL_SECONDS","300")),
+        "worker_state":worker.state_store.status(),
+        "dxy_context":"NOT_POLLED_NO_CONFIGURED_DXY_PROVIDER",
+        "automatic_evaluation":"DISABLED",
+        "operational_promotion":"DISABLED",
+        "signal_delivery":"DISABLED",
+        "trade_execution":"DISABLED",
     }
 
 

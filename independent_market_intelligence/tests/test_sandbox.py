@@ -37,6 +37,13 @@ def test_sandbox_executes_allowlisted_program_on_untouched_chronological_holdout
     result=execute_sandbox(snapshot(),program(), "b"*64)
     assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"
     assert result["trade_count"] > 0
+    assert result["fold_count"] == 3
+    assert len(result["fold_summaries"]) == 3
+    assert {trade["fold"] for trade in result["trades"]}.issubset({1,2,3})
+    for trade in result["trades"]:
+        fold=result["fold_summaries"][trade["fold"]-1]
+        assert fold["start_timestamp"] <= trade["entry_timestamp"] <= fold["end_timestamp"]
+        assert fold["start_timestamp"] <= trade["exit_timestamp"] <= fold["end_timestamp"]
     assert result["oos_start_timestamp"] > snapshot()["candles"][0]["timestamp"]
     assert all(t["entry_timestamp"] < t["exit_timestamp"] for t in result["trades"])
     assert result["promotion"]=="FORBIDDEN"
@@ -50,6 +57,8 @@ def test_sandbox_executes_allowlisted_program_on_untouched_chronological_holdout
     {"window":True},
     {"threshold_bps":float("nan")},
     {"costs_bps":{"spread":-1}},
+    {"folds":1},
+    {"folds":9},
     {"unexpected":"value"},
 ])
 def test_sandbox_rejects_unsupported_or_unsafe_programs(bad):
@@ -157,3 +166,9 @@ def test_sandbox_accepts_epoch_timestamps_supported_by_snapshot_registry():
     data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
     result=execute_sandbox(data,program(),"b"*64)
     assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"
+
+
+def test_sandbox_rejects_insufficient_bars_per_requested_fold():
+    data=snapshot(n=120)
+    with pytest.raises(ValueError,match="insufficient untouched out-of-sample bars per fold"):
+        execute_sandbox(data,program(folds=8,train_fraction=0.9),"b"*64)

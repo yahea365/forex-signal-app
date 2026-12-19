@@ -12,6 +12,8 @@ def feedback(verdict="REVISE", **overrides):
         "need_id": "NEED-001",
         "evaluation_id": "EVAL-001",
         "snapshot_id": "SNAP-001",
+        "context": {"family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+                    "market_regime": "TRENDING", "timeframe": "M5"},
         "verdict": verdict,
         "rationale": "The current hypothesis requires a clearly specified improvement before it can proceed.",
         "required_features": ["WICK_REJECTION"],

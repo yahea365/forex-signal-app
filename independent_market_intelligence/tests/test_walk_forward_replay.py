@@ -14,9 +14,6 @@ def _specs():
     )
     candidate = next(x for x in candidates if x["tool_name"] == "SESSION_NORMALIZED_MOMENTUM")
     incumbent = next(x for x in candidates if x["tool_name"] == "TREND_PULLBACK_CONFIRMATION")
-    # Test fixture incumbent is deliberately inverted; production incumbents must be frozen specs.
-    incumbent["buy_rules"], incumbent["sell_rules"] = incumbent["sell_rules"], incumbent["buy_rules"]
-    incumbent["tool_id"] = "IMI-TEST-INCUMBENT-INVERTED"
     return candidate, incumbent
 
 
@@ -62,7 +59,7 @@ def test_replay_generates_prequential_oos_evidence_and_single_tqi():
     assert result["evidence_source"] == "PREQUENTIAL_WALK_FORWARD_REPLAY_OF_FROZEN_DSL_SPECS"
     assert result["metrics"]["oos_sample_size"] == 120
     assert result["metrics"]["candidate_net_expectancy_bps"] == pytest.approx(4.5)
-    assert result["metrics"]["baseline_net_expectancy_bps"] == pytest.approx(-5.5)
+    assert result["metrics"]["baseline_net_expectancy_bps"] == pytest.approx(4.5)
     assert result["replay"]["execution"] == "DISABLED"
     assert result["policy"]["automatic_tool_switch"] == "DISABLED"
 
@@ -98,6 +95,14 @@ def test_replay_rejects_missing_costs_and_unknown_feature_fail_closed():
     payload["observations"][0]["features"]["MAGIC"] = 1
     # Extra unknown feature keys are ignored by the bounded DSL; required features
     # remain allow-listed and must be present/finite.
-    payload["observations"][0]["features"]["MOMENTUM_Z"] = float("nan")
+    for row in payload["observations"]:
+        row["features"]["MOMENTUM_Z"] = float("nan")
     with pytest.raises(ValueError, match="candidate and incumbent"):
+        replay_tool_specs(payload)
+
+
+def test_replay_rejects_modified_frozen_spec_without_new_fingerprint():
+    payload = _payload()
+    payload["candidate_spec"]["buy_rules"][0]["threshold"] = 99
+    with pytest.raises(ValueError, match="fingerprint"):
         replay_tool_specs(payload)

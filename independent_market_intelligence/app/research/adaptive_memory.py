@@ -130,10 +130,11 @@ def summarize_adaptive_memory(
         issued = counts["issued"]
         activity_reports.append({
             "scope": {
-                "specialist_id": key[0], "family": key[1], "symbol": key[2], "session": key[3],
-                "timeframe": key[4], "horizon_bars": key[5],
-                "market_regime_at_issue": key[6],
-                "market_behavior_at_issue": key[7],
+                "decision_owner": key[0], "specialist_id": key[1],
+                "family": key[2], "symbol": key[3], "session": key[4],
+                "timeframe": key[5], "horizon_bars": key[6],
+                "market_regime_at_issue": key[7],
+                "market_behavior_at_issue": key[8],
             },
             "closed_specialist_forecasts": issued,
             "directional_forecasts": counts["directional"],

@@ -55,6 +55,7 @@ def summarize_adaptive_memory(
         raise ValueError("min_sample must be an integer of at least 30")
 
     groups: dict[tuple, list[dict]] = defaultdict(list)
+    activity: dict[tuple, dict[str, int]] = defaultdict(lambda: {"issued": 0, "abstentions": 0, "directional": 0})
     ignored = 0
     for index, row in enumerate(outcomes):
         if not isinstance(row, dict):
@@ -66,11 +67,6 @@ def summarize_adaptive_memory(
             raise ValueError(f"outcome {index} has unsupported family, symbol or session")
         expected = _context_value(row, "expected_path_direction")
         realized = _context_value(row, "realized_path_direction")
-        if expected == UNKNOWN:
-            ignored += 1
-            continue
-        if expected not in DIRECTIONS or realized not in DIRECTIONS:
-            raise ValueError(f"outcome {index} has invalid directional labels")
         horizon = row.get("horizon_bars")
         if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
             raise ValueError(f"outcome {index} has invalid horizon_bars")
@@ -84,7 +80,17 @@ def summarize_adaptive_memory(
             _context_value(row, "market_regime_at_issue"),
             _context_value(row, "market_behavior_at_issue"),
         )
-        groups[key].append(row)
+        activity[key]["issued"] += 1
+        is_abstention = bool(row.get("specialist_abstained", False)) or expected == UNKNOWN
+        if is_abstention:
+            activity[key]["abstentions"] += 1
+        else:
+            if expected not in DIRECTIONS or realized not in DIRECTIONS:
+                raise ValueError(f"outcome {index} has invalid directional labels")
+            activity[key]["directional"] += 1
+            groups[key].append(row)
+        if expected == UNKNOWN:
+            ignored += 1
 
     reports = []
     for key, rows in sorted(groups.items()):
@@ -117,6 +123,23 @@ def summarize_adaptive_memory(
             "promotion": "DISABLED",
         })
 
+    activity_reports = []
+    for key, counts in sorted(activity.items()):
+        issued = counts["issued"]
+        activity_reports.append({
+            "scope": {
+                "specialist_id": key[0], "family": key[1], "symbol": key[2], "session": key[3],
+                "timeframe": key[4], "horizon_bars": key[5],
+                "market_regime_at_issue": key[6],
+                "market_behavior_at_issue": key[7],
+            },
+            "closed_specialist_forecasts": issued,
+            "directional_forecasts": counts["directional"],
+            "abstentions": counts["abstentions"],
+            "abstention_rate_descriptive": round(counts["abstentions"] / issued, 4) if issued else None,
+            "policy_update": "DISABLED",
+        })
+
     return {
         "mode": "ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY",
         "source": "CLOSED_FORECAST_OUTCOME_LEDGER",
@@ -126,6 +149,8 @@ def summarize_adaptive_memory(
         ],
         "groups": reports,
         "group_count": len(reports),
+        "specialist_activity": activity_reports,
+        "specialist_activity_group_count": len(activity_reports),
         "scored_directional_forecasts": sum(len(rows) for rows in groups.values()),
         "ignored_without_issue_time_direction": ignored,
         "unknown_context_policy": "Missing historical issue-time context remains UNKNOWN; no outcome-derived backfill.",

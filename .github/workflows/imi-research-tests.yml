@@ -25,3 +25,5 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - run: pytest -q
+
+# Compiler identity checks are included in the independent research test suite.

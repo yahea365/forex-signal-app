@@ -31,6 +31,7 @@ from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
+from app.core.readiness import operational_readiness
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -199,6 +200,13 @@ class EvaluationInput(BaseModel):
 def health():
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
             "market_data_provider":"NOT_CONFIGURED","walk_forward_evaluator":"AVAILABLE"}
+
+@app.get("/api/operations/readiness")
+def operations_readiness(authorization: str | None = Header(default=None)):
+    """Report concrete setup blockers; this endpoint never enables live operation."""
+    authorize(authorization)
+    return operational_readiness()
+
 
 @app.get("/",response_class=HTMLResponse)
 def dashboard():

@@ -194,7 +194,7 @@ def test_final_evidence_arbiter_is_a_registered_forecast_owner():
         "data_source":"fixture","data_version":"v1",
         "specialist_id":"IMI_FINAL_EVIDENCE_ARBITER",
         "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
-        "specialist_directional_view":"WAIT","specialist_abstained":True,
+        "specialist_directional_view":"UNKNOWN","specialist_abstained":True,
         "expected_path_direction":None,
     }
     normalized=create_forecast_snapshot(row)

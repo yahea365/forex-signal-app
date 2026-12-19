@@ -21,6 +21,7 @@ from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
+from app.research.evidence_provenance import verify_evidence_batch
 from app.research.phase_timing_store import PhaseTimingStore
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -542,3 +543,19 @@ def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=He
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     if result is None:raise HTTPException(status_code=404,detail="Signal not found")
     return result
+
+
+@app.post("/api/research/evidence/verify")
+def verify_external_evidence(body:dict, authorization:str|None=Header(default=None)):
+    """Preflight caller-supplied evidence metadata; never authenticates providers or enables injection."""
+    authorize(authorization)
+    try:
+        records=body.get("records")
+        max_age=body.get("max_age_seconds",900)
+        if type(max_age) is not int:
+            raise ValueError("max_age_seconds must be an integer")
+        allowed={item.strip() for item in os.getenv("IMI_TRUSTED_PROVIDER_IDS","").split(",") if item.strip()}
+        return verify_evidence_batch(records,max_age_seconds=max_age,
+                                     allowed_provider_ids=allowed)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))

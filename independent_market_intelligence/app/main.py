@@ -1735,6 +1735,7 @@ def run_event_reaction_study(body:dict,authorization:str|None=Header(default=Non
         result=study_event_reactions(
             snapshot["candles"],events,snapshot["symbol"],horizons,costs,cost_source,
             timestamp_semantics=body.get("timestamp_semantics","BAR_CLOSE"),
+            pre_event_lookback_bars=body.get("pre_event_lookback_bars",0),
         )
         result.update({
             "snapshot_id":snapshot_id,

@@ -92,3 +92,12 @@ def test_invalid_symbol_is_rejected():
             symbol="EUR", as_of_timestamp=AS_OF, calendar_records=[],
             calendar_source="FINNHUB", calendar_retrieved_at=RETRIEVED,
         )
+
+
+def test_any_unresolved_relevant_record_blocks_normal_state_even_with_clean_event():
+    result = derive([
+        event(impact="LOW"),
+        event(evidence_id="EV-2", provider_id="UNEXPECTED_SOURCE"),
+    ])
+    assert result["state"] == "UNKNOWN"
+    assert result["normal_market_tool_policy"] == "BLOCKED"

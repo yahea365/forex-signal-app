@@ -1,7 +1,7 @@
 from datetime import datetime, timezone, timedelta
 import pytest
 
-from app.research.preregistration import PreregistrationRegistry, normalize_protocol, evaluate_protocol
+from app.research.preregistration import (PreregistrationRegistry, normalize_protocol, evaluate_protocol, calculate_required_sample_size)
 
 
 def make_snapshot(source="TWELVEDATA_FX",n=500):
@@ -33,6 +33,9 @@ def protocol(snapshot,**overrides):
         "costs_bps":{"spread_bps":0.5,"commission_bps":0.2,
             "slippage_bps":0.2,"swap_bps":0.0},
         "min_oos_trades":30,"correction_family_id":"EURUSD-M5-SCALP-SET-1",
+        "power_analysis":{"minimum_detectable_effect_bps":5.0,
+            "expected_std_dev_bps":10.0,"target_power":0.8,
+            "alpha":0.05,"design_effect":1.0},
     }
     row.update(overrides)
     return row
@@ -166,3 +169,41 @@ def test_cannot_seal_empty_holm_family(tmp_path):
     store = PreregistrationRegistry(str(tmp_path / "protocol.sqlite3"))
     with pytest.raises(ValueError, match="empty correction family"):
         store.seal_correction_family("NO-HYPOTHESES")
+
+
+
+def test_power_analysis_calculates_conservative_minimum_sample_and_records_assumptions():
+    result = calculate_required_sample_size(
+        minimum_detectable_effect_bps=5.0,
+        expected_std_dev_bps=10.0,
+        target_power=0.8,
+        alpha=0.05,
+        design_effect=1.5,
+    )
+    assert result["method"] == "TWO_SIDED_NORMAL_APPROXIMATION"
+    assert result["required_observations"] >= result["independent_observations_before_inflation"]
+    assert result["required_observations"] == __import__("math").ceil(
+        result["independent_observations_before_inflation"] * 1.5
+    )
+    assert "does not correct multiple testing" in result["limitations"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"minimum_detectable_effect_bps": 0, "expected_std_dev_bps": 10},
+    {"minimum_detectable_effect_bps": 5, "expected_std_dev_bps": 0},
+    {"minimum_detectable_effect_bps": 5, "expected_std_dev_bps": 10, "target_power": 1.0},
+    {"minimum_detectable_effect_bps": 5, "expected_std_dev_bps": 10, "alpha": 0.0},
+    {"minimum_detectable_effect_bps": 5, "expected_std_dev_bps": 10, "design_effect": 0.5},
+])
+def test_power_analysis_rejects_invalid_planning_assumptions(kwargs):
+    with pytest.raises(ValueError):
+        calculate_required_sample_size(**kwargs)
+
+
+def test_preregistered_protocol_freezes_power_analysis_and_reports_oos_adequacy():
+    snap = make_snapshot()
+    normalized = normalize_protocol(protocol(snap), snap)
+    assert normalized["power_analysis"]["required_observations"] > 0
+    result = evaluate_protocol(normalized, snap)
+    assert result["power_analysis"]["observed_oos_trades"] == result["final_holdout_trade_count"]
+    assert result["evidence"]["planned_power_sample_achieved"] == result["power_analysis"]["sample_size_adequate"]

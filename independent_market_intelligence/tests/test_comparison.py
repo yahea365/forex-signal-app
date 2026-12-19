@@ -33,3 +33,20 @@ def test_comparison_fails_closed_with_only_one_eligible_family():
     with pytest.raises(ValueError):
         compare_research_families({"SCALP":[0.001]*20,"SWING":[0.001]*4},
             {"SCALP":1,"SWING":3},n_resamples=199)
+
+
+def test_comparison_reproducibility_metadata_and_invalid_inputs():
+    samples={"SCALP":[0.001]*20,"SWING":[0.0002]*20}
+    result=compare_research_families(samples,{"SCALP":1,"SWING":3},
+        n_resamples=199,seed=77)
+    assert result["bootstrap_seed"]==77
+    assert result["eligible_family_count"]==2
+    assert result["pairwise_test_count"]==1
+    with pytest.raises(ValueError):
+        compare_research_families(samples,{"SCALP":True,"SWING":3},n_resamples=199)
+    with pytest.raises(ValueError):
+        compare_research_families(samples,{"SCALP":1,"SWING":3},n_resamples=199,seed=1.5)
+    result=compare_research_families(
+        {"SCALP":"0.001,0.002","SWING":[0.0002]*20},
+        {"SCALP":1,"SWING":3},n_resamples=199)
+    assert result["excluded_families"]["SCALP"].startswith("returns must be a list")

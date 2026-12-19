@@ -131,3 +131,20 @@ def test_error_proposal_does_not_merge_other_family_pair_or_session():
     report = propose_research_from_path_errors(rows, min_pattern_sample=5)
     assert report["proposal_count"] == 2
     assert len({tuple(p["scope"].values()) for p in report["proposals"]}) == 2
+
+
+def test_atr_normalized_path_metrics_only_when_issue_atr_is_supplied():
+    outcome = evaluate_completed_path(forecast(anchor_atr=0.001), bars(3))
+    assert outcome["terminal_move_atr"] is not None
+    assert outcome["max_favorable_excursion_atr"] > 0
+    assert outcome["max_adverse_excursion_atr"] < 0
+    without_atr = evaluate_completed_path(forecast(), bars(3))
+    assert without_atr["terminal_move_atr"] is None
+    assert without_atr["max_favorable_excursion_atr"] is None
+
+
+def test_rejects_nonpositive_or_boolean_anchor_atr():
+    with pytest.raises(ValueError, match="anchor_atr must be positive"):
+        create_forecast_snapshot(forecast(anchor_atr=0))
+    with pytest.raises(ValueError, match="anchor_atr must be positive"):
+        create_forecast_snapshot(forecast(anchor_atr=True))

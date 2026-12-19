@@ -12,6 +12,8 @@ from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
 from app.research.comparison import compare_research_families, compare_aligned_research_families
 from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
+from app.research.invention import generate_inventions
+from app.research.invention_registry import InventionRegistry
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
@@ -30,6 +32,7 @@ EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
+INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -87,6 +90,10 @@ class StoredEvaluationInput(BaseModel):
     folds:int=Field(default=3,ge=2,le=8)
     min_oos_trades:int=Field(default=30,ge=1,le=10000)
 
+
+class InventionGenerationInput(BaseModel):
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None
+    limit:int=Field(default=32,ge=1,le=32)
 
 class PowerPreRegistrationInput(BaseModel):
     standard_deviation_bps:float=Field(gt=0,le=10000)
@@ -163,6 +170,38 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     try:return STORE.add(body.model_dump())
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/inventions/generate")
+def create_research_inventions(body:InventionGenerationInput,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        specifications=generate_inventions(body.family,body.limit)
+        items=INVENTIONS.add_many(specifications)
+        return {
+            "mode":"CONSTRAINED_HYPOTHESIS_INVENTION",
+            "grammar_version":"imi-hypothesis-grammar-v1",
+            "generated":len(items),
+            "items":items,
+            "guardrails":[
+                "Generated specifications are falsifiable research hypotheses, not executable code.",
+                "No signal engine, live strategy, broker, or deployment is modified.",
+                "Every hypothesis requires all five acceptance gates and independent review.",
+            ],
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/inventions")
+def list_research_inventions(
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None,
+    limit:int=Query(default=100,ge=1,le=500),
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    return {"items":INVENTIONS.list(family,limit)}
 
 
 @app.post("/api/research/power/preregister")

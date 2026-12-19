@@ -215,3 +215,21 @@ they were observed at forecast issue time. The directional audit segments by
 family, pair, session, regime and behavior, so outcomes from trending/impulse
 conditions cannot be blended with ranging/choppy conditions. Missing legacy
 labels remain `UNKNOWN`; they are not inferred from future candles.
+
+### Context-isolated adaptive directional memory (research-only)
+
+The endpoint `GET /api/research/adaptive-memory` derives a context-specific report
+from the immutable closed forecast outcome ledger. It keeps family, pair, session,
+issue-time timeframe, horizon length, market regime and market behavior in
+separate groups. The forecast record freezes timeframe at issue time; legacy
+records without that field remain `UNKNOWN`.
+
+Each group reports directional hit/miss counts, descriptive directional hit rate
+and a Wilson 95% uncertainty interval. Groups below the minimum sample remain
+descriptive only. This report is **not trade win rate**: OHLC direction labels do
+not represent executable entries, exits, stops, targets or net costs. It does not
+write back to a model, alter thresholds, or promote a strategy. It is the
+first read-only bridge from delayed forecast outcomes into context-aware
+performance memory; actual specialist-level trade performance still requires
+separately attributed, cost-adjusted closed trade records.
+

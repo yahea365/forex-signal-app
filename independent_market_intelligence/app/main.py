@@ -1,4 +1,4 @@
-import hmac, os, json
+import hmac, os, json, hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -11,6 +11,7 @@ from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
 from app.research.comparison import compare_research_families, compare_aligned_research_families
 from app.research.dependence import power_analysis, dependence_diagnostics
+from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
@@ -97,6 +98,16 @@ class PowerPreRegistrationInput(BaseModel):
     cluster_size:float=Field(default=1.0,ge=1,le=100000)
     intracluster_correlation:float=Field(default=0.0,ge=0,le=1)
 
+class BootstrapPowerInput(BaseModel):
+    pilot_returns_bps:list[float]=Field(min_length=20,max_length=20000)
+    minimum_detectable_effect_bps:float=Field(gt=0,le=10000)
+    alpha:float=Field(default=0.05,gt=0,lt=1)
+    target_power:float=Field(default=0.80,gt=0.5,lt=1)
+    block_length:int|None=Field(default=None,ge=1,le=20000)
+    n_resamples:int=Field(default=1999,ge=499,le=10000)
+    max_sample_size:int=Field(default=5000,ge=20,le=20000)
+    seed:int=20261219
+
 class PowerAssessmentInput(BaseModel):
     observed_n:int=Field(ge=0,le=200000)
     observed_returns_bps:list[float]|None=Field(default=None,max_length=200000)
@@ -163,6 +174,39 @@ def preregister_power(body:PowerPreRegistrationInput,authorization:str|None=Head
         return POWER.preregister(assumptions,plan)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/power/bootstrap-plan")
+def preregister_bootstrap_power(body:BootstrapPowerInput,
+                                authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    pilot=[float(value) for value in body.pilot_returns_bps]
+    pilot_fingerprint=hashlib.sha256(
+        json.dumps(pilot,separators=(",",":"),allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    assumptions={
+        "method":"two_sided_circular_moving_block_bootstrap_power_location_shift",
+        "pilot_observations":len(pilot),
+        "pilot_sha256":pilot_fingerprint,
+        "minimum_detectable_effect_bps":body.minimum_detectable_effect_bps,
+        "alpha":body.alpha,
+        "target_power":body.target_power,
+        "block_length":body.block_length,
+        "n_resamples":body.n_resamples,
+        "max_sample_size":body.max_sample_size,
+        "seed":body.seed,
+    }
+    try:
+        plan=bootstrap_power_analysis(
+            pilot,
+            minimum_detectable_effect_bps=body.minimum_detectable_effect_bps,
+            alpha=body.alpha,target_power=body.target_power,
+            block_length=body.block_length,n_resamples=body.n_resamples,
+            max_sample_size=body.max_sample_size,seed=body.seed)
+        plan["pilot_sha256"]=pilot_fingerprint
+        return POWER.preregister(assumptions,plan)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 
 @app.get("/api/research/power/preregistrations")
 def list_power_preregistrations(limit:int=Query(default=100,ge=1,le=500),

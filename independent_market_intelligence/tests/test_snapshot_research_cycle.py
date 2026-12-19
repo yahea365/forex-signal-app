@@ -78,10 +78,14 @@ def test_snapshot_cycle_consumes_persisted_forecast_error_need_for_same_symbol()
                     "market_regime": "TRENDING", "timeframe": "M5"},
         "required_features": ["EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT"],
     }
+    baseline = run_snapshot_research_cycle(
+        snapshot(), [], timestamp_semantics="BAR_CLOSE",
+    )
     result = run_snapshot_research_cycle(
         snapshot(), [], timestamp_semantics="BAR_CLOSE",
         prior_needs=[prior],
     )
+    assert result["cycle_id"] != baseline["cycle_id"]
     assert result["need_report"]["persisted_prior_need_count"] == 1
     assert any(item["need_id"] == "NEED-FORECAST-MISS-1"
                for item in result["need_report"]["needs"])

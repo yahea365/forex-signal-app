@@ -236,3 +236,56 @@ def test_economic_calendar_observation_api_rejects_naive_asof():
         params={"as_of": "2026-12-19T09:00:00"},
     )
     assert response.status_code == 422
+
+
+
+def test_attested_calendar_endpoint_joins_official_feed_evidence_without_promotion(monkeypatch):
+    from app import main
+
+    calendar = [{
+        "provider_id": "FINNHUB", "source": "FINNHUB", "evidence_id": "cal-cpi-1",
+        "event_name": "Consumer Price Index", "currency": "USD", "impact": "HIGH",
+        "scheduled_at": "2026-12-19T10:00:00+00:00",
+        "retrieved_at": "2026-12-19T10:05:00+00:00",
+    }]
+    provider = "OFFICIAL_RELEASE_FEED:BLS_CPI"
+    release = {
+        "provider_id": provider, "evidence_id": "release-cpi-1",
+        "event_family": "CPI", "currency": "USD",
+        "actual_published_at": "2026-12-19T10:00:30+00:00",
+        "retrieved_at": "2026-12-19T10:06:00+00:00",
+        "publication_time_provenance": {
+            "provider_id": provider, "evidence_id": "release-cpi-1",
+            "source_url": "https://www.bls.gov/feed/cpi.rss",
+            "source_field": "pubdate", "captured_at": "2026-12-19T10:06:00+00:00",
+        },
+    }
+
+    class Calendar:
+        PROVIDER_ID = "FINNHUB"
+        def economic_calendar(self, start, end):
+            return calendar
+
+    class Releases:
+        def fetch_releases(self, start, end):
+            return [release]
+
+    class Ledger:
+        def record_batch(self, provider_id, records, observed_at):
+            assert provider_id == "FINNHUB"
+            assert records[0]["actual_published_at"] == "2026-12-19T10:00:30+00:00"
+            return {"inserted": 1}
+
+    monkeypatch.setattr(main, "FINNHUB", Calendar())
+    monkeypatch.setattr(main, "OFFICIAL_RELEASES", Releases())
+    monkeypatch.setattr(main, "EVENT_OBSERVATIONS", Ledger())
+    response = TestClient(app).get(
+        "/api/data/economic-calendar/attested",
+        params={"start": "2026-12-19T09:00:00Z", "end": "2026-12-19T11:00:00Z"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["matched_event_count"] == 1
+    assert body["records"][0]["publication_source_id"] == provider
+    assert body["specialist_injection"] == "DISABLED"
+    assert body["operational_promotion"] == "DISABLED"

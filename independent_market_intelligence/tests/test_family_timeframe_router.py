@@ -188,6 +188,11 @@ def test_news_specialist_receives_only_confirmed_post_release_events():
                 "event_name": "Employment report",
                 "scheduled_at": (as_of - timedelta(minutes=5)).isoformat(),
                 "actual_published_at": (as_of - timedelta(minutes=3)).isoformat(),
+                "publication_time_provenance": {
+                    "provider_id": "FINNHUB", "evidence_id": "CAL-POST",
+                    "source_url": "https://example.com/releases/employment",
+                    "source_field": "published_at", "captured_at": retrieved,
+                },
                 "actual": 100, "estimate": 95,
             }],
         }}}},
@@ -219,6 +224,11 @@ def test_normal_market_state_does_not_inject_old_news_into_news_specialist():
                 "event_name": "Old employment report",
                 "scheduled_at": (as_of - timedelta(hours=2)).isoformat(),
                 "actual_published_at": (as_of - timedelta(hours=2)).isoformat(),
+                "publication_time_provenance": {
+                    "provider_id": "FINNHUB", "evidence_id": "CAL-OLD",
+                    "source_url": "https://example.com/releases/old-employment",
+                    "source_field": "published_at", "captured_at": retrieved,
+                },
                 "actual": 100, "estimate": 95,
             }],
         }}}},

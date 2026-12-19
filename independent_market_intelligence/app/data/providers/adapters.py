@@ -28,6 +28,16 @@ def _utc_iso(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def _aware_range(start: datetime, end: datetime, maximum_days: int, label: str):
+    for name, value in (("start", start), ("end", end)):
+        if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{label} {name} must be timezone-aware")
+    start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    if start_utc >= end_utc or (end_utc-start_utc).total_seconds() > maximum_days*86400:
+        raise ValueError(f"{label} range must be positive and no longer than {maximum_days} days")
+    return start_utc, end_utc
+
+
 def _parse_provider_time(value: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("provider timestamp is missing")

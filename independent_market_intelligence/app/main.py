@@ -72,6 +72,7 @@ class SnapshotInput(BaseModel):
 class CentralBrainInput(BaseModel):
     snapshots:dict[str,list[dict]]
     max_candidates:int=Field(default=12,ge=1,le=12)
+    specialist_inputs:dict[str,dict]=Field(default_factory=dict)
 
 class StoredEvaluationInput(BaseModel):
     spread_bps:float=Field(ge=0,le=100)
@@ -126,7 +127,7 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
     """Adaptive multi-pair, four-family shadow analysis with future-path scenarios."""
     authorize(authorization)
     try:
-        return run_central_brain(body.snapshots,body.max_candidates)
+        return run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

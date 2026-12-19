@@ -47,7 +47,7 @@ Snapshot IDs are immutable: resubmitting identical content is idempotent, while 
 - No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.
 
 ## Isolation
-All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory. Do not merge to `main` or deploy until CI passes, provider/data licensing is reviewed and the research process receives an independent audit.
+All work is on `independent-market-intelligence/autonomy-six-specialists-v1` in a dedicated subdirectory. Do not merge to `main` or deploy until CI passes, provider/data licensing is reviewed and the research process receives an independent audit.
 
 
 ## Six-specialist research council and bounded compute

@@ -70,3 +70,12 @@ def test_review_retry_is_idempotent_and_content_immutable(tmp_path):
     payload["rationale"] = "A different review conclusion with new rationale."
     with pytest.raises(ValueError):
         store.add(payload, queue_item())
+
+
+def test_revise_review_requires_typed_allowlisted_features(tmp_path):
+    store = ShadowReviewResults(str(tmp_path / "reviews.sqlite3"))
+    payload = review("REVISE")
+    payload["required_features"] = ["MOMENTUM_Z", "ATR_PCT"]
+    result = store.add(payload, queue_item())
+    assert result["status"] == "RECORDED_IMMUTABLY"
+    assert store.list()[0]["required_features"] == ["ATR_PCT", "MOMENTUM_Z"]

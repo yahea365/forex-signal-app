@@ -28,7 +28,7 @@ def test_provider_status_never_claims_unverified_live_readiness():
     body=response.json()
     assert body["live_data_ready"] is False
     assert body["macro_rates"]["status"]=="NOT_CONFIGURED"
-    assert body["microstructure"]["status"]=="NOT_CONFIGURED"
+    assert body["microstructure_quote"]["status"]=="NOT_CONFIGURED"
     assert body["specialist_injection"]=="DISABLED"
 
 

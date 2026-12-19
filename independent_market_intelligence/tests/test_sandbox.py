@@ -146,3 +146,13 @@ def test_sandbox_rejects_snapshot_content_checksum_mismatch():
         data["candles"][100][key] *= 1.01
     with pytest.raises(ValueError,match="checksum does not match"):
         execute_sandbox(data,program(),"b"*64)
+
+
+def test_sandbox_accepts_epoch_timestamps_supported_by_snapshot_registry():
+    data=snapshot()
+    for index,candle in enumerate(data["candles"]):
+        candle["timestamp"]=1767225600+index*300
+    normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+    data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+    result=execute_sandbox(data,program(),"b"*64)
+    assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"

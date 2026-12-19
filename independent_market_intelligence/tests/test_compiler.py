@@ -1,0 +1,45 @@
+import pytest
+from app.research.compiler import compile_invention
+from app.research.invention import generate_inventions
+from app.research.sandbox import DSL_VERSION
+
+
+def test_generated_bounded_baseline_compiles_to_versioned_sandbox_program():
+    for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+        spec=next(x for x in generate_inventions(family,limit=32)
+                  if x["name"]=="bounded_momentum_baseline")
+        program=compile_invention(
+            spec,
+            parameter_values={"short_window":spec["parameter_space"]["short_window"][-1]},
+            costs_bps={"spread":0.4,"commission":0.2,"slippage":0.3,"swap":0.1},
+        )
+        assert program["dsl_version"]==DSL_VERSION
+        assert program["operator"]=="momentum_threshold"
+        assert program["window"]==spec["parameter_space"]["short_window"][-1]
+        assert sum(program["costs_bps"].values())==pytest.approx(1.0)
+
+
+def test_free_form_hypothesis_remains_non_compilable():
+    spec=generate_inventions("SCALP",limit=1)[0]
+    assert "sandbox_binding" not in spec or spec["sandbox_binding"] is None
+    with pytest.raises(ValueError,match="no approved sandbox binding"):
+        compile_invention(spec)
+
+
+def test_compiler_rejects_parameter_space_expansion_and_binding_tampering():
+    spec=next(x for x in generate_inventions("SCALP",limit=32)
+              if x["name"]=="bounded_momentum_baseline")
+    with pytest.raises(ValueError,match="outside the preregistered"):
+        compile_invention(spec,parameter_values={"short_window":999})
+    altered={**spec,"sandbox_binding":{**spec["sandbox_binding"],"operator":"python_exec"}}
+    with pytest.raises(ValueError,match="unknown or differs"):
+        compile_invention(altered)
+
+
+def test_compiler_rejects_extra_parameter_and_invalid_costs():
+    spec=next(x for x in generate_inventions("SWING",limit=32)
+              if x["name"]=="bounded_momentum_baseline")
+    with pytest.raises(ValueError,match="outside the registered"):
+        compile_invention(spec,parameter_values={"short_window":5,"long_window":90})
+    with pytest.raises(ValueError):
+        compile_invention(spec,costs_bps={"spread":-1})

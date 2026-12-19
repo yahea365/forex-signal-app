@@ -461,3 +461,14 @@ The detector, inventor and independent-evaluator feedback path are now connected
 - INSUFFICIENT_EVIDENCE records the named evidence gaps and does not relax sample or validation gates.
 
 The workflow is event-triggered by outcome ingestion and explicit API calls; it is NOT yet a continuous market-feed polling service or a permanently running cloud agent. Caller-supplied diagnostic metrics, feature-availability declarations and reviewer independence remain caller-attested unless separately authenticated. The system does not autonomously evaluate new candidates, auto-select tools, promote methods, deliver signals or execute trades. Every child version requires a fresh preregistration and untouched chronological OOS evaluation.
+
+
+### Snapshot-triggered market vigilance
+
+- POST /api/research/snapshots still stores immutable snapshots as before. If the caller explicitly includes timestamp_semantics as BAR_OPEN or BAR_CLOSE, a single bounded research cycle is triggered after the checksum-verified snapshot is stored.
+- The cycle derives its available feature set from the latest point-in-time row returned by market_feature_extractor.py. It does not trust or consume a caller-supplied available_features list.
+- DXY/USDX snapshots are stored as auxiliary context and do not independently trigger pair invention. A DXY snapshot may be explicitly attached to a traded-pair snapshot only when its timeframe matches; DXY features remain unavailable at timestamps without exact alignment.
+- Spread features are present only when an actual spread_bps field exists in the stored candle or a separately provenance-labelled spread series is supplied to the dedicated from-snapshot endpoint. OHLC is never used to estimate spread.
+- If timestamp semantics are omitted, snapshot storage succeeds but automatic feature-driven research is explicitly skipped. No candle-open/close interpretation is guessed.
+- The cycle writes immutable need events and hypothesis lineage records. It does not evaluate candidates, change thresholds, promote tools, deliver signals or trade.
+- Snapshot checksum verification proves stored payload integrity, not provider authenticity, licensing, or economic validity. Those remain independent review requirements.

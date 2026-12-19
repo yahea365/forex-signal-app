@@ -112,3 +112,22 @@ def test_snapshot_cycle_rejects_source_timestamp_not_matching_latest_candle():
     pair["source_timestamp"] = "2026-01-05T00:00:00+00:00"
     with pytest.raises(ValueError, match="source_timestamp must match"):
         run_snapshot_research_cycle(pair, [], timestamp_semantics="BAR_CLOSE")
+
+
+def test_snapshot_cycle_does_not_borrow_prior_need_from_another_session():
+    prior = {
+        "need_id": "NEED-ASIA-FORECAST-MISS",
+        "need_type": "DIRECTIONAL_FORECAST_ERROR",
+        "status": "RESEARCH_NEEDED",
+        "context": {"family": "SCALP", "symbol": "EURUSD", "session": "ASIA",
+                    "market_regime": "RANGING", "timeframe": "M5"},
+        "required_features": ["EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT"],
+    }
+    result = run_snapshot_research_cycle(
+        snapshot(), [], timestamp_semantics="BAR_CLOSE",
+        prior_needs=[prior],
+    )
+    assert result["market_feature_evidence"]["session"] == "LONDON"
+    assert result["need_report"]["persisted_prior_need_count"] == 0
+    assert all(item["need_id"] != "NEED-ASIA-FORECAST-MISS"
+               for item in result["need_report"]["needs"])

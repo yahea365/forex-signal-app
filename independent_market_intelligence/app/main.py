@@ -24,6 +24,7 @@ from app.research.evaluator_feedback import EvaluatorFeedbackStore
 from app.research.research_need_store import ResearchNeedStore
 from app.research.bounded_research_orchestrator import run_bounded_research_cycle
 from app.research.forecast_error_diagnostics import build_forecast_error_diagnostics
+from app.research.tool_hypothesis_registry import ToolHypothesisRegistry
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -57,6 +58,7 @@ PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.s
 TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
 EVALUATOR_FEEDBACK=EvaluatorFeedbackStore(str(DATA_DIR/"evaluator_feedback.sqlite3"))
 RESEARCH_NEEDS=ResearchNeedStore(str(DATA_DIR/"research_needs.sqlite3"))
+TOOL_HYPOTHESES=ToolHypothesisRegistry(str(DATA_DIR/"tool_hypotheses.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
@@ -361,6 +363,7 @@ def run_bounded_autonomous_research_cycle(body:dict,
             blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
         )
         cycle["need_event_storage"]=RESEARCH_NEEDS.add_report(cycle["need_report"])
+        cycle["hypothesis_event_storage"]=TOOL_HYPOTHESES.add_many(cycle["invention"]["proposals"])
         cycle["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
         cycle["diagnostic_source"]="CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED"
         return cycle
@@ -421,10 +424,12 @@ def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=Non
             max_candidates_per_need=body.get("max_candidates_per_need",4),
             blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
         )
+        hypothesis_storage=TOOL_HYPOTHESES.add_many(invention["proposals"])
         return {
             "need_report":need_report,
             "need_event_storage":need_storage,
             "invention":invention,
+            "hypothesis_event_storage":hypothesis_storage,
             "observation_source":"PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY",
             "diagnostic_source":"CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED",
             "evaluation":"NOT_RUN",
@@ -516,10 +521,12 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
             max_candidates_per_need=body.get("max_candidates_per_need",4),
             blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
         )
+        hypothesis_storage=TOOL_HYPOTHESES.add_many(invention["proposals"])
         return {
             "feedback_id":feedback_id,
             "status":"REVISION_HYPOTHESES_PROPOSED" if invention["proposal_count"] else "NO_NEW_COMPATIBLE_FINGERPRINT",
             "invention":invention,
+            "hypothesis_event_storage":hypothesis_storage,
             "fresh_preregistration_required":True,
             "fresh_untouched_oos_required":True,
             "evaluation":"NOT_RUN",
@@ -530,6 +537,22 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
+
+
+
+@app.get("/api/research/tool-hypotheses")
+def list_persisted_tool_hypotheses(limit:int=Query(default=1000,ge=1,le=10000),
+                                   tool_id:str|None=Query(default=None),
+                                   need_id:str|None=Query(default=None),
+                                   authorization:str|None=Header(default=None)):
+    """Read immutable hypothesis proposals and their parent/feedback lineage."""
+    authorize(authorization)
+    return {
+        "items":TOOL_HYPOTHESES.list(limit,tool_id,need_id),
+        "event_count":TOOL_HYPOTHESES.count(),
+        "status":"HYPOTHESIS_ONLY",
+        "operational_promotion":"DISABLED",
+    }
 
 
 @app.get("/api/research/needs")

@@ -6,14 +6,18 @@ from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
+from app.research.evaluation import evaluate_walk_forward
+from app.research.registry import ExperimentRegistry
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
-DB_PATH=BASE/"data"/"signals.sqlite3"
-DB_PATH.parent.mkdir(parents=True,exist_ok=True)
+DATA_DIR=BASE/"data"
+DATA_DIR.mkdir(parents=True,exist_ok=True)
+DB_PATH=DATA_DIR/"signals.sqlite3"
 STORE=SignalStore(str(DB_PATH))
+EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -24,7 +28,7 @@ def authorize(authorization: str | None):
     if not API_TOKEN or not hmac.compare_digest(supplied,API_TOKEN):
         raise HTTPException(status_code=401,detail="Unauthorized")
 
-app=FastAPI(title="Independent Market Intelligence",version="0.4.0",
+app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
     description="Independent shadow research. No broker connection and no trade execution.")
 
 class SignalInput(BaseModel):
@@ -44,6 +48,16 @@ class SignalInput(BaseModel):
     source_timestamp:str|None=None
     snapshot_id:str|None=None
 
+class EvaluationInput(BaseModel):
+    symbol:str
+    source:str
+    source_timestamp:str
+    snapshot_id:str
+    candles:list[dict]=Field(min_length=120,max_length=200000)
+    cost_bps:float=Field(default=2.0,ge=0,le=100)
+    folds:int=Field(default=3,ge=2,le=8)
+    min_oos_trades:int=Field(default=30,ge=1,le=10000)
+
 @app.on_event("startup")
 def startup():
     start_daily_audit(STORE)
@@ -55,7 +69,7 @@ def shutdown():
 @app.get("/health")
 def health():
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
-            "market_data_provider":"NOT_CONFIGURED"}
+            "market_data_provider":"NOT_CONFIGURED","walk_forward_evaluator":"AVAILABLE"}
 
 @app.get("/",response_class=HTMLResponse)
 def dashboard():
@@ -76,14 +90,34 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
 @app.post("/api/research/run")
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
-    # Research candidates are shadow-only; no automated directional promotion.
     return DIRECTOR.run()
+
+@app.post("/api/research/evaluate")
+def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=body.model_dump()
+    results=[]
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            result=evaluate_walk_forward(snapshot,family,cost_bps=body.cost_bps,
+                min_oos_trades=body.min_oos_trades,folds=body.folds)
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {"mode":"isolated_walk_forward_research","promotion":"DISABLED",
+            "results":results}
+
+@app.get("/api/research/experiments")
+def list_experiments(limit:int=Query(default=100,ge=1,le=500),
+                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":EXPERIMENTS.list(limit)}
 
 @app.get("/api/audit/latest")
 def latest_audit(authorization:str|None=Header(default=None)):
     authorize(authorization)
     report=build_daily_audit(STORE)
-    audit_dir=BASE/"data"/"audits"
+    audit_dir=DATA_DIR/"audits"
     audit_dir.mkdir(parents=True,exist_ok=True)
     (audit_dir/f'{report["audit_date"]}.json').write_text(
         json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")

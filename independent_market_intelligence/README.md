@@ -290,3 +290,10 @@ The `final_decision_engine` is now the source of truth for the returned `selecte
 - BUY/SELL candidates freeze an UP/DOWN path label at issue time. WAIT/WATCHLIST/CONFLICT decisions are frozen as abstentions and are not scored as directional misses.
 - Outcomes are evaluated only later through `POST /api/research/forecast-ledger/close` after the full future horizon is present. This enables self-audit of the final decision engine without look-ahead.
 - The endpoint validates supplied metadata and timestamp consistency; it does not authenticate the provider, verify data licensing, or guarantee that the caller's source is genuine. Live signal delivery and trade execution remain disabled.
+
+
+### Dedicated final-decision self-audit
+
+- `GET /api/research/final-decision-audit` isolates only closed outcomes whose immutable `decision_owner` is `IMI_FINAL_EVIDENCE_ARBITER`. Specialist-originated outcomes are not mixed into this report.
+- The central-brain response includes the same report as `final_decision_self_audit` for read-only context. It remains descriptive until minimum sample and uncertainty requirements are met.
+- No outcome is scored before its full future horizon is closed. No self-audit report can autonomously alter the final arbiter, specialist weights, thresholds, or selected tool.

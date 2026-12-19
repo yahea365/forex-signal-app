@@ -96,10 +96,11 @@ def test_performance_memory_write_triggers_bounded_event_driven_need_scan(monkey
                                       "duplicates_ignored": 0})
     monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: persisted)
     captured = {}
-    monkeypatch.setattr(RESEARCH_NEEDS, "add_report",
-                        lambda report: captured.setdefault("report", report) or
-                        {"received": len(report["needs"]), "inserted": len(report["needs"]),
-                         "duplicates_ignored": 0})
+    def capture_report(report):
+        captured["report"] = report
+        return {"received": len(report["needs"]), "inserted": len(report["needs"]),
+                "duplicates_ignored": 0}
+    monkeypatch.setattr(RESEARCH_NEEDS, "add_report", capture_report)
     client = TestClient(app)
     response = client.post("/api/research/performance-memory", json={
         "observations": [observation()], "min_sample": 100,

@@ -6,7 +6,7 @@ changes an operational strategy, model, threshold, or signal-generation path.
 from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
-from math import sqrt, isfinite
+from math import sqrt, isfinite, comb
 from statistics import NormalDist, mean, stdev
 from typing import Any
 
@@ -77,15 +77,23 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
             fold_means={f:mean([challenger[k]["net"]-champion[k]["net"] for k in matched if challenger[k]["fold"]==f]) for f in folds}
             delta=mean(diffs) if diffs else None
             se=stdev(diffs)/sqrt(n) if n>1 and stdev(diffs)>0 else None
-            z=delta/se if delta is not None and se else None
-            p=1-NormalDist().cdf(z) if z is not None else 1.0
+            positive=sum(value>0 for value in diffs)
+            negative=sum(value<0 for value in diffs)
+            non_tied=positive+negative
+            if non_tied==0:
+                p=1.0
+            elif non_tied<=2000:
+                p=sum(comb(non_tied,k) for k in range(positive,non_tied+1))/(2**non_tied)
+            else:
+                z=(positive-non_tied/2-0.5)/sqrt(non_tied/4)
+                p=1-NormalDist().cdf(z)
             pvalues[tool]=p
             candidate_mean=mean([challenger[k]["net"] for k in matched]) if matched else None
             incumbent_mean=mean([champion[k]["net"] for k in matched]) if matched else None
             candidates.append({"tool_id":tool,"matched_oos_cases":n,"oos_folds":folds,
                 "mean_challenger_net_bps":candidate_mean,"mean_champion_net_bps":incumbent_mean,
                 "mean_paired_improvement_bps":delta,"paired_standard_error_bps":se,
-                "one_sided_p_value":p,"fold_mean_improvements_bps":fold_means,
+                "one_sided_p_value":p,"paired_test":"EXACT_ONE_SIDED_SIGN_TEST","fold_mean_improvements_bps":fold_means,
                 "sample_sufficient":n>=min_sample and len(folds)>=min_folds,
                 "temporal_consistency":bool(fold_means) and all(v>0 for v in fold_means.values()),
                 "positive_net_expectancy":candidate_mean is not None and candidate_mean>0,

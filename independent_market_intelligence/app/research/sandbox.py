@@ -75,6 +75,25 @@ def _verify_snapshot_checksum(snapshot: dict[str, Any]) -> None:
         raise ValueError("stored snapshot checksum does not match its contents")
 
 
+
+def _timestamp_order(value: Any, index: int) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"candle {index} has an invalid timestamp")
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            raise ValueError(f"candle {index} has an invalid timestamp")
+        return float(value)
+    if isinstance(value, str) and value:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError()
+            return parsed.timestamp()
+        except ValueError as exc:
+            raise ValueError(f"candle {index} timestamp must be timezone-aware ISO-8601") from exc
+    raise ValueError(f"candle {index} has an invalid timestamp")
+
+
 def _validate_candles(candles: list[dict[str, Any]]) -> list[dict[str, float]]:
     if not isinstance(candles, list) or len(candles) < 120:
         raise ValueError("at least 120 candles are required")
@@ -84,11 +103,10 @@ def _validate_candles(candles: list[dict[str, Any]]) -> list[dict[str, float]]:
         if not isinstance(candle, dict):
             raise ValueError(f"candle {index} must be an object")
         timestamp = candle.get("timestamp")
-        if not isinstance(timestamp, str) or not timestamp:
-            raise ValueError(f"candle {index} has no timestamp")
-        if previous_timestamp is not None and timestamp <= previous_timestamp:
+        order = _timestamp_order(timestamp, index)
+        if previous_timestamp is not None and order <= previous_timestamp:
             raise ValueError("candle timestamps must be strictly increasing")
-        previous_timestamp = timestamp
+        previous_timestamp = order
         values = {}
         for key in ("open", "high", "low", "close"):
             value = _finite_number(candle.get(key), f"candle[{index}].{key}", 1e-12, 1e12)

@@ -41,3 +41,27 @@ def test_tool_evidence_api_reports_validation_errors(tmp_path, monkeypatch):
     client = TestClient(app)
     r = client.post("/api/research/tools/evidence", json={"evidence": {"family": "SCALP"}})
     assert r.status_code == 422
+
+
+def test_ledger_selector_uses_exact_segment_and_fail_closed(tmp_path, monkeypatch):
+    registry = ToolEvidenceRegistry(str(tmp_path / "evidence.sqlite"))
+    registry.append({
+        "family": "SCALP", "session": "LONDON", "regime": "TRENDING",
+        "tool": "indicator-a", "effective_oos_n": 50,
+        "independent_date_clusters": 14, "net_expectancy_lcb_bps": 0.2,
+        "all_costs_included": True, "temporal_holdout_passed": True,
+        "multiple_testing_adjusted": True, "independent_review_passed": True,
+        "provenance_verified": True,
+    })
+    monkeypatch.setattr(main, "TOOL_EVIDENCE", registry)
+    client = TestClient(app)
+    result = client.get("/api/research/tools/select-from-ledger", params={
+        "family": "SCALP", "session": "LONDON", "regime": "TRENDING"
+    })
+    assert result.status_code == 200
+    assert result.json()["selected_tool"] == "indicator-a"
+    assert result.json()["operational_promotion"] == "FORBIDDEN"
+    empty = client.get("/api/research/tools/select-from-ledger", params={
+        "family": "SWING", "session": "LONDON", "regime": "TRENDING"
+    })
+    assert empty.json()["selected_tool"] == "BASELINE_ONLY"

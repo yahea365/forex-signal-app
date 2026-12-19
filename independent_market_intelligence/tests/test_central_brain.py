@@ -181,3 +181,18 @@ def test_supply_monitor_reports_zero_when_no_family_passes_floor():
     assert monitor["passed_quality_floor_before_budget"] == 0
     assert monitor["selected_after_budget"] == 0
     assert all(not row["passed_floor"] for row in monitor["by_symbol_family"].values())
+
+
+def test_central_brain_rejects_non_finite_ohlc_and_timestamps():
+    rows=candles_for()
+    rows[40]["close"]=float("nan")
+    with pytest.raises(ValueError,match="invalid OHLC"):
+        analyze_context("EURUSD",rows)
+    rows=candles_for()
+    rows[40]["high"]=float("inf")
+    with pytest.raises(ValueError,match="invalid OHLC"):
+        analyze_context("EURUSD",rows)
+    with pytest.raises(ValueError,match="finite"):
+        market_session(float("nan"))
+    with pytest.raises(ValueError):
+        market_session(True)

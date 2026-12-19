@@ -19,4 +19,4 @@ def test_multiple_testing_rejects_invalid_values_and_method():
     with pytest.raises(ValueError):
         adjust_pvalues([0.01,1.1])
     with pytest.raises(ValueError):
-        adjust_pvalues([0.01],"bonferroni")
+        adjust_pvalues([0.01],"invalid")

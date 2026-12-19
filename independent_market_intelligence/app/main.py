@@ -21,6 +21,7 @@ from app.research.performance_memory import PerformanceMemoryStore, summarize_pe
 from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
 from app.research.evaluator_feedback import EvaluatorFeedbackStore
+from app.research.research_need_store import ResearchNeedStore
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -53,6 +54,7 @@ EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.sqlite3"))
 TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
 EVALUATOR_FEEDBACK=EvaluatorFeedbackStore(str(DATA_DIR/"evaluator_feedback.sqlite3"))
+RESEARCH_NEEDS=ResearchNeedStore(str(DATA_DIR/"research_needs.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
@@ -302,7 +304,14 @@ def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header
     try:
         write_result=PERFORMANCE_MEMORY.add_many(body.observations)
         batch_summary=summarize_performance(body.observations,body.min_sample)
+        # Event-driven detector: every newly submitted closed-outcome batch refreshes
+        # the bounded research-needs queue from the complete persisted ledger.
+        need_report=detect_research_needs(
+            PERFORMANCE_MEMORY.list(50000), min_sample=body.min_sample)
+        need_storage=RESEARCH_NEEDS.add_report(need_report)
         return {"storage":write_result,"batch_summary":batch_summary,
+                "automatic_need_detection":need_report,
+                "need_event_storage":need_storage,
                 "persistence":"APPEND_ONLY_SQLITE","promotion":"DISABLED"}
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
@@ -329,6 +338,7 @@ def run_research_need_detector(body:dict,authorization:str|None=Header(default=N
         )
         report["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
         report["diagnostic_source"]="CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED"
+        report["need_event_storage"]=RESEARCH_NEEDS.add_report(report)
         return report
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
@@ -353,13 +363,16 @@ def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=Non
             min_sample=body.get("min_sample",100),
             max_needs=body.get("max_needs",100),
         )
+        need_storage=RESEARCH_NEEDS.add_report(need_report)
         invention=invent_from_need_report(
             need_report=need_report,
             available_features=available_features,
             max_candidates_per_need=body.get("max_candidates_per_need",4),
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
         )
         return {
             "need_report":need_report,
+            "need_event_storage":need_storage,
             "invention":invention,
             "observation_source":"PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY",
             "diagnostic_source":"CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED",
@@ -448,6 +461,21 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
         }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+@app.get("/api/research/needs")
+def list_persisted_research_needs(limit:int=Query(default=1000,ge=1,le=10000),
+                                  need_id:str|None=Query(default=None),
+                                  authorization:str|None=Header(default=None)):
+    """Read immutable need events produced by the event-driven diagnostics pipeline."""
+    authorize(authorization)
+    return {
+        "items":RESEARCH_NEEDS.list(limit,need_id),
+        "event_count":RESEARCH_NEEDS.count(),
+        "persistence":"APPEND_ONLY_IMMUTABLE",
+        "automatic_promotion":"DISABLED",
+    }
 
 
 @app.get("/api/research/performance-memory")

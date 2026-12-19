@@ -75,6 +75,8 @@ class SnapshotInput(BaseModel):
     candles:list[dict]=Field(min_length=120,max_length=200000)
 
 class StoredEvaluationInput(BaseModel):
+    confirmatory_study_id:str|None=None
+    confirmatory_look_number:int|None=Field(default=None,ge=1,le=100)
     spread_bps:float=Field(ge=0,le=100)
     commission_bps:float=Field(ge=0,le=100)
     slippage_bps:float=Field(ge=0,le=100)
@@ -111,6 +113,8 @@ class StudyAssessmentInput(BaseModel):
     p_values:list[float]=Field(min_length=1,max_length=256)
 
 class EvaluationInput(BaseModel):
+    confirmatory_study_id:str|None=None
+    confirmatory_look_number:int|None=Field(default=None,ge=1,le=100)
     symbol:str
     timeframe:str
     source:str
@@ -227,6 +231,33 @@ def assess_study(study_id:str,body:StudyAssessmentInput,
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
+def _confirmatory_assessment(study_id,look_number,comparison):
+    if study_id is None and look_number is None:
+        return None
+    if study_id is None or look_number is None:
+        raise HTTPException(status_code=422,
+            detail="confirmatory_study_id and confirmatory_look_number must be supplied together")
+    if comparison.get("status")!="RESEARCH_ONLY":
+        raise HTTPException(status_code=422,
+            detail="family comparison is unavailable; confirmatory assessment was not recorded")
+    study=STUDIES.get(study_id)
+    if study is None:
+        raise HTTPException(status_code=404,detail="Study preregistration not found")
+    expected_ids=[f'{pair["family_a"]}__VS__{pair["family_b"]}'
+                  for pair in comparison["pairwise_comparisons"]]
+    assumptions=study["assumptions"]
+    if (assumptions["hypothesis_count"]!=len(expected_ids) or
+        assumptions["hypothesis_ids"]!=expected_ids):
+        raise HTTPException(status_code=422,
+            detail="study hypotheses must exactly match the six ordered family-pair comparisons")
+    try:
+        return STUDIES.assess(study_id,look_number=look_number,
+            p_values=[pair["two_sided_bootstrap_p_value"]
+                      for pair in comparison["pairwise_comparisons"]])
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.post("/api/research/run")
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -276,9 +307,12 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
         comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}
+    confirmatory=_confirmatory_assessment(body.confirmatory_study_id,
+        body.confirmatory_look_number,comparison)
     return {"mode":"stored_snapshot_walk_forward_research","snapshot_id":snapshot_id,
             "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED",
-            "family_comparison":comparison,"results":results}
+            "family_comparison":comparison,"confirmatory_assessment":confirmatory,
+            "results":results}
 
 @app.post("/api/research/evaluate")
 def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
@@ -304,8 +338,11 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
         comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}
+    confirmatory=_confirmatory_assessment(body.confirmatory_study_id,
+        body.confirmatory_look_number,comparison)
     return {"mode":"isolated_walk_forward_research","promotion":"DISABLED",
-            "family_comparison":comparison,"results":results}
+            "family_comparison":comparison,"confirmatory_assessment":confirmatory,
+            "results":results}
 
 @app.get("/api/research/experiments")
 def list_experiments(limit:int=Query(default=100,ge=1,le=500),

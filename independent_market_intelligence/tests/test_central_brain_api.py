@@ -35,6 +35,10 @@ def test_central_brain_api_is_shadow_only_and_returns_all_families():
     assert payload["final_decision_engine"]["decision_count"] == 4
     assert payload["final_decision_engine"]["execution"] == "DISABLED"
     assert payload["final_decision_engine"]["delivery"] == "DISABLED"
+    assert all(item["research_verdict"] == "RESEARCH_CANDIDATE"
+               for item in payload["selected_research_candidates"])
+    assert payload["candidate_budget"]["selected"] == len(payload["selected_research_candidates"])
+    assert payload["candidate_supply_quality_monitor"]["passed_final_arbiter_before_budget"] >= len(payload["selected_research_candidates"])
     assert payload["promotion"] == "DISABLED"
     assert len(payload["specialist_reports"]["EURUSD"]) == 6
     assert payload["specialist_reports"]["EURUSD"][1]["status"] == "EVIDENCE_PENDING"

@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from elia98_market_data import BiQuoteMarketData, MarketDataError
+from elia98_market_data import BiQuoteMarketData, MarketDataError, SYMBOLS
 from engine_contracts import (build_decisions, build_engine_outputs, engine_registry)
 
 APP_VERSION = "1.0.0-elia98-cloud-api"
@@ -179,11 +179,11 @@ def empty_result():
     quote_ready = all(
         (quote_report.get(symbol) or {}).get("state") == "FRESH"
         and 0 <= int((quote_report.get(symbol) or {}).get("age_ms", 99_999)) <= 10_000
-        for symbol in ("EURUSD", "GBPUSD")
+        for symbol in SYMBOLS
     )
     candle_ready = all(
         int((((candle_report.get(symbol) or {}).get(frame) or {}).get("count")) or 0) >= 60
-        for symbol in ("EURUSD", "GBPUSD") for frame in ("M5", "M15", "H1", "H4", "D1")
+        for symbol in SYMBOLS for frame in ("M5", "M15", "H1", "H4", "D1")
     )
     data_valid = bool(quote_ready and candle_ready and provider_status.get("snapshot_id"))
     snapshot_id = provider_status.get("snapshot_id")
@@ -192,7 +192,7 @@ def empty_result():
     run_id = engine_outputs[0]["run_id"] if engine_outputs else uuid.uuid4().hex
     decisions = build_decisions(engine_outputs=engine_outputs, data_valid=data_valid)
     symbols = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in SYMBOLS:
         symbols[symbol] = {}
         for mode, frames in (("SCALP", "M5/M15"), ("SWING", "H1/H4/D1"),
                              ("MULTI_DAY", "H4/D1")):
@@ -325,7 +325,7 @@ def providers_status(authorization: Optional[str] = Header(default=None)):
     require_auth(authorization)
     status = MARKET_DATA.status()
     quotes = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
-    fresh = sum(1 for symbol in ("EURUSD", "GBPUSD")
+    fresh = sum(1 for symbol in SYMBOLS
                 if quotes.get(symbol, {}).get("state") == "FRESH")
     return {
         "providers": {
@@ -336,7 +336,8 @@ def providers_status(authorization: Optional[str] = Header(default=None)):
             "news": {"provider": "BiQuote Economic Calendar",
                      "state": status.get("news", "not_checked"), "configured": True},
         },
-        "quote_data": {"state": "both_pairs_fresh" if fresh == 2 else
+        "quote_data": {"state": "all_pairs_fresh" if fresh == len(SYMBOLS) else
+                       "two_pairs_fresh" if fresh == 2 else
                        "one_pair_fresh" if fresh == 1 else "no_fresh_quotes",
                        "symbols": quotes},
         "snapshot_id": status.get("snapshot_id"),
@@ -453,7 +454,7 @@ def readiness(authorization: Optional[str] = Header(default=None)):
     quote_report = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
     candle_report = status.get("candles") if isinstance(status.get("candles"), dict) else {}
     symbols = {}
-    for symbol in ("EURUSD", "GBPUSD"):
+    for symbol in SYMBOLS:
         quote = quote_report.get(symbol) if isinstance(quote_report.get(symbol), dict) else {}
         frames = candle_report.get(symbol) if isinstance(candle_report.get(symbol), dict) else {}
         counts = {frame: int((frames.get(frame) or {}).get("count") or 0)
@@ -479,7 +480,7 @@ def readiness(authorization: Optional[str] = Header(default=None)):
         "ready": ready,
         "analysis_ready": False,
         "message": ("داده بازار معتبر دریافت شده؛ موتورهای تحلیلی هنوز باید مستقل فعال و آزموده شوند."
-                    if ready else "داده کامل و تازه برای هر دو جفت‌ارز هنوز تأیید نشده است."),
+                    if ready else "داده کامل و تازه برای هر سه جفت‌ارز هنوز تأیید نشده است."),
         "context": {"dxy": status.get("dxy") in ("FRESH", "PARTIAL"),
                     "news": status.get("news") == "READY"},
         "symbols": symbols,
@@ -494,11 +495,11 @@ def market_status(authorization: Optional[str] = Header(default=None)):
     MARKET_DATA.fetch_quotes()
     status = MARKET_DATA.status()
     quotes = status.get("quotes") if isinstance(status.get("quotes"), dict) else {}
-    fresh_quotes = sum(1 for symbol in ("EURUSD", "GBPUSD")
+    fresh_quotes = sum(1 for symbol in SYMBOLS
                        if (quotes.get(symbol) or {}).get("state") == "FRESH")
     return {
         "generated_at_ms": int(time.time() * 1000),
-        "provider": {"connected": fresh_quotes == 2,
+        "provider": {"connected": fresh_quotes == len(SYMBOLS),
                      "started": True, "name": "BiQuote",
                      "state": status.get("state", "NOT_CHECKED")},
         "dxy": {"provider_status": {"status": status.get("dxy", "NOT_CHECKED")}},

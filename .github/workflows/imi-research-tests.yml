@@ -1,0 +1,27 @@
+name: Independent Market Intelligence tests
+
+on:
+  pull_request:
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-research-tests.yml"
+  push:
+    branches:
+      - "independent-market-intelligence/**"
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-research-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: independent_market_intelligence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - run: pytest -q

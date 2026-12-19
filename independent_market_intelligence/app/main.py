@@ -301,6 +301,8 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
     if snapshot is None:
         raise HTTPException(status_code=404,detail="Snapshot not found")
     try:
+        if item["specification"].get("invention_id") != invention_id:
+            raise ValueError("registered invention identity does not match the requested ID")
         compiled_program=compile_invention(
             item["specification"],
             parameter_values=body.parameter_values,

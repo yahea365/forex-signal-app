@@ -13,7 +13,7 @@ from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
-from app.research.performance_memory import summarize_performance
+from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -25,6 +25,7 @@ DB_PATH=DATA_DIR/"signals.sqlite3"
 STORE=SignalStore(str(DB_PATH))
 EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
+PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -138,10 +139,25 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
 
 @app.post("/api/research/performance-memory")
 def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header(default=None)):
-    """Return isolated descriptive performance summaries; never changes live policy."""
+    """Append closed outcomes to the isolated ledger and return the submitted batch summary."""
     authorize(authorization)
     try:
-        return summarize_performance(body.observations,body.min_sample)
+        write_result=PERFORMANCE_MEMORY.add_many(body.observations)
+        batch_summary=summarize_performance(body.observations,body.min_sample)
+        return {"storage":write_result,"batch_summary":batch_summary,
+                "persistence":"APPEND_ONLY_SQLITE","promotion":"DISABLED"}
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/performance-memory")
+def read_performance_memory(min_sample:int=Query(default=100,ge=30,le=10000),
+                            limit:int=Query(default=50000,ge=1,le=50000),
+                            authorization:str|None=Header(default=None)):
+    """Read the persistent descriptive ledger; no automatic policy adaptation."""
+    authorize(authorization)
+    try:
+        observations=PERFORMANCE_MEMORY.list(limit)
+        return summarize_performance(observations,min_sample)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

@@ -118,6 +118,7 @@ def derive_event_state(
                 uncertain.append(f"RECORD_{index}_PUBLISHED_TIME_INVALID")
                 continue
             if published_at > as_of:
+                uncertain.append(f"RECORD_{index}_PUBLISHED_AFTER_SNAPSHOT_LOOKAHEAD")
                 continue
 
         seconds_to_schedule = (scheduled_at - as_of).total_seconds()

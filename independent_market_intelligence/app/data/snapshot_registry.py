@@ -58,7 +58,10 @@ class SnapshotRegistry:
             raise ValueError("source_timestamp cannot precede the latest candle timestamp")
         normalized={"snapshot_id":str(payload["snapshot_id"]).strip(),"symbol":str(payload["symbol"]).strip().upper(),
             "timeframe":str(payload["timeframe"]).strip().upper(),"source":str(payload["source"]).strip(),
-            "source_timestamp":source_time.astimezone(timezone.utc).isoformat(),"candles":candles}
+            "source_timestamp":source_time.astimezone(timezone.utc).isoformat(),
+            "source_license_ref":str(payload.get("source_license_ref") or "").strip(),
+            "provider_dataset_id":str(payload.get("provider_dataset_id") or "").strip(),
+            "candles":candles}
         if any(not normalized[k] for k in ("snapshot_id","symbol","timeframe","source")):
             raise ValueError("Snapshot provenance fields cannot be blank")
         try: serialized=json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)

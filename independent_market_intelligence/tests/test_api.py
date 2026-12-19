@@ -170,3 +170,34 @@ def test_tool_invention_evaluation_api_never_creates_operational_signal():
     assert response.json()["direction"]=="BUY"
     assert response.json()["operational_signal"] is False
     assert response.json()["execution"]=="DISABLED"
+
+
+def test_tool_qualification_index_api_returns_one_score_and_gates():
+    client=TestClient(app)
+    response=client.post("/api/research/tool-qualification-index",json={
+        "oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.19,
+        "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":4.0,
+        "calibration_error":0.06,"max_drawdown_pct":8.0,
+        "fold_net_improvements_bps":[1.2,2.1,0.8],
+        "all_trading_costs_included":True,"leakage_and_overlap_checked":True,
+        "preregistration_id":"PR-1","data_snapshot_id":"SNAP-1",
+    })
+    assert response.status_code==200,response.json()
+    body=response.json()
+    assert 0<=body["score_0_to_100"]<=100
+    assert body["all_gates_passed"] is True
+    assert body["policy"]["automatic_tool_switch"]=="DISABLED"
+
+
+def test_tool_qualification_index_api_blocks_missing_economic_evidence():
+    client=TestClient(app)
+    response=client.post("/api/research/tool-qualification-index",json={
+        "oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.19,
+        "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":4.0,
+        "calibration_error":0.06,"max_drawdown_pct":8.0,
+        "fold_net_improvements_bps":[1.2,2.1,0.8],
+        "all_trading_costs_included":False,"leakage_and_overlap_checked":True,
+        "preregistration_id":"PR-1","data_snapshot_id":"SNAP-1",
+    })
+    assert response.status_code==200
+    assert response.json()["status"]=="BLOCKED_MISSING_EVIDENCE"

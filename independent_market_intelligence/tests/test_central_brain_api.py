@@ -92,6 +92,26 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     assert {row["family"] for row in issued}=={
         "SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
     assert all(row["decision_owner"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
+    future_start=datetime.now(timezone.utc)+timedelta(minutes=5)
+    future=[]
+    price=1.09
+    for i in range(12):
+        next_price=price*(1+0.0001*(i+1))
+        future.append({
+            "timestamp":(future_start+timedelta(minutes=5*i)).isoformat(),
+            "open":price,"high":next_price*1.0001,
+            "low":price*0.9999,"close":next_price,
+        })
+        price=next_price
+    for forecast in issued:
+        closed=client.post("/api/research/forecast-ledger/close",json={
+            "forecast_id":forecast["forecast_id"],"future_candles":future,
+        })
+        assert closed.status_code==200, closed.json()
+    audit=client.get("/api/research/final-decision-audit?min_sample=30")
+    assert audit.status_code==200
+    assert audit.json()["scope"]=="IMI_FINAL_EVIDENCE_ARBITER_ONLY"
+    assert audit.json()["specialist_activity_group_count"]>=4
     assert body["signal_delivery"]=="DISABLED"
     assert body["trade_execution"]=="DISABLED"
 

@@ -15,6 +15,7 @@ from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
+from app.research.forecast_outcome_ledger import ForecastOutcomeLedger
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -27,6 +28,7 @@ STORE=SignalStore(str(DB_PATH))
 EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlite3"))
+FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -81,7 +83,7 @@ class PerformanceMemoryInput(BaseModel):
     observations:list[dict]=Field(default_factory=list,max_length=50000)
     min_sample:int=Field(default=100,ge=30,le=10000)
 
-class StoredEvaluationInput(BaseModel):
+class ForecastSnapshotInput(BaseModel):\n    record:dict\n\nclass ForecastOutcomeInput(BaseModel):\n    forecast_id:str\n    future_candles:list[dict]=Field(min_length=1,max_length=10000)\n\nclass StoredEvaluationInput(BaseModel):
     spread_bps:float=Field(ge=0,le=100)
     commission_bps:float=Field(ge=0,le=100)
     slippage_bps:float=Field(ge=0,le=100)
@@ -161,6 +163,33 @@ def read_performance_memory(min_sample:int=Query(default=100,ge=30,le=10000),
         return summarize_performance(observations,min_sample)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/forecast-ledger")
+def record_forecast(body:ForecastSnapshotInput,authorization:str|None=Header(default=None)):
+    """Record an immutable point-in-time forecast snapshot for later path review."""
+    authorize(authorization)
+    try:
+        return FORECAST_LEDGER.add_forecast(body.record)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/forecast-ledger/close")
+def close_forecast_path(body:ForecastOutcomeInput,authorization:str|None=Header(default=None)):
+    """Close/evaluate a forecast only after its full future OHLC horizon is available."""
+    authorize(authorization)
+    try:
+        return FORECAST_LEDGER.close_forecast(body.forecast_id,body.future_candles)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/forecast-ledger")
+def read_forecast_ledger(limit:int=Query(default=1000,ge=1,le=10000),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"forecasts":FORECAST_LEDGER.list_forecasts(limit),
+            "outcomes":FORECAST_LEDGER.list_outcomes(limit),
+            "mode":"DELAYED_PATH_RESEARCH_ONLY","promotion":"DISABLED"}
 
 @app.post("/api/research/specialists/review")
 def review_with_specialists(case:dict,authorization:str|None=Header(default=None)):

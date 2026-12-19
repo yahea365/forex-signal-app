@@ -1,7 +1,8 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from math import sqrt, log
+from math import sqrt, log, isfinite
+import os
 from statistics import mean, pstdev
 from typing import Any
 from app.research.dependence import dependence_diagnostics
@@ -52,12 +53,12 @@ def _validate(candles):
     for i,c in enumerate(candles):
         for key in ("open","high","low","close"):
             value=c.get(key)
-            if not isinstance(value,(int,float)) or value<=0:
+            if type(value) not in (int,float) or not isfinite(value) or value<=0:
                 raise ValueError(f"Invalid {key} at candle {i}")
         if c["high"]<max(c["open"],c["close"],c["low"]) or c["low"]>min(c["open"],c["close"],c["high"]):
             raise ValueError(f"Invalid OHLC range at candle {i}")
         ts=c.get("timestamp")
-        if isinstance(ts,(int,float)):
+        if type(ts) in (int,float) and isfinite(ts):
             ts_order=float(ts)
         elif isinstance(ts,str):
             try:
@@ -284,8 +285,17 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     costs_complete=(cost_components is not None and all(
         key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
         for key in required_costs))
-    source_label=str(snapshot["source"]).strip().lower()
-    test_data_blocked=(source_label.startswith(("synthetic","test-","fixture","demo")) or "synthetic" in source_label)
+    source_label=str(snapshot["source"]).strip()
+    source_key=source_label.casefold()
+    approved_sources={item.strip().casefold() for item in
+        os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+    provenance_complete=(
+        isinstance(snapshot.get("source_license_ref"),str) and bool(snapshot["source_license_ref"].strip())
+        and isinstance(snapshot.get("provider_dataset_id"),str) and bool(snapshot["provider_dataset_id"].strip())
+        and source_key in approved_sources
+    )
+    test_data_blocked=(not provenance_complete or
+        source_key.startswith(("synthetic","test-","fixture","demo")) or "synthetic" in source_key)
     evidence={
       "mathematical_validity":True,
       "statistical_validity":statistical_screen,

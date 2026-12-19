@@ -59,7 +59,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
         key=tuple(context)
         if case in groups[key][(role,tool)]:
             ignored["duplicate_case_tool"]+=1; continue
-        groups[key][(role,tool)][case]={"net":float(net),"fold":fold,"snapshot":str(row["data_snapshot_id"])}
+        groups[key][(role,tool)][case]={"net":float(net),"fold":fold,"snapshot":str(row["data_snapshot_id"]),"preregistration":str(row["preregistration_id"])}
     reports=[]
     global_pvalues={}
     for context,records in sorted(groups.items()):
@@ -73,7 +73,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
         for tool in challengers:
             challenger=records[("CHALLENGER",tool)]
             common=set(champion)&set(challenger)
-            matched=sorted(k for k in common if champion[k]["fold"]==challenger[k]["fold"] and champion[k]["snapshot"]==challenger[k]["snapshot"])
+            matched=sorted(k for k in common if champion[k]["fold"]==challenger[k]["fold"] and champion[k]["snapshot"]==challenger[k]["snapshot"] and champion[k]["preregistration"]==challenger[k]["preregistration"])
             ignored["mismatched_case_provenance"]+=len(common)-len(matched)
             diffs=[challenger[k]["net"]-champion[k]["net"] for k in matched]
             n=len(diffs); folds=sorted({challenger[k]["fold"] for k in matched})

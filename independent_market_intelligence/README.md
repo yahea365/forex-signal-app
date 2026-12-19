@@ -306,3 +306,11 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - News maps released HIGH/MEDIUM event surprise signs to base/quote currency direction, ignores future/unreleased events, and does not mix raw indicator magnitudes.
 - Microstructure validates spread, tick volume, liquidity-state text and optional bounded order-flow imbalance; it abstains directionally when imbalance is absent or invalid.
 - Every external view remains `INPUTS_PRESENT_UNVERIFIED` until provider identity, licensing, freshness, revisions and data integrity are independently verified. These views are contextual research evidence, not hard votes or trade instructions.
+
+
+### Evidence provenance preflight (research-only)
+
+- `POST /api/research/evidence/verify` checks caller-supplied evidence IDs, evidence type, provider/version, revision ID, timezone-aware observation/retrieval timestamps, freshness, release state and declared license metadata.
+- Each record receives a deterministic SHA-256 checksum and explicit rejection reasons. Scheduled economic/news events, stale/future evidence, naive timestamps, duplicate IDs and non-finite JSON values are rejected.
+- A provider allowlist match from `IMI_TRUSTED_PROVIDER_IDS` is only a metadata match; it is **not authentication**. Declared license status is also a claim, not legal verification.
+- Every record remains `research_eligible=false`; this endpoint is a provenance preflight only. It does not ingest evidence into specialists, authenticate vendors, verify licensing, or activate live feeds. Trusted provider adapters and independent license review remain required.

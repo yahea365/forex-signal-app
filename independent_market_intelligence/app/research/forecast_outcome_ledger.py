@@ -129,7 +129,8 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
     snap = create_forecast_snapshot(forecast)
     if not isinstance(future_candles, list) or len(future_candles) < snap["horizon_bars"]:
         raise ValueError("forecast horizon is not complete")
-    if (isinstance(flat_threshold_bps, bool) or not isinstance(flat_threshold_bps, (int, float))\n            or not math.isfinite(float(flat_threshold_bps)) or flat_threshold_bps < 0):
+    if (isinstance(flat_threshold_bps, bool) or not isinstance(flat_threshold_bps, (int, float))
+            or not math.isfinite(float(flat_threshold_bps)) or flat_threshold_bps < 0):
         raise ValueError("flat_threshold_bps must be non-negative")
     bars = future_candles[:snap["horizon_bars"]]
     timestamps = [_validate_candle(c, i) for i, c in enumerate(bars)]

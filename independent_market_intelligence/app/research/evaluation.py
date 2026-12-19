@@ -5,6 +5,8 @@ from math import sqrt
 from statistics import mean, pstdev
 from typing import Any
 from app.research.dependence import dependence_diagnostics
+from app.research.bootstrap import moving_block_bootstrap_mean
+from app.research.multiple_testing import adjust_pvalues
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -127,6 +129,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
+    candidate_oos={params:[] for params in grid}
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
@@ -142,6 +145,11 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         observations=_return_observations(candles,family,best,test_start,test_end,cost_bps,hold)
         all_oos.extend(value for value,_ in observations)
         oos_clusters.extend(cluster for _,cluster in observations)
+        # Test every pre-declared candidate on the same untouched fold. Holm
+        # correction below controls family-wise error across this search grid.
+        for candidate in grid:
+            candidate_oos[candidate].extend(_returns(
+                candles,family,candidate,test_start,test_end,cost_bps,hold))
     baseline=[]
     for fold in range(folds):
         start=block*(fold+2); end=min(start+block,n)
@@ -166,9 +174,38 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
             dependence["effective_sample_size"]>=min_oos_trades)
     positive=net>0; baseline_net=sum(baseline)
     robust_t=dependence["dependence_aware_t_statistic"]
+    candidate_bootstrap={}
+    candidate_p_values=[]
+    candidate_keys=[]
+    for index,candidate in enumerate(grid):
+        values=candidate_oos[candidate]
+        key=f"{candidate[0]}:{candidate[1]}"
+        if len(values)>=8:
+            stats=moving_block_bootstrap_mean(
+                values,n_resamples=999,seed=1729+index)
+            candidate_bootstrap[key]=stats
+            candidate_p_values.append(stats["one_sided_p_value"])
+            candidate_keys.append(key)
+        else:
+            candidate_bootstrap[key]={"method":"not_run","observations":len(values),
+                                     "reason":"at least 8 OOS observations required"}
+    adjusted=adjust_pvalues(candidate_p_values,"holm")
+    adjusted_by_key=dict(zip(candidate_keys,adjusted))
+    selected_keys=sorted({f'{item["fast"]}:{item["slow"]}' for item in selected})
+    selected_adjusted=[adjusted_by_key.get(key,1.0) for key in selected_keys]
+    selected_lower_bounds=[
+        candidate_bootstrap[key]["confidence_interval"][0]
+        for key in selected_keys
+        if key in candidate_bootstrap and "confidence_interval" in candidate_bootstrap[key]
+    ]
+    adjusted_p=max(selected_adjusted) if selected_adjusted else 1.0
+    conservative_ci_lower=min(selected_lower_bounds) if selected_lower_bounds else None
+    bootstrap_screen=(bool(selected_keys) and len(selected_adjusted)==len(selected_keys)
+                      and adjusted_p<=0.05 and conservative_ci_lower is not None
+                      and conservative_ci_lower>0)
     statistical_screen=(dependence["effective_sample_size"]>=30 and
                         dependence["cluster_inference_available"] and
-                        robust_t is not None and robust_t>=2.8)
+                        robust_t is not None and robust_t>=2.8 and bootstrap_screen)
     required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
     costs_complete=(cost_components is not None and all(
         key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
@@ -191,6 +228,12 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
                 "dependence_diagnostics":dependence,
+                "block_bootstrap":{"method":"circular_moving_block_bootstrap","resamples":999,
+                    "candidate_results":candidate_bootstrap,"selected_candidate_keys":selected_keys,
+                    "selected_candidates_holm_adjusted_p_value":adjusted_p,
+                    "conservative_selected_ci_lower":conservative_ci_lower,
+                    "familywise_alpha":0.05,"screen_pass":bootstrap_screen,
+                    "correction":"Holm family-wise error rate across the declared parameter grid"},
                 "cost_bps_round_trip":cost_bps,"cost_components_bps":cost_components,
                 "economic_costs_complete":costs_complete,"test_data_blocked":test_data_blocked,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})

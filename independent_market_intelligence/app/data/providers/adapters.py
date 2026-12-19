@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable
@@ -530,7 +531,7 @@ class OfficialReleaseFeedProvider:
     Only official BLS, Federal Reserve Board, and BEA HTTPS hosts are accepted.
     """
     PROVIDER_PREFIX = "OFFICIAL_RELEASE_FEED"
-    ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov", "ecb.europa.eu")
+    ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov", "ecb.europa.eu", "ons.gov.uk")
 
     DEFAULT_FEEDS = {
         "BLS_CPI": {
@@ -556,6 +557,10 @@ class OfficialReleaseFeedProvider:
         "ECB_PRESS": {
             "url": "https://www.ecb.europa.eu/rss/press.html",
             "currency": "EUR", "event_family": "ECB_MONETARY",
+        },
+        "ONS_RELEASES": {
+            "url": "https://www.ons.gov.uk/releasecalendar?rss&highlight=true&limit=10&page=1&release-type=type-published&sort=date-newest",
+            "currency": "GBP", "event_family": "CLASSIFY_FROM_TITLE",
         },
     }
 
@@ -641,10 +646,26 @@ class OfficialReleaseFeedProvider:
             raise ValueError("feed publication timestamp has no timezone")
         return parsed.astimezone(timezone.utc)
 
+    @staticmethod
+    def _ons_event_family(title: str) -> str | None:
+        normalized = re.sub(r"[^A-Z0-9]+", " ", str(title or "").upper()).strip()
+        rules = (
+            (r"\b(CONSUMER PRICE INFLATION|CONSUMER PRICES INDEX|CONSUMER PRICE INDEX|CPIH|CPI)\b", "CPI"),
+            (r"\b(LABOUR MARKET|LABOR MARKET|EMPLOYMENT|UNEMPLOYMENT|VACANCIES|EARNINGS AND WORKING HOURS|PAY AS YOU EARN)\b", "EMPLOYMENT"),
+            (r"\b(GROSS DOMESTIC PRODUCT|GDP)\b", "BEA_RELEASE"),
+            (r"\b(PRODUCER PRICE INFLATION|PRODUCER PRICE INDEX|PPI)\b", "PPI"),
+            (r"\b(RETAIL SALES)\b", "RETAIL_SALES"),
+        )
+        for pattern, family in rules:
+            if re.search(pattern, normalized):
+                return family
+        return None
+
     def status(self) -> dict:
         return {
             "provider_id": self.PROVIDER_PREFIX,
             "configured_feeds": sorted(self.feeds),
+            "currency_coverage": sorted({str(config.get("currency", "")).upper() for config in self.feeds.values()}),
             "connection_test": "NOT_PERFORMED",
             "timestamp_semantics": "OFFICIAL_FEED_PUBLISHED_OR_PUBDATE_ONLY",
             "cryptographic_authentication": "NOT_PERFORMED",
@@ -703,6 +724,9 @@ class OfficialReleaseFeedProvider:
                         break
                 if not title or not published_raw:
                     continue
+                item_family = self._ons_event_family(title) if family == "CLASSIFY_FROM_TITLE" and str(feed_id).upper() == "ONS_RELEASES" else family
+                if not item_family:
+                    continue
                 try:
                     published_at = self._publication_time(published_raw)
                 except ValueError:
@@ -730,9 +754,9 @@ class OfficialReleaseFeedProvider:
                     "source": provider_id,
                     "evidence_type": "OFFICIAL_AGENCY_RELEASE",
                     "event_name": title,
-                    "event_family": family,
+                    "event_family": item_family,
                     "currency": currency,
-                    "country": "US" if currency == "USD" else "UNKNOWN",
+                    "country": "US" if currency == "USD" else ("GB" if currency == "GBP" else "UNKNOWN"),
                     "impact": "UNKNOWN",
                     "scheduled_at": None,
                     "actual_published_at": _utc_iso(published_at),

@@ -89,6 +89,7 @@ def compare_research_families(
         summaries[family]={
             "oos_trades":len(raw),
             "hold_bars":hold_bars[family],
+            "bootstrap_block_length":max(2,ceil(len(per_bar)**(1/3))),
             "mean_net_log_return_per_bar":mean(per_bar),
             "confidence_interval_95":[_percentile(draws,0.025),_percentile(draws,0.975)],
             "bootstrap_standard_error":(
@@ -131,7 +132,7 @@ def compare_research_families(
         "family_summaries":summaries,
         "excluded_families":excluded,
         "pairwise_comparisons":pairs,
-        "holm_familywise_control":"all six pairwise comparisons across four families",
+        "holm_familywise_control":f"Holm correction across {len(pairs)} pairwise comparisons among {len(families)} eligible families",
         "bootstrap_probability_of_highest_mean_per_bar":{
             family:top_counts[family]/n_resamples for family in families
         },

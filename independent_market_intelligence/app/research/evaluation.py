@@ -1,12 +1,13 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from math import sqrt
+from math import sqrt, log
 from statistics import mean, pstdev
 from typing import Any
 from app.research.dependence import dependence_diagnostics
 from app.research.bootstrap import moving_block_bootstrap_mean
 from app.research.multiple_testing import adjust_pvalues
+from app.research.regimes import fit_gaussian_hmm
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -131,11 +132,24 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
     candidate_oos={params:[] for params in grid}
+    regime_diagnostics=[]
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
     for fold in range(folds):
         train_end=block*(fold+2); test_start=train_end; test_end=min(test_start+block,n)
         if test_end-test_start<=hold+10:continue
+        # Fit the hidden-state model on training returns only. Its posterior is
+        # diagnostic context and never votes on or blocks the strategy result.
+        training_returns=[
+            log(float(candles[i]["close"])/float(candles[i-1]["close"]))
+            for i in range(1,train_end)
+        ]
+        try:
+            regime=fit_gaussian_hmm(training_returns,states=2)
+        except ValueError as exc:
+            regime={"status":"UNAVAILABLE","reason":str(exc)}
+        regime_diagnostics.append({"fold":fold,"training_end_index_exclusive":train_end,
+                                   "model":regime})
         ranked=[]
         for params in grid:
             train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps,hold)
@@ -231,6 +245,9 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
                 "dependence_diagnostics":dependence,
+                "markov_regime_research":{"status":"RESEARCH_ONLY","folds":regime_diagnostics,
+                    "fit_scope":"training data only; no OOS observations enter parameter fitting",
+                    "decision_role":"diagnostic only; not a signal vote or evidence-gate override"},
                 "block_bootstrap":{"method":"circular_moving_block_bootstrap","resamples":999,
                     "candidate_results":candidate_bootstrap,"selected_candidate_keys":selected_keys,
                     "selected_candidates_holm_adjusted_p_value":selected_holm_p,

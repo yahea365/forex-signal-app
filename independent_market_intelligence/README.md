@@ -48,3 +48,12 @@ Snapshot IDs are immutable: resubmitting identical content is idempotent, while 
 
 ## Isolation
 All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory. Do not merge to `main` or deploy until CI passes, provider/data licensing is reviewed and the research process receives an independent audit.
+
+
+## Six-specialist research council and bounded compute
+
+- `POST /api/research/specialists/review` runs six separate, deterministic evidence reviewers: Data Steward, Quant Statistician, Microstructure Researcher, Signal Engineer, Risk & Execution Reviewer, and Adversarial Auditor.
+- Missing provenance, licensing, checksum, causal-feature, multiplicity, untouched-holdout, or verified transaction-cost evidence blocks the relevant reviewer. A unanimous pass only permits independent human review. Promotion and trading remain disabled.
+- These six reviewers are transparent rule-based checks, not six external AI models.
+- `app/research/compute_fabric.py` provides a bounded local process pool for trusted research functions. It is capped at 16 workers and 100 tasks per batch. It is not a cloud supercomputer or distributed cluster; no cloud compute is provisioned.
+- The six-reviewer API is an evidence gate, not a substitute for independent scientific review or formal statistical validation.

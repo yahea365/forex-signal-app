@@ -257,7 +257,7 @@ class PreregistrationRegistry:
                 protocol_id TEXT PRIMARY KEY, registered_at TEXT NOT NULL,
                 config_sha256 TEXT NOT NULL, protocol_json TEXT NOT NULL,
                 result_json TEXT)""")
-            db.execute("CREATE INDEX IF NOT EXISTS idx_protocol_family ON preregistered_protocols(correction_family_id,registered_at)")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_protocol_registered ON preregistered_protocols(registered_at)")
 
     def register(self,record,snapshot):
         protocol=normalize_protocol(record,snapshot)

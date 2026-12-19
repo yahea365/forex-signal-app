@@ -8,6 +8,7 @@ from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
+from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -101,13 +102,16 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
     authorize(authorization)
     snapshot=body.model_dump()
     results=[]
+    history=EXPERIMENTS.list(limit=500)
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
             costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
                    "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
             total_cost=sum(costs.values())
             result=evaluate_walk_forward(snapshot,family,cost_bps=total_cost,
-                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs)
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates)
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

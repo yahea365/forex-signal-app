@@ -59,3 +59,32 @@ def test_bootstrap_power_endpoint_preregisters_fingerprint_without_raw_pilot():
     assert "pilot_returns_bps" not in item["assumptions"]
     assert item["initial_plan"]["pilot_sha256"] == item["assumptions"]["pilot_sha256"]
     assert item["status"] == "PREREGISTERED_BEFORE_FINAL_OOS_ASSESSMENT"
+
+
+def test_bootstrap_plan_cannot_be_assessed_as_normal_power_and_nonfinite_is_422():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    bad = client.post("/api/research/power/bootstrap-plan", json={
+        "pilot_returns_bps": [float("nan")] * 25,
+        "minimum_detectable_effect_bps": 1.0,
+        "n_resamples": 499,
+        "max_sample_size": 20,
+    })
+    assert bad.status_code == 422
+
+    pilot = [math.sin(index * 0.73) * 0.4 for index in range(40)]
+    created = client.post("/api/research/power/bootstrap-plan", json={
+        "pilot_returns_bps": pilot,
+        "minimum_detectable_effect_bps": 1.5,
+        "n_resamples": 499,
+        "max_sample_size": 20,
+    })
+    assert created.status_code == 200
+    analysis_id = created.json()["analysis_id"]
+    assessed = client.post(
+        f"/api/research/power/{analysis_id}/assess",
+        json={"observed_n": 10},
+    )
+    assert assessed.status_code == 422

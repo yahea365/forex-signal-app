@@ -164,6 +164,9 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
         result["adaptive_memory_context"]=summarize_adaptive_memory(
             FORECAST_LEDGER.list_outcomes(10000),min_sample=30)
         result["adaptive_memory_policy"]="READ_ONLY_CONTEXT; NO_AUTOMATIC_DECISION_OR_POLICY_UPDATE"
+        result["session_tool_audit_context"]=audit_session_tools(
+            PERFORMANCE_MEMORY.list(50000), min_sample=100)
+        result["tool_selection_policy"]="READ_ONLY_RESEARCH_ADVISORY; NO_AUTOMATIC_TOOL_SWITCH"
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

@@ -223,8 +223,9 @@ def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
     registered={"PRICE_STRUCTURE","MACROECONOMICS","NEWS_AND_EVENTS",
                 "LIQUIDITY_MICROSTRUCTURE","QUANTITATIVE_STATISTICS",
                 "ADAPTIVE_MARKET_BEHAVIOR"}
-    results=[]
+    prepared=[]
     try:
+        # Validate the entire batch before writing any row, avoiding partial batches.
         for supplied in body.records:
             if not isinstance(supplied,dict):
                 raise ValueError("each specialist record must be an object")
@@ -241,7 +242,8 @@ def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
             record["expected_path_direction"]=("UP" if view=="BUY" else
                 "DOWN" if view=="SELL" else None)
             record.pop("directional_view",None)
-            results.append(FORECAST_LEDGER.add_forecast(record))
+            prepared.append(record)
+        results=[FORECAST_LEDGER.add_forecast(record) for record in prepared]
         return {"mode":"INDEPENDENT_SPECIALIST_FORECAST_LEDGER",
                 "submitted":len(results),"inserted":sum(x["inserted"] for x in results),
                 "records":results,

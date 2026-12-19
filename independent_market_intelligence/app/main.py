@@ -8,7 +8,8 @@ from typing import Literal
 from dotenv import load_dotenv
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
-from app.research.evaluation import evaluate_walk_forward
+from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
+from app.research.comparison import compare_research_families
 from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
@@ -257,6 +258,7 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
     snapshot=SNAPSHOTS.get(snapshot_id)
     if snapshot is None:raise HTTPException(status_code=404,detail="Snapshot not found")
     results=[]
+    family_return_samples={}
     history=EXPERIMENTS.list(limit=500)
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
@@ -265,17 +267,24 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
                    "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
             result=evaluate_walk_forward(snapshot,family,cost_bps=sum(costs.values()),
                 min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
-                parameter_candidates=candidates)
+                parameter_candidates=candidates,include_return_samples=True)
+            family_return_samples[family]=result.pop("oos_return_samples",[])
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    try:
+        comparison=compare_research_families(family_return_samples,HOLD_BARS)
+    except ValueError as exc:
+        comparison={"status":"UNAVAILABLE","reason":str(exc)}
     return {"mode":"stored_snapshot_walk_forward_research","snapshot_id":snapshot_id,
-            "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED","results":results}
+            "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED",
+            "family_comparison":comparison,"results":results}
 
 @app.post("/api/research/evaluate")
 def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     snapshot=body.model_dump()
     results=[]
+    family_return_samples={}
     history=EXPERIMENTS.list(limit=500)
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
@@ -285,12 +294,17 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
             total_cost=sum(costs.values())
             result=evaluate_walk_forward(snapshot,family,cost_bps=total_cost,
                 min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
-                parameter_candidates=candidates)
+                parameter_candidates=candidates,include_return_samples=True)
+            family_return_samples[family]=result.pop("oos_return_samples",[])
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+    try:
+        comparison=compare_research_families(family_return_samples,HOLD_BARS)
+    except ValueError as exc:
+        comparison={"status":"UNAVAILABLE","reason":str(exc)}
     return {"mode":"isolated_walk_forward_research","promotion":"DISABLED",
-            "results":results}
+            "family_comparison":comparison,"results":results}
 
 @app.get("/api/research/experiments")
 def list_experiments(limit:int=Query(default=100,ge=1,le=500),

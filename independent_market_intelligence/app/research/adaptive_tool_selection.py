@@ -106,7 +106,6 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
                 "operational_switch_authorized":False})
         for item in candidates:
             item["_holm_family_test_key"]="|".join(context)+"::"+item["tool_id"]
-        candidates.sort(key=lambda x:(x["shadow_review_eligible"],x["mean_paired_improvement_bps"] if x["mean_paired_improvement_bps"] is not None else float("-inf")),reverse=True)
         reports.append({"context":dict(zip(FIELDS,context)),"status":"CHALLENGERS_EVALUATED",
             "champion_tool_id":champions[0],"challengers":candidates,
             "review_candidate":next((x["tool_id"] for x in candidates if x["shadow_review_eligible"]),None),

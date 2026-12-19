@@ -269,7 +269,7 @@ def test_official_release_feed_reads_rss_pubdate_as_source_attested_time():
 
 
 def test_official_release_feed_accepts_atom_published_but_never_updated_only():
-    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    now=datetime(2026,12,19,15,5,tzinfo=timezone.utc)
     atom="""<feed xmlns="http://www.w3.org/2005/Atom"><entry>
       <title>FOMC statement</title><id>tag:fed.example,2026:fomc</id>
       <published>2026-12-19T10:00:00-05:00</published>

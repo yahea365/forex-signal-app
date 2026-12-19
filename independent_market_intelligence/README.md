@@ -568,3 +568,10 @@ An isolated read-only release-feed adapter is available for source-reported publ
 - All release evidence remains research context only. Specialist injection, automatic promotion, signal delivery and trade execution remain DISABLED.
 
 The BLS states that its economic news releases appear on its homepage within seconds of official release time and maintains dedicated RSS feeds for CPI, employment and PPI. The ECB publishes official RSS feeds for press releases and statistical releases. These facts support using the feeds as source-attributed publication observations, but do not elevate them to cryptographic attestation or independent scientific validation.
+
+
+### UK/GBP official publication-time evidence (ONS)
+
+The official ONS release calendar feed is configured as a UK/GBP source using its published-only RSS view. The adapter reads only timezone-aware RSS `pubDate` values; it does not treat the scheduled release calendar itself as proof that an event has already been published. ONS feed items are classified individually and conservatively into CPI, employment, GDP, PPI or retail-sales families. Unrecognized titles and timestamps without a timezone are skipped rather than assigned a guessed family or publication time. UK GDP uses the existing generic GDP/BEA release-family key solely for cross-provider matching; it does not imply that BEA is the UK source. Retail sales has a separate family key.
+
+The feed is a rolling calendar feed, not a complete historical archive. Its timestamp remains source-reported metadata captured at retrieval, not cryptographic proof of public availability. The ONS release practice policy states that market-sensitive releases are normally published at 07:00 and other releases at 09:30, but the adapter never substitutes these conventions for an item-level timestamp. GBP source/license status remains UNKNOWN pending explicit review. Specialist injection, operational promotion, signal delivery and trading remain DISABLED.

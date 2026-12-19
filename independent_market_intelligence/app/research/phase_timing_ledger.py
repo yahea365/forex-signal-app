@@ -49,10 +49,22 @@ def validate_phase_levels(record: dict) -> dict:
     horizon = record.get("horizon_bars")
     if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
         raise ValueError("horizon_bars must be a positive integer")
+    expected_target_bar = record.get("expected_target_touch_bar")
+    if expected_target_bar is not None and (
+        isinstance(expected_target_bar, bool) or not isinstance(expected_target_bar, int)
+        or expected_target_bar < 1 or expected_target_bar > horizon
+    ):
+        raise ValueError("expected_target_touch_bar must be an integer within the forecast horizon")
+    tolerance = record.get("timing_tolerance_bars", 0)
+    if isinstance(tolerance, bool) or not isinstance(tolerance, int) or tolerance < 0:
+        raise ValueError("timing_tolerance_bars must be a non-negative integer")
+    if expected_target_bar is not None and target is None:
+        raise ValueError("expected_target_touch_bar requires an explicit target_price")
     return {"issued_at": issued, "anchor_price": float(anchor), "direction": direction,
             "target_price": float(target) if target is not None else None,
             "invalidation_price": float(invalidation) if invalidation is not None else None,
-            "horizon_bars": horizon}
+            "horizon_bars": horizon, "expected_target_touch_bar": expected_target_bar,
+            "timing_tolerance_bars": tolerance}
 
 
 def evaluate_phase_timing(record: dict, future_candles: list[dict]) -> dict:
@@ -107,6 +119,17 @@ def evaluate_phase_timing(record: dict, future_candles: list[dict]) -> dict:
         if target_idx is not None and invalid_idx is not None:
             break
 
+    expected_bar = snap["expected_target_touch_bar"]
+    timing_error = target_idx - expected_bar if target_idx is not None and expected_bar is not None else None
+    if timing_error is None:
+        timing_label = "NOT_EVALUABLE_TARGET_NOT_TOUCHED" if expected_bar is not None else "NOT_REQUESTED"
+    elif abs(timing_error) <= snap["timing_tolerance_bars"]:
+        timing_label = "ON_TIME_WITHIN_TOLERANCE"
+    elif timing_error < 0:
+        timing_label = "EARLY"
+    else:
+        timing_label = "LATE"
+
     if ambiguous_idx is not None:
         sequence = "AMBIGUOUS_SAME_OHLC_BAR"
     elif target_idx is not None and invalid_idx is not None:
@@ -135,6 +158,10 @@ def evaluate_phase_timing(record: dict, future_candles: list[dict]) -> dict:
         "same_bar_intrabar_order": "UNRESOLVABLE_FROM_OHLC" if ambiguous_idx is not None else None,
         "time_to_target_bars": target_idx,
         "time_to_invalidation_bars": invalid_idx,
+        "expected_target_touch_bar_at_issue": expected_bar,
+        "timing_tolerance_bars_at_issue": snap["timing_tolerance_bars"],
+        "target_timing_error_bars": timing_error,
+        "target_timing_label": timing_label,
         "status": "DESCRIPTIVE_PATH_TIMING_LABEL",
         "probabilities": None,
         "operational_update": "DISABLED",

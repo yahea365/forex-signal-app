@@ -69,7 +69,8 @@ class EventObservationLedger:
 
     @staticmethod
     def _event_key(provider: str, row: dict) -> str:
-        revision = str(row.get("revision_id") or row.get("evidence_id") or "").strip()
+        # Event identity must remain stable across provider revisions.
+        revision = str(row.get("event_id") or row.get("evidence_id") or "").strip()
         if not revision:
             identity = {
                 "event_name": row.get("event_name"),

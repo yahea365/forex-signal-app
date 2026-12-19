@@ -61,3 +61,17 @@ def test_invalid_outcome_contract_rejected(bad):
 def test_minimum_sample_is_bounded():
     with pytest.raises(ValueError):
         summarize_directional_outcomes([], min_sample=10)
+
+    
+def test_audit_separates_issue_time_market_regime_and_behavior():
+    a = outcome()
+    b = outcome()
+    a["market_regime_at_issue"] = "TRENDING"
+    a["market_behavior_at_issue"] = "DIRECTIONAL_IMPULSE"
+    b["market_regime_at_issue"] = "RANGING"
+    b["market_behavior_at_issue"] = "CHOPPY_ROTATION"
+    report = summarize_directional_outcomes([a, b], min_sample=30)
+    assert report["group_count"] == 2
+    scopes = {tuple(sorted(g["scope"].items())) for g in report["groups"]}
+    assert any(("market_regime_at_issue", "TRENDING") in scope for scope in scopes)
+    assert any(("market_behavior_at_issue", "CHOPPY_ROTATION") in scope for scope in scopes)

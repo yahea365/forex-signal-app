@@ -52,3 +52,43 @@ def test_comparison_reproducibility_metadata_and_invalid_inputs():
         {"SCALP":1,"SWING":3,"MULTI_DAY":12},n_resamples=199)
     assert result["excluded_families"]["SCALP"].startswith("returns must be a list")
     assert result["eligible_family_count"]==2
+
+
+def test_paired_common_timeline_bootstrap_preserves_zero_trade_bars_and_reproducibility():
+    from app.research.comparison import compare_aligned_research_families
+
+    timeline = list(range(60))
+    samples = {
+        "SCALP": [[ts, 0.001 if ts % 6 == 0 else 0.0] for ts in timeline],
+        "SWING": [[ts, 0.0004 if ts % 5 == 0 else 0.0] for ts in timeline],
+        "MULTI_DAY": [[ts, 0.0007 if ts % 10 == 0 else 0.0] for ts in timeline],
+        "FUTURE_TURNING_POINT": [[ts, -0.0001 if ts % 4 == 0 else 0.0] for ts in timeline],
+    }
+    horizons = {"SCALP": 1, "SWING": 3, "MULTI_DAY": 12, "FUTURE_TURNING_POINT": 3}
+    first = compare_aligned_research_families(samples, horizons, n_resamples=199, seed=91)
+    second = compare_aligned_research_families(samples, horizons, n_resamples=199, seed=91)
+    assert first == second
+    assert first["method"] == "paired_common_timeline_circular_block_bootstrap"
+    assert first["aligned_oos_bar_count"] == 60
+    assert first["family_summaries"]["SCALP"]["oos_trades"] == 10
+    assert first["family_summaries"]["SCALP"]["aligned_oos_bars"] == 60
+    assert len(first["pairwise_comparisons"]) == 6
+    assert "same resampled circular block indices" in first["dependence_policy"]
+
+
+def test_paired_common_timeline_rejects_misaligned_or_unsorted_timestamps():
+    from app.research.comparison import compare_aligned_research_families
+
+    base = [[ts, 0.001 if ts % 2 == 0 else 0.0] for ts in range(24)]
+    other = [[ts, 0.0005 if ts % 3 == 0 else 0.0] for ts in range(24)]
+    horizons = {"SCALP": 1, "SWING": 3}
+    shifted = [[ts + 1, value] for ts, value in other]
+    with pytest.raises(ValueError, match="same OOS timestamp axis"):
+        compare_aligned_research_families(
+            {"SCALP": base, "SWING": shifted}, horizons, n_resamples=199
+        )
+    unsorted = list(reversed(other))
+    with pytest.raises(ValueError, match="strictly increasing"):
+        compare_aligned_research_families(
+            {"SCALP": base, "SWING": unsorted}, horizons, n_resamples=199
+        )

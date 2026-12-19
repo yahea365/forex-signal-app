@@ -191,3 +191,20 @@ This is deliberately not a quota generator: it never lowers the evidence floor,
 forces a signal, or describes candidates as validated trades. Candidate supply
 and quality must be audited together against immutable shadow outcomes and
 untouched OOS data before any threshold/model adaptation.
+
+
+### Closed forecast directional audit (research-only)
+
+`app/research/directional_audit.py` summarizes completed forecast path labels
+from the immutable forecast outcome ledger, grouped strictly by family, pair and
+session. It reports scored sample count, directional hits/misses, descriptive
+hit-rate, Wilson 95% uncertainty interval and recurring error categories.
+Groups below the configured minimum sample (default 100, never below 30) remain
+descriptive only; larger groups are eligible only for shadow research review.
+
+This is directional agreement with a future OHLC path label, **not trade win
+rate, calibrated probability or net profitability**. It does not include entry,
+stop/target execution or spread/commission/slippage/swap. It never changes
+thresholds, updates models or enables operational promotion. Chronological
+holdout, walk-forward replication, costs and independent scientific review remain
+required.

@@ -14,6 +14,7 @@ def test_diagnostic_routes_missing_tools_into_invention_loop():
     assert {x["target_need"] for x in result["inventions"]} <= {
         x["code"] for x in result["diagnostic"]["needs"]
     }
+    assert all("GAP_MODULE[" in x["expression_dsl"] for x in result["inventions"])
     assert all(x["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
                for x in result["invention_evaluations"])
     assert result["cycle_status"] == "RESEARCH_ONLY_NO_PRODUCTION_PROMOTION"
@@ -36,6 +37,9 @@ def test_invention_evaluator_never_promotes_to_production():
         "all_in_cost_model": "cost-model:v1",
         "multiple_testing_report": "report://multipletest",
         "adversarial_review": "review://independent",
+        "oos_win_rate": 0.72,
+        "pre_registered_win_rate_target": 0.65,
+        "net_expectancy_lcb_bps": 0.25,
     }
     ready = evaluate_invention_readiness(proposal, evidence)
     assert ready["status"] == "READY_FOR_SANDBOX_EXPERIMENT"

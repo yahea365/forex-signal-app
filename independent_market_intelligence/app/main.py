@@ -21,6 +21,7 @@ from app.research.performance_memory import PerformanceMemoryStore, summarize_pe
 from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
 from app.research.evaluator_feedback import EvaluatorFeedbackStore
+from app.research.shadow_review_queue import ShadowReviewQueue
 from app.research.research_need_store import ResearchNeedStore
 from app.research.bounded_research_orchestrator import run_bounded_research_cycle
 from app.research.forecast_error_diagnostics import build_forecast_error_diagnostics
@@ -58,6 +59,7 @@ EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.sqlite3"))
 TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
 EVALUATOR_FEEDBACK=EvaluatorFeedbackStore(str(DATA_DIR/"evaluator_feedback.sqlite3"))
+SHADOW_REVIEW_QUEUE=ShadowReviewQueue(str(DATA_DIR/"shadow_review_queue.sqlite3"))
 RESEARCH_NEEDS=ResearchNeedStore(str(DATA_DIR/"research_needs.sqlite3"))
 TOOL_HYPOTHESES=ToolHypothesisRegistry(str(DATA_DIR/"tool_hypotheses.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
@@ -516,9 +518,27 @@ def record_independent_evaluator_feedback(body:dict,authorization:str|None=Heade
             body={**body,"tqi_status":actual_tqi_status}
         elif body.get("tqi_status") and body.get("tqi_status") != actual_tqi_status:
             raise ValueError("caller TQI status does not match the immutable evaluation")
-        return EVALUATOR_FEEDBACK.add(body)
+        stored=EVALUATOR_FEEDBACK.add(body)
+        if str(body.get("verdict") or "").upper()=="ACCEPT_FOR_SHADOW_REVIEW":
+            feedback=EVALUATOR_FEEDBACK.get(stored["feedback_id"])
+            queued=SHADOW_REVIEW_QUEUE.enqueue(feedback,protocol,evaluation)
+            return {**stored,"shadow_review_queue":queued}
+        return stored
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/shadow-review-queue")
+def list_independent_shadow_review_queue(limit:int=Query(default=1000,ge=1,le=5000),
+                                         authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {
+        "items":SHADOW_REVIEW_QUEUE.list(limit),
+        "event_count":SHADOW_REVIEW_QUEUE.count(),
+        "queue_policy":"ACCEPTED_TQI_ONLY; HUMAN_REVIEW_REQUIRED",
+        "automatic_execution":"DISABLED",
+        "operational_promotion":"DISABLED",
+    }
 
 
 @app.get("/api/research/evaluator-feedback")

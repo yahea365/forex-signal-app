@@ -354,3 +354,16 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - Broker/venue quotes use `IMI_BROKER_QUOTE_URL` and `IMI_BROKER_QUOTE_TOKEN`. The endpoint must return bid, ask and a timezone-aware timestamp; optional order-flow imbalance is accepted only when within [-1,1]. Stale, future-dated, inverted or malformed quotes are rejected.
 - `GET /api/data/microstructure/{symbol}` computes spread from the supplied bid/ask. It does not derive order-book depth, liquidity or institutional flow from candles.
 - `.env.example` documents variable names only; never commit real API keys. Provider configuration is not the same as a successful connection, vendor authentication, license clearance or research approval.
+
+
+## Adaptive tool invention and session-specific challenger review
+
+The research API now includes a bounded declarative tool composer. It generates versioned rule-graph hypotheses from an allow-list of standardized features; it does not generate arbitrary Python or execute trades.
+
+- `POST /api/research/tool-invention` accepts `family`, `session`, `market_regime`, `available_features`, and optional `max_candidates`. It returns deterministic tool IDs, explicit buy/sell rule sets, required evidence gates and validation plans.
+- `POST /api/research/tool-invention/evaluate` accepts one returned `spec` and a `features` object. The response is BUY/SELL/WAIT as a research-condition match only; `operational_signal=false` and execution remains disabled.
+- Features are expected to be independently calculated and standardized upstream: EMA_ALIGNMENT, MOMENTUM_Z, ATR_PCT, RSI, RANGE_COMPRESSION, WICK_REJECTION, SESSION_VOLATILITY_PERCENTILE, DXY_RETURN_Z and SPREAD_BPS. Missing or non-finite features cause WAIT; OHLC candles are not silently treated as order-book or liquidity data.
+- `GET /api/research/session-tool-audit` now includes `adaptive_challenger_research`. The challenger comparison requires explicit CHAMPION/CHALLENGER attribution, matched evaluation_case_id, identical source snapshot and chronological OOS fold, preregistration and snapshot references, minimum matched sample, positive improvement in every OOS fold, and Holm-adjusted one-sided paired sign testing.
+- To retain those attribution fields, append the ordinary closed, net-of-cost observation through `POST /api/research/performance-memory` with the required existing fields plus: `tool_id`, `tool_role` (CHAMPION or CHALLENGER), `evaluation_case_id`, `oos_fold_id`, `is_oos=true`, `preregistration_id`, and `data_snapshot_id`. Each matched incumbent/challenger result must represent the same evaluation case, data snapshot and OOS fold.
+
+All generated tools remain HYPOTHESIS_ONLY. A review candidate is not an approved replacement. There is no automatic strategy switch, parameter update, signal delivery, broker connection or trade execution. A separate independent approval and release process remains mandatory.

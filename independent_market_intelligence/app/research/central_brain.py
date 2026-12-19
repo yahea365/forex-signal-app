@@ -375,6 +375,34 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
     selected.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
     # No family is disabled because another family underperforms; empty means no candidate passed its floor.
     family_counts = {family: sum(1 for x in selected if x["family"] == family) for family in FAMILIES}
+    # Explicit supply/quality diagnostics: count all passed-floor opportunities before
+    # the output budget, so a cap or weak market is never mistaken for low engine skill.
+    candidate_supply = {
+        "assessed_combinations": len(assessments),
+        "passed_quality_floor_before_budget": len(candidates),
+        "selected_after_budget": len(selected),
+        "not_selected_due_to_budget": max(0, len(candidates) - len(selected)),
+        "by_symbol_family": {
+            f"{symbol}:{family}": {
+                "assessed": 1,
+                "passed_floor": any(x["symbol"] == symbol and x["family"] == family for x in candidates),
+                "selected": any(x["symbol"] == symbol and x["family"] == family for x in selected),
+                "session": contexts[symbol].session,
+                "regime": contexts[symbol].regime,
+                "behavior": contexts[symbol].behavior,
+                "evidence_margin": next((round(x["evidence_score"] - x["threshold"], 2)
+                    for x in assessments if x["symbol"] == symbol and x["family"] == family), None),
+            } for symbol in contexts for family in FAMILIES
+        },
+        "volume_policy": "REPORT_REAL_OPPORTUNITIES; NEVER_LOWER_QUALITY_FLOOR_OR_FORCE_SIGNAL",
+        "quality_semantics": "Pass-floor counts are rule-based research candidates, not validated signals or win-rate forecasts.",
+        "adaptive_review_triggers": [
+            "low opportunity count despite adequate data: review feature sensitivity and regime/session coverage",
+            "high candidate count with poor shadow outcomes: tighten or redesign hypotheses after OOS validation",
+            "strong outcomes concentrated by pair/family/session: test specialization in a separate untouched holdout",
+            "candidate budget truncation: report capacity loss rather than suppressing independent families",
+        ],
+    }
     cross_pair = _cross_pair_context(contexts, features_by_symbol)
     hypotheses = invent_hypotheses(contexts, features_by_symbol, cross_pair)
     return {
@@ -400,6 +428,7 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         "selected_research_candidates": selected,
         "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),
                              "policy": "QUALITY_FLOOR_THEN_RANK; NEVER_FORCE_A_SIGNAL"},
+        "candidate_supply_quality_monitor": candidate_supply,
         "family_counts": family_counts,
         "future_path_scenarios": paths,
         "behavior_conditioned_future_paths": {k: behavioral_path_projection(v, features_by_symbol[k]) for k, v in contexts.items()},

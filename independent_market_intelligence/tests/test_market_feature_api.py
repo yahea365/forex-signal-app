@@ -29,7 +29,7 @@ def test_feature_timeline_api_reads_immutable_snapshot_and_preserves_gaps(monkey
     snapshot = _snapshot()
     monkeypatch.setattr(main.SNAPSHOTS, "get", lambda sid: snapshot if sid == snapshot["snapshot_id"] else None)
     response = TestClient(app).post("/api/research/features/timeline", json={
-        "snapshot_id": snapshot["snapshot_id"],
+        "snapshot_id": snapshot["snapshot_id"], "timestamp_semantics": "BAR_CLOSE",
     })
     assert response.status_code == 200, response.json()
     body = response.json()
@@ -44,7 +44,7 @@ def test_feature_timeline_api_requires_provenance_for_spread_series(monkeypatch)
     snapshot = _snapshot()
     monkeypatch.setattr(main.SNAPSHOTS, "get", lambda sid: snapshot if sid == snapshot["snapshot_id"] else None)
     response = TestClient(app).post("/api/research/features/timeline", json={
-        "snapshot_id": snapshot["snapshot_id"],
+        "snapshot_id": snapshot["snapshot_id"], "timestamp_semantics": "BAR_CLOSE",
         "spread_by_timestamp": {snapshot["candles"][-1]["timestamp"]: 0.8},
     })
     assert response.status_code == 422
@@ -65,9 +65,19 @@ def test_feature_timeline_api_bounds_returned_rows(monkeypatch):
     snapshot = _snapshot(count=120)
     monkeypatch.setattr(main.SNAPSHOTS, "get", lambda sid: snapshot if sid == snapshot["snapshot_id"] else None)
     response = TestClient(app).post("/api/research/features/timeline", json={
-        "snapshot_id": snapshot["snapshot_id"], "limit": 10,
+        "snapshot_id": snapshot["snapshot_id"], "timestamp_semantics": "BAR_CLOSE", "limit": 10,
     })
     assert response.status_code == 200
     assert response.json()["total_feature_count"] == 120
     assert response.json()["returned_feature_count"] == 10
     assert len(response.json()["timeline"]) == 10
+
+
+def test_feature_timeline_api_requires_explicit_timestamp_semantics(monkeypatch):
+    snapshot = _snapshot()
+    monkeypatch.setattr(main.SNAPSHOTS, "get", lambda sid: snapshot if sid == snapshot["snapshot_id"] else None)
+    response = TestClient(app).post("/api/research/features/timeline", json={
+        "snapshot_id": snapshot["snapshot_id"],
+    })
+    assert response.status_code == 422
+    assert "timestamp_semantics" in response.json()["detail"]

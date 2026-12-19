@@ -30,6 +30,8 @@ def test_central_brain_api_is_shadow_only_and_returns_all_families():
     assert payload["adaptive_memory_context"]["mode"] == "ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY"
     assert payload["adaptive_memory_policy"].startswith("READ_ONLY_CONTEXT")
     assert payload["session_tool_audit_context"]["switch_authorized"] is False
+    assert payload["final_decision_self_audit"]["scope"] == "IMI_FINAL_EVIDENCE_ARBITER_ONLY"
+    assert payload["final_decision_self_audit"]["promotion"] == "DISABLED"
     assert payload["tool_selection_policy"].startswith("READ_ONLY_RESEARCH_ADVISORY")
     assert len(payload["family_assessments"]) == 4
     assert payload["final_decision_engine"]["decision_count"] == 4

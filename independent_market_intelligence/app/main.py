@@ -109,6 +109,8 @@ class SnapshotInput(BaseModel):
     source_timestamp:str
     snapshot_id:str
     candles:list[dict]=Field(min_length=120,max_length=200000)
+    timestamp_semantics:str|None=None
+    dxy_snapshot_id:str|None=None
 
 class CentralBrainInput(BaseModel):
     snapshots:dict[str,list[dict]]
@@ -835,10 +837,49 @@ def review_with_specialists(case:dict,authorization:str|None=Header(default=None
 
 @app.post("/api/research/snapshots")
 def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):
+    """Store an immutable snapshot and optionally trigger one bounded research cycle."""
     authorize(authorization)
-    try:return SNAPSHOTS.save(body.model_dump())
-    except SnapshotConflict as exc:raise HTTPException(status_code=409,detail=str(exc))
-    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    try:
+        if body.timestamp_semantics is not None and body.timestamp_semantics not in {"BAR_OPEN","BAR_CLOSE"}:
+            raise ValueError("timestamp_semantics must be BAR_OPEN or BAR_CLOSE")
+        stored=SNAPSHOTS.save(body.model_dump(exclude={"timestamp_semantics","dxy_snapshot_id"}))
+        response={**stored,"research_cycle":{"status":"NOT_TRIGGERED",
+            "reason":"EXPLICIT_TIMESTAMP_SEMANTICS_REQUIRED"}}
+        if body.timestamp_semantics is None:
+            return response
+        symbol=body.symbol.strip().upper()
+        if symbol in {"DXY","USDX"}:
+            response["research_cycle"]={"status":"NOT_TRIGGERED",
+                "reason":"DXY_SNAPSHOT_IS_AUXILIARY_CONTEXT_NOT_A_TRADED_PAIR"}
+            return response
+        dxy_snapshot=None
+        if body.dxy_snapshot_id:
+            dxy_snapshot=SNAPSHOTS.get(body.dxy_snapshot_id)
+            if dxy_snapshot is None:
+                raise ValueError("dxy_snapshot_id does not identify a stored snapshot")
+        snapshot=SNAPSHOTS.get(body.snapshot_id)
+        cycle=run_snapshot_research_cycle(
+            snapshot=snapshot,
+            observations=PERFORMANCE_MEMORY.list(50000),
+            timestamp_semantics=body.timestamp_semantics,
+            dxy_snapshot=dxy_snapshot,
+            min_sample=100,
+            max_needs=20,
+            max_candidates_per_need=2,
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+        )
+        cycle["need_event_storage"]=RESEARCH_NEEDS.add_report(cycle["need_report"])
+        cycle["hypothesis_event_storage"]=TOOL_HYPOTHESES.add_many(cycle["invention"]["proposals"])
+        cycle["evaluation"]="NOT_RUN"
+        cycle["promotion"]="DISABLED"
+        cycle["signal_delivery"]="DISABLED"
+        cycle["trade_execution"]="DISABLED"
+        response["research_cycle"]={"status":"TRIGGERED","cycle":cycle}
+        return response
+    except SnapshotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 @app.get("/api/research/snapshots")
 def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),

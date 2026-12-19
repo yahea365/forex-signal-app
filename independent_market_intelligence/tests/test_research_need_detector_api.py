@@ -85,3 +85,27 @@ def test_rejected_feedback_cannot_be_routed_to_revision():
     revision = client.post("/api/research/evaluator-feedback/API-FB-REJECT/revision-proposals",
                            json={"available_features": ["MOMENTUM_Z"]})
     assert revision.status_code == 409
+
+
+def test_performance_memory_write_triggers_bounded_event_driven_need_scan(monkeypatch):
+    from app.main import PERFORMANCE_MEMORY, RESEARCH_NEEDS
+    persisted = [{**observation(), "outcome": "LOSS", "net_return_bps": -2.0}
+                 for _ in range(100)]
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "add_many",
+                        lambda rows: {"received": len(rows), "inserted": len(rows),
+                                      "duplicates_ignored": 0})
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: persisted)
+    captured = {}
+    monkeypatch.setattr(RESEARCH_NEEDS, "add_report",
+                        lambda report: captured.setdefault("report", report) or
+                        {"received": len(report["needs"]), "inserted": len(report["needs"]),
+                         "duplicates_ignored": 0})
+    client = TestClient(app)
+    response = client.post("/api/research/performance-memory", json={
+        "observations": [observation()], "min_sample": 100,
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert any(n["need_type"] == "NEGATIVE_NET_ECONOMICS"
+               for n in body["automatic_need_detection"]["needs"])
+    assert captured["report"]["mode"] == "DETERMINISTIC_RESEARCH_NEED_DETECTION"

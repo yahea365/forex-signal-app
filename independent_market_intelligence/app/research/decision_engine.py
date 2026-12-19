@@ -7,6 +7,7 @@ never authorizes live signal delivery or execution.
 from __future__ import annotations
 
 from typing import Any
+from math import isfinite
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 DIRECTIONS = {"BUY", "SELL", "WAIT"}
@@ -36,9 +37,14 @@ def arbitrate_family(
     direction = str(assessment.get("direction") or "WAIT").upper()
     if direction not in DIRECTIONS:
         raise ValueError("invalid family direction")
-    score = float(assessment.get("evidence_score", 0.0))
-    threshold = float(assessment.get("threshold", 100.0))
-    if not 0.0 <= score <= 100.0 or not 0.0 <= threshold <= 100.0:
+    raw_score = assessment.get("evidence_score", 0.0)
+    raw_threshold = assessment.get("threshold", 100.0)
+    if (isinstance(raw_score, bool) or not isinstance(raw_score, (int, float))
+            or isinstance(raw_threshold, bool) or not isinstance(raw_threshold, (int, float))):
+        raise ValueError("evidence score and threshold must be finite numeric values")
+    score, threshold = float(raw_score), float(raw_threshold)
+    if (not isfinite(score) or not isfinite(threshold)
+            or not 0.0 <= score <= 100.0 or not 0.0 <= threshold <= 100.0):
         raise ValueError("evidence score and threshold must be between 0 and 100")
 
     specialists = _specialist_map(specialist_reports)

@@ -11,13 +11,15 @@ def adjust_pvalues(p_values: list[float], method: str = "holm") -> list[float]:
         raise ValueError("p-values must be finite numbers in [0, 1]")
     method = method.lower()
     count = len(values)
-    if method not in {"holm", "benjamini-hochberg"}:
-        raise ValueError("method must be holm or benjamini-hochberg")
+    if method not in {"holm", "benjamini-hochberg", "bonferroni"}:
+        raise ValueError("method must be holm, benjamini-hochberg, or bonferroni")
     if not count:
         return []
 
     ordered = sorted(range(count), key=lambda index: values[index])
     adjusted = [1.0] * count
+    if method == "bonferroni":
+        return [min(1.0,value*count) for value in values]
     if method == "holm":
         running = 0.0
         for rank, index in enumerate(ordered):

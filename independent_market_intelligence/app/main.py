@@ -513,7 +513,8 @@ def run_research_need_detector(body:dict,authorization:str|None=Header(default=N
 
 
 
-@app.post("/api/research/need-driven-inventor")def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=None)):
+@app.post("/api/research/need-driven-inventor")
+def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=None)):
     """Run persisted-outcome diagnostics and propose bounded DSL hypotheses for eligible needs."""
     authorize(authorization)
     try:

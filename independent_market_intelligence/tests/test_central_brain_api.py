@@ -84,6 +84,9 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     })
     assert response.status_code==200, response.json()
     body=response.json()
+    assert body["research_need_monitor"]["trigger"]=="MARKET_CONTEXT_FORECAST_ISSUANCE"
+    assert body["research_need_monitor"]["report"]["mode"]=="DETERMINISTIC_RESEARCH_NEED_DETECTION"
+    assert body["research_need_monitor"]["automatic_promotion"]=="DISABLED"
     assert body["issued_forecasts"]["submitted"]==4
     assert body["issued_forecasts"]["inserted"]==4
     forecasts=client.get("/api/research/forecast-ledger").json()["forecasts"]

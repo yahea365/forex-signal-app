@@ -46,7 +46,8 @@ def test_dxy_and_spread_are_only_populated_from_timestamp_aligned_sources():
     assert timeline[-1]["features"]["DXY_RETURN_Z"] is not None
     assert timeline[-1]["features"]["SPREAD_BPS"] == pytest.approx(0.8)
     shifted = _candles(offset=100.0)
-    shifted = shifted[1:]
+    for row in shifted:
+        row["timestamp"] = (datetime.fromisoformat(row["timestamp"]) + timedelta(days=10)).isoformat()
     without_alignment = build_feature_timeline(candles, dxy_candles=shifted)
     assert without_alignment[-1]["features"]["DXY_RETURN_Z"] is None
 

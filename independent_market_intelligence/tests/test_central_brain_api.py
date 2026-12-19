@@ -35,6 +35,17 @@ def test_central_brain_api_is_shadow_only_and_returns_all_families():
     assert payload["tool_selection_policy"].startswith("READ_ONLY_RESEARCH_ADVISORY")
     assert len(payload["family_assessments"]) == 4
     assert payload["final_decision_engine"]["decision_count"] == 4
+    reversal_assessment = next(
+        item for item in payload["family_assessments"]
+        if item["family"] == "FUTURE_TURNING_POINT"
+    )
+    assert reversal_assessment["reversal_evidence"]["provenance"] == "SAME_POINT_IN_TIME_OHLC_SNAPSHOT"
+    reversal_decision = next(
+        item for item in payload["final_decision_engine"]["decisions"]
+        if item["family"] == "FUTURE_TURNING_POINT"
+    )
+    assert reversal_decision["technical_consistency"]["directional_match_required"] is False
+    assert reversal_decision["reversal_evidence"]["status"] == "OBSERVED_PROXY_NOT_VALIDATED_REVERSAL"
     assert payload["final_decision_engine"]["execution"] == "DISABLED"
     assert payload["final_decision_engine"]["delivery"] == "DISABLED"
     assert all(item["research_verdict"] == "RESEARCH_CANDIDATE"

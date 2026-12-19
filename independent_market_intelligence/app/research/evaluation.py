@@ -113,7 +113,7 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
     return outcomes
 
 def _returns(candles,family,params,start,end,cost_bps,hold_bars):
-    return [value for value,_ in _return_observations(
+    return [value for value,_,_ in _return_observations(
         candles,family,params,start,end,cost_bps,hold_bars)]
 
 def _drawdown(returns):

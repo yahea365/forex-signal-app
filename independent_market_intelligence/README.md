@@ -280,3 +280,13 @@ The arbiter is a transparent deterministic baseline. It is not yet a trained AI 
 ### Final arbiter owns the selected research candidates
 
 The `final_decision_engine` is now the source of truth for the returned `selected_research_candidates`. The pre-arbitration family shortlist is retained separately as `pre_arbiter_research_candidates` for audit comparison. Candidate supply reports distinguish (1) passing the original family quality floor, (2) passing the final consistency arbiter, and (3) selection after the output budget. A candidate rejected or placed on watch by the final arbiter cannot appear in the selected list. This remains research-only; no signal is sent to a broker or external user.
+
+
+### Final decision issuance and automatic self-audit ledger capture
+
+- `POST /api/research/central-brain/issue` runs the final arbiter and atomically records one immutable forecast-ledger row for every supplied symbol × family decision, including WAIT/WATCHLIST abstentions. It requires per-symbol `data_source`, `data_version`, `timeframe`, `source_timestamp` and `snapshot_id` metadata.
+- The latest candle timestamp must match the declared source timestamp, and the snapshot must fall within the caller-configured freshness limit (default 900 seconds). Missing, stale, future-dated or mismatched snapshots fail closed.
+- The final decision is attributed to `IMI_FINAL_EVIDENCE_ARBITER`, never falsely to one of the six specialists. Adaptive memory groups decision-owner identity separately from specialist identity.
+- BUY/SELL candidates freeze an UP/DOWN path label at issue time. WAIT/WATCHLIST/CONFLICT decisions are frozen as abstentions and are not scored as directional misses.
+- Outcomes are evaluated only later through `POST /api/research/forecast-ledger/close` after the full future horizon is present. This enables self-audit of the final decision engine without look-ahead.
+- The endpoint validates supplied metadata and timestamp consistency; it does not authenticate the provider, verify data licensing, or guarantee that the caller's source is genuine. Live signal delivery and trade execution remain disabled.

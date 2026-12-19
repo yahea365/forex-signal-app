@@ -376,11 +376,12 @@ Instead of requiring a separate large checklist for every invented hypothesis, t
 The TQI returns a 0–100 score with fixed, visible weights:
 - Forecast skill / Brier improvement: 30%
 - Net economic improvement over the incumbent: 25%
-- Positive improvement across chronological OOS folds: 20%
+- Positive improvement across chronological OOS folds: 15%
 - Probability calibration error: 15%
 - Drawdown control: 10%
+- Signal-coverage retention versus incumbent: 5%
 
-The score is accompanied by hard evidence gates. A candidate cannot qualify if the OOS sample is below 100, costs are omitted, leakage/overlap has not been checked, preregistration or source snapshot is missing, net expectancy is non-positive, the challenger does not beat the incumbent economically, fewer than two thirds of OOS folds improve, Brier skill is not positive, or drawdown reaches 20%.
+The score is accompanied by hard evidence gates. A candidate cannot qualify if the OOS sample is below 100, costs are omitted, leakage/overlap has not been checked, preregistration or source snapshot is missing, net expectancy is non-positive, the challenger does not beat the incumbent economically, fewer than two thirds of OOS folds improve, Brier skill is not positive, or drawdown reaches 20%. Candidate and incumbent OOS trade counts are mandatory; the coverage component rewards retaining the incumbent signal supply up to parity, without imposing an arbitrary absolute signal-count target.
 
 A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW`. It does not mean proven profitability, production approval, automatic tool switching, signal delivery or trade execution. Metrics must come from the same frozen candidate definition and a genuinely untouched chronological OOS evaluation; the API does not calculate those source metrics itself.
 
@@ -390,7 +391,7 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 - `POST /api/research/tool-evidence/evaluate` accepts a frozen, matched candidate/incumbent OOS ledger and **computes** Brier scores, 10-bin calibration error, per-trade net expectancy, chronological drawdown, fold improvements and coverage before calling the single TQI.
 - Each observation must explicitly set `is_oos: true` and requires a unique event ID, issue/resolution timestamps, chronological fold ID, realized binary outcome, candidate/incumbent probabilities, active-trade flags, gross returns and all four explicit cost components (spread, commission, slippage, swap). Net returns are computed by subtracting those costs; callers cannot merely assert that costs were included.
 - The evaluator requires 100–50,000 rows, at least two chronological folds, strictly non-overlapping outcome intervals, both tools trading in each fold, and immutable candidate/incumbent/preregistration/snapshot identifiers. Invalid or incomplete evidence is rejected with HTTP 422.
-- Coverage is reported separately so low signal supply is visible rather than hidden inside win rate or expectancy. Abstentions are retained as zero-return matched observations for economic comparison, while expectancy is calculated over active trades.
+- Coverage is reported separately and contributes 5% through relative retention versus the incumbent, so severe signal-supply collapse is visible without rewarding quantity at the expense of economics. Abstentions are retained as zero-return matched observations for economic comparison, while expectancy is calculated over active trades.
 - The computed TQI remains a **screening index**. A score of 75+ with every gate passed permits independent shadow review only. Statistical significance, data authenticity/licensing, untouched holdout review and human approval remain separate requirements. No automatic tool switch, operational signal generation or trade execution is enabled.
 - Input rows must come from genuine frozen OOS evaluations. This endpoint checks schema, ordering, overlap and arithmetic; it cannot independently authenticate the provider or prove that the caller did not leak information into the candidate.
 
@@ -400,7 +401,7 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 - `POST /api/research/tool-replay/walk-forward` takes two frozen allow-listed DSL specs (candidate and incumbent), whose IDs are recomputed from their canonical rule graphs to reject post-registration edits, a preregistration ID, a data snapshot ID, and chronological OOS feature/outcome rows.
 - At each row, the replay evaluates both DSL tools on that row's feature snapshot **before reading the realized return**. BUY/SELL/WAIT are research-only conditions. Gross returns are derived from the signed realized underlying return and each tool's direction; spread, commission, slippage and swap are then deducted by the evidence evaluator.
 - Probability estimates are prequential: for each tool, the estimate of an up move is based only on previously resolved outcomes associated with that tool's same direction, with a neutral smoothed prior. The current row's outcome is added to calibration history only after both forecasts have been emitted. The first ten probability examples are returned as an audit trace.
-- Every row must be explicitly OOS, have a unique event ID, non-overlapping timezone-aware issue/resolution timestamps, chronological contiguous fold IDs, all required finite features, a non-zero realized return and all four non-negative cost fields. The evidence evaluator additionally requires at least 100 rows, two folds and both tools to trade in each fold.
+- Every row must be explicitly OOS, have a unique event ID, non-overlapping timezone-aware issue/resolution timestamps, chronological contiguous fold IDs, all required finite features, a finite realized return (including flat outcomes) and all four non-negative cost fields. The evidence evaluator additionally requires at least 100 rows, two folds and both tools to trade in each fold.
 - The replay does not fetch market data, infer missing costs, optimize thresholds, or authenticate the source snapshot. It requires a separate upstream data adapter and immutable feature/outcome ledger. The user or research operator must ensure the snapshot is licensed and truly unseen by candidate development.
 - This replay currently evaluates the frozen DSL templates only; it is not a general-purpose strategy simulator and does not model intrabar stop/target ordering, partial fills, market impact, financing schedules or broker-specific execution. Until those execution details are represented in the outcome ledger, results are research estimates, not live-trading performance.
 - TQI status remains a screening result only. Tool promotion, automatic switching, signal generation and trade execution remain disabled.
@@ -408,7 +409,7 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 
 ### Current replay boundary
 
-The walk-forward replay is deterministic and fully testable on supplied frozen observations, but it is not yet a market-data ingestion or feature-generation service. A production research run must first obtain licensed source candles, persist an immutable snapshot, compute point-in-time features without future bars, and construct disjoint outcome windows. The replay then compares the candidate and incumbent on those matched cases. Missing provider credentials or unverified licensing must block a real-data claim; synthetic fixtures are test-only.
+The lab now has immutable snapshot storage, point-in-time feature extraction, frozen tool-comparison registration and one-shot OOS replay. The remaining real-data blockers are verified/licensed historical spread series, a DXY/USDX history provider, provider/source licensing confirmation and independently verified fill assumptions. Synthetic fixtures are test-only; no real-market TQI result is claimed yet.
 
 
 ### Point-in-time feature extraction

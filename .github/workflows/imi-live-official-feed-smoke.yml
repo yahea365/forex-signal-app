@@ -2,6 +2,12 @@ name: Independent Market Intelligence live official feed smoke test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "independent-market-intelligence/**"
+    paths:
+      - "independent_market_intelligence/scripts/live_official_feed_smoke.py"
+      - ".github/workflows/imi-live-official-feed-smoke.yml"
 
 permissions:
   contents: read

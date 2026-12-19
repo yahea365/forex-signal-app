@@ -343,7 +343,7 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - Preregistration requires at least 300 candles, matching immutable snapshot metadata, timezone-aware timestamps, a declared non-test/non-demo source label, and a bounded candidate grid. This is metadata validation, not independent vendor authentication.
 - `POST /api/research/preregistration/{protocol_id}/run` selects one parameter set using development bars only, then evaluates that frozen choice once on the final chronological holdout. Repeated calls return the original immutable result; changed snapshots or protocol IDs cannot silently overwrite it.
 - OOS metrics include net win rate, net expectancy, total net return, declared costs, passive long baseline, HAC t-statistic and approximate uncorrected p-value. The statistical result is a screening statistic, not a proof of edge.
-- `GET /api/research/preregistration/correction/{correction_family_id}` applies Holm-Bonferroni to completed preregistered hypotheses in that family. Approximate normal p-values and small-sample limitations are explicitly disclosed.
+- `GET /api/research/preregistration/correction/{correction_family_id}` applies Holm-Bonferroni across every preregistered hypothesis in that family, including hypotheses not yet run (counted conservatively with p=1). Approximate normal p-values and small-sample limitations are explicitly disclosed.
 - A successful screen remains pending independent review. There is no model promotion, threshold update, live signal delivery or trade execution.
 
 

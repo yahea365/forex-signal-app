@@ -1,7 +1,7 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from math import sqrt
+from math import sqrt, isfinite
 from statistics import mean, pstdev
 from typing import Any
 
@@ -44,17 +44,17 @@ def _validate(candles):
     for i,c in enumerate(candles):
         for key in ("open","high","low","close"):
             value=c.get(key)
-            if not isinstance(value,(int,float)) or value<=0:
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not isfinite(value) or value<=0:
                 raise ValueError(f"Invalid {key} at candle {i}")
         if c["high"]<max(c["open"],c["close"],c["low"]) or c["low"]>min(c["open"],c["close"],c["high"]):
             raise ValueError(f"Invalid OHLC range at candle {i}")
         ts=c.get("timestamp")
-        if isinstance(ts,(int,float)):
+        if isinstance(ts,(int,float)) and not isinstance(ts,bool) and isfinite(ts):
             ts_order=float(ts)
         elif isinstance(ts,str):
             try:
                 parsed_ts=datetime.fromisoformat(ts.replace("Z","+00:00"))
-                if parsed_ts.tzinfo is None:raise ValueError("timezone offset required")
+                if parsed_ts.tzinfo is None or parsed_ts.utcoffset() is None:raise ValueError("timezone offset required")
                 ts_order=parsed_ts.timestamp()
             except ValueError as exc:
                 raise ValueError(f"Invalid timezone-aware candle timestamp at {i}") from exc
@@ -116,19 +116,19 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                           parameter_candidates:tuple[tuple[int,int],...]|None=None)->dict:
     family=family.upper()
     if family not in FAMILIES:raise ValueError("Unknown research family")
-    if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>400:
+    if isinstance(cost_bps,bool) or not isinstance(cost_bps,(int,float)) or not isfinite(cost_bps) or cost_bps<0 or cost_bps>400:
         raise ValueError("total cost_bps must be between 0 and 400")
     candles=snapshot.get("candles",[]); _validate(candles)
     if not all(snapshot.get(k) for k in ("symbol","timeframe","source","source_timestamp","snapshot_id")):
         raise ValueError("Snapshot symbol, timeframe and provenance are required")
     try:
         parsed=datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
-        if parsed.tzinfo is None:raise ValueError("timezone offset is required")
+        if parsed.tzinfo is None or parsed.utcoffset() is None:raise ValueError("timezone offset is required")
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
-    if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
+    if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or type(p[0]) is not int or type(p[1]) is not int or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
     for fold in range(folds):
         train_end=block*(fold+2)
@@ -158,9 +158,21 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     baseline_net=sum(baseline); hac_t=_hac_tstat(all_oos)
     statistical_screen=(len(all_oos)>=50 and hac_t is not None and hac_t>=2.8)
     required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
-    costs_complete=(cost_components is not None and all(
-        key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
-        for key in required_costs))
+    costs_complete=False
+    if cost_components is not None:
+        if not isinstance(cost_components,dict):
+            raise ValueError("cost_components must be an object")
+        if all(key in cost_components for key in required_costs):
+            normalized_costs={}
+            for key in required_costs:
+                value=cost_components[key]
+                if isinstance(value,bool) or not isinstance(value,(int,float)) or not isfinite(value) or value<0:
+                    raise ValueError(f"{key} must be finite and non-negative")
+                normalized_costs[key]=float(value)
+            component_total=sum(normalized_costs.values())
+            if abs(component_total-float(cost_bps))>1e-6:
+                raise ValueError("cost_bps must equal the sum of spread, commission, slippage and swap")
+            costs_complete=True
     source_label=str(snapshot["source"]).strip().lower()
     test_data_blocked=(source_label.startswith(("synthetic","test-","fixture","demo")) or "synthetic" in source_label)
     evidence={

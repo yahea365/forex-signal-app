@@ -167,6 +167,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     positive=net>0; baseline_net=sum(baseline)
     robust_t=dependence["dependence_aware_t_statistic"]
     statistical_screen=(dependence["effective_sample_size"]>=30 and
+                        dependence["cluster_inference_available"] and
                         robust_t is not None and robust_t>=2.8)
     required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
     costs_complete=(cost_components is not None and all(

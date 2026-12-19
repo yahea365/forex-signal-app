@@ -1,9 +1,9 @@
 # Independent Market Intelligence — Autonomous Quantitative Research Lab
 
-This is a standalone research application in its own directory and branch. It does not change ELIA QUANT, ELIA98, or Railway.
+Standalone application on its own branch and under `independent_market_intelligence/`. It does not change ELIA QUANT, ELIA98, or Railway.
 
 ## Run locally
-Python 3.11+ is required.
+Python 3.11+:
 
 ```bash
 python -m venv .venv
@@ -12,26 +12,31 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://127.0.0.1:8000/`. The dashboard displays SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT. API documentation is at `/docs`.
+Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory with `pytest -q`.
 
-## Research architecture
-- Four separate baseline research heuristics live in `app/research/engines.py`.
-- `MarketDataProvider` is an explicit interface. The default provider is disabled and returns no snapshot.
-- `ResearchDirector` runs all four families in shadow mode. Missing/invalid data produces WAIT/NO_DATA or WAIT/INVALID; it never invents prices.
-- Six deterministic specialist roles (data, statistics, microstructure, signal engineering, risk/execution and adversarial audit) review candidates. These are rule-based software reviewers, not six external AI models.
-- Five fail-closed acceptance gates cover mathematical, statistical, data-sufficiency, temporal/OOS and net-economic validity. A missing evidence record blocks promotion.
-- `experiment_lab.py` creates versionable, isolated experiment proposals from an explicitly measured weakness. It does not rewrite or deploy a live method.
-- Daily audit reports summarize stored outcomes by family, including descriptive TP/SL rates and unresolved sample limitations. Enable the scheduler with `IMI_ENABLE_SCHEDULER=true`; it writes one JSON report per local date at 22:30 Europe/Berlin under `data/audits/`.
-- API: `POST /api/research/run` runs a shadow cycle; `GET /api/audit/latest` builds and returns the latest audit; `GET /api/signals` lists stored records.
+## Current research capabilities
+- Four isolated baseline families: SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT.
+- Default market-data provider is disabled. Missing data returns WAIT/NO_DATA; no prices are fabricated.
+- Six deterministic specialist review roles are implemented as rule-based checks, not six external AI models.
+- `POST /api/research/run`: runs the four-family shadow cycle.
+- `POST /api/research/evaluate`: runs four cost-aware walk-forward experiments on a supplied, provenance-complete historical snapshot; persists results in SQLite.
+- `GET /api/research/experiments`: lists saved experiments.
+- `GET /api/audit/latest`: reports signal outcomes and experiment status.
+- Family holding periods in the current research baseline are 1, 3, 12 and 3 input bars respectively. These are experimental defaults, not established optimal horizons. Supply the intended timeframe and do not compare results across different timeframes without normalization.
+- The evaluator uses sequential expanding training windows and non-overlapping out-of-sample trades. It reports gross/net returns, estimated costs, descriptive win rate, profit factor, drawdown and a Newey-West-style screening statistic. The statistic is a screening heuristic, not a formal proof or fully multiple-testing-adjusted inference.
 
-## Security and research boundaries
-- Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; authenticated API calls use `Authorization: Bearer <token>`.
+## Transaction costs and evidence
+The walk-forward API requires all four cost components in basis points: `spread_bps`, `commission_bps`, `slippage_bps`, and `swap_bps`. These are summed and charged per round-trip research trade. If the supplied cost model does not reflect the intended instrument, broker, direction and holding period, the economic result is not meaningful.
+
+Five gates are fail-closed: mathematical validity, statistical screen, data sufficiency, temporal/OOS evidence and net economic validity. A positive experiment is still marked pending independent review; there is no automated promotion or live method replacement.
+
+## Security and operational boundaries
+- Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`.
 - No broker connection, order endpoint, or live execution exists.
-- No live market-data provider is configured. Provider integration requires independent source, licensing, quality and credential review.
-- The four included methods are baseline research heuristics, not validated profitable strategies. They are not approved for directional signal promotion.
-- The current audit and specialist board are deterministic software components, not a cluster of autonomous AI agents or supercomputers.
-- Automated code/model generation, automatic method replacement and parallel compute orchestration are not yet implemented. They require a restricted sandbox, reproducible datasets, experiment tracking, resource limits, adversarial review and rollback before being enabled.
-- No win-rate, accuracy, or profitability claim is made without complete, cost-adjusted out-of-sample evidence.
+- No live data provider is configured. Provider integration requires independent source licensing, timestamp/data-quality checks and credentials.
+- `IMI_ENABLE_SCHEDULER=true` enables the 22:30 `Europe/Berlin` daily audit. It writes JSON reports under `data/audits/`.
+- The current system can run bounded parameter-grid experiments on user-supplied historical data. It does not yet autonomously write arbitrary new source code, train deep learning models, allocate cloud supercomputers, or replace a strategy. Those capabilities need a secured sandbox, compute budget, reproducible dataset registry, formal statistical controls, independent review and rollback.
+- No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.
 
-## Tests
-Run `pytest -q` from this directory. GitHub Actions is configured to run the tests when this project path changes.
+## Isolation
+All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory. Do not merge to `main` or deploy until CI passes, provider/data licensing is reviewed and the research process receives an independent audit.

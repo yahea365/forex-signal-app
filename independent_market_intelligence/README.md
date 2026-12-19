@@ -266,3 +266,12 @@ specialist actually emitted and registered its own directional view at issue tim
 - Live signal delivery, broker routing, trade execution and automatic promotion remain disabled. No market-data provider or verified live event/news pipeline has been configured.
 
 The arbiter is a transparent deterministic baseline. It is not yet a trained AI model, and the specialist reports are not six autonomous external agents. Tool/model switching and session-specific strategy adaptation must be learned from immutable outcomes, tested on chronological untouched data, corrected for multiple comparisons, and approved before any operational change.
+
+
+## Session-conditioned tool self-audit
+
+- `GET /api/research/session-tool-audit` compares only explicitly attributed, closed, accepted trades, grouped independently by family, symbol, session, issue-time regime and timeframe.
+- Each observation must include `tool_id`, `closed_at` and net return after spread, commission, slippage and swap. Legacy records without tool attribution remain excluded and are counted transparently.
+- Tool comparisons report sample count, net expectancy and Bonferroni-adjusted simultaneous Wilson intervals for win rate. Small samples remain ineligible for shadow review.
+- A top candidate is only a request for chronological untouched-OOS replication and independent review. It does not switch tools, rewrite code, adjust thresholds or promote a model.
+- The system can compare only tools that have actually produced attributed observations; it does not claim to invent or run a new scientific method automatically.

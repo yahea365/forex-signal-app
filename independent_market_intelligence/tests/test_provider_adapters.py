@@ -95,3 +95,68 @@ def test_finnhub_news_never_invents_impact_and_requires_credentials():
     assert rows[0]["event_state"]=="RELEASED"
     with pytest.raises(ProviderNotConfigured):
         FinnhubCalendarNewsProvider(api_key="").news()
+
+from app.data.providers.adapters import FREDMacroRatesProvider, BrokerQuoteHttpProvider
+
+
+def test_fred_macro_provider_uses_only_explicit_currency_series_mapping():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    calls=[]
+    def http_get(url, headers=None, timeout=12):
+        calls.append(url)
+        return {"observations":[{"date":"2026-12-18","value":"3.75","realtime_start":"2026-12-18"}]}
+    provider=FREDMacroRatesProvider(api_key="fred-secret",
+        series_map={"USD":{"series_id":"DFF","unit":"percent","metric":"policy_rate"}},
+        http_get=http_get,clock=lambda:now)
+    rows=provider.policy_rates(["USD","EUR"],now-timedelta(days=5),now)
+    assert len(rows)==1
+    assert rows[0]["currency"]=="USD"
+    assert rows[0]["value"]==3.75
+    assert rows[0]["timestamp_semantics"]=="OBSERVATION_DATE_NOT_RELEASE_TIMESTAMP"
+    assert rows[0]["license_status"]=="UNKNOWN"
+    assert "series_id=DFF" in calls[0]
+
+
+def test_fred_macro_provider_requires_key_and_explicit_mapping():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    with pytest.raises(ProviderNotConfigured):
+        FREDMacroRatesProvider(api_key="",series_map={"USD":{"series_id":"DFF","unit":"%","metric":"rate"}}).policy_rates(
+            ["USD"],now-timedelta(days=1),now)
+    with pytest.raises(ProviderNotConfigured):
+        FREDMacroRatesProvider(api_key="x",series_map={}).policy_rates(
+            ["USD"],now-timedelta(days=1),now)
+
+
+def test_broker_quote_adapter_validates_bid_ask_and_freshness():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    calls=[]
+    def http_get(url,headers=None,timeout=8):
+        calls.append((url,headers))
+        return {"bid":"1.1000","ask":"1.1002","timestamp":now.isoformat(),
+                "venue":"TEST-VENUE","sequence":17,"order_flow_imbalance":0.25}
+    provider=BrokerQuoteHttpProvider(endpoint="https://broker.example/quote",
+        token="broker-token",http_get=http_get,clock=lambda:now)
+    quote=provider.quote("EURUSD")
+    assert quote["spread_bps"]>0
+    assert quote["order_flow_imbalance"]==0.25
+    assert quote["venue"]=="TEST-VENUE"
+    assert calls[0][1]["Authorization"]=="Bearer broker-token"
+
+
+def test_broker_quote_adapter_rejects_stale_inverted_and_invalid_imbalance():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    stale={"bid":1.1,"ask":1.1002,"timestamp":(now-timedelta(minutes=1)).isoformat()}
+    provider=BrokerQuoteHttpProvider(endpoint="https://broker.example/q",token="x",
+        http_get=lambda *a,**k:stale,clock=lambda:now,max_age_seconds=10)
+    with pytest.raises(ProviderRequestError,match="stale"):
+        provider.quote("EURUSD")
+    inverted={"bid":1.1003,"ask":1.1002,"timestamp":now.isoformat()}
+    provider=BrokerQuoteHttpProvider(endpoint="https://broker.example/q",token="x",
+        http_get=lambda *a,**k:inverted,clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="ask"):
+        provider.quote("EURUSD")
+    bad_imbalance={"bid":1.1,"ask":1.1002,"timestamp":now.isoformat(),"order_flow_imbalance":1.5}
+    provider=BrokerQuoteHttpProvider(endpoint="https://broker.example/q",token="x",
+        http_get=lambda *a,**k:bad_imbalance,clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="imbalance"):
+        provider.quote("EURUSD")

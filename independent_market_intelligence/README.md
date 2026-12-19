@@ -500,3 +500,6 @@ A candidate that passes the frozen TQI gate and is accepted by evaluator feedbac
 - REVISE, REJECT and INSUFFICIENT_EVIDENCE remain distinct immutable outcomes. Missing evidence is recorded, not silently waived.
 - GET /api/research/shadow-review-results returns the append-only review ledger. Duplicate review IDs are idempotent only when the content is identical; conflicting content is rejected.
 - Reviewer identity and independence are still caller-attested, not cryptographically authenticated. Human review remains necessary; no automated reviewer is simulated.
+
+
+- A second-stage REVISE verdict can be routed through POST /api/research/shadow-review-results/{review_id}/revision-proposals. It requires typed allow-listed feature requirements and a fresh stored development snapshot different from the frozen OOS snapshot. Symbol, timeframe and session must match the reviewed context. The new child remains a hypothesis and requires a new preregistration plus untouched OOS evidence.

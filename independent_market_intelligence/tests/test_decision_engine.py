@@ -90,3 +90,50 @@ def test_final_arbiter_rejects_non_finite_and_boolean_evidence_scores():
             arbitrate_family({**base,"evidence_score":value},context,reports)
     with pytest.raises(ValueError):
         arbitrate_family({**base,"threshold":False},context,reports)
+
+
+def test_reversal_family_can_disagree_with_prevailing_trend_when_turn_evidence_is_present():
+    from app.research.decision_engine import arbitrate_family
+    assessment = {
+        "family":"FUTURE_TURNING_POINT", "direction":"SELL",
+        "evidence_score":82, "threshold":60, "disposition":"RESEARCH_CANDIDATE",
+        "reversal_evidence":{
+            "prior_impulse":0.004, "recent_impulse":-0.001,
+            "momentum_shift":-0.003, "wick_rejection_ratio":0.61,
+            "turn_confirmed":True,
+        },
+    }
+    result = arbitrate_family(assessment, {"session":"LONDON","regime":"TRENDING"},
+                              specialist_reports(price="BUY", quant="BUY"))
+    assert result["research_verdict"] == "RESEARCH_CANDIDATE"
+    assert result["direction"] == "SELL"
+    assert result["technical_consistency"]["directional_match_required"] is False
+
+
+def test_reversal_family_fails_closed_without_its_own_turn_evidence():
+    from app.research.decision_engine import arbitrate_family
+    assessment = {
+        "family":"FUTURE_TURNING_POINT", "direction":"SELL",
+        "evidence_score":90, "threshold":55, "disposition":"RESEARCH_CANDIDATE",
+    }
+    result = arbitrate_family(assessment, {"session":"LONDON","regime":"TRENDING"},
+                              specialist_reports(price="BUY", quant="BUY"))
+    assert result["research_verdict"] == "WATCHLIST"
+    assert result["direction"] == "WAIT"
+
+
+def test_reversal_family_still_rejects_conflicting_same_source_technical_reports():
+    from app.research.decision_engine import arbitrate_family
+    assessment = {
+        "family":"FUTURE_TURNING_POINT", "direction":"SELL",
+        "evidence_score":90, "threshold":55, "disposition":"RESEARCH_CANDIDATE",
+        "reversal_evidence":{
+            "prior_impulse":0.004, "recent_impulse":-0.001,
+            "momentum_shift":-0.003, "wick_rejection_ratio":0.61,
+            "turn_confirmed":True,
+        },
+    }
+    result = arbitrate_family(assessment, {"session":"LONDON","regime":"TRENDING"},
+                              specialist_reports(price="BUY", quant="SELL"))
+    assert result["research_verdict"] == "CONFLICT"
+    assert result["direction"] == "WAIT"

@@ -160,17 +160,30 @@ class ForecastOutcomeLedger:
         snap = create_forecast_snapshot(record)
         encoded = json.dumps(snap, sort_keys=True, separators=(",", ":"), allow_nan=False)
         with sqlite3.connect(self.path) as db:
-            cur = db.execute("INSERT OR IGNORE INTO forecast_snapshots VALUES(?,?,?)",
-                            (snap["forecast_id"], snap["issued_at"], encoded))
-        return {"forecast_id": snap["forecast_id"], "inserted": cur.rowcount == 1,
-                "duplicate_ignored": cur.rowcount == 0}
+            existing = db.execute("SELECT record_json FROM forecast_snapshots WHERE forecast_id=?",
+                                  (snap["forecast_id"],)).fetchone()
+            if existing:
+                if existing[0] != encoded:
+                    raise ValueError("forecast_id already exists with different immutable content")
+                return {"forecast_id": snap["forecast_id"], "inserted": False,
+                        "duplicate_ignored": True, "immutable_match": True}
+            db.execute("INSERT INTO forecast_snapshots VALUES(?,?,?)",
+                       (snap["forecast_id"], snap["issued_at"], encoded))
+        return {"forecast_id": snap["forecast_id"], "inserted": True,
+                "duplicate_ignored": False, "immutable_match": False}
 
     def close_forecast(self, forecast_id: str, future_candles: list[dict]) -> dict:
         with sqlite3.connect(self.path) as db:
             row = db.execute("SELECT record_json FROM forecast_snapshots WHERE forecast_id=?",
                              (forecast_id,)).fetchone()
+            prior = db.execute("SELECT record_json FROM forecast_outcomes WHERE forecast_id=?",
+                               (forecast_id,)).fetchone()
         if not row:
             raise ValueError("unknown forecast_id")
+        if prior:
+            return {"forecast_id": forecast_id, "inserted": False,
+                    "duplicate_ignored": True, "already_closed": True,
+                    "outcome": json.loads(prior[0])}
         outcome = evaluate_completed_path(json.loads(row[0]), future_candles)
         encoded = json.dumps(outcome, sort_keys=True, separators=(",", ":"), allow_nan=False)
         identity = hashlib.sha256(encoded.encode()).hexdigest()

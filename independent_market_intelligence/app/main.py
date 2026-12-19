@@ -18,6 +18,7 @@ from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
+from app.research.research_need_detector import detect_research_needs
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -302,6 +303,33 @@ def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header
                 "persistence":"APPEND_ONLY_SQLITE","promotion":"DISABLED"}
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/need-detector")
+def run_research_need_detector(body:dict,authorization:str|None=Header(default=None)):
+    """Diagnose research gaps from persisted closed outcomes plus explicit diagnostic evidence."""
+    authorize(authorization)
+    try:
+        if not isinstance(body,dict):
+            raise ValueError("request body must be an object")
+        min_sample=body.get("min_sample",100)
+        max_needs=body.get("max_needs",100)
+        diagnostics=body.get("diagnostics",[])
+        if not isinstance(diagnostics,list) or len(diagnostics)>10000:
+            raise ValueError("diagnostics must be a list of at most 10000 records")
+        observations=PERFORMANCE_MEMORY.list(50000)
+        report=detect_research_needs(
+            observations=observations,
+            diagnostics=diagnostics,
+            min_sample=min_sample,
+            max_needs=max_needs,
+        )
+        report["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
+        report["diagnostic_source"]="CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED"
+        return report
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 
 @app.get("/api/research/performance-memory")
 def read_performance_memory(min_sample:int=Query(default=100,ge=30,le=10000),

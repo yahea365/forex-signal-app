@@ -1,0 +1,35 @@
+from app.core.readiness import operational_readiness
+
+
+def test_readiness_is_fail_closed_and_never_enables_trading():
+    result = operational_readiness({})
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert result["mode"] == "SHADOW_RESEARCH_ONLY"
+    assert result["trading"] == "DISABLED"
+    assert result["live_market_data"] == "NOT_IMPLEMENTED"
+    assert result["blockers"]
+    assert result["readiness_is_diagnostic_only"] is True
+
+
+def test_configured_secrets_costs_and_allowlist_are_reported_without_claiming_live_ready():
+    env = {
+        "IMI_ENV": "production",
+        "IMI_API_TOKEN": "x" * 40,
+        "IMI_APPROVED_DATA_SOURCES": "provider-a, provider-b",
+        "IMI_SPREAD_BPS": "1.2",
+        "IMI_COMMISSION_BPS": "0.5",
+        "IMI_SLIPPAGE_BPS": "0.8",
+        "IMI_SWAP_BPS": "0.2",
+    }
+    result = operational_readiness(env)
+    assert result["security"]["api_token_strength_check"] == "PASS"
+    assert result["configured"]["allowlisted_market_sources"] == ["provider-a", "provider-b"]
+    assert result["configured"]["all_transaction_costs_present"] is True
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert "No live market-data adapter is implemented or configured" in result["blockers"]
+    assert result["trading"] == "DISABLED"
+
+
+def test_partial_cost_configuration_does_not_pass():
+    env = {"IMI_SPREAD_BPS": "1", "IMI_COMMISSION_BPS": "0.5"}
+    assert operational_readiness(env)["configured"]["all_transaction_costs_present"] is False

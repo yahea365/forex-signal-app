@@ -103,6 +103,11 @@ class ToolComparisonRegistry:
         if not isinstance(record, dict) or not isinstance(snapshot, dict):
             raise ValueError("comparison record and stored snapshot are required")
         self._snapshot_source_allowed(snapshot)
+        if record.get("source_license_review_status") != "APPROVED_BY_OPERATOR":
+            raise ValueError("source_license_review_status must be APPROVED_BY_OPERATOR before research registration")
+        source_license_reference = record.get("source_license_reference")
+        if not isinstance(source_license_reference, str) or len(source_license_reference.strip()) < 8:
+            raise ValueError("source_license_reference is required for operator-reviewed source approval")
         required_snapshot = ("snapshot_id", "checksum_sha256", "symbol", "timeframe", "source", "source_timestamp")
         if any(not snapshot.get(key) for key in required_snapshot):
             raise ValueError("snapshot checksum and complete provenance are required")
@@ -142,6 +147,10 @@ class ToolComparisonRegistry:
                 raise ValueError("DXY context snapshot must have symbol DXY or USDX")
             if str(dxy_snapshot.get("timeframe", "")).upper() != timeframe:
                 raise ValueError("DXY timeframe must match the traded-pair snapshot")
+            if record.get("dxy_license_review_status") != "APPROVED_BY_OPERATOR":
+                raise ValueError("dxy_license_review_status must be APPROVED_BY_OPERATOR when DXY is used")
+            if not isinstance(record.get("dxy_license_reference"), str) or len(record["dxy_license_reference"].strip()) < 8:
+                raise ValueError("dxy_license_reference is required when DXY is used")
         elif dxy_snapshot is not None:
             raise ValueError("DXY snapshot supplied without dxy_snapshot_id")
         spreads = record.get("spread_by_timestamp")
@@ -152,6 +161,10 @@ class ToolComparisonRegistry:
                 raise ValueError("spread_by_timestamp must be an object")
             if not isinstance(spread_source, str) or not spread_source.strip() or not isinstance(spread_snapshot_id, str) or not spread_snapshot_id.strip():
                 raise ValueError("spread_source and spread_snapshot_id are required for an external spread series")
+            if record.get("spread_license_review_status") != "APPROVED_BY_OPERATOR":
+                raise ValueError("spread_license_review_status must be APPROVED_BY_OPERATOR for an external spread series")
+            if not isinstance(record.get("spread_license_reference"), str) or len(record["spread_license_reference"].strip()) < 8:
+                raise ValueError("spread_license_reference is required for an external spread series")
         protocol = {
             "comparison_id": str(record.get("comparison_id") or uuid4()),
             "registered_at": datetime.now(timezone.utc).isoformat(),
@@ -163,8 +176,12 @@ class ToolComparisonRegistry:
             "timeframe": timeframe,
             "source": snapshot["source"],
             "source_timestamp": snapshot["source_timestamp"],
+            "source_license_review_status": "APPROVED_BY_OPERATOR",
+            "source_license_reference": source_license_reference.strip(),
             "dxy_snapshot_id": dxy_id or None,
             "dxy_checksum_sha256": dxy_snapshot.get("checksum_sha256") if dxy_snapshot else None,
+            "dxy_license_review_status": record.get("dxy_license_review_status") if dxy_snapshot else None,
+            "dxy_license_reference": str(record.get("dxy_license_reference") or "").strip() if dxy_snapshot else None,
             "session": candidate["session"],
             "timestamp_semantics": timestamp_semantics,
             "oos_start_index": record["oos_start_index"],
@@ -173,6 +190,8 @@ class ToolComparisonRegistry:
             "costs_bps": costs,
             "spread_by_timestamp": spreads,
             "spread_metadata": ({"source": spread_source.strip(), "snapshot_id": spread_snapshot_id.strip(),
+                                 "license_review_status": "APPROVED_BY_OPERATOR",
+                                 "license_reference": record["spread_license_reference"].strip(),
                                  "verification": "CALLER_SUPPLIED_NOT_INDEPENDENTLY_AUTHENTICATED"} if spreads is not None else
                                 {"source": "CANDLE_ATTACHED_SPREAD", "verification": "SOURCE_DEPENDENT"}),
             "oos_attestation": attestation.strip(),
@@ -254,6 +273,7 @@ class ToolComparisonRegistry:
             "selected_oos_cases": len(observations),
             "final_holdout_evaluated_once": True,
             "data_source_authentication": "NOT_PERFORMED",
+            "source_license_review": "OPERATOR_ATTESTED_NOT_INDEPENDENTLY_VERIFIED",
             "fill_authentication": "CANDLE_PROXY_NEXT_OPEN_TO_HORIZON_CLOSE",
             "multiple_testing_correction": "NOT_APPLIED; REGISTER THE COMPLETE HYPOTHESIS FAMILY FOR HOLM REVIEW",
         }

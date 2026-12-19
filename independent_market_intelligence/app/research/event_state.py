@@ -93,7 +93,10 @@ def derive_event_state(
         if currency not in currencies:
             continue
         impact = str(row.get("impact") or "").strip().upper()
+        if impact == "LOW":
+            continue
         if impact not in RELEVANT_IMPACTS:
+            uncertain.append(f"RECORD_{index}_IMPACT_UNKNOWN")
             continue
         row_source = str(row.get("provider_id") or row.get("source") or "").strip()
         if not row_source:

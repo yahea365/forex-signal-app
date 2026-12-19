@@ -77,6 +77,7 @@ def create_forecast_snapshot(record: dict) -> dict:
         "issued_at": issued.isoformat(),
         "symbol": symbol, "family": family, "session": session,
         "anchor_price": float(price), "horizon_bars": horizon,
+        "anchor_atr": (float(record["anchor_atr"]) if record.get("anchor_atr") is not None else None),
         "data_source": str(record["data_source"]),
         "data_version": str(record["data_version"]),
         "behavior_context": record.get("behavior_context", {}),
@@ -88,6 +89,8 @@ def create_forecast_snapshot(record: dict) -> dict:
         "status": "FORECAST_ISSUED_AWAITING_HORIZON",
         "model_promotion": "DISABLED",
     }
+    if normalized["anchor_atr"] is not None and (isinstance(record.get("anchor_atr"), bool) or not isinstance(record.get("anchor_atr"), (int, float)) or record["anchor_atr"] <= 0):
+        raise ValueError("anchor_atr must be positive when supplied")
     if normalized["expected_path_direction"] not in {None, "UP", "DOWN", "FLAT"}:
         raise ValueError("expected_path_direction must be UP, DOWN, FLAT or omitted")
     if not normalized["forecast_id"].strip():
@@ -124,9 +127,12 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
         "issued_at": snap["issued_at"], "evaluated_through": timestamps[-1].isoformat(),
         "horizon_bars": snap["horizon_bars"], "anchor_price": anchor,
         "terminal_close": terminal, "terminal_move_bps": round(move_bps, 4),
+        "terminal_move_atr": (round((terminal - anchor) / snap["anchor_atr"], 4) if snap["anchor_atr"] else None),
         "realized_path_direction": direction,
         "max_favorable_excursion_bps": round((max(highs) / anchor - 1) * 10000, 4),
         "max_adverse_excursion_bps": round((min(lows) / anchor - 1) * 10000, 4),
+        "max_favorable_excursion_atr": (round((max(highs) - anchor) / snap["anchor_atr"], 4) if snap["anchor_atr"] else None),
+        "max_adverse_excursion_atr": (round((min(lows) - anchor) / snap["anchor_atr"], 4) if snap["anchor_atr"] else None),
         "scenario_labels_at_issue": snap["scenarios"],
         "expected_path_direction": snap["expected_path_direction"],
         "directional_hit": (direction == snap["expected_path_direction"] if snap["expected_path_direction"] else None),

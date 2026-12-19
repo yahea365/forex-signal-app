@@ -108,13 +108,13 @@ def dependence_diagnostics(
     if any(label is None or str(label) == "" for label in labels):
         raise ValueError("cluster identifiers must be non-empty")
     cluster_var, cluster_count, icc, cluster_deff = _cluster_variance_of_mean(x, labels)
-    cluster_se = sqrt(cluster_var) if cluster_var != float("inf") else float("inf")
+    cluster_se = sqrt(cluster_var) if cluster_var != float("inf") else None
     # Conservative union correction avoids assuming temporal and cluster
     # dependence are independent sources of inflation.
     combined_deff = max(temporal_deff, cluster_deff)
     effective_n = min(float(n), max(1.0, n / combined_deff))
-    robust_se = max(hac_se, cluster_se)
-    t_stat = mean(x) / robust_se if robust_se > 0 and robust_se != float("inf") else None
+    robust_se = max(hac_se, cluster_se) if cluster_se is not None else hac_se
+    t_stat = mean(x) / robust_se if robust_se > 0 else None
     return {
         "observations": n,
         "effective_sample_size": effective_n,

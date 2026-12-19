@@ -112,3 +112,13 @@ def test_specialist_forecast_batch_validation_prevents_partial_writes():
     ids={row["forecast_id"] for row in client.get("/api/research/forecast-ledger").json()["forecasts"]}
     assert "atomic-valid-001" not in ids
     assert "atomic-invalid-002" not in ids
+
+
+def test_session_tool_audit_endpoint_is_read_only():
+    client=TestClient(app)
+    response=client.get("/api/research/session-tool-audit?min_sample=30")
+    assert response.status_code==200
+    body=response.json()
+    assert body["mode"]=="SESSION_CONDITIONED_TOOL_SELF_AUDIT"
+    assert body["switch_authorized"] is False
+    assert body["promotion"]=="DISABLED"

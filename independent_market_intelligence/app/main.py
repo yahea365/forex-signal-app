@@ -20,6 +20,7 @@ from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
+from app.research.tool_invention import invent_tool_candidates, evaluate_tool_spec
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
@@ -801,5 +802,39 @@ def fetch_microstructure_quote(symbol:str,
         raise HTTPException(status_code=503,detail=str(exc))
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/tool-invention")
+def create_research_tool_hypotheses(body:dict,authorization:str|None=Header(default=None)):
+    """Compose bounded, session-aware analytical tool hypotheses; no arbitrary code or execution."""
+    authorize(authorization)
+    try:
+        candidates=invent_tool_candidates(
+            family=body.get("family","SCALP"),
+            session=body.get("session","LONDON"),
+            regime=body.get("market_regime","UNKNOWN"),
+            available_features=body.get("available_features",[]),
+            max_candidates=body.get("max_candidates",8),
+        )
+        return {
+            "mode":"BOUNDED_DECLARATIVE_TOOL_INVENTION",
+            "hypotheses":candidates,
+            "count":len(candidates),
+            "operational_promotion":"DISABLED",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/tool-invention/evaluate")
+def evaluate_research_tool_hypothesis(body:dict,authorization:str|None=Header(default=None)):
+    """Evaluate one invented rule graph against supplied features in research-only mode."""
+    authorize(authorization)
+    try:
+        return evaluate_tool_spec(body.get("spec"),body.get("features"))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

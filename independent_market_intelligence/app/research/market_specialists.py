@@ -27,7 +27,8 @@ def _direction(value: float, epsilon: float = 1e-10) -> str:
     return "NEUTRAL"
 
 
-def _validated_external(record: dict | None, required: tuple[str, ...]) -> tuple[bool, str]:
+def _validated_external(record: dict | None, required: tuple[str, ...],
+                         as_of_timestamp: str | None = None) -> tuple[bool, str]:
     if not isinstance(record, dict):
         return False, "No independently validated source data was supplied."
     if not all(record.get(key) for key in ("source", "source_timestamp")):
@@ -36,11 +37,17 @@ def _validated_external(record: dict | None, required: tuple[str, ...]) -> tuple
         timestamp = datetime.fromisoformat(str(record["source_timestamp"]).replace("Z", "+00:00"))
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             return False, "Source timestamp must include a timezone."
+        if as_of_timestamp is not None:
+            as_of = datetime.fromisoformat(str(as_of_timestamp).replace("Z", "+00:00"))
+            if as_of.tzinfo is None or as_of.utcoffset() is None:
+                return False, "Market snapshot as-of timestamp must include a timezone."
+            if timestamp > as_of:
+                return False, "External evidence is newer than the market snapshot; rejected to prevent lookahead."
     except ValueError:
-        return False, "Source timestamp must be timezone-aware ISO-8601."
+        return False, "Source and market as-of timestamps must be timezone-aware ISO-8601."
     if not all(key in record for key in required):
         return False, "Required fields are missing; specialist abstains."
-    return True, "Source metadata and required fields are present; freshness and provider authenticity still require verification."
+    return True, "Source metadata and required fields are present; authenticity and domain-specific freshness still require verification."
 
 
 def _finite_number(record: dict, key: str) -> float | None:
@@ -62,12 +69,15 @@ def _macro_direction(record: dict, symbol: str) -> tuple[str, str]:
     )
 
 
-def _news_direction(record: dict, symbol: str) -> tuple[str, float, list[str]]:
+def _news_direction(record: dict, symbol: str, as_of_timestamp: str | None = None) -> tuple[str, float, list[str]]:
     events = record.get("events")
     if not isinstance(events, list):
         return "UNKNOWN", 0.0, ["events must be a list."]
     base, quote = symbol[:3], symbol[3:]
     source_time = datetime.fromisoformat(str(record["source_timestamp"]).replace("Z", "+00:00"))
+    as_of = (datetime.fromisoformat(str(as_of_timestamp).replace("Z", "+00:00"))
+             if as_of_timestamp is not None else source_time)
+    cutoff = min(source_time, as_of)
     weighted_surprise = 0.0
     used = []
     for event in events:
@@ -83,7 +93,7 @@ def _news_direction(record: dict, symbol: str) -> tuple[str, float, list[str]]:
                 continue
         except ValueError:
             continue
-        if event_time > source_time or currency not in {base, quote} or impact not in {"HIGH", "MEDIUM"}:
+        if event_time > cutoff or currency not in {base, quote} or impact not in {"HIGH", "MEDIUM"}:
             continue
         if actual is None or consensus is None:
             continue
@@ -123,8 +133,10 @@ def build_six_specialist_reports(context, features: dict,
         "caution": "A close beyond a range is a candidate breakout, not proof of acceptance or continuation.",
     }
 
+    as_of_timestamp = features.get("as_of_timestamp")
     macro_ok, macro_reason = _validated_external(
-        macro_context, ("policy_rate_differential", "yield_differential", "next_central_bank_event")
+        macro_context, ("policy_rate_differential", "yield_differential", "next_central_bank_event"),
+        as_of_timestamp,
     )
     macro_view, macro_view_reason = _macro_direction(macro_context or {}, context.symbol) if macro_ok else ("UNKNOWN", macro_reason)
     macro = {
@@ -140,9 +152,11 @@ def build_six_specialist_reports(context, features: dict,
     }
 
     news_ok, news_reason = _validated_external(
-        news_context, ("events",)
+        news_context, ("events",), as_of_timestamp
     )
-    news_view, news_score, news_evidence = _news_direction(news_context or {}, context.symbol) if news_ok else ("UNKNOWN", 0.0, [])
+    news_view, news_score, news_evidence = _news_direction(
+        news_context or {}, context.symbol, as_of_timestamp
+    ) if news_ok else ("UNKNOWN", 0.0, [])
     news = {
         "specialist": SPECIALISTS[2], "status": "EVIDENCE_PENDING" if not news_ok else "INPUTS_PRESENT_UNVERIFIED",
         "directional_view": news_view, "weighted_surprise_proxy": round(news_score, 8),
@@ -156,7 +170,8 @@ def build_six_specialist_reports(context, features: dict,
     }
 
     micro_ok, micro_reason = _validated_external(
-        microstructure_context, ("spread_bps", "tick_volume", "liquidity_state")
+        microstructure_context, ("spread_bps", "tick_volume", "liquidity_state"),
+        as_of_timestamp,
     )
     spread = _finite_number(microstructure_context or {}, "spread_bps") if micro_ok else None
     tick_volume = _finite_number(microstructure_context or {}, "tick_volume") if micro_ok else None

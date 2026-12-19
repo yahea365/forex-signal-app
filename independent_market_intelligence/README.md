@@ -335,3 +335,13 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - Macro rates/yields and broker microstructure/order-flow have explicit provider interfaces but remain NOT_CONFIGURED. OHLC candles are not used to fabricate spread, depth, imbalance, or institutional flow.
 - External calendar/news records remain context/provenance-only. Scheduled events are not released evidence, and no external record is injected into specialist decisions until source authentication, license review, normalization, and independent validation are completed.
 - The Twelve Data API's intraday timestamps are requested with `timezone=UTC`; when its response omits an offset, the adapter interprets that provider-defined timestamp as UTC, not the machine's local timezone.
+
+
+### Immutable hypothesis preregistration and final OOS holdout
+
+- `POST /api/research/preregistration` freezes one hypothesis, family, source snapshot ID/checksum, parameter candidate grid, holdout fraction, four round-trip cost components, minimum OOS sample and multiple-testing correction family before evaluation.
+- Preregistration requires at least 300 candles, matching immutable snapshot metadata, timezone-aware timestamps, a declared non-test/non-demo source label, and a bounded candidate grid. This is metadata validation, not independent vendor authentication.
+- `POST /api/research/preregistration/{protocol_id}/run` selects one parameter set using development bars only, then evaluates that frozen choice once on the final chronological holdout. Repeated calls return the original immutable result; changed snapshots or protocol IDs cannot silently overwrite it.
+- OOS metrics include net win rate, net expectancy, total net return, declared costs, passive long baseline, HAC t-statistic and approximate uncorrected p-value. The statistical result is a screening statistic, not a proof of edge.
+- `GET /api/research/preregistration/correction/{correction_family_id}` applies Holm-Bonferroni to completed preregistered hypotheses in that family. Approximate normal p-values and small-sample limitations are explicitly disclosed.
+- A successful screen remains pending independent review. There is no model promotion, threshold update, live signal delivery or trade execution.

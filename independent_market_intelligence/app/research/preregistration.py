@@ -264,11 +264,13 @@ class PreregistrationRegistry:
         if not protocol["protocol_id"]:
             import uuid
             protocol["protocol_id"]=str(uuid.uuid4())
-        config=json.dumps(protocol,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
-        digest=hashlib.sha256(config.encode()).hexdigest()
         with sqlite3.connect(self.path) as db:
-            row=db.execute("SELECT config_sha256,registered_at FROM preregistered_protocols WHERE protocol_id=?",
+            row=db.execute("SELECT config_sha256,registered_at,protocol_json FROM preregistered_protocols WHERE protocol_id=?",
                            (protocol["protocol_id"],)).fetchone()
+            if row:
+                protocol["registered_at"]=json.loads(row[2])["registered_at"]
+            config=json.dumps(protocol,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+            digest=hashlib.sha256(config.encode()).hexdigest()
             if row:
                 if row[0]!=digest:
                     raise ValueError("protocol_id already exists with different frozen configuration")

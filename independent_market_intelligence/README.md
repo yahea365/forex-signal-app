@@ -155,3 +155,12 @@ holdout, walk-forward OOS and the five gates, and cannot alter any operational m
 ## Forecast phase timing ledger (research-only)
 
 `app/research/phase_timing_ledger.py` evaluates the first touch of explicit forecast target and invalidation levels, frozen at issue time. It records bar/time-to-touch and whether target or invalidation was touched first, neither, or only one. If both levels occur inside the same OHLC candle, it reports `AMBIGUOUS_SAME_OHLC_BAR` and `UNRESOLVABLE_FROM_OHLC` rather than guessing intrabar sequence. Levels must be valid relative to anchor and forecast direction; evaluation requires the complete horizon and strictly later chronological candles. This is a descriptive timing label, not a probability, trade result, or profitability claim. Operational updates remain disabled.
+
+
+### Persistent forecast phase-timing ledger
+
+- `POST /api/research/phase-timing/forecasts` stores an immutable forecast record with explicit issue-time anchor, expected direction, target/invalidation level(s), and completed evaluation horizon.
+- `POST /api/research/phase-timing/evaluate` evaluates first-touch timing only after the full future OHLC horizon is available; `GET /api/research/phase-timing` returns the forecast and outcome ledger.
+- Forecast IDs are idempotent for identical payloads and reject conflicting reuse. Outcomes are persisted once per forecast; repeat evaluation returns the saved result rather than silently recalculating it.
+- SQLite storage is isolated at `data/phase_timing.sqlite3`. This ledger is descriptive only: probabilities, model updates, strategy promotion and trading remain disabled.
+- Tests cover immutable/idempotent forecast registration, persistent one-time evaluation, unknown IDs and incomplete horizons.

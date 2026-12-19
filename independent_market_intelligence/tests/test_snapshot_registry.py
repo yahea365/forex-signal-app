@@ -29,7 +29,10 @@ def test_identical_snapshot_is_idempotent(tmp_path):
 
 def test_snapshot_id_cannot_be_overwritten(tmp_path):
     registry=SnapshotRegistry(str(tmp_path/"snapshots.db")); registry.save(payload())
-    changed=payload(); changed["candles"][0]["close"]*=1.001
+    changed=payload()
+    candle=changed["candles"][0]
+    candle["close"]*=1.001
+    candle["high"]=max(candle["open"],candle["close"],candle["high"])
     with pytest.raises(SnapshotConflict): registry.save(changed)
 
 def test_snapshot_rejects_naive_source_timestamp(tmp_path):

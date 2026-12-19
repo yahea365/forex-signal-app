@@ -1448,6 +1448,31 @@ def fetch_official_release_observations(start:str,end:str,authorization:str|None
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
+@app.get("/api/data/economic-calendar/attested")
+def fetch_attested_economic_calendar(start:str,end:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    start_dt=_parse_aware_query_time(start,"start")
+    end_dt=_parse_aware_query_time(end,"end")
+    try:
+        calendar=FINNHUB.economic_calendar(start_dt,end_dt)
+        releases=OFFICIAL_RELEASES.fetch_releases(start_dt-timedelta(hours=12),end_dt+timedelta(hours=12))
+        enriched=attach_official_release_evidence(calendar,releases)
+        observed=max([row["retrieved_at"] for row in enriched] or [datetime.now(timezone.utc).isoformat()])
+        write=EVENT_OBSERVATIONS.record_batch(FINNHUB.PROVIDER_ID,enriched,observed)
+        return {"records":enriched,"official_release_count":len(releases),
+                "matched_event_count":sum(bool(x.get("actual_published_at")) for x in enriched),
+                "unmatched_event_count":sum(not x.get("actual_published_at") for x in enriched),
+                "ledger_write":write,
+                "matching_policy":"UNIQUE_EVENT_FAMILY_CURRENCY_WITHIN_12_HOURS; AMBIGUOUS_MATCHES_REJECTED",
+                "cryptographic_authentication":"NOT_PERFORMED",
+                "specialist_injection":"DISABLED","operational_promotion":"DISABLED"}
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 @app.get("/api/data/economic-calendar/observations")
 def list_economic_calendar_observations(as_of:str,
                                         provider_id:str|None=None,

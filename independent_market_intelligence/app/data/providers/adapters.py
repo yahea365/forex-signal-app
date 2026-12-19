@@ -220,9 +220,7 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
                              timeout=self.timeout_seconds)
 
     def economic_calendar(self, start: datetime, end: datetime) -> list[dict]:
-        start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-        if start_utc >= end_utc or (end_utc - start_utc).days > 31:
-            raise ValueError("calendar range must be positive and no longer than 31 days")
+        start_utc, end_utc = _aware_range(start, end, 31, "calendar")
         payload = self._get("calendar/economic", {
             "from": start_utc.date().isoformat(), "to": end_utc.date().isoformat()
         })
@@ -342,9 +340,7 @@ class FREDMacroRatesProvider(MacroRatesProvider):
             raise ProviderNotConfigured("FRED_API_KEY is not configured")
         if not isinstance(self.series_map, dict) or not self.series_map:
             raise ProviderNotConfigured("IMI_MACRO_SERIES_MAP has no explicit currency-to-series mapping")
-        start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
-        if start_utc >= end_utc or (end_utc-start_utc).days > 3660:
-            raise ValueError("macro observation range must be positive and no longer than 10 years")
+        start_utc, end_utc = _aware_range(start, end, 3660, "macro observation")
         retrieved = _utc_iso(self.clock())
         result = []
         for raw_currency in currencies:
@@ -436,6 +432,11 @@ class BrokerQuoteHttpProvider(MicrostructureProvider):
     def quote(self, symbol: str) -> dict | None:
         if not self.configured:
             raise ProviderNotConfigured("IMI_BROKER_QUOTE_URL and IMI_BROKER_QUOTE_TOKEN are required")
+        parsed_endpoint = urlparse(self.endpoint)
+        if parsed_endpoint.scheme != "https" or not parsed_endpoint.hostname or parsed_endpoint.username or parsed_endpoint.password:
+            raise ProviderRequestError("broker quote endpoint must be an HTTPS URL without embedded credentials")
+        if type(self.max_age_seconds) is not int or not 1 <= self.max_age_seconds <= 60:
+            raise ProviderRequestError("broker quote freshness limit must be between 1 and 60 seconds")
         symbol = str(symbol).strip().upper()
         if symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
             raise ValueError("unsupported microstructure symbol")

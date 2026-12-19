@@ -34,7 +34,7 @@ def authorize(authorization: str | None):
 
 @asynccontextmanager
 async def lifespan(app):
-    start_daily_audit(STORE,EXPERIMENTS)
+    start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS)
     yield
     stop_scheduler()
 

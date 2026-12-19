@@ -262,7 +262,6 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
             actual = row.get("actual")
             estimate = row.get("estimate")
             previous = row.get("prev")
-            released = event_time <= self.clock().astimezone(timezone.utc) and actual not in (None, "")
             result.append({
                 "evidence_id": f"finnhub-calendar-{row.get('id') or hashlib.sha256(json.dumps(row,sort_keys=True,default=str).encode()).hexdigest()[:20]}",
                 "evidence_type": "ECONOMIC_EVENT",
@@ -270,10 +269,13 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
                 "provider_version": "v1",
                 "revision_id": str(row.get("id") or row.get("time")),
                 "observed_at": _utc_iso(event_time),
+                "scheduled_at": _utc_iso(event_time),
                 "retrieved_at": retrieved,
+                "actual_published_at": None,
+                "timestamp_semantics": "SCHEDULED_EVENT_TIME_NOT_ACTUAL_PUBLICATION_TIME",
                 "license_status": "UNKNOWN",
                 "license_reference": "",
-                "event_state": "RELEASED" if released else "SCHEDULED",
+                "event_state": "SCHEDULED_TIME_ONLY",
                 "event_name": str(row.get("event") or "UNKNOWN"),
                 "country": str(row.get("country") or "UNKNOWN"),
                 "currency": str(row.get("currency") or row.get("country") or "UNKNOWN"),

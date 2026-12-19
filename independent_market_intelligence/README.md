@@ -120,3 +120,11 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - Future events are rejected from historical decision context to prevent lookahead. Duplicate event IDs and malformed records invalidate feed completeness.
 - `POST /api/research/news/high-impact-window` reports HIGH-impact release windows using explicit configurable pre/post intervals. It does not create events or fetch a vendor calendar.
 - News remains context only, never a specialist vote or standalone signal. No real provider is configured, and provenance is not vendor-signature verified.
+
+
+### Evidence-derived scientific evaluator API
+
+- `POST /api/research/scientific-assessments` evaluates an artifact and immutable preregistration against five fail-closed gates: mathematical, statistical, data/provenance, chronological OOS, and net economics.
+- Approved source names are read from server-side `IMI_APPROVED_DATA_SOURCES`; callers cannot self-approve a source through the request body.
+- Each result is appended to `data/scientific_assessments.sqlite3`; `GET /api/research/scientific-assessments` retrieves the audit history.
+- The API reports artifact authenticity as unverified. A screen pass is not proof of profitability, does not independently verify vendor licenses or input provenance, and never enables signal emission, production promotion, or live execution.

@@ -49,6 +49,10 @@ def compile_invention(specification: dict[str, Any], *,
     expected = SUPPORTED_BINDINGS.get(operator)
     if expected is None or binding != expected:
         raise ValueError("sandbox binding is unknown or differs from the compiler allow-list")
+    if (specification.get("name") != "bounded_momentum_baseline"
+            or specification.get("expression_dsl") !=
+            "MOMENTUM(short_window) >= threshold OR MOMENTUM(short_window) <= -threshold"):
+        raise ValueError("registered expression does not semantically match the allow-listed sandbox binding")
     family = specification.get("family")
     parameter_space = specification.get("parameter_space")
     if family not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}:

@@ -472,3 +472,11 @@ The workflow is event-triggered by outcome ingestion and explicit API calls; it 
 - If timestamp semantics are omitted, snapshot storage succeeds but automatic feature-driven research is explicitly skipped. No candle-open/close interpretation is guessed.
 - The cycle writes immutable need events and hypothesis lineage records. It does not evaluate candidates, change thresholds, promote tools, deliver signals or trade.
 - Snapshot checksum verification proves stored payload integrity, not provider authenticity, licensing, or economic validity. Those remain independent review requirements.
+
+
+### Independent evaluator hand-off queue
+
+- ACCEPT_FOR_SHADOW_REVIEW feedback is accepted only when the referenced immutable comparison has the exact TQI status QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW and the candidate and snapshot identities match the frozen protocol.
+- A qualifying verdict is appended to the immutable queue exposed by GET /api/research/shadow-review-queue. The queue item retains the candidate DSL and references the frozen comparison and snapshot.
+- Queue status is AWAITING_INDEPENDENT_SHADOW_REVIEW. It is a hand-off for a separate human review, not an automatic shadow deployment, tool selection, production approval or trade.
+- Reviewer identity and independence are still caller-attested, not independently authenticated. A later review process must reproduce the evidence and independently verify source/license provenance, costs, leakage, temporal stability and multiple-testing controls.

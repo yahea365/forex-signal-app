@@ -137,7 +137,8 @@ def test_external_specialist_inputs_are_not_claimed_verified():
     )
     macro = result["specialist_reports"]["EURUSD"][1]
     assert macro["status"] == "INPUTS_PRESENT_UNVERIFIED"
-    assert macro["directional_view"] == "UNKNOWN"
+    assert macro["directional_view"] == "BUY"
+    assert "unverified" in macro["caution"].lower()
 
 
 

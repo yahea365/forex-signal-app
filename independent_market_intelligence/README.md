@@ -57,3 +57,22 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - These six reviewers are transparent rule-based checks, not six external AI models.
 - `app/research/compute_fabric.py` provides a bounded local process pool for trusted research functions. It is capped at 16 workers and 100 tasks per batch. It is not a cloud supercomputer or distributed cluster; no cloud compute is provisioned.
 - The six-reviewer API is an evidence gate, not a substitute for independent scientific review or formal statistical validation.
+
+
+## Adaptive central brain (research milestone)
+
+The isolated `app/research/central_brain.py` module adds a first, transparent central-arbitration layer:
+- Analyzes EURUSD, GBPUSD and USDJPY snapshots independently when supplied; missing pairs are not fabricated.
+- Classifies market context by volatility/trend/range/transition and DST-aware Asia/London/New York session windows.
+- Maintains separate SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT assessments per symbol.
+- Applies a quality floor and ranks candidates up to a caller-supplied budget. It never forces a signal to meet a quantity target and does not let one weak family disable the others.
+- Produces ATR-bounded central/upside/downside path scenarios and an invalidation band. These are explicitly unvalidated research geometry, not a price forecast or calibrated probability.
+- Shared USD context across the three pairs is reported as context only; it is not a hard veto.
+- API: `POST /api/research/central-brain` with `{"snapshots":{"EURUSD":[...],"GBPUSD":[...],"USDJPY":[...]}, "max_candidates":12}`.
+
+Important limitations:
+- The evidence score is not a probability and is not calibrated.
+- Session windows are research labels; instrument liquidity and broker sessions still require validation.
+- The current central brain is deterministic research code, not an autonomous foundation model or a live-feed system.
+- Its ATR scenario path must pass historical path-error, turning-point timing, calibration and economic-cost validation before operational use.
+- No live data, trade execution, or automatic strategy promotion has been enabled.

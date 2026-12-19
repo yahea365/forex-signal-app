@@ -26,8 +26,8 @@ def publication_attestation_error(row: dict, observed_at: str | None = None) -> 
     provenance = row.get("publication_time_provenance")
     if not isinstance(provenance, dict):
         return "PUBLICATION_PROVENANCE_MISSING"
-    provider = str(row.get("provider_id") or row.get("source") or "").strip().upper()
-    evidence_id = str(row.get("evidence_id") or "").strip()
+    provider = str(row.get("publication_source_id") or row.get("provider_id") or row.get("source") or "").strip().upper()
+    evidence_id = str(row.get("publication_evidence_id") or row.get("evidence_id") or "").strip()
     if not provider or str(provenance.get("provider_id") or "").strip().upper() != provider:
         return "PUBLICATION_PROVENANCE_PROVIDER_MISMATCH"
     if not evidence_id or str(provenance.get("evidence_id") or "").strip() != evidence_id:

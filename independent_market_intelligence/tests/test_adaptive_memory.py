@@ -69,6 +69,7 @@ def test_forecasts_without_issue_time_direction_are_not_scored():
     outcome(family="UNKNOWN"), outcome(symbol="AUDUSD"),
     outcome(session="TOKYO"), outcome(horizon_bars=0),
     outcome(expected_path_direction="SIDEWAYS"),
+    outcome(specialist_id="UNREGISTERED"),
 ])
 def test_invalid_context_or_labels_are_rejected(bad):
     with pytest.raises(ValueError):
@@ -80,3 +81,15 @@ def test_small_samples_are_descriptive_and_never_promoted():
     assert group["review_status"] == "DESCRIPTIVE_ONLY_INSUFFICIENT_SAMPLE"
     assert group["policy_update"] == "DISABLED"
     assert group["promotion"] == "DISABLED"
+
+
+def test_specialist_performance_is_not_blended_between_roles():
+    report = summarize_adaptive_memory([
+        outcome(specialist_id="PRICE_STRUCTURE"),
+        outcome(specialist_id="QUANTITATIVE_STATISTICS",
+                realized_path_direction="DOWN"),
+    ])
+    assert report["group_count"] == 2
+    assert {g["scope"]["specialist_id"] for g in report["groups"]} == {
+        "PRICE_STRUCTURE", "QUANTITATIVE_STATISTICS"
+    }

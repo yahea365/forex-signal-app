@@ -77,3 +77,34 @@ def test_range_breakout_operator_is_supported():
     result=execute_sandbox(snapshot(),program(operator="range_breakout",threshold_bps=0.1),"b"*64)
     assert result["operator"]=="range_breakout"
     assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"
+
+
+
+def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    class FakeInventions:
+        def list(self, limit=500):
+            return [{"invention_id":"c"*64,"specification":{
+                "name":"test hypothesis",
+                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE"}}]
+
+    class FakeSnapshots:
+        def get(self, snapshot_id):
+            data=snapshot()
+            data["snapshot_id"]=snapshot_id
+            return data
+
+    monkeypatch.setattr(main,"INVENTIONS",FakeInventions())
+    monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
+    client=TestClient(main.app)
+    response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
+        "snapshot_id":"snap-api","program":program()})
+    assert response.status_code==200
+    payload=response.json()
+    assert payload["promotion"]=="FORBIDDEN"
+    assert payload["relationship_note"].startswith("The supplied sandbox program")
+    missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
+        "snapshot_id":"snap-api","program":program()})
+    assert missing.status_code==404

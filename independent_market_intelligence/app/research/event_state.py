@@ -102,7 +102,7 @@ def derive_event_state(
         if row_source.upper() != source.upper():
             uncertain.append(f"RECORD_{index}_SOURCE_MISMATCH")
             continue
-        scheduled_value = row.get("scheduled_at") or row.get("event_timestamp") or row.get("observed_at")
+        scheduled_value = row.get("scheduled_at") or row.get("event_timestamp")
         try:
             scheduled_at = _parse_aware(scheduled_value, f"calendar_records[{index}].scheduled_at")
         except ValueError:

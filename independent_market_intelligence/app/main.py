@@ -554,7 +554,7 @@ def list_independent_evaluator_feedback(limit:int=Query(default=1000,ge=1,le=500
 @app.post("/api/research/evaluator-feedback/{feedback_id}/revision-proposals")
 def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
         authorization:str|None=Header(default=None)):
-    """Route REVISE feedback to the bounded inventor; never revise rejected/accepted items."""
+    """Route REVISE feedback to a child hypothesis using features from a stored snapshot."""
     authorize(authorization)
     try:
         feedback=EVALUATOR_FEEDBACK.get(feedback_id)
@@ -577,7 +577,41 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
                 "invention":"NOT_RUN",
                 "promotion":"DISABLED",
             }
+        snapshot_id=body.get("snapshot_id")
+        timestamp_semantics=body.get("timestamp_semantics")
+        if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+            raise ValueError("a stored snapshot_id is required for revision feature extraction")
+        if timestamp_semantics not in {"BAR_OPEN","BAR_CLOSE"}:
+            raise ValueError("timestamp_semantics must explicitly be BAR_OPEN or BAR_CLOSE")
+        snapshot=SNAPSHOTS.get(snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="revision market snapshot not found")
         context=feedback["context"]
+        if str(snapshot.get("symbol","")).upper()!=context["symbol"]:
+            raise ValueError("revision snapshot symbol must match evaluator feedback context")
+        if context["timeframe"]!="UNKNOWN" and str(snapshot.get("timeframe","")).upper()!=context["timeframe"]:
+            raise ValueError("revision snapshot timeframe must match evaluator feedback context")
+        dxy_snapshot=None
+        dxy_id=body.get("dxy_snapshot_id")
+        if dxy_id:
+            dxy_snapshot=SNAPSHOTS.get(str(dxy_id))
+            if dxy_snapshot is None:
+                raise HTTPException(status_code=404,detail="revision DXY snapshot not found")
+            if str(dxy_snapshot.get("symbol","")).upper() not in {"DXY","USDX"}:
+                raise ValueError("dxy_snapshot_id must identify DXY/USDX")
+            if str(dxy_snapshot.get("timeframe","")).upper()!=str(snapshot["timeframe"]).upper():
+                raise ValueError("revision DXY timeframe must match the candidate snapshot")
+        timeline=build_feature_timeline(
+            snapshot["candles"],
+            dxy_candles=dxy_snapshot["candles"] if dxy_snapshot else None,
+            timeframe=snapshot["timeframe"],
+            timestamp_semantics=timestamp_semantics,
+        )
+        latest=timeline[-1]
+        available_features=sorted(
+            name for name,value in latest["features"].items()
+            if isinstance(value,(int,float)) and not isinstance(value,bool)
+        )
         need={
             "need_id":"REVISION-"+feedback_id,
             "need_type":"EVALUATOR_REVISION",
@@ -587,19 +621,35 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
             "parent_tool_id":feedback["tool_id"],
             "evaluator_feedback_id":feedback_id,
         }
-        report={"mode":"DETERMINISTIC_RESEARCH_NEED_DETECTION","needs":[need]}
+        report={"mode":"DETERMINISTIC_RESEARCH_NEED_DETECTION","needs":[need],
+                "need_count":1,"persisted_prior_need_count":0}
+        need_storage=RESEARCH_NEEDS.add_report(report)
+        max_candidates=body.get("max_candidates_per_need",2)
+        if isinstance(max_candidates,bool) or not isinstance(max_candidates,int) or not 1<=max_candidates<=2:
+            raise ValueError("max_candidates_per_need must be between 1 and 2")
         invention=invent_from_need_report(
             need_report=report,
-            available_features=body.get("available_features",[]),
-            max_candidates_per_need=body.get("max_candidates_per_need",4),
+            available_features=available_features,
+            max_candidates_per_need=max_candidates,
             blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
         )
         hypothesis_storage=TOOL_HYPOTHESES.add_many(invention["proposals"])
         return {
             "feedback_id":feedback_id,
             "status":"REVISION_HYPOTHESES_PROPOSED" if invention["proposal_count"] else "NO_NEW_COMPATIBLE_FINGERPRINT",
+            "need_event_storage":need_storage,
             "invention":invention,
             "hypothesis_event_storage":hypothesis_storage,
+            "feature_evidence":{
+                "snapshot_id":snapshot_id,
+                "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+                "feature_timestamp":latest["timestamp"],
+                "session":latest["session"],
+                "available_features":available_features,
+                "source_authentication":"NOT_PERFORMED",
+                "source_license_verification":"NOT_PERFORMED",
+            },
+            "caller_supplied_feature_list_used":False,
             "fresh_preregistration_required":True,
             "fresh_untouched_oos_required":True,
             "evaluation":"NOT_RUN",
@@ -609,7 +659,6 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
         }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
-
 
 
 

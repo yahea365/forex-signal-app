@@ -25,6 +25,7 @@ from app.research.tool_qualification_index import calculate_tool_qualification_i
 from app.research.tool_evidence_evaluator import evaluate_tool_evidence
 from app.research.walk_forward_replay import replay_tool_specs
 from app.research.market_feature_extractor import build_feature_timeline
+from app.research.tool_comparison_registry import ToolComparisonRegistry
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
@@ -46,6 +47,7 @@ PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlit
 FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
 EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.sqlite3"))
+TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
@@ -840,6 +842,51 @@ def evaluate_research_tool_hypothesis(body:dict,authorization:str|None=Header(de
     authorize(authorization)
     try:
         return evaluate_tool_spec(body.get("spec"),body.get("features"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/tool-comparisons/register")
+def register_tool_comparison(body:dict,authorization:str|None=Header(default=None)):
+    """Freeze two DSL specs and a one-shot OOS segment against immutable snapshots."""
+    authorize(authorization)
+    snapshot_id=body.get("snapshot_id")
+    if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+        raise HTTPException(status_code=422,detail="snapshot_id is required")
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="market snapshot not found")
+    dxy_snapshot=None
+    if body.get("dxy_snapshot_id"):
+        dxy_snapshot=SNAPSHOTS.get(str(body["dxy_snapshot_id"]))
+        if dxy_snapshot is None:
+            raise HTTPException(status_code=404,detail="DXY snapshot not found")
+    try:
+        return TOOL_COMPARISONS.register(body,snapshot,dxy_snapshot)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/tool-comparisons/{comparison_id}/evaluate")
+def evaluate_registered_tool_comparison(comparison_id:str,authorization:str|None=Header(default=None)):
+    """Evaluate the preregistered final OOS segment exactly once and persist the result."""
+    authorize(authorization)
+    found=TOOL_COMPARISONS.get(comparison_id)
+    if not found:
+        raise HTTPException(status_code=404,detail="tool comparison protocol not found")
+    protocol,_=found
+    snapshot=SNAPSHOTS.get(protocol["snapshot_id"])
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="preregistered market snapshot not found")
+    dxy_snapshot=None
+    if protocol.get("dxy_snapshot_id"):
+        dxy_snapshot=SNAPSHOTS.get(protocol["dxy_snapshot_id"])
+        if dxy_snapshot is None:
+            raise HTTPException(status_code=404,detail="preregistered DXY snapshot not found")
+    try:
+        return TOOL_COMPARISONS.evaluate_once(comparison_id,snapshot,dxy_snapshot)
+    except KeyError as exc:
+        raise HTTPException(status_code=404,detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

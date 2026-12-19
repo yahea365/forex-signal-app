@@ -19,6 +19,7 @@ from app.research.autonomy import build_autonomous_research_cycle, evaluate_inve
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
 from app.research.sandbox import execute_sandbox
+from app.research.compiler import compile_invention
 from app.data.contracts import MarketSnapshot
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
@@ -125,7 +126,10 @@ class InventionReadinessInput(BaseModel):
 
 class SandboxExecutionInput(BaseModel):
     snapshot_id:str=Field(min_length=1,max_length=128)
-    program:dict=Field(default_factory=dict)
+    parameter_values:dict[str,int]=Field(default_factory=dict)
+    costs_bps:dict[str,float]=Field(default_factory=dict)
+    train_fraction:float=Field(default=0.7,ge=0.5,le=0.9)
+    program:dict|None=None
 
 class InventionGenerationInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None
@@ -297,7 +301,15 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
     if snapshot is None:
         raise HTTPException(status_code=404,detail="Snapshot not found")
     try:
-        result=execute_sandbox(snapshot,body.program,invention_id)
+        compiled_program=compile_invention(
+            item["specification"],
+            parameter_values=body.parameter_values,
+            costs_bps=body.costs_bps,
+            train_fraction=body.train_fraction,
+        )
+        if body.program is not None and body.program != compiled_program:
+            raise ValueError("caller-supplied program does not exactly match the registered invention compilation")
+        result=execute_sandbox(snapshot,compiled_program,invention_id)
         raw_trades=result.pop("trades")
         assessment={
             **result,
@@ -311,7 +323,7 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
                 "snapshot_id":snapshot["snapshot_id"],
                 "snapshot_checksum_sha256":snapshot["checksum_sha256"],
                 "program_sha256":result["program_sha256"],
-                "program":body.program,
+                "program":compiled_program,
             },
             assessment,
         )
@@ -323,7 +335,7 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
                       "assessed_at":ledger["assessed_at"]},
             "invention_name":item["specification"].get("name"),
             "invention_expression_status":item["specification"].get("execution_status"),
-            "relationship_note":"The supplied sandbox program is a separately declared restricted experiment; it does not compile or claim to execute the free-form invention expression.",
+            "relationship_note":"The compiler used only the invention's explicit allow-listed sandbox_binding. Its free-form expression was not parsed or executed.",
         }
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))

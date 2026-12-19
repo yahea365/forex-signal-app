@@ -115,3 +115,14 @@ def test_specialist_activity_reports_abstention_rate_without_scoring_it():
     assert activity["abstentions"]==1
     assert activity["abstention_rate_descriptive"]==pytest.approx(1/3,abs=1e-4)
     assert report["scored_directional_forecasts"]==2
+
+
+def test_final_arbiter_outcomes_are_isolated_from_specialist_forecasts():
+    report=summarize_adaptive_memory([
+        outcome(specialist_id="UNKNOWN",decision_owner="IMI_FINAL_EVIDENCE_ARBITER"),
+        outcome(specialist_id="PRICE_STRUCTURE",decision_owner="SPECIALIST_EMITTER"),
+    ])
+    assert report["group_count"]==2
+    scopes=[group["scope"] for group in report["groups"]]
+    assert {scope["decision_owner"] for scope in scopes}=={
+        "IMI_FINAL_EVIDENCE_ARBITER","SPECIALIST_EMITTER"}

@@ -81,7 +81,7 @@ def create_forecast_snapshot(record: dict) -> dict:
         "data_version": str(record["data_version"]),
         "behavior_context": record.get("behavior_context", {}),
         "scenarios": [str(s).upper() for s in scenarios],
-        "expected_path_direction": (str(record.get("expected_path_direction", "")).upper() or None),
+        "expected_path_direction": (str(record.get("expected_path_direction") or "").upper() or None),
         "scenario_invalidation": record.get("scenario_invalidation", {}),
         "notes": str(record.get("notes", "")),
         "probabilities": None,

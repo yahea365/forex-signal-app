@@ -106,3 +106,10 @@ def test_replay_rejects_modified_frozen_spec_without_new_fingerprint():
     payload["candidate_spec"]["buy_rules"][0]["threshold"] = 99
     with pytest.raises(ValueError, match="fingerprint"):
         replay_tool_specs(payload)
+
+
+def test_replay_keeps_flat_realized_returns_in_the_oos_sample():
+    payload = _payload()
+    payload["observations"][0]["realized_return_bps"] = 0.0
+    result = replay_tool_specs(payload)
+    assert result["metrics"]["oos_sample_size"] == 120

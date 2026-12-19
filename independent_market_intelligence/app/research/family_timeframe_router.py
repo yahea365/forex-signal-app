@@ -211,7 +211,8 @@ def run_family_timeframe_analysis(
                     post_release_window_seconds=news_input.get("post_release_window_seconds", 1800),
                 )
                 news_input["events"] = [
-                    row for row in records
+                    {**row, "consensus": row.get("consensus", row.get("estimate"))}
+                    for row in records
                     if isinstance(row, dict) and row.get("actual_published_at")
                 ]
                 news_input["source"] = str(source)

@@ -6,6 +6,9 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+# Executed as a file by GitHub Actions: add the application root explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from app.data.providers.adapters import OfficialReleaseFeedProvider
 
 

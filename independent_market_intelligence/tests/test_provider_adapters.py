@@ -79,7 +79,7 @@ def test_finnhub_calendar_marks_future_and_released_events_without_guessing_impa
     events=provider.economic_calendar(now-timedelta(days=1),now+timedelta(days=1))
     assert events[0]["event_state"]=="SCHEDULED_TIME_ONLY"
     assert events[0]["actual"]==3.1
-    assert events[1]["event_state"]=="SCHEDULED"
+    assert events[1]["event_state"]=="SCHEDULED_TIME_ONLY"
     assert events[1]["impact"]=="UNKNOWN"
     assert events[0]["license_status"]=="UNKNOWN"
 

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
-from app.research.comparison import compare_research_families
+from app.research.comparison import compare_research_families, compare_aligned_research_families
 from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
@@ -291,6 +291,7 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
     if snapshot is None:raise HTTPException(status_code=404,detail="Snapshot not found")
     results=[]
     family_return_samples={}
+    family_aligned_samples={}
     history=EXPERIMENTS.list(limit=500)
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
@@ -301,10 +302,16 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
                 min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
                 parameter_candidates=candidates,include_return_samples=True)
             family_return_samples[family]=result.pop("oos_return_samples",[])
+            aligned=result.pop("oos_aligned_returns",None)
+            if aligned is not None:
+                family_aligned_samples[family]=aligned
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     try:
-        comparison=compare_research_families(family_return_samples,HOLD_BARS)
+        if len(family_aligned_samples)==4:
+            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
+        else:
+            comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}
     confirmatory=_confirmatory_assessment(body.confirmatory_study_id,

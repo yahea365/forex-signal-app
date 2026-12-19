@@ -245,8 +245,21 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
             assessments.append({"symbol": key, **asdict(item)})
     candidates = [x for x in assessments if x["disposition"] == "RESEARCH_CANDIDATE"]
     candidates.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
-    selected = candidates[:max_candidates]
-    # Do not suppress a whole family because another family is weak.
+    # Reserve one best available slot per family before filling the remaining budget.
+    # This prevents a high-scoring family from monopolizing the candidate list.
+    selected = []
+    for family in FAMILIES:
+        family_best = next((x for x in candidates if x["family"] == family), None)
+        if family_best is not None and len(selected) < max_candidates:
+            selected.append(family_best)
+    selected_ids = {(x["symbol"], x["family"]) for x in selected}
+    for candidate in candidates:
+        identity = (candidate["symbol"], candidate["family"])
+        if identity not in selected_ids and len(selected) < max_candidates:
+            selected.append(candidate)
+            selected_ids.add(identity)
+    selected.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
+    # No family is disabled because another family underperforms; empty means no candidate passed its floor.
     family_counts = {family: sum(1 for x in selected if x["family"] == family) for family in FAMILIES}
     return {
         "brain": "IMI_CENTRAL_MARKET_INTELLIGENCE",

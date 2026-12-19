@@ -169,3 +169,7 @@ def test_accept_feedback_requires_actual_qualified_frozen_evaluation(monkeypatch
     accepted = client.post("/api/research/evaluator-feedback", json=payload)
     assert accepted.status_code == 200
     assert accepted.json()["next_action"] == "QUEUE_INDEPENDENT_SHADOW_REVIEW_ONLY"
+    assert accepted.json()["shadow_review_queue"]["status"] == "QUEUED_FOR_INDEPENDENT_SHADOW_REVIEW"
+    queue = client.get("/api/research/shadow-review-queue")
+    assert queue.status_code == 200
+    assert any(item["feedback_id"] == "API-FB-ACCEPT" for item in queue.json()["items"])

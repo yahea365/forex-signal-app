@@ -25,7 +25,7 @@ class NewsProvider(ABC):
 
 class MacroRatesProvider(ABC):
     @abstractmethod
-    def policy_rates(self, currencies: list[str]) -> list[dict]:
+    def policy_rates(self, currencies: list[str], start: datetime, end: datetime) -> list[dict]:
         """Return dated policy-rate/yield records with units and source revisions."""
 
 

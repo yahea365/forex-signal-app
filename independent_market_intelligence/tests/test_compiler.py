@@ -1,4 +1,6 @@
 import pytest
+import hashlib
+import json
 from app.research.compiler import compile_invention
 from app.research.invention import generate_inventions
 from app.research.sandbox import DSL_VERSION
@@ -43,3 +45,14 @@ def test_compiler_rejects_extra_parameter_and_invalid_costs():
         compile_invention(spec,parameter_values={"short_window":5,"long_window":90})
     with pytest.raises(ValueError):
         compile_invention(spec,costs_bps={"spread":-1})
+
+
+def test_compiler_rejects_expression_binding_semantic_mismatch_even_with_valid_identity():
+    spec=next(x for x in generate_inventions("SCALP",limit=32)
+              if x["name"]=="bounded_momentum_baseline")
+    spec["expression_dsl"]="PRICE > 0"
+    canonical=json.dumps({k:v for k,v in spec.items() if k!="invention_id"},
+                         sort_keys=True,separators=(",",":"),ensure_ascii=False)
+    spec["invention_id"]=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    with pytest.raises(ValueError,match="does not semantically match"):
+        compile_invention(spec)

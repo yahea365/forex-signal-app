@@ -89,3 +89,10 @@ The central-brain research path now adds:
 - Optional API input shape: `specialist_inputs` keyed by symbol, with `macro`, `news`, and `microstructure` records. These reports do not hard-veto other families and are not represented as a live feed.
 
 These are transparent research heuristics, not human-like emotional intelligence, external AI agents, calibrated forecasts or evidence of improved win rate. Session and behavior effects must be validated separately by pair, family, timeframe and session using untouched out-of-sample data before operational use.
+
+
+## Bounded research invention lab
+
+The central brain now calls `app/research/invention_lab.py` to propose falsifiable research hypotheses from observed compression, expansion/rejection, directional impulse, session overlap and cross-pair USD context. Proposal families include compression breakouts, failed-expansion reversals, liquidity-sweep/reclaim proxies, trend-pullback re-entry, volatility-normalized trend continuation and cross-pair confirmation.
+
+Every proposal includes a trigger hypothesis, invalidation hypothesis and a validation plan. All are marked `HYPOTHESIS_ONLY` and `NOT_ELIGIBLE`; the invention lab does not write arbitrary executable strategy code, change family engines, lower acceptance gates, or enable trading. Hypotheses must pass all five independent research gates and human review before any separate promotion decision.

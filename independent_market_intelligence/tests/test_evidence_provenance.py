@@ -69,3 +69,27 @@ def test_duplicate_ids_and_non_json_values_are_rejected():
     assert result["records"][0]["status"] == "METADATA_COMPLETE_PENDING_SOURCE_AUTHENTICATION"
     assert result["records"][1]["status"] == "REJECTED"
     assert "duplicate evidence_id" in " ".join(result["records"][1]["reasons"])
+
+
+def test_macro_rate_records_are_supported_but_never_research_eligible_without_review():
+    now=datetime(2026,12,19,10,1,tzinfo=timezone.utc)
+    macro={
+        "evidence_id":"fred-DFF-2026-12-19",
+        "evidence_type":"MACRO_RATES",
+        "provider_id":"FRED_MACRO_RATES",
+        "provider_version":"v1",
+        "revision_id":"2026-12-19",
+        "observed_at":"2026-12-19T00:00:00Z",
+        "retrieved_at":"2026-12-19T10:00:00Z",
+        "license_status":"UNKNOWN",
+        "license_reference":"",
+        "event_state":"RELEASED",
+        "currency":"USD","series_id":"DFF","metric":"effective_policy_rate",
+        "value":3.5,"unit":"percent",
+    }
+    result=verify_evidence_batch([macro],now=now,max_age_seconds=86400)
+    item=result["records"][0]
+    assert item["evidence_type"]=="MACRO_RATES"
+    assert item["status"]=="METADATA_COMPLETE_LICENSE_REVIEW_REQUIRED"
+    assert item["research_eligible"] is False
+    assert result["policy"]["specialist_injection"]=="DISABLED"

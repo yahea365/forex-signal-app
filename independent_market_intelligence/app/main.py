@@ -311,9 +311,6 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
         if len(family_aligned_samples)==4:
             comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
         else:
-            if len(family_aligned_samples)==4:
-            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
-        else:
             comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}

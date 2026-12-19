@@ -141,3 +141,24 @@ def test_bounded_autonomous_cycle_api_respects_budget_and_never_evaluates(monkey
     assert body["budgets"]["actual_proposals"] <= 40
     assert body["evaluation"] == "NOT_RUN"
     assert body["automatic_promotion"] == "DISABLED"
+
+
+def test_accept_feedback_requires_actual_qualified_frozen_evaluation(monkeypatch):
+    from app.main import TOOL_COMPARISONS
+    client = TestClient(app)
+    payload = feedback_payload(verdict="ACCEPT_FOR_SHADOW_REVIEW",
+                               feedback_id="API-FB-ACCEPT")
+    payload["required_features"] = []
+    monkeypatch.setattr(TOOL_COMPARISONS, "get", lambda comparison_id: (
+        {"candidate_spec": {"tool_id": "IMI-PARENT-TOOL"}, "snapshot_id": "SNAP-API-1"},
+        {"status": "NOT_QUALIFIED"},
+    ))
+    blocked = client.post("/api/research/evaluator-feedback", json=payload)
+    assert blocked.status_code == 422
+    monkeypatch.setattr(TOOL_COMPARISONS, "get", lambda comparison_id: (
+        {"candidate_spec": {"tool_id": "IMI-PARENT-TOOL"}, "snapshot_id": "SNAP-API-1"},
+        {"status": "QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW"},
+    ))
+    accepted = client.post("/api/research/evaluator-feedback", json=payload)
+    assert accepted.status_code == 200
+    assert accepted.json()["next_action"] == "QUEUE_INDEPENDENT_SHADOW_REVIEW_ONLY"

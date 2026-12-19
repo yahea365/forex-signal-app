@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from app.research.publication_evidence import publication_attestation_error
+
 
 def _timestamp(value: Any, label: str) -> datetime:
     if not isinstance(value, str) or not value.strip():
@@ -116,6 +118,12 @@ class EventObservationLedger:
                     published = _iso(_timestamp(str(published), f"records[{index}].actual_published_at"))
                     if published > _iso(observed):
                         raise ValueError(f"records[{index}].actual_published_at is after observation time")
+                    candidate = dict(row)
+                    candidate["provider_id"] = provider
+                    candidate["actual_published_at"] = published
+                    provenance_error = publication_attestation_error(candidate, _iso(observed))
+                    if provenance_error:
+                        raise ValueError(f"records[{index}] publication evidence rejected: {provenance_error}")
                 payload = dict(row)
                 payload["provider_id"] = provider
                 payload["observed_at"] = _iso(observed)

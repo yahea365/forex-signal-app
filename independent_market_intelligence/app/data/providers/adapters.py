@@ -672,12 +672,12 @@ class OfficialReleaseFeedProvider:
             # The BEA feed contains many unrelated releases. Only GDP items
             # can be considered for a GDP calendar-event join.
             return "BEA_RELEASE" if re.search(
-                r"\\b(GDP|GROSS DOMESTIC PRODUCT)\\b", normalized
+                r"\b(GDP|GROSS DOMESTIC PRODUCT)\\b", normalized
             ) else None
         if feed == "ECB_PRESS":
             # Do not label every ECB press item as a monetary-policy event.
             return "ECB_MONETARY" if re.search(
-                r"\\b(MONETARY POLICY|INTEREST RATE DECISION|INTEREST RATES|KEY ECB INTEREST RATES)\\b",
+                r"\b(MONETARY POLICY|INTEREST RATE DECISION|INTEREST RATES|KEY ECB INTEREST RATES)\\b",
                 normalized,
             ) else None
         return None

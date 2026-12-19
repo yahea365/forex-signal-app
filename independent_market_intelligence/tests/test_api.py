@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 import app.main as main
 from app.main import app
@@ -54,3 +55,63 @@ def test_evaluate_api_returns_four_family_comparison_without_persisting_raw_samp
     assert len(result["results"])==4
     assert len(persisted)==4
     assert all("oos_return_samples" not in item for item in persisted)
+
+
+def test_walk_forward_can_assess_only_exact_preregistered_family_pairs(monkeypatch,tmp_path):
+    import app.main as main
+    from app.research.study_registry import StudyRegistry
+
+    pair_ids=[
+        "FUTURE_TURNING_POINT__VS__MULTI_DAY",
+        "FUTURE_TURNING_POINT__VS__SCALP",
+        "FUTURE_TURNING_POINT__VS__SWING",
+        "MULTI_DAY__VS__SCALP",
+        "MULTI_DAY__VS__SWING",
+        "SCALP__VS__SWING",
+    ]
+    studies=StudyRegistry(str(tmp_path/"confirmatory.sqlite3"))
+    prereg=studies.preregister(study_name="Four family comparison",
+        hypothesis_count=6,planned_looks=2,hypothesis_ids=pair_ids)
+    class FakeExperiments:
+        def list(self,limit=500): return []
+        def save(self,item): return {"experiment_id":"test",**item}
+    means={"SCALP":0.001,"SWING":0.0002,"MULTI_DAY":0.0005,
+           "FUTURE_TURNING_POINT":-0.0002}
+    monkeypatch.setattr(main,"STUDIES",studies)
+    monkeypatch.setattr(main,"EXPERIMENTS",FakeExperiments())
+    monkeypatch.setattr(main,"next_parameter_generation",lambda family,history:((3,6),))
+    monkeypatch.setattr(main,"evaluate_walk_forward",lambda snapshot,family,**kwargs:{
+        "family":family,"status":"RESEARCH_ONLY","oos_trades":12,
+        "oos_return_samples":[means[family]+0.00001*((i%5)-2) for i in range(12)]})
+    candles=[{"open":1.0,"high":1.1,"low":0.9,"close":1.0,"timestamp":i}
+             for i in range(120)]
+    payload={"symbol":"EURUSD","timeframe":"M5","source":"licensed-test-feed",
+        "source_timestamp":"2026-12-19T23:59:00Z","snapshot_id":"confirmatory-api",
+        "candles":candles,"spread_bps":1.0,"commission_bps":0.5,
+        "slippage_bps":1.0,"swap_bps":0.5,"folds":3,"min_oos_trades":1,
+        "confirmatory_study_id":prereg["study_id"],"confirmatory_look_number":1}
+    client=TestClient(main.app)
+    response=client.post("/api/research/evaluate",json=payload)
+    assert response.status_code==200,response.text
+    result=response.json()["confirmatory_assessment"]
+    assert result["study_id"]==prereg["study_id"]
+    assert len(result["hypothesis_results"])==6
+    repeated=client.post("/api/research/evaluate",json=payload)
+    assert repeated.status_code==422
+    assert "already been assessed" in repeated.json()["detail"]
+
+
+def test_confirmatory_assessment_rejects_mismatched_preregistered_hypotheses(monkeypatch,tmp_path):
+    import app.main as main
+    from app.research.study_registry import StudyRegistry
+
+    studies=StudyRegistry(str(tmp_path/"mismatch.sqlite3"))
+    prereg=studies.preregister(study_name="Wrong family hypotheses",
+        hypothesis_count=1,planned_looks=1,hypothesis_ids=["SCALP_ONLY"])
+    monkeypatch.setattr(main,"STUDIES",studies)
+    from app.main import _confirmatory_assessment
+    comparison={"status":"RESEARCH_ONLY","pairwise_comparisons":[
+        {"family_a":"SCALP","family_b":"SWING","two_sided_bootstrap_p_value":0.2}]}
+    with pytest.raises(main.HTTPException) as exc:
+        _confirmatory_assessment(prereg["study_id"],1,comparison)
+    assert exc.value.status_code==422

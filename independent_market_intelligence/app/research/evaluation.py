@@ -54,7 +54,7 @@ def _validate(candles):
         for key in ("open","high","low","close"):
             value=c.get(key)
             if type(value) not in (int,float) or not isfinite(value) or value<=0:
-                raise ValueError(f"Invalid {key} at candle {i}")
+                raise ValueError(f"Invalid finite positive {key} at candle {i}")
         if c["high"]<max(c["open"],c["close"],c["low"]) or c["low"]>min(c["open"],c["close"],c["high"]):
             raise ValueError(f"Invalid OHLC range at candle {i}")
         ts=c.get("timestamp")

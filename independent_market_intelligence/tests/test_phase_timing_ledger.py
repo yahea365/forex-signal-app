@@ -118,3 +118,44 @@ def test_one_explicit_level_is_supported_and_extra_bars_are_outside_horizon():
     assert out["target_first_touch_bar"] == 2
     assert out["invalidation_first_touch_bar"] is None
     assert out["evaluated_through"] == candles[2]["timestamp"]
+
+
+@pytest.mark.parametrize(("actual_bar", "label", "error"), [
+    (1, "EARLY", -1),
+    (2, "ON_TIME_WITHIN_TOLERANCE", 0),
+    (3, "LATE", 1),
+])
+def test_expected_target_arrival_timing_error(actual_bar, label, error):
+    row = forecast(expected_target_touch_bar=2)
+    ranges = [(1.0990, 1.1005)] * 3
+    ranges[actual_bar - 1] = (1.1005, 1.1022)
+    out = evaluate_phase_timing(row, bars(ranges))
+    assert out["target_timing_error_bars"] == error
+    assert out["target_timing_label"] == label
+
+
+def test_timing_tolerance_is_explicit_and_target_missing_is_not_scored():
+    row = forecast(expected_target_touch_bar=2, timing_tolerance_bars=1)
+    out = evaluate_phase_timing(row, bars([
+        (1.0990, 1.1005), (1.0990, 1.1005), (1.1005, 1.1022)
+    ]))
+    assert out["target_timing_error_bars"] == 1
+    assert out["target_timing_label"] == "ON_TIME_WITHIN_TOLERANCE"
+    no_touch = evaluate_phase_timing(forecast(expected_target_touch_bar=2), bars([
+        (1.0990, 1.1005), (1.0990, 1.1005), (1.0990, 1.1005)
+    ]))
+    assert no_touch["target_timing_error_bars"] is None
+    assert no_touch["target_timing_label"] == "NOT_EVALUABLE_TARGET_NOT_TOUCHED"
+
+
+@pytest.mark.parametrize("bad_bar", [0, -1, 4, True, 1.5])
+def test_rejects_expected_target_bar_outside_horizon_or_non_integer(bad_bar):
+    with pytest.raises(ValueError, match="within the forecast horizon"):
+        validate_phase_levels(forecast(expected_target_touch_bar=bad_bar))
+
+
+def test_rejects_negative_timing_tolerance_and_targetless_timing():
+    with pytest.raises(ValueError, match="non-negative integer"):
+        validate_phase_levels(forecast(timing_tolerance_bars=-1))
+    with pytest.raises(ValueError, match="requires an explicit target_price"):
+        validate_phase_levels(forecast(target_price=None, expected_target_touch_bar=2))

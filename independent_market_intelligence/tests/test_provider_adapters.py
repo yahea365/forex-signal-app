@@ -201,3 +201,22 @@ def test_broker_quote_rejects_naive_provider_clock():
         clock=lambda:datetime(2026,12,19,10,0))
     with pytest.raises(ValueError,match="timezone-aware"):
         provider.quote("EURUSD")
+
+
+def test_fred_filters_out_of_range_observations_and_deduplicates_currency_requests():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    calls=[]
+    def http_get(url,headers=None,timeout=12):
+        calls.append(url)
+        return {"observations":[
+            {"date":"2026-12-18","value":"3.5"},
+            {"date":"2025-01-01","value":"3.0"},
+            {"date":"2027-01-01","value":"4.0"},
+        ]}
+    provider=FREDMacroRatesProvider(api_key="x",
+        series_map={"USD":{"series_id":"DFF","unit":"percent","metric":"policy_rate"}},
+        http_get=http_get,clock=lambda:now)
+    rows=provider.policy_rates(["USD","USD"],now-timedelta(days=5),now)
+    assert len(calls)==1
+    assert len(rows)==1
+    assert rows[0]["value"]==3.5

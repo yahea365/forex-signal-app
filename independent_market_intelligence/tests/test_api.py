@@ -9,8 +9,8 @@ def test_dashboard_and_health():
     assert "Independent Market Intelligence" in client.get("/").text
 
 def test_operations_readiness_api_is_diagnostic_and_fail_closed(monkeypatch):
-    monkeypatch.setenv("IMI_ENV", "production")
-    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr(main, "ENV", "production")
+    monkeypatch.setattr(main, "API_TOKEN", "")
     client = TestClient(app)
     response = client.get("/api/operations/readiness")
     assert response.status_code == 401

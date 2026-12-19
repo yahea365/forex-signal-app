@@ -64,6 +64,7 @@ def test_reject_is_logged_without_automatic_reinvention(tmp_path):
     store = EvaluatorFeedbackStore(str(tmp_path / "feedback.sqlite3"))
     stored = store.add(feedback("REJECT", required_features=[], missing_evidence=[]))
     assert stored["next_action"] == "LOG_REJECTION_AND_BLOCK_DUPLICATE_REINVENTION"
+    assert store.rejected_tool_ids() == {"IMI-TOOL-001"}
 
 
 def test_unknown_feature_and_unknown_missing_evidence_are_rejected(tmp_path):

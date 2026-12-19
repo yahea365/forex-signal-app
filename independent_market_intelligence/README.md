@@ -578,3 +578,18 @@ The feed is a rolling calendar feed, not a complete historical archive. Its time
 
 
 ONS source references: https://www.ons.gov.uk/releasecalendar?rss and https://www.ons.gov.uk/aboutus/transparencyandgovernance/releasepracticepolicy. The ONS calendar feed is used as a source-reported publication observation only; the adapter does not infer a release timestamp from the policy's usual publication schedule.
+
+
+## Event-reaction research (descriptive only)
+
+- `POST /api/research/event-reaction-study` measures post-publication price movement using an immutable stored market snapshot and official-release observations already recorded in the Event Observation Ledger. It does not fetch or silently append events during analysis.
+- Required inputs: `snapshot_id`, timezone-aware `as_of`, `cost_components_bps` with exactly `spread`, `commission`, `slippage`, and `swap`, and a non-empty `cost_source`. Optional `horizons_bars` defaults to 1/3/6/12. Provider IDs, when supplied, must use the official-release feed namespace.
+- The calculation requires explicit `BAR_CLOSE` timestamp semantics. Baseline is the last close strictly before publication; horizon 1 is the first actual close at/after publication. It never interpolates prices or synthesizes missing bars.
+- Events are included only when publication provenance passes the existing validation contract and the event currency is one of the snapshot pair's currencies. Unmatched, invalid or insufficient-history events are excluded and counted.
+- Output reports signed movement, absolute movement, absolute movement less caller-supplied round-trip costs, and the share of observations whose absolute movement exceeded those costs. This is not directional strategy PnL, not causal attribution, and not a forecast. Overlapping releases and simultaneous news can confound the observed move; no significance or confidence claim is made.
+- The cost model is supplied by the caller, is not independently authenticated, and may vary by horizon. Swap is not assumed to be constant or transferable between holding periods.
+- Promotion, specialist injection, signal delivery and trade execution remain DISABLED.
+
+### Live official-feed smoke check
+
+A separate manually triggered GitHub Actions workflow, `.github/workflows/imi-live-official-feed-smoke.yml`, performs read-only HTTPS/XML checks against each configured official feed and uploads a per-feed report. It does not write to the event ledger. A successful smoke check establishes only that the endpoint was reachable and its response parsed at that moment; it does not validate completeness, licensing, timestamp truth, historical coverage or scientific usefulness.

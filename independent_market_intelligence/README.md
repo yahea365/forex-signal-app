@@ -480,3 +480,11 @@ The workflow is event-triggered by outcome ingestion and explicit API calls; it 
 - A qualifying verdict is appended to the immutable queue exposed by GET /api/research/shadow-review-queue. The queue item retains the candidate DSL and references the frozen comparison and snapshot.
 - Queue status is AWAITING_INDEPENDENT_SHADOW_REVIEW. It is a hand-off for a separate human review, not an automatic shadow deployment, tool selection, production approval or trade.
 - Reviewer identity and independence are still caller-attested, not independently authenticated. A later review process must reproduce the evidence and independently verify source/license provenance, costs, leakage, temporal stability and multiple-testing controls.
+
+
+### Closed-forecast error feedback into the inventor
+
+- Closing a forecast through POST /api/research/forecast-ledger/close creates context-isolated diagnostics from immutable realized path outcomes and persists resulting research needs.
+- On the next checksum-verified market snapshot for the same instrument, the snapshot-triggered cycle re-reads unresolved RESEARCH_NEEDED events and supplies only symbol-matched needs (and matching timeframe, or explicitly UNKNOWN timeframe) to the bounded inventor.
+- The inventor still requires all need-specific features to be present in the new snapshot's latest point-in-time feature row. Missing features block that proposal; they are not inferred or filled.
+- This closes the event chain from forecast issue → realized future path → diagnostic need → next matching market snapshot → bounded hypothesis proposal. It remains a research hypothesis workflow, not an automatic model update or signal generator.

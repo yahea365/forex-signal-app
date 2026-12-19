@@ -84,6 +84,9 @@ def create_forecast_snapshot(record: dict) -> dict:
         "anchor_price": float(price), "horizon_bars": horizon,
         "timeframe": str(record.get("timeframe") or "UNKNOWN").strip().upper() or "UNKNOWN",
         "specialist_id": str(record.get("specialist_id") or "UNKNOWN").strip().upper() or "UNKNOWN",
+        "specialist_directional_view": str(record.get("specialist_directional_view") or "UNKNOWN").strip().upper() or "UNKNOWN",
+        "specialist_abstained": bool(record.get("specialist_abstained", False)),
+        "input_provenance": record.get("input_provenance", {}),
         "anchor_atr": (float(record["anchor_atr"]) if record.get("anchor_atr") is not None else None),
         "data_source": str(record["data_source"]),
         "data_version": str(record["data_version"]),
@@ -102,6 +105,12 @@ def create_forecast_snapshot(record: dict) -> dict:
         raise ValueError("anchor_atr must be positive when supplied")
     if normalized["specialist_id"] != "UNKNOWN" and normalized["specialist_id"] not in SPECIALIST_IDS:
         raise ValueError("specialist_id must identify one of the six registered market specialists")
+    if normalized["specialist_directional_view"] not in {"BUY", "SELL", "NEUTRAL", "UNKNOWN"}:
+        raise ValueError("specialist_directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")
+    if not isinstance(normalized["input_provenance"], dict):
+        raise ValueError("input_provenance must be an object")
+    if normalized["specialist_abstained"] and normalized["expected_path_direction"] is not None:
+        raise ValueError("abstained specialist forecasts cannot carry a directional target")
     if normalized["expected_path_direction"] not in {None, "UP", "DOWN", "FLAT"}:
         raise ValueError("expected_path_direction must be UP, DOWN, FLAT or omitted")
     if not normalized["forecast_id"].strip():
@@ -136,6 +145,9 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
         "forecast_id": snap["forecast_id"], "symbol": snap["symbol"],
         "family": snap["family"], "session": snap["session"],
         "timeframe": snap["timeframe"], "specialist_id": snap["specialist_id"],
+        "specialist_directional_view": snap["specialist_directional_view"],
+        "specialist_abstained": snap["specialist_abstained"],
+        "input_provenance": snap["input_provenance"],
         "market_regime_at_issue": snap["market_regime_at_issue"],
         "market_behavior_at_issue": snap["market_behavior_at_issue"],
         "issued_at": snap["issued_at"], "evaluated_through": timestamps[-1].isoformat(),

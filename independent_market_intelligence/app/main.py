@@ -763,7 +763,8 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
             raise ValueError("a stored snapshot_id is required for revision feature extraction")
         if timestamp_semantics not in {"BAR_OPEN","BAR_CLOSE"}:
             raise ValueError("timestamp_semantics must explicitly be BAR_OPEN or BAR_CLOSE")
-        snapshot=SNAPSHOTS.get(snapshot_id)        if snapshot is None:
+        snapshot=SNAPSHOTS.get(snapshot_id)
+        if snapshot is None:
             raise HTTPException(status_code=404,detail="revision market snapshot not found")
         context=feedback["context"]
         if str(snapshot.get("symbol","")).upper()!=context["symbol"]:

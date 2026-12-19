@@ -567,6 +567,14 @@ class OfficialReleaseFeedProvider:
             raise ValueError("timeout_seconds must be between 1 and 60")
         if not isinstance(self.feeds, dict):
             raise ValueError("feeds must be a mapping")
+        for feed_id, config in self.feeds.items():
+            if not isinstance(config, dict):
+                raise ValueError(f"feed {feed_id} configuration must be an object")
+            self._validate_feed_url(config.get("url", ""))
+            currency = str(config.get("currency") or "").strip().upper()
+            family = str(config.get("event_family") or "").strip().upper()
+            if len(currency) != 3 or not currency.isalpha() or not family:
+                raise ValueError(f"feed {feed_id} requires currency and event_family")
 
     @classmethod
     def _validate_feed_url(cls, value: str) -> str:

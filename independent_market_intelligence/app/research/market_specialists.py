@@ -67,6 +67,7 @@ def _news_direction(record: dict, symbol: str) -> tuple[str, float, list[str]]:
     if not isinstance(events, list):
         return "UNKNOWN", 0.0, ["events must be a list."]
     base, quote = symbol[:3], symbol[3:]
+    source_time = datetime.fromisoformat(str(record["source_timestamp"]).replace("Z", "+00:00"))
     weighted_surprise = 0.0
     used = []
     for event in events:
@@ -76,13 +77,20 @@ def _news_direction(record: dict, symbol: str) -> tuple[str, float, list[str]]:
         impact = str(event.get("impact") or "").upper()
         actual = _finite_number(event, "actual")
         consensus = _finite_number(event, "consensus")
-        if currency not in {base, quote} or impact not in {"HIGH", "MEDIUM"}:
+        try:
+            event_time = datetime.fromisoformat(str(event.get("event_timestamp") or "").replace("Z", "+00:00"))
+            if event_time.tzinfo is None or event_time.utcoffset() is None:
+                continue
+        except ValueError:
+            continue
+        if event_time > source_time or currency not in {base, quote} or impact not in {"HIGH", "MEDIUM"}:
             continue
         if actual is None or consensus is None:
             continue
         surprise = actual - consensus
         weight = 2.0 if impact == "HIGH" else 1.0
-        weighted_surprise += (1.0 if currency == base else -1.0) * surprise * weight
+        surprise_sign = 1.0 if surprise > 0 else -1.0 if surprise < 0 else 0.0
+        weighted_surprise += (1.0 if currency == base else -1.0) * surprise_sign * weight
         used.append(f"{currency}_{impact}_SURPRISE_{'POSITIVE' if surprise > 0 else 'NEGATIVE' if surprise < 0 else 'FLAT'}")
     if not used:
         return "UNKNOWN", 0.0, ["No released HIGH/MEDIUM event with numeric actual and consensus for either pair currency."]
@@ -153,7 +161,11 @@ def build_six_specialist_reports(context, features: dict,
     spread = _finite_number(microstructure_context or {}, "spread_bps") if micro_ok else None
     tick_volume = _finite_number(microstructure_context or {}, "tick_volume") if micro_ok else None
     imbalance = _finite_number(microstructure_context or {}, "order_flow_imbalance") if micro_ok else None
-    micro_valid = micro_ok and spread is not None and spread >= 0 and tick_volume is not None and tick_volume >= 0
+    liquidity_state = (microstructure_context or {}).get("liquidity_state")
+    micro_valid = (micro_ok and spread is not None and spread >= 0 and
+                   tick_volume is not None and tick_volume >= 0 and
+                   isinstance(liquidity_state, str) and bool(liquidity_state.strip()) and
+                   (imbalance is None or -1.0 <= imbalance <= 1.0))
     micro_view = ("BUY" if imbalance > 0.02 else "SELL" if imbalance < -0.02 else "NEUTRAL") if micro_valid and imbalance is not None else "UNKNOWN"
     micro = {
         "specialist": SPECIALISTS[3], "status": "EVIDENCE_PENDING" if not micro_valid else "INPUTS_PRESENT_UNVERIFIED",

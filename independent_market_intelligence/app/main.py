@@ -219,6 +219,7 @@ def run_family_timeframe_brain(body:dict,authorization:str|None=Header(default=N
             snapshot_metadata=body.get("snapshot_metadata"),
             max_candidates=body.get("max_candidates",12),
             specialist_inputs=body.get("specialist_inputs",{}),
+            dxy_snapshots=body.get("dxy_snapshots"),
         )
     except (ValueError,KeyError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))

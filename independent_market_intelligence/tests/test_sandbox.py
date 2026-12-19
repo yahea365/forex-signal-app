@@ -1,4 +1,6 @@
 import math
+import json
+import hashlib
 import pytest
 from app.research.sandbox import DSL_VERSION, execute_sandbox, validate_program
 
@@ -13,9 +15,13 @@ def snapshot(n=240):
                         "open":price,"high":max(price,close)*1.0002,
                         "low":min(price,close)*0.9998,"close":close})
         price=close
-    return {"snapshot_id":"snap-001","checksum_sha256":"a"*64,
-            "source":"licensed-provider","source_license_ref":"lic-001",
-            "provider_dataset_id":"dataset-001","candles":candles}
+    data={"snapshot_id":"snap-001","symbol":"EURUSD","timeframe":"M5",
+          "source":"licensed-provider","source_timestamp":"2026-01-02T23:59:00+00:00",
+          "source_license_ref":"lic-001","provider_dataset_id":"dataset-001",
+          "candles":candles}
+    canonical=json.dumps(data,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+    data["checksum_sha256"]=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return data
 
 
 def program(**updates):
@@ -59,6 +65,8 @@ def test_sandbox_rejects_missing_provenance_and_bad_ohlc():
         execute_sandbox(data,program(),"b"*64)
     data=snapshot()
     data["candles"][10]["low"]=2.0
+    normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+    data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
     with pytest.raises(ValueError,match="inconsistent OHLC"):
         execute_sandbox(data,program(),"b"*64)
 
@@ -126,3 +134,10 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
         "snapshot_id":"snap-api"})
     assert missing.status_code==404
+
+
+def test_sandbox_rejects_snapshot_content_checksum_mismatch():
+    data=snapshot()
+    data["candles"][100]["close"] *= 1.01
+    with pytest.raises(ValueError,match="checksum does not match"):
+        execute_sandbox(data,program(),"b"*64)

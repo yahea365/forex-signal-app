@@ -12,7 +12,7 @@ from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
-from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNewsProvider, ProviderNotConfigured, ProviderRequestError)
+from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNewsProvider, FREDMacroRatesProvider, BrokerQuoteHttpProvider, ProviderNotConfigured, ProviderRequestError)
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
@@ -44,6 +44,8 @@ PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.s
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
+FRED_MACRO=FREDMacroRatesProvider()
+BROKER_QUOTES=BrokerQuoteHttpProvider()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -606,10 +608,8 @@ def data_provider_status(authorization:str|None=Header(default=None)):
     return {
         "market_data":TWELVE_DATA.status(),
         "economic_calendar_and_news":FINNHUB.status(),
-        "microstructure":{"provider_id":None,"status":"NOT_CONFIGURED",
-            "note":"Requires a broker/venue quote or order-flow feed; OHLC candles are not a substitute."},
-        "macro_rates":{"provider_id":None,"status":"NOT_CONFIGURED",
-            "note":"Requires a licensed policy-rate/yield data feed; no values are inferred."},
+        "macro_rates":FRED_MACRO.status(),
+        "microstructure_quote":BROKER_QUOTES.status(),
         "live_data_ready":False,
         "specialist_injection":"DISABLED",
         "signal_delivery":"DISABLED",
@@ -752,3 +752,54 @@ def audit_preregistered_multiple_tests(correction_family_id:str,
                                        authorization:str|None=Header(default=None)):
     authorize(authorization)
     return PREREGISTRATIONS.holm_audit(correction_family_id)
+
+
+@app.get("/api/data/macro-rates")
+def fetch_macro_rates(currencies:str,start:str,end:str,
+                      authorization:str|None=Header(default=None)):
+    """Fetch explicitly mapped FRED macro series; units/series are never guessed."""
+    authorize(authorization)
+    start_dt=_parse_aware_query_time(start,"start")
+    end_dt=_parse_aware_query_time(end,"end")
+    requested=[item.strip().upper() for item in currencies.split(",") if item.strip()]
+    if not requested or len(requested)>10 or any(len(item)!=3 or not item.isalpha() for item in requested):
+        raise HTTPException(status_code=422,detail="currencies must be a comma-separated list of up to 10 ISO currency codes")
+    try:
+        records=FRED_MACRO.policy_rates(requested,start_dt,end_dt)
+        return {
+            "provider_id":FRED_MACRO.PROVIDER_ID,
+            "records":records,
+            "unmapped_currencies":sorted(set(requested)-{row["currency"] for row in records}),
+            "timestamp_semantics":"OBSERVATION_DATE_NOT_RELEASE_TIMESTAMP",
+            "license_status":"UNKNOWN_PENDING_REVIEW",
+            "specialist_injection":"DISABLED",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/data/microstructure/{symbol}")
+def fetch_microstructure_quote(symbol:str,
+                               authorization:str|None=Header(default=None)):
+    """Fetch a configured broker/venue quote; never infer bid/ask or imbalance from OHLC."""
+    authorize(authorization)
+    try:
+        record=BROKER_QUOTES.quote(symbol)
+        preflight=verify_evidence_batch([record],max_age_seconds=30)
+        return {
+            "provider_id":BROKER_QUOTES.PROVIDER_ID,
+            "record":record,
+            "provenance_preflight":preflight,
+            "microstructure_policy":"BID_ASK_SPREAD_ONLY_UNLESS_VERIFIED_FIELDS_SUPPLIED",
+            "specialist_injection":"DISABLED",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))

@@ -12,6 +12,7 @@ from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
+from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNewsProvider, ProviderNotConfigured, ProviderRequestError)
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
@@ -39,6 +40,8 @@ PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlit
 FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
 EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
+TWELVE_DATA=TwelveDataFxProvider()
+FINNHUB=FinnhubCalendarNewsProvider()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -579,3 +582,115 @@ def read_execution_ledger(limit:int=Query(default=50000,ge=1,le=50000),
     """Audit closed fills by family/pair/session using computed all-in net returns."""
     authorize(authorization)
     return EXECUTION_LEDGER.audit(limit)
+
+
+def _parse_aware_query_time(value:str, field:str)->datetime:
+    try:
+        parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+    except (TypeError,ValueError) as exc:
+        raise HTTPException(status_code=422,detail=f"{field} must be ISO-8601") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise HTTPException(status_code=422,detail=f"{field} must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+@app.get("/api/data/providers")
+def data_provider_status(authorization:str|None=Header(default=None)):
+    """Report configured provider adapters without claiming connectivity or license verification."""
+    authorize(authorization)
+    return {
+        "market_data":TWELVE_DATA.status(),
+        "economic_calendar_and_news":FINNHUB.status(),
+        "microstructure":{"provider_id":None,"status":"NOT_CONFIGURED",
+            "note":"Requires a broker/venue quote or order-flow feed; OHLC candles are not a substitute."},
+        "macro_rates":{"provider_id":None,"status":"NOT_CONFIGURED",
+            "note":"Requires a licensed policy-rate/yield data feed; no values are inferred."},
+        "live_data_ready":False,
+        "specialist_injection":"DISABLED",
+        "signal_delivery":"DISABLED",
+        "trade_execution":"DISABLED",
+    }
+
+
+@app.get("/api/data/market-snapshot/{symbol}/{timeframe}")
+def fetch_market_snapshot(symbol:str,timeframe:str,outputsize:int=Query(default=5000,ge=120,le=5000),
+                           authorization:str|None=Header(default=None)):
+    """Fetch actual Twelve Data candles and persist their immutable source snapshot."""
+    authorize(authorization)
+    try:
+        snapshot=TWELVE_DATA.latest(symbol,timeframe,outputsize)
+        saved=SNAPSHOTS.save({
+            "snapshot_id":snapshot.snapshot_id,"symbol":snapshot.symbol,
+            "timeframe":snapshot.timeframe,"source":snapshot.source,
+            "source_timestamp":snapshot.source_timestamp,
+            "candles":[dict(row) for row in snapshot.candles],
+        })
+        return {
+            "provider_id":TWELVE_DATA.PROVIDER_ID,
+            "snapshot":saved,
+            "symbol":snapshot.symbol,"timeframe":snapshot.timeframe,
+            "source_timestamp":snapshot.source_timestamp,
+            "candles":[dict(row) for row in snapshot.candles],
+            "data_status":"VALID_PROVIDER_RESPONSE",
+            "provider_authentication":"API_KEY_USED_NOT_INDEPENDENTLY_VERIFIED",
+            "license_verification":"NOT_PERFORMED",
+            "research_eligibility":"DISABLED_PENDING_SOURCE_AND_LICENSE_REVIEW",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except SnapshotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/data/economic-calendar")
+def fetch_economic_calendar(start:str,end:str,
+                            authorization:str|None=Header(default=None)):
+    """Fetch scheduled/released calendar context; scheduled items never count as released evidence."""
+    authorize(authorization)
+    start_dt=_parse_aware_query_time(start,"start")
+    end_dt=_parse_aware_query_time(end,"end")
+    try:
+        records=FINNHUB.economic_calendar(start_dt,end_dt)
+        return {
+            "provider_id":FINNHUB.PROVIDER_ID,
+            "records":records,
+            "scheduled_context_count":sum(row["event_state"]=="SCHEDULED" for row in records),
+            "released_count":sum(row["event_state"]=="RELEASED" for row in records),
+            "impact_policy":"PROVIDER_VALUE_OR_UNKNOWN; NO_IMPACT_GUESSING",
+            "license_status":"UNKNOWN_PENDING_REVIEW",
+            "specialist_injection":"DISABLED",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/data/news")
+def fetch_forex_news(category:str=Query(default="forex",pattern="^(forex|general|crypto)$"),
+                     authorization:str|None=Header(default=None)):
+    """Fetch Finnhub news and run metadata-only provenance preflight; no automatic injection."""
+    authorize(authorization)
+    try:
+        records=FINNHUB.news(category)
+        preflight=verify_evidence_batch(records,max_age_seconds=7*86400)
+        return {
+            "provider_id":FINNHUB.PROVIDER_ID,
+            "records":records,
+            "provenance_preflight":preflight,
+            "news_impact":"UNKNOWN_UNLESS_SEPARATELY_VERIFIED",
+            "specialist_injection":"DISABLED",
+            "signal_delivery":"DISABLED",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))

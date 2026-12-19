@@ -28,7 +28,7 @@ def _finite_number(value: Any, name: str, low: float, high: float) -> float:
 def validate_program(program: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(program, dict) or set(program) - {
         "dsl_version", "operator", "window", "threshold_bps", "hold_bars",
-        "train_fraction", "costs_bps"
+        "train_fraction", "costs_bps", "folds"
     }:
         raise ValueError("program contains unsupported fields")
     if program.get("dsl_version") != DSL_VERSION:
@@ -44,6 +44,9 @@ def validate_program(program: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("hold_bars must be an integer between 1 and 120")
     threshold = _finite_number(program.get("threshold_bps"), "threshold_bps", 0.01, 10000)
     train_fraction = _finite_number(program.get("train_fraction", 0.7), "train_fraction", 0.5, 0.9)
+    folds = program.get("folds", 3)
+    if isinstance(folds, bool) or not isinstance(folds, int) or not 2 <= folds <= 8:
+        raise ValueError("folds must be an integer between 2 and 8")
     costs = program.get("costs_bps", {})
     if not isinstance(costs, dict) or set(costs) - {"spread", "commission", "slippage", "swap"}:
         raise ValueError("costs_bps must contain only spread, commission, slippage and swap")
@@ -55,6 +58,7 @@ def validate_program(program: dict[str, Any]) -> dict[str, Any]:
         "dsl_version": DSL_VERSION, "operator": operator, "window": window,
         "threshold_bps": threshold, "hold_bars": hold,
         "train_fraction": train_fraction, "costs_bps": normalized_costs,
+        "folds": folds,
     }
 
 
@@ -149,35 +153,57 @@ def execute_sandbox(snapshot: dict[str, Any], program: dict[str, Any],
     _verify_snapshot_checksum(snapshot)
     n = len(candles)
     first_oos = max(normalized["window"] + 1, int(n * normalized["train_fraction"]))
-    last_entry = n - normalized["hold_bars"]
-    if last_entry <= first_oos:
-        raise ValueError("insufficient untouched out-of-sample bars for this hold horizon")
+    folds = normalized["folds"]
+    remaining = n - first_oos
+    block_size = remaining // folds
+    if block_size <= normalized["hold_bars"] + 1:
+        raise ValueError("insufficient untouched out-of-sample bars per fold")
     total_cost_bps = sum(normalized["costs_bps"].values())
     trades = []
-    next_available_entry = first_oos + 1
-    for signal_index in range(first_oos, last_entry):
-        if signal_index + 1 < next_available_entry:
-            continue
-        direction = _direction(candles, signal_index, normalized)
-        if direction == 0:
-            continue
-        entry_index = signal_index + 1
-        exit_index = entry_index + normalized["hold_bars"] - 1
-        entry = candles[entry_index]["open"]
-        exit_price = candles[exit_index]["close"]
-        gross_bps = direction * (exit_price / entry - 1.0) * 10000.0
-        net_bps = gross_bps - total_cost_bps
-        if not math.isfinite(net_bps):
-            raise ValueError("non-finite return rejected")
-        trades.append({
-            "signal_timestamp": snapshot["candles"][signal_index]["timestamp"],
-            "entry_timestamp": snapshot["candles"][entry_index]["timestamp"],
-            "exit_timestamp": snapshot["candles"][exit_index]["timestamp"],
-            "direction": "BUY" if direction > 0 else "SELL",
-            "gross_return_bps": gross_bps,
-            "net_return_bps": net_bps,
+    fold_summaries = []
+    for fold_index in range(folds):
+        fold_start = first_oos + fold_index * block_size
+        fold_end = n if fold_index == folds - 1 else fold_start + block_size
+        fold_trade_count = 0
+        fold_net = 0.0
+        next_available_entry = fold_start + 1
+        # Purge the fold tail: entry and exit must both remain inside this fold.
+        for signal_index in range(fold_start, fold_end - normalized["hold_bars"]):
+            if signal_index + 1 < next_available_entry:
+                continue
+            direction = _direction(candles, signal_index, normalized)
+            if direction == 0:
+                continue
+            entry_index = signal_index + 1
+            exit_index = entry_index + normalized["hold_bars"] - 1
+            if exit_index >= fold_end:
+                continue
+            entry = candles[entry_index]["open"]
+            exit_price = candles[exit_index]["close"]
+            gross_bps = direction * (exit_price / entry - 1.0) * 10000.0
+            net_bps = gross_bps - total_cost_bps
+            if not math.isfinite(net_bps):
+                raise ValueError("non-finite return rejected")
+            trades.append({
+                "fold": fold_index + 1,
+                "signal_timestamp": snapshot["candles"][signal_index]["timestamp"],
+                "entry_timestamp": snapshot["candles"][entry_index]["timestamp"],
+                "exit_timestamp": snapshot["candles"][exit_index]["timestamp"],
+                "direction": "BUY" if direction > 0 else "SELL",
+                "gross_return_bps": gross_bps,
+                "net_return_bps": net_bps,
+            })
+            fold_trade_count += 1
+            fold_net += net_bps
+            next_available_entry = exit_index + 1
+        fold_summaries.append({
+            "fold": fold_index + 1,
+            "start_timestamp": snapshot["candles"][fold_start]["timestamp"],
+            "end_timestamp": snapshot["candles"][fold_end - 1]["timestamp"],
+            "bars": fold_end - fold_start,
+            "trade_count": fold_trade_count,
+            "net_return_bps": fold_net,
         })
-        next_available_entry = exit_index + 1
     returns = [item["net_return_bps"] for item in trades]
     wins = sum(value > 0 for value in returns)
     losses = sum(value < 0 for value in returns)
@@ -194,6 +220,8 @@ def execute_sandbox(snapshot: dict[str, Any], program: dict[str, Any],
         "program_sha256": hashlib.sha256(canonical.encode()).hexdigest(),
         "train_bars": first_oos,
         "oos_bars": n - first_oos,
+        "fold_count": folds,
+        "fold_summaries": fold_summaries,
         "oos_start_timestamp": snapshot["candles"][first_oos]["timestamp"],
         "oos_end_timestamp": snapshot["candles"][-1]["timestamp"],
         "trade_count": len(trades),
@@ -209,7 +237,7 @@ def execute_sandbox(snapshot: dict[str, Any], program: dict[str, Any],
         "persistence": "NONE_RAW_TRADES_NOT_STORED",
         "limitations": [
             "The sandbox DSL is a restricted experimental grammar, not arbitrary invention-expression execution.",
-            "One chronological holdout is a diagnostic only; it does not satisfy all five acceptance gates.",
+            "Purged chronological folds are diagnostic evidence only; they do not satisfy all five acceptance gates.",
             "No portfolio, capital, leverage, margin, market impact or broker execution is modeled.",
         ],
     }

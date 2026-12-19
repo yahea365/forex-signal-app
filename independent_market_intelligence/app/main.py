@@ -43,6 +43,7 @@ from app.research.tool_comparison_registry import ToolComparisonRegistry
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
+from app.research.event_observation_ledger import EventObservationLedger
 from app.research.trade_execution_ledger import TradeExecutionLedger
 from app.research.preregistration import PreregistrationRegistry
 from app.research.phase_timing_store import PhaseTimingStore
@@ -68,6 +69,7 @@ SHADOW_REVIEW_RESULTS=ShadowReviewResults(str(DATA_DIR/"shadow_review_results.sq
 RESEARCH_NEEDS=ResearchNeedStore(str(DATA_DIR/"research_needs.sqlite3"))
 TOOL_HYPOTHESES=ToolHypothesisRegistry(str(DATA_DIR/"tool_hypotheses.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
+EVENT_OBSERVATIONS=EventObservationLedger(str(DATA_DIR/"event_observations.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
 FRED_MACRO=FREDMacroRatesProvider()
@@ -1391,12 +1393,20 @@ def fetch_economic_calendar(start:str,end:str,
     end_dt=_parse_aware_query_time(end,"end")
     try:
         records=FINNHUB.economic_calendar(start_dt,end_dt)
+        observed_at=(records[0].get("retrieved_at") if records
+                     else datetime.now(timezone.utc).isoformat())
+        ledger_write=EVENT_OBSERVATIONS.record_batch(
+            FINNHUB.PROVIDER_ID,records,observed_at
+        )
         return {
             "provider_id":FINNHUB.PROVIDER_ID,
             "records":records,
-            "scheduled_context_count":sum(row["event_state"]=="SCHEDULED" for row in records),
-            "released_count":sum(row["event_state"]=="RELEASED" for row in records),
+            "ledger_write":ledger_write,
+            "ledger_audit":EVENT_OBSERVATIONS.audit(),
+            "scheduled_context_count":sum(row["event_state"]=="SCHEDULED_TIME_ONLY" for row in records),
+            "released_count":sum(row.get("actual_published_at") is not None for row in records),
             "impact_policy":"PROVIDER_VALUE_OR_UNKNOWN; NO_IMPACT_GUESSING",
+            "timestamp_policy":"SCHEDULED_TIME_IS_NOT_ACTUAL_PUBLICATION_TIME",
             "license_status":"UNKNOWN_PENDING_REVIEW",
             "specialist_injection":"DISABLED",
         }
@@ -1404,6 +1414,29 @@ def fetch_economic_calendar(start:str,end:str,
         raise HTTPException(status_code=503,detail=str(exc))
     except ProviderRequestError as exc:
         raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/data/economic-calendar/observations")
+def list_economic_calendar_observations(as_of:str,
+                                        provider_id:str|None=None,
+                                        authorization:str|None=Header(default=None)):
+    """Read the latest calendar revisions knowable at a historical as-of time."""
+    authorize(authorization)
+    try:
+        # Validate before passing the cutoff to the ledger.
+        cutoff=_parse_aware_query_time(as_of,"as_of")
+        observations=EVENT_OBSERVATIONS.list_as_of(cutoff.isoformat(),provider_id)
+        return {
+            "as_of":cutoff.isoformat(),
+            "observations":observations,
+            "audit":EVENT_OBSERVATIONS.audit(),
+            "semantics":"LATEST_KNOWN_OBSERVATION_PER_EVENT_AT_AS_OF",
+            "actual_publication_inference":"FORBIDDEN",
+            "specialist_injection":"DISABLED",
+            "operational_promotion":"DISABLED",
+        }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

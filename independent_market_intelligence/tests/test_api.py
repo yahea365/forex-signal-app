@@ -289,3 +289,91 @@ def test_attested_calendar_endpoint_joins_official_feed_evidence_without_promoti
     assert body["records"][0]["publication_source_id"] == provider
     assert body["specialist_injection"] == "DISABLED"
     assert body["operational_promotion"] == "DISABLED"
+
+def test_event_reaction_api_uses_only_ledgered_attested_events_and_stays_research_only(monkeypatch):
+    from app import main
+    from datetime import datetime, timedelta, timezone
+
+    start = datetime(2026, 12, 19, 9, 55, tzinfo=timezone.utc)
+    closes = [1.1000] * 2 + [1.1010, 1.1020, 1.1015]
+    candles = [
+        {"timestamp": (start + timedelta(minutes=5 * i)).isoformat(), "close": close}
+        for i, close in enumerate(closes)
+    ]
+    event = {
+        "provider_id": "OFFICIAL_RELEASE_FEED:BLS_CPI",
+        "publication_source_id": "OFFICIAL_RELEASE_FEED:BLS_CPI",
+        "evidence_id": "api-reaction-event-1",
+        "publication_evidence_id": "api-reaction-event-1",
+        "event_name": "Consumer Price Index",
+        "event_family": "CPI",
+        "currency": "USD",
+        "actual_published_at": "2026-12-19T10:02:00+00:00",
+        "retrieved_at": "2026-12-19T11:00:00+00:00",
+        "publication_time_provenance": {
+            "provider_id": "OFFICIAL_RELEASE_FEED:BLS_CPI",
+            "evidence_id": "api-reaction-event-1",
+            "source_url": "https://www.bls.gov/feed/cpi.rss",
+            "source_field": "pubdate",
+            "captured_at": "2026-12-19T11:00:00+00:00",
+        },
+    }
+
+    class Snapshots:
+        def get(self, snapshot_id):
+            assert snapshot_id == "reaction-api-snapshot"
+            return {
+                "snapshot_id": snapshot_id, "symbol": "EURUSD", "timeframe": "M5",
+                "source": "TEST_FIXTURE", "checksum_sha256": "fixture-checksum",
+                "candles": candles,
+            }
+
+    class Ledger:
+        def list_as_of(self, as_of, provider_id):
+            assert provider_id == "OFFICIAL_RELEASE_FEED:BLS_CPI"
+            return [event]
+
+    class Feeds:
+        PROVIDER_PREFIX = "OFFICIAL_RELEASE_FEED"
+        feeds = {"BLS_CPI": {}}
+
+    monkeypatch.setattr(main, "SNAPSHOTS", Snapshots())
+    monkeypatch.setattr(main, "EVENT_OBSERVATIONS", Ledger())
+    monkeypatch.setattr(main, "OFFICIAL_RELEASES", Feeds())
+
+    response = TestClient(app).post("/api/research/event-reaction-study", json={
+        "snapshot_id": "reaction-api-snapshot",
+        "as_of": "2026-12-19T12:00:00Z",
+        "horizons_bars": [1, 2],
+        "cost_components_bps": {
+            "spread": 0.8, "commission": 0.4, "slippage": 0.8, "swap": 0.5,
+        },
+        "cost_source": "documented test broker schedule",
+    })
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert body["event_count_measured"] == 1
+    assert body["events"][0]["baseline_close"] == 1.1
+    assert body["operational_promotion"] == "DISABLED"
+    assert body["specialist_injection"] == "DISABLED"
+
+
+def test_event_reaction_api_rejects_non_official_provider_ids(monkeypatch):
+    from app import main
+
+    class Snapshots:
+        def get(self, snapshot_id):
+            return {
+                "snapshot_id": snapshot_id, "symbol": "EURUSD", "timeframe": "M5",
+                "source": "TEST", "candles": [],
+            }
+
+    monkeypatch.setattr(main, "SNAPSHOTS", Snapshots())
+    response = TestClient(app).post("/api/research/event-reaction-study", json={
+        "snapshot_id": "snapshot", "as_of": "2026-12-19T12:00:00Z",
+        "provider_ids": ["FINNHUB"],
+        "horizons_bars": [1],
+        "cost_components_bps": {"spread": 1, "commission": 0, "slippage": 1, "swap": 0},
+        "cost_source": "test",
+    })
+    assert response.status_code == 422

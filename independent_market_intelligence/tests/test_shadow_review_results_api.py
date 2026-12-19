@@ -40,3 +40,71 @@ def test_shadow_review_api_rejects_unqueued_candidate(monkeypatch):
     client = TestClient(app)
     response = client.post("/api/research/shadow-review-queue/UNKNOWN/reviews", json={})
     assert response.status_code == 404
+
+
+def test_shadow_review_revise_routes_to_fresh_snapshot_inventor(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.main import (SHADOW_REVIEW_RESULTS, SHADOW_REVIEW_QUEUE, SNAPSHOTS,
+                          RESEARCH_NEEDS, TOOL_HYPOTHESES)
+
+    start = datetime(2026, 1, 5, 0, 0, tzinfo=timezone.utc)
+    candles = []
+    for i in range(130):
+        close = 1.10 + i * 0.0001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * i)).isoformat(),
+            "open": close - 0.00005, "high": close + 0.0001,
+            "low": close - 0.0001, "close": close,
+        })
+    snapshot = {
+        "snapshot_id": "DEV-SNAPSHOT", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "FIXTURE", "source_timestamp": candles[-1]["timestamp"],
+        "checksum_sha256": "d" * 64, "candles": candles,
+    }
+    review = {
+        "review_id": "REVISE-1", "feedback_id": "FB-ORIGINAL",
+        "tool_id": "PARENT-TOOL", "comparison_id": "CMP-ORIGINAL",
+        "snapshot_id": "FROZEN-OOS-SNAPSHOT", "verdict": "REVISE",
+        "required_features": ["MOMENTUM_Z", "ATR_PCT", "EMA_ALIGNMENT"],
+        "missing_evidence": [],
+    }
+    queued = {
+        "feedback_id": "FB-ORIGINAL", "tool_id": "PARENT-TOOL",
+        "comparison_id": "CMP-ORIGINAL", "snapshot_id": "FROZEN-OOS-SNAPSHOT",
+        "context": {"family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+                    "market_regime": "TRENDING", "timeframe": "M5"},
+    }
+    monkeypatch.setattr(SHADOW_REVIEW_RESULTS, "get", lambda review_id: review)
+    monkeypatch.setattr(SHADOW_REVIEW_QUEUE, "list", lambda limit: [queued])
+    monkeypatch.setattr(SNAPSHOTS, "get", lambda snapshot_id: snapshot if snapshot_id == "DEV-SNAPSHOT" else None)
+    monkeypatch.setattr(RESEARCH_NEEDS, "add_report", lambda report: {
+        "received": len(report["needs"]), "inserted": len(report["needs"])})
+    monkeypatch.setattr(TOOL_HYPOTHESES, "add_many", lambda proposals: {
+        "received": len(proposals), "inserted": len(proposals)})
+
+    client = TestClient(app)
+    response = client.post("/api/research/shadow-review-results/REVISE-1/revision-proposals",
+                           json={"snapshot_id": "DEV-SNAPSHOT",
+                                 "timestamp_semantics": "BAR_CLOSE"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "REVISION_HYPOTHESES_PROPOSED"
+    assert body["market_feature_evidence"]["snapshot_id"] == "DEV-SNAPSHOT"
+    assert body["need_report"]["persisted_prior_need_count"] == 1
+    assert body["fresh_preregistration_required"] is True
+    assert body["evaluation"] == "NOT_RUN"
+    assert body["trade_execution"] == "DISABLED"
+
+
+def test_shadow_review_revision_cannot_reuse_frozen_oos_snapshot(monkeypatch):
+    from app.main import SHADOW_REVIEW_RESULTS
+    monkeypatch.setattr(SHADOW_REVIEW_RESULTS, "get", lambda review_id: {
+        "review_id": review_id, "feedback_id": "FB-1", "snapshot_id": "SAME-SNAPSHOT",
+        "verdict": "REVISE", "missing_evidence": [],
+        "required_features": ["MOMENTUM_Z"],
+    })
+    client = TestClient(app)
+    response = client.post("/api/research/shadow-review-results/R-1/revision-proposals",
+                           json={"snapshot_id": "SAME-SNAPSHOT",
+                                 "timestamp_semantics": "BAR_CLOSE"})
+    assert response.status_code == 422

@@ -30,7 +30,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
     if isinstance(min_improvement_bps,bool) or not isinstance(min_improvement_bps,(int,float)) or not isfinite(float(min_improvement_bps)) or min_improvement_bps<0:
         raise ValueError("min_improvement_bps must be finite and non-negative")
     groups=defaultdict(lambda:defaultdict(dict))
-    ignored={"not_oos":0,"missing_preregistration_or_snapshot":0,"incomplete":0,"duplicate_case_tool":0}
+    ignored={"not_oos":0,"missing_preregistration_or_snapshot":0,"incomplete":0,"duplicate_case_tool":0,"mismatched_case_provenance":0}
     for i,row in enumerate(observations):
         if not isinstance(row,dict): raise ValueError(f"observation {i} must be an object")
         role=str(row.get("tool_role") or "").upper()
@@ -59,7 +59,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
         key=tuple(context)
         if case in groups[key][(role,tool)]:
             ignored["duplicate_case_tool"]+=1; continue
-        groups[key][(role,tool)][case]={"net":float(net),"fold":fold}
+        groups[key][(role,tool)][case]={"net":float(net),"fold":fold,"snapshot":str(row["data_snapshot_id"])}
     reports=[]
     for context,records in sorted(groups.items()):
         champions=sorted(t for role,t in records if role=="CHAMPION")
@@ -71,7 +71,9 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
         candidates=[]; pvalues={}
         for tool in challengers:
             challenger=records[("CHALLENGER",tool)]
-            matched=sorted(set(champion)&set(challenger))
+            common=set(champion)&set(challenger)
+            matched=sorted(k for k in common if champion[k]["fold"]==challenger[k]["fold"] and champion[k]["snapshot"]==challenger[k]["snapshot"])
+            ignored["mismatched_case_provenance"]+=len(common)-len(matched)
             diffs=[challenger[k]["net"]-champion[k]["net"] for k in matched]
             n=len(diffs); folds=sorted({challenger[k]["fold"] for k in matched})
             fold_means={f:mean([challenger[k]["net"]-champion[k]["net"] for k in matched if challenger[k]["fold"]==f]) for f in folds}

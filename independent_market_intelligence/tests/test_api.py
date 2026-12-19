@@ -201,3 +201,38 @@ def test_tool_qualification_index_api_blocks_missing_economic_evidence():
     })
     assert response.status_code==200
     assert response.json()["status"]=="BLOCKED_MISSING_EVIDENCE"
+
+
+def test_economic_calendar_observation_api_is_point_in_time_and_read_only():
+    from app.main import EVENT_OBSERVATIONS
+    EVENT_OBSERVATIONS.record_batch("TEST_PROVIDER", [{
+        "provider_id": "TEST_PROVIDER", "evidence_id": "API-EVENT-001",
+        "revision_id": "API-REV-001", "event_name": "Test event",
+        "currency": "USD", "impact": "HIGH",
+        "scheduled_at": "2026-12-19T10:00:00Z",
+    }], "2026-12-19T09:00:00Z")
+    client = TestClient(app)
+    before = client.get(
+        "/api/data/economic-calendar/observations",
+        params={"as_of": "2026-12-19T08:59:00Z", "provider_id": "TEST_PROVIDER"},
+    )
+    after = client.get(
+        "/api/data/economic-calendar/observations",
+        params={"as_of": "2026-12-19T09:01:00Z", "provider_id": "TEST_PROVIDER"},
+    )
+    assert before.status_code == 200
+    assert before.json()["observations"] == []
+    assert after.status_code == 200
+    assert len(after.json()["observations"]) == 1
+    assert after.json()["observations"][0]["actual_published_at"] is None
+    assert after.json()["specialist_injection"] == "DISABLED"
+    assert after.json()["operational_promotion"] == "DISABLED"
+
+
+def test_economic_calendar_observation_api_rejects_naive_asof():
+    client = TestClient(app)
+    response = client.get(
+        "/api/data/economic-calendar/observations",
+        params={"as_of": "2026-12-19T09:00:00"},
+    )
+    assert response.status_code == 422

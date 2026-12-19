@@ -198,16 +198,30 @@ def forecast_path(context: MarketContext, features: dict, steps: int = 3) -> dic
     }
 
 
-def _cross_pair_context(contexts: dict[str, MarketContext]) -> dict:
-    # EURUSD/GBPUSD share USD quotation; USDJPY has USD as base. This is context, not a veto.
-    usd_votes = []
-    for symbol, ctx in contexts.items():
-        if ctx.trend_strength < 0.15:
+def _cross_pair_context(contexts: dict[str, MarketContext], features_by_symbol: dict[str, dict]) -> dict:
+    # EURUSD/GBPUSD quote USD; USDJPY has USD as base. Convert pair drift to common USD direction.
+    votes = []
+    for symbol, features in features_by_symbol.items():
+        drift = features["drift_20"]
+        if abs(drift) < 0.0002:
             continue
-        # Drift sign is not stored in MarketContext; only report available pair coverage here.
-        usd_votes.append(symbol)
-    return {"available_symbols": sorted(contexts), "shared_usd_context_symbols": usd_votes,
-            "policy": "CONTEXT_ONLY_NO_HARD_VETO"}
+        usd_direction = ("USD_WEAK" if drift > 0 else "USD_STRONG") if symbol in ("EURUSD", "GBPUSD") else (
+            "USD_STRONG" if drift > 0 else "USD_WEAK"
+        )
+        votes.append({"symbol": symbol, "usd_direction": usd_direction,
+                      "trend_strength": contexts[symbol].trend_strength})
+    strong = sum(1 for vote in votes if vote["usd_direction"] == "USD_STRONG")
+    weak = sum(1 for vote in votes if vote["usd_direction"] == "USD_WEAK")
+    consensus = "MIXED_OR_INSUFFICIENT" if strong == weak else (
+        "USD_STRONG" if strong > weak else "USD_WEAK"
+    )
+    return {
+        "available_symbols": sorted(contexts),
+        "usd_direction_votes": votes,
+        "consensus": consensus,
+        "agreement_ratio": round(max(strong, weak) / len(votes), 3) if votes else None,
+        "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+    }
 
 
 def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12) -> dict:
@@ -239,7 +253,7 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         "mode": "SHADOW_RESEARCH",
         "trading": "DISABLED",
         "contexts": {k: asdict(v) for k, v in contexts.items()},
-        "cross_pair_context": _cross_pair_context(contexts),
+        "cross_pair_context": _cross_pair_context(contexts, features_by_symbol),
         "family_assessments": assessments,
         "selected_research_candidates": selected,
         "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),

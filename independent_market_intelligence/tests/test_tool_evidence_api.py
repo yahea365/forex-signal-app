@@ -12,6 +12,7 @@ def test_tool_evidence_api_computes_tqi_from_oos_rows():
         outcome = i % 2
         rows.append({
             "event_id": f"api-event-{i}",
+            "is_oos": True,
             "issued_at": issued.isoformat(),
             "resolved_at": (issued + timedelta(minutes=1)).isoformat(),
             "fold_id": f"fold-{i // 40 + 1}",
@@ -49,6 +50,7 @@ def test_tool_evidence_api_rejects_missing_cost_fields():
         issued = start + timedelta(minutes=2 * i)
         row = {
             "event_id": f"api-missing-{i}",
+            "is_oos": True,
             "issued_at": issued.isoformat(),
             "resolved_at": (issued + timedelta(minutes=1)).isoformat(),
             "fold_id": f"fold-{i // 50 + 1}",

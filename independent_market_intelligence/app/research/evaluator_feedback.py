@@ -172,3 +172,9 @@ class EvaluatorFeedbackStore:
                 (bounded,),
             ).fetchall()
         return [self.get(row[0]) for row in rows]
+
+    def rejected_tool_ids(self) -> set[str]:
+        return {
+            record["tool_id"] for record in self.list(5000)
+            if record and record.get("verdict") == "REJECT"
+        }

@@ -132,3 +132,41 @@ def test_final_decision_audit_isolated_from_specialist_outcomes():
     assert body["scope"]=="IMI_FINAL_EVIDENCE_ARBITER_ONLY"
     assert body["promotion"]=="DISABLED"
     assert body["automatic_policy_update"]=="DISABLED"
+
+
+def test_tool_invention_api_returns_research_only_session_aware_candidates():
+    client=TestClient(app)
+    response=client.post("/api/research/tool-invention",json={
+        "family":"SCALP","session":"LONDON","market_regime":"TRENDING",
+        "available_features":["MOMENTUM_Z","SESSION_VOLATILITY_PERCENTILE","SPREAD_BPS"],
+    })
+    assert response.status_code==200, response.json()
+    body=response.json()
+    assert body["count"]>=1
+    assert body["mode"]=="BOUNDED_DECLARATIVE_TOOL_INVENTION"
+    assert body["operational_promotion"]=="DISABLED"
+    assert all(item["operational_eligibility"]=="NOT_ELIGIBLE" for item in body["hypotheses"])
+
+
+def test_tool_invention_api_rejects_unknown_feature():
+    client=TestClient(app)
+    response=client.post("/api/research/tool-invention",json={
+        "family":"SCALP","session":"LONDON","available_features":["UNKNOWN_FEATURE"],
+    })
+    assert response.status_code==422
+
+
+def test_tool_invention_evaluation_api_never_creates_operational_signal():
+    client=TestClient(app)
+    spec=client.post("/api/research/tool-invention",json={
+        "family":"SCALP","session":"LONDON",
+        "available_features":["MOMENTUM_Z","SESSION_VOLATILITY_PERCENTILE","SPREAD_BPS"],
+    }).json()["hypotheses"][0]
+    response=client.post("/api/research/tool-invention/evaluate",json={
+        "spec":spec,"features":{"MOMENTUM_Z":1.1,
+        "SESSION_VOLATILITY_PERCENTILE":0.5,"SPREAD_BPS":1.0},
+    })
+    assert response.status_code==200, response.json()
+    assert response.json()["direction"]=="BUY"
+    assert response.json()["operational_signal"] is False
+    assert response.json()["execution"]=="DISABLED"

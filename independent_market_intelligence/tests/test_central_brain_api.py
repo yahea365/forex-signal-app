@@ -29,6 +29,8 @@ def test_central_brain_api_is_shadow_only_and_returns_all_families():
     assert payload["trading"] == "DISABLED"
     assert len(payload["family_assessments"]) == 4
     assert payload["promotion"] == "DISABLED"
+    assert len(payload["specialist_reports"]["EURUSD"]) == 6
+    assert payload["specialist_reports"]["EURUSD"][1]["status"] == "EVIDENCE_PENDING"
 
 
 def test_central_brain_api_rejects_bad_symbol():

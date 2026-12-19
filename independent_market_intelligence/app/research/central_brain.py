@@ -269,7 +269,8 @@ def _cross_pair_context(contexts: dict[str, MarketContext], features_by_symbol: 
     }
 
 
-def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12,\n                     specialist_inputs: dict[str, dict] | None = None) -> dict:
+def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12,
+                     specialist_inputs: dict[str, dict] | None = None) -> dict:
     """Analyze up to three FX pairs; preserve family independence and candidate volume."""
     if not isinstance(snapshots, dict) or not snapshots:
         raise ValueError("snapshots must map symbols to candle arrays")

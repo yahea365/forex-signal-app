@@ -563,6 +563,92 @@ def record_independent_shadow_review(feedback_id:str,body:dict,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
+@app.post("/api/research/shadow-review-results/{review_id}/revision-proposals")
+def propose_shadow_review_revision(review_id:str,body:dict,
+        authorization:str|None=Header(default=None)):
+    """Route second-stage REVISE feedback to the inventor using a fresh stored snapshot."""
+    authorize(authorization)
+    try:
+        review=SHADOW_REVIEW_RESULTS.get(review_id)
+        if review is None:
+            raise HTTPException(status_code=404,detail="Shadow review result not found")
+        if review["verdict"] != "REVISE":
+            raise HTTPException(status_code=409,detail="Only REVISE shadow reviews can request a child hypothesis")
+        if review["missing_evidence"]:
+            return {"review_id":review_id,"status":"BLOCKED_MISSING_EVIDENCE",
+                    "missing_evidence":review["missing_evidence"],"invention":"NOT_RUN",
+                    "operational_promotion":"DISABLED"}
+        if not review["required_features"]:
+            return {"review_id":review_id,"status":"BLOCKED_NO_TYPED_REVISION_REQUIREMENTS",
+                    "invention":"NOT_RUN","operational_promotion":"DISABLED"}
+        snapshot_id=body.get("snapshot_id")
+        semantics=body.get("timestamp_semantics")
+        if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+            raise ValueError("a fresh stored development snapshot_id is required")
+        if snapshot_id == review["snapshot_id"]:
+            raise ValueError("revision development snapshot must differ from the frozen evaluation snapshot")
+        if semantics not in {"BAR_OPEN","BAR_CLOSE"}:
+            raise ValueError("timestamp_semantics must explicitly be BAR_OPEN or BAR_CLOSE")
+        snapshot=SNAPSHOTS.get(snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="revision development snapshot not found")
+        queued=next((item for item in SHADOW_REVIEW_QUEUE.list(5000)
+                     if item.get("feedback_id")==review["feedback_id"]),None)
+        if queued is None:
+            raise HTTPException(status_code=404,detail="original shadow queue item not found")
+        context=queued.get("context") or {}
+        if str(snapshot.get("symbol","")).upper()!=str(context.get("symbol","")).upper():
+            raise ValueError("revision snapshot symbol must match the reviewed candidate context")
+        if str(snapshot.get("timeframe","")).upper()!=str(context.get("timeframe","UNKNOWN")).upper() and context.get("timeframe")!="UNKNOWN":
+            raise ValueError("revision snapshot timeframe must match the reviewed candidate context")
+        need={
+            "need_id":"SHADOW-REVISION-"+review_id,
+            "need_type":"EVALUATOR_REVISION",
+            "status":"RESEARCH_NEEDED",
+            "context":{
+                "family":context.get("family"),
+                "symbol":context.get("symbol"),
+                "session":context.get("session"),
+                "market_regime":context.get("market_regime","UNKNOWN"),
+                "timeframe":context.get("timeframe","UNKNOWN"),
+            },
+            "required_features":review["required_features"],
+            "parent_tool_id":review["tool_id"],
+            "evaluator_feedback_id":review["feedback_id"],
+            "shadow_review_id":review_id,
+        }
+        cycle=run_snapshot_research_cycle(
+            snapshot=snapshot, observations=[], timestamp_semantics=semantics,
+            prior_needs=[need], min_sample=100, max_needs=1,
+            max_candidates_per_need=2,
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+        )
+        if cycle["need_report"].get("persisted_prior_need_count",0)!=1:
+            return {"review_id":review_id,"status":"BLOCKED_SESSION_OR_CONTEXT_MISMATCH",
+                    "market_feature_evidence":cycle["market_feature_evidence"],
+                    "invention":"NOT_RUN_FOR_MISMATCHED_CONTEXT",
+                    "operational_promotion":"DISABLED"}
+        need_storage=RESEARCH_NEEDS.add_report(cycle["need_report"])
+        hypothesis_storage=TOOL_HYPOTHESES.add_many(cycle["invention"]["proposals"])
+        return {
+            "review_id":review_id,
+            "status":"REVISION_HYPOTHESES_PROPOSED" if cycle["invention"]["proposal_count"] else "NO_COMPATIBLE_ALLOWLISTED_REVISION",
+            "need_report":cycle["need_report"],
+            "market_feature_evidence":cycle["market_feature_evidence"],
+            "invention":cycle["invention"],
+            "need_event_storage":need_storage,
+            "hypothesis_event_storage":hypothesis_storage,
+            "fresh_preregistration_required":True,
+            "fresh_untouched_oos_required":True,
+            "evaluation":"NOT_RUN",
+            "operational_promotion":"DISABLED",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.get("/api/research/shadow-review-results")
 def list_independent_shadow_review_results(
         limit:int=Query(default=1000,ge=1,le=5000),

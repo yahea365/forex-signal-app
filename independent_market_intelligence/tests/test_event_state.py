@@ -30,7 +30,7 @@ def test_schedule_at_snapshot_time_is_release_window_not_confirmed_release():
 
 
 def test_actual_value_does_not_substitute_for_publication_timestamp():
-    result = derive([event(scheduled_at="2026-12-19T09:00:00Z")])
+    result = derive([event(scheduled_at="2026-12-19T09:50:00Z")])
     assert result["state"] == "UNKNOWN"
     assert result["events"][0]["state"] == "RELEASE_TIME_UNVERIFIED"
     assert result["news_tool_policy"] == "BLOCKED"

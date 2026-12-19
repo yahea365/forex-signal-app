@@ -5,6 +5,8 @@ never silently replaced by a guess. Scores are not probabilities.
 """
 from __future__ import annotations
 
+from datetime import datetime
+from math import isfinite
 from statistics import mean, pstdev
 
 SPECIALISTS = (
@@ -30,9 +32,61 @@ def _validated_external(record: dict | None, required: tuple[str, ...]) -> tuple
         return False, "No independently validated source data was supplied."
     if not all(record.get(key) for key in ("source", "source_timestamp")):
         return False, "Source identity and timestamp are required."
+    try:
+        timestamp = datetime.fromisoformat(str(record["source_timestamp"]).replace("Z", "+00:00"))
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            return False, "Source timestamp must include a timezone."
+    except ValueError:
+        return False, "Source timestamp must be timezone-aware ISO-8601."
     if not all(key in record for key in required):
         return False, "Required fields are missing; specialist abstains."
     return True, "Source metadata and required fields are present; freshness and provider authenticity still require verification."
+
+
+def _finite_number(record: dict, key: str) -> float | None:
+    value = record.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(float(value)):
+        return None
+    return float(value)
+
+
+def _macro_direction(record: dict, symbol: str) -> tuple[str, str]:
+    policy = _finite_number(record, "policy_rate_differential")
+    yields = _finite_number(record, "yield_differential")
+    if policy is None or yields is None:
+        return "UNKNOWN", "Rate differentials must be finite numeric values."
+    if policy == 0 or yields == 0 or (policy > 0) != (yields > 0):
+        return "NEUTRAL", "Policy-rate and yield differentials are neutral or divergent."
+    return ("BUY" if policy > 0 else "SELL"), (
+        "Base-minus-quote policy-rate and yield differentials point in the same direction."
+    )
+
+
+def _news_direction(record: dict, symbol: str) -> tuple[str, float, list[str]]:
+    events = record.get("events")
+    if not isinstance(events, list):
+        return "UNKNOWN", 0.0, ["events must be a list."]
+    base, quote = symbol[:3], symbol[3:]
+    weighted_surprise = 0.0
+    used = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        currency = str(event.get("currency") or "").upper()
+        impact = str(event.get("impact") or "").upper()
+        actual = _finite_number(event, "actual")
+        consensus = _finite_number(event, "consensus")
+        if currency not in {base, quote} or impact not in {"HIGH", "MEDIUM"}:
+            continue
+        if actual is None or consensus is None:
+            continue
+        surprise = actual - consensus
+        weight = 2.0 if impact == "HIGH" else 1.0
+        weighted_surprise += (1.0 if currency == base else -1.0) * surprise * weight
+        used.append(f"{currency}_{impact}_SURPRISE_{'POSITIVE' if surprise > 0 else 'NEGATIVE' if surprise < 0 else 'FLAT'}")
+    if not used:
+        return "UNKNOWN", 0.0, ["No released HIGH/MEDIUM event with numeric actual and consensus for either pair currency."]
+    return ("BUY" if weighted_surprise > 0 else "SELL" if weighted_surprise < 0 else "NEUTRAL"), weighted_surprise, used
 
 
 def build_six_specialist_reports(context, features: dict,
@@ -64,34 +118,56 @@ def build_six_specialist_reports(context, features: dict,
     macro_ok, macro_reason = _validated_external(
         macro_context, ("policy_rate_differential", "yield_differential", "next_central_bank_event")
     )
+    macro_view, macro_view_reason = _macro_direction(macro_context or {}, context.symbol) if macro_ok else ("UNKNOWN", macro_reason)
     macro = {
         "specialist": SPECIALISTS[1], "status": "EVIDENCE_PENDING" if not macro_ok else "INPUTS_PRESENT_UNVERIFIED",
-        "directional_view": "UNKNOWN", "evidence": [],
-        "reason": macro_reason,
+        "directional_view": macro_view,
+        "evidence": ["base-minus-quote policy-rate differential", "base-minus-quote yield differential"] if macro_ok else [],
+        "reason": macro_view_reason if macro_ok else macro_reason,
+        "source": (macro_context or {}).get("source") if macro_ok else None,
+        "source_timestamp": (macro_context or {}).get("source_timestamp") if macro_ok else None,
         "required_inputs": ["policy_rate_differential", "yield_differential",
                             "central-bank guidance", "rates repricing"],
+        "caution": "Provisional sign analysis only; source authenticity, freshness, revisions and causal market repricing remain unverified.",
     }
 
     news_ok, news_reason = _validated_external(
         news_context, ("events",)
     )
+    news_view, news_score, news_evidence = _news_direction(news_context or {}, context.symbol) if news_ok else ("UNKNOWN", 0.0, [])
     news = {
         "specialist": SPECIALISTS[2], "status": "EVIDENCE_PENDING" if not news_ok else "INPUTS_PRESENT_UNVERIFIED",
-        "directional_view": "UNKNOWN", "evidence": [],
-        "reason": news_reason,
+        "directional_view": news_view, "weighted_surprise_proxy": round(news_score, 8),
+        "evidence": news_evidence,
+        "reason": news_reason if news_view == "UNKNOWN" else "Released event surprises were mapped to base/quote currency exposure.",
+        "source": (news_context or {}).get("source") if news_ok else None,
+        "source_timestamp": (news_context or {}).get("source_timestamp") if news_ok else None,
         "required_inputs": ["event timestamp", "currency", "impact", "consensus",
                             "actual", "surprise", "post-release price reaction"],
+        "caution": "Unstandardized surprise sign proxy; no historical surprise normalization or causal post-release attribution.",
     }
 
     micro_ok, micro_reason = _validated_external(
         microstructure_context, ("spread_bps", "tick_volume", "liquidity_state")
     )
+    spread = _finite_number(microstructure_context or {}, "spread_bps") if micro_ok else None
+    tick_volume = _finite_number(microstructure_context or {}, "tick_volume") if micro_ok else None
+    imbalance = _finite_number(microstructure_context or {}, "order_flow_imbalance") if micro_ok else None
+    micro_valid = micro_ok and spread is not None and spread >= 0 and tick_volume is not None and tick_volume >= 0
+    micro_view = ("BUY" if imbalance > 0.02 else "SELL" if imbalance < -0.02 else "NEUTRAL") if micro_valid and imbalance is not None else "UNKNOWN"
     micro = {
-        "specialist": SPECIALISTS[3], "status": "EVIDENCE_PENDING" if not micro_ok else "INPUTS_PRESENT_UNVERIFIED",
-        "directional_view": "UNKNOWN", "evidence": [],
-        "reason": micro_reason,
+        "specialist": SPECIALISTS[3], "status": "EVIDENCE_PENDING" if not micro_valid else "INPUTS_PRESENT_UNVERIFIED",
+        "directional_view": micro_view, "spread_bps": spread, "tick_volume": tick_volume,
+        "liquidity_state": (microstructure_context or {}).get("liquidity_state") if micro_valid else None,
+        "order_flow_imbalance": imbalance,
+        "evidence": ["spread and tick-volume quality context"] + (["supplied order-flow imbalance sign"] if imbalance is not None else []) if micro_valid else [],
+        "reason": ("Order-flow imbalance is absent; the specialist abstains directionally." if micro_valid and imbalance is None
+                   else micro_reason if not micro_valid else "Supplied microstructure fields passed basic numeric validation."),
+        "source": (microstructure_context or {}).get("source") if micro_valid else None,
+        "source_timestamp": (microstructure_context or {}).get("source_timestamp") if micro_valid else None,
         "required_inputs": ["spread", "tick volume or traded volume", "liquidity state",
-                            "slippage observations"],
+                            "slippage observations", "optional signed order-flow imbalance"],
+        "caution": "Inputs are unverified and broker-specific; tick volume alone is not order-book depth or executable liquidity.",
     }
 
     returns = [closes[i] / closes[i-1] - 1 for i in range(1, len(closes))]

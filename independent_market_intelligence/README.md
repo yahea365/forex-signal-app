@@ -64,6 +64,8 @@ All work is on `independent-market-intelligence/autonomy-six-specialists-v1` in 
 - `POST /api/research/central-brain/family-timeframes` accepts `family_snapshots` keyed by family, then symbol, plus a matching `snapshot_metadata` object with the same family/symbol keys.
 - Each supplied family/symbol must include at least 60 chronologically ordered candles and explicit `data_source`, `data_version`, `timeframe`, `source_timestamp` and `snapshot_id` metadata. The source timestamp must match that snapshot's latest candle within one second.
 - Each family is analyzed only from its own candle snapshot. Macro/news/microstructure `specialist_inputs` are also nested by family and symbol; external evidence from another family is not reused.
+- Optional `dxy_snapshots` are nested by family as `{ "FAMILY": { "candles": [...], "metadata": { "symbol": "DXY", "data_source": "...", "data_version": "...", "timeframe": "...", "source_timestamp": "...", "snapshot_id": "..." } } }`. DXY must use the same timeframe and exactly the same candle timestamps as every pair snapshot in that family; no interpolation, forward-fill or timestamp shifting is allowed.
+- The final arbiter exposes DXY as `dxy_context` only. It is explicitly non-voting and cannot hard-veto a family. Missing DXY remains `EVIDENCE_PENDING`; source authentication and license verification are still `NOT_PERFORMED` until independently reviewed.
 - The family horizon is normalized against that family's timeframe. Missing families are omitted rather than filled from another timeframe. This endpoint is an analysis-only shadow path; it does not persist forecasts, deliver signals, promote methods or execute trades.
 - Example request shape:
 

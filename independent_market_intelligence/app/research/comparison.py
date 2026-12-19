@@ -74,6 +74,9 @@ def compare_research_families(
         if family not in eligible:
             excluded[family]="missing valid holding horizon"
             continue
+        if not isinstance(return_samples[family],(list,tuple)):
+            excluded[family]="returns must be a list or tuple of numeric observations"
+            continue
         try:
             raw=[float(value) for value in return_samples[family]]
         except (TypeError,ValueError,OverflowError):

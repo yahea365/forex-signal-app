@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from statistics import mean, pstdev
 from math import sqrt, erfc
+from statistics import NormalDist
 
 FAMILIES={"SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
 HOLD_BARS={"SCALP":1,"SWING":3,"MULTI_DAY":12,"FUTURE_TURNING_POINT":3}
@@ -21,6 +22,45 @@ def _finite_number(value, name, minimum=0.0, maximum=1000.0):
     if not math.isfinite(value) or value<minimum or value>maximum:
         raise ValueError(f"{name} must be finite and between {minimum} and {maximum}")
     return value
+
+
+def calculate_required_sample_size(minimum_detectable_effect_bps,
+                                  expected_std_dev_bps,
+                                  target_power=0.8,
+                                  alpha=0.05,
+                                  design_effect=1.0):
+    """Normal-approximation sample size for a two-sided one-sample mean test.
+
+    design_effect is a preregistered inflation factor for dependence/clustering.
+    This is planning guidance, not a substitute for HAC/clustered inference.
+    """
+    effect=_finite_number(minimum_detectable_effect_bps,
+                         "minimum_detectable_effect_bps",1e-9,100000.0)
+    sigma=_finite_number(expected_std_dev_bps,"expected_std_dev_bps",1e-9,100000.0)
+    power=_finite_number(target_power,"target_power",0.5,0.999)
+    significance=_finite_number(alpha,"alpha",0.001,0.2)
+    inflation=_finite_number(design_effect,"design_effect",1.0,100.0)
+    normal=NormalDist()
+    z_alpha=normal.inv_cdf(1.0-significance/2.0)
+    z_power=normal.inv_cdf(power)
+    independent_n=((z_alpha+z_power)*sigma/effect)**2
+    required=max(2,int(math.ceil(independent_n*inflation)))
+    return {
+        "method":"TWO_SIDED_NORMAL_APPROXIMATION",
+        "minimum_detectable_effect_bps":effect,
+        "expected_std_dev_bps":sigma,
+        "target_power":power,
+        "alpha":significance,
+        "design_effect":inflation,
+        "independent_observations_before_inflation":int(math.ceil(independent_n)),
+        "required_observations":required,
+        "assumptions":["independent observations before design-effect inflation",
+                       "approximately normal sampling distribution of the mean",
+                       "effect and volatility assumptions fixed before final holdout"],
+        "limitations":["approximation; not exact finite-sample power",
+                       "design effect must conservatively reflect dependence",
+                       "does not correct multiple testing"],
+    }
 
 
 def _timestamp(value,name):
@@ -153,6 +193,16 @@ def normalize_protocol(record,snapshot):
     min_trades=record.get("min_oos_trades",50)
     if type(min_trades) is not int or not 30<=min_trades<=10000:
         raise ValueError("min_oos_trades must be an integer from 30 to 10000")
+    power_record=record.get("power_analysis")
+    if not isinstance(power_record,dict):
+        raise ValueError("power_analysis must declare minimum detectable effect and expected standard deviation")
+    power=calculate_required_sample_size(
+        power_record.get("minimum_detectable_effect_bps"),
+        power_record.get("expected_std_dev_bps"),
+        power_record.get("target_power",0.8),
+        power_record.get("alpha",0.05),
+        power_record.get("design_effect",1.0),
+    )
     correction_family=str(record.get("correction_family_id") or f"{snapshot['symbol']}:{family}:{snapshot['timeframe']}").strip()
     if not correction_family or len(correction_family)>120:
         raise ValueError("correction_family_id must contain 1 to 120 characters")
@@ -170,7 +220,7 @@ def normalize_protocol(record,snapshot):
         "hypothesis":hypothesis,"primary_metric":metric,
         "parameter_candidates":normalized,"holdout_fraction":fraction,
         "costs_bps":costs,"total_cost_bps":sum(costs.values()),
-        "min_oos_trades":min_trades,"correction_family_id":correction_family,
+        "min_oos_trades":min_trades,"power_analysis":power,"correction_family_id":correction_family,
         "selection_policy":"SELECT_ON_DEVELOPMENT_ONLY; EVALUATE_ONE_FROZEN_CONFIGURATION_ON_FINAL_HOLDOUT",
         "final_holdout_policy":"ONE_SHOT_IMMUTABLE; NO_REPEATED_TUNING",
         "promotion":"DISABLED",
@@ -214,6 +264,7 @@ def evaluate_protocol(protocol,snapshot):
     hac=_hac_tstat(oos)
     p_value=(erfc(abs(hac)/sqrt(2)) if hac is not None else 1.0)
     enough=len(oos)>=protocol["min_oos_trades"]
+    power_adequate=len(oos)>=protocol["power_analysis"]["required_observations"]
     positive=net>0
     beats_baseline=bool(oos and net>sum(baseline))
     statistically_screened=(len(oos)>=50 and hac is not None and hac>=2.8)
@@ -230,6 +281,9 @@ def evaluate_protocol(protocol,snapshot):
             {"parameters":row[2],"development_net_bps":round(row[0],6),"development_trades":row[1]}
             for row in ranked],
         "final_holdout_trade_count":len(oos),
+        "power_analysis":{**protocol["power_analysis"],
+            "observed_oos_trades":len(oos),
+            "sample_size_adequate":power_adequate},
         "final_holdout_wins":len(wins),"final_holdout_losses":len(losses),
         "final_holdout_breakeven":len(oos)-len(wins)-len(losses),
         "net_win_rate":(len(wins)/len(oos) if oos else None),
@@ -240,6 +294,7 @@ def evaluate_protocol(protocol,snapshot):
         "hac_t_statistic":hac,"uncorrected_two_sided_p_value":p_value,
         "evidence":{
             "minimum_oos_sample":enough,
+            "planned_power_sample_achieved":power_adequate,
             "positive_net_return":positive,
             "beats_predefined_passive_baseline":beats_baseline,
             "statistical_screen":statistically_screened,

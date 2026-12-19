@@ -36,7 +36,7 @@ def test_unstable_folds_fail_gate():
     assert result["hard_gates"]["temporal_stability"] is False
 
 def test_small_sample_is_not_qualified():
-    data=good(); data["oos_sample_size"]=45
+    data=good(); data["oos_sample_size"]=45; data["candidate_oos_trade_count"]=30; data["incumbent_oos_trade_count"]=30
     result=calculate_tool_qualification_index(data)
     assert result["status"]=="INSUFFICIENT_OOS_SAMPLE"
 

@@ -1,0 +1,202 @@
+import hmac, os, json
+from contextlib import asynccontextmanager
+from pathlib import Path
+from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+from app.signals import SignalStore
+from app.research.director import ResearchDirector
+from app.research.evaluation import evaluate_walk_forward
+from app.research.registry import ExperimentRegistry
+from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
+from app.research.optimizer import next_parameter_generation
+from app.audit.daily import build_daily_audit
+from app.core.scheduler import start_daily_audit, stop_scheduler
+
+BASE=Path(__file__).resolve().parents[1]
+load_dotenv(BASE/".env")
+DATA_DIR=BASE/"data"
+DATA_DIR.mkdir(parents=True,exist_ok=True)
+DB_PATH=DATA_DIR/"signals.sqlite3"
+STORE=SignalStore(str(DB_PATH))
+EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
+SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
+DIRECTOR=ResearchDirector()
+API_TOKEN=os.getenv("IMI_API_TOKEN","")
+ENV=os.getenv("IMI_ENV","development")
+
+def authorize(authorization: str | None):
+    if ENV=="development" and not API_TOKEN:return
+    supplied=(authorization or "").removeprefix("Bearer ").strip()
+    if not API_TOKEN or not hmac.compare_digest(supplied,API_TOKEN):
+        raise HTTPException(status_code=401,detail="Unauthorized")
+
+@asynccontextmanager
+async def lifespan(app):
+    start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS)
+    yield
+    stop_scheduler()
+
+app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
+    description="Independent shadow research. No broker connection and no trade execution.",
+    lifespan=lifespan)
+
+class SignalInput(BaseModel):
+    family:str
+    symbol:str
+    direction:str
+    reference_price:float|None=None
+    entry_low:float|None=None
+    entry_high:float|None=None
+    stop_loss:float|None=None
+    targets:list[float]=Field(default_factory=list)
+    horizon:str="unspecified"
+    probability:float|None=None
+    data_status:str="UNVERIFIED"
+    rationale:str=""
+    source:str|None=None
+    source_timestamp:str|None=None
+    snapshot_id:str|None=None
+
+class SnapshotInput(BaseModel):
+    symbol:str
+    timeframe:str
+    source:str
+    source_timestamp:str
+    snapshot_id:str
+    candles:list[dict]=Field(min_length=120,max_length=200000)
+
+class StoredEvaluationInput(BaseModel):
+    spread_bps:float=Field(ge=0,le=100)
+    commission_bps:float=Field(ge=0,le=100)
+    slippage_bps:float=Field(ge=0,le=100)
+    swap_bps:float=Field(ge=0,le=100)
+    folds:int=Field(default=3,ge=2,le=8)
+    min_oos_trades:int=Field(default=30,ge=1,le=10000)
+
+class EvaluationInput(BaseModel):
+    symbol:str
+    timeframe:str
+    source:str
+    source_timestamp:str
+    snapshot_id:str
+    candles:list[dict]=Field(min_length=120,max_length=200000)
+    spread_bps:float=Field(ge=0,le=100)
+    commission_bps:float=Field(ge=0,le=100)
+    slippage_bps:float=Field(ge=0,le=100)
+    swap_bps:float=Field(ge=0,le=100)
+    folds:int=Field(default=3,ge=2,le=8)
+    min_oos_trades:int=Field(default=30,ge=1,le=10000)
+
+@app.get("/health")
+def health():
+    return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
+            "market_data_provider":"NOT_CONFIGURED","walk_forward_evaluator":"AVAILABLE"}
+
+@app.get("/",response_class=HTMLResponse)
+def dashboard():
+    return (BASE/"app"/"dashboard.html").read_text(encoding="utf-8")
+
+@app.get("/api/signals")
+def list_signals(family:str|None=Query(default=None),limit:int=Query(default=200,ge=1,le=500),
+                 authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":STORE.list(family,limit)}
+
+@app.post("/api/signals")
+def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:return STORE.add(body.model_dump())
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/run")
+def run_research(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return DIRECTOR.run()
+
+@app.post("/api/research/snapshots")
+def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:return SNAPSHOTS.save(body.model_dump())
+    except SnapshotConflict as exc:raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/snapshots")
+def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SNAPSHOTS.list(limit)}
+
+@app.get("/api/research/snapshots/{snapshot_id}")
+def get_market_snapshot(snapshot_id:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=SNAPSHOTS.get(snapshot_id)
+    if item is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    return item
+
+@app.post("/api/research/snapshots/{snapshot_id}/evaluate")
+def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
+                             authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    results=[]
+    history=EXPERIMENTS.list(limit=500)
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            result=evaluate_walk_forward(snapshot,family,cost_bps=sum(costs.values()),
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates)
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    return {"mode":"stored_snapshot_walk_forward_research","snapshot_id":snapshot_id,
+            "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED","results":results}
+
+@app.post("/api/research/evaluate")
+def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=body.model_dump()
+    results=[]
+    history=EXPERIMENTS.list(limit=500)
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            total_cost=sum(costs.values())
+            result=evaluate_walk_forward(snapshot,family,cost_bps=total_cost,
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates)
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {"mode":"isolated_walk_forward_research","promotion":"DISABLED",
+            "results":results}
+
+@app.get("/api/research/experiments")
+def list_experiments(limit:int=Query(default=100,ge=1,le=500),
+                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":EXPERIMENTS.list(limit)}
+
+@app.get("/api/audit/latest")
+def latest_audit(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    report=build_daily_audit(STORE,experiment_store=EXPERIMENTS)
+    audit_dir=DATA_DIR/"audits"
+    audit_dir.mkdir(parents=True,exist_ok=True)
+    (audit_dir/f'{report["audit_date"]}.json').write_text(
+        json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    return report
+
+@app.patch("/api/signals/{signal_id}/status")
+def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:result=STORE.update_status(signal_id,status,note)
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    if result is None:raise HTTPException(status_code=404,detail="Signal not found")
+    return result

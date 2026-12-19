@@ -10,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +43,7 @@ class EventObservationLedger:
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with self._connection() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS event_observations (
                     observation_id TEXT PRIMARY KEY,
@@ -66,6 +67,15 @@ class EventObservationLedger:
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         return db
+
+    @contextmanager
+    def _connection(self):
+        db = self._connect()
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
 
     @staticmethod
     def _event_key(provider: str, row: dict) -> str:
@@ -91,7 +101,7 @@ class EventObservationLedger:
         if not isinstance(records, list):
             raise ValueError("records must be a list")
         inserted = duplicate = 0
-        with self._connect() as db:
+        with self._connection() as db:
             for index, row in enumerate(records):
                 if not isinstance(row, dict):
                     raise ValueError(f"records[{index}] must be an object")
@@ -154,7 +164,7 @@ class EventObservationLedger:
             params.append(event_key)
         query = ("SELECT * FROM event_observations WHERE " + " AND ".join(clauses)
                  + " ORDER BY observed_at ASC, event_key ASC, observation_id ASC")
-        with self._connect() as db:
+        with self._connection() as db:
             rows = db.execute(query, params).fetchall()
         # For each event, expose the latest observation available at the cutoff.
         latest: dict[str, sqlite3.Row] = {}
@@ -174,7 +184,7 @@ class EventObservationLedger:
         return result
 
     def audit(self) -> dict:
-        with self._connect() as db:
+        with self._connection() as db:
             count = db.execute("SELECT COUNT(*) FROM event_observations").fetchone()[0]
             providers = db.execute(
                 "SELECT provider_id, COUNT(*) AS n FROM event_observations GROUP BY provider_id ORDER BY provider_id"

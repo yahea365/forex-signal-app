@@ -52,7 +52,10 @@ def _timestamp(value: Any) -> datetime:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         if not isfinite(float(value)):
             raise ValueError("candle timestamp must be finite")
-        return datetime.fromtimestamp(float(value), timezone.utc)
+        try:
+            return datetime.fromtimestamp(float(value), timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ValueError("candle timestamp is outside the supported datetime range") from exc
     if not isinstance(value, str):
         raise ValueError("candle timestamp must be ISO-8601 or Unix seconds")
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))

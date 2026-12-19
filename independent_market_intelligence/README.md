@@ -1,6 +1,6 @@
 # Independent Market Intelligence — Autonomous Quantitative Research Lab
 
-Standalone application on its own branch and under `independent_market_intelligence/`. It does not change ELIA QUANT, ELIA98, or Railway.
+Standalone research application code under `independent_market_intelligence/`. **Repository isolation is not yet complete:** this folder and its branch still live inside `yahea365/forex-signal-app`, rather than a separate GitHub repository. The code changes are scoped to this folder and its dedicated CI workflow; no ELIA QUANT or ELIA98 application files or Railway services are changed. Do not merge or deploy this branch.
 
 ## Run locally
 Python 3.11+:
@@ -65,4 +65,4 @@ The walk-forward evaluator also rejects a snapshot whose declared source timesta
 - No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.
 
 ## Isolation
-All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory. Do not merge to `main` or deploy until CI passes, provider/data licensing is reviewed and the research process receives an independent audit.
+All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory of the shared `forex-signal-app` repository. A physically separate GitHub repository remains a required isolation task and cannot be completed with the currently available GitHub connection (which exposes no repository-creation operation). Do not merge to `main` or deploy until a separate repository is created, CI passes there, provider/data licensing is reviewed and the research process receives an independent audit.

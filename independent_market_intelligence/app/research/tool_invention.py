@@ -62,7 +62,7 @@ def invent_tool_candidates(family:str,session:str,regime:str,
             {"WICK_REJECTION","MOMENTUM_Z","RSI"},
             [_condition("WICK_REJECTION","gte",0.65),_condition("MOMENTUM_Z","lte",-0.25),
              _condition("RSI","lte",35)],
-            [_condition("WICK_REJECTION","gte",0.65),_condition("MOMENTUM_Z","gte",0.25),
+            [_condition("WICK_REJECTION","lte",-0.65),_condition("MOMENTUM_Z","gte",0.25),
              _condition("RSI","gte",65)],
             "Tests rejection plus momentum deceleration as a turning-point hypothesis; OHLC proxies require validation.")
     if family in {"SWING","MULTI_DAY"}:

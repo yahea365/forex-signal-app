@@ -108,3 +108,13 @@ Every proposal includes a trigger hypothesis, invalidation hypothesis and a vali
 - Reports include Wilson 95% intervals, net-return summaries and rejected-to-TP/SL counts.
 - This is not yet a broker/event ingestion pipeline: records must be supplied by a trusted caller and net returns must already include spread, commission, slippage and swap.
 - No threshold changes, model promotion, signal execution or cross-family borrowing are permitted.
+
+
+### Behavior-conditioned adaptive invention
+
+- The central brain now emits an independent behavior-conditioned invention report for each supplied FX pair.
+- Explainable OHLC proxies include compression/expansion, directional efficiency, wick rejection, close location and momentum shift. These are behavioral signatures, not direct measurements of market-maker intent, trader emotions, positioning or order flow.
+- Research hypotheses branch across the four independent horizons: SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT. Examples include compression breakout confirmation, false-break reclaim, rejection plus momentum deceleration, trend pullback re-entry, trend-age decay and session-normalized momentum.
+- Each proposal includes trigger and invalidation conditions, counter-hypotheses, required tests, five scientific gates, and explicit non-operational status.
+- Behavior-conditioned future-path scenarios include continuation, failed-break/sweep-reclaim proxy, compression release and reversal-after-exhaustion. These are conditional path geometries, not market-maker intention claims or calibrated probability forecasts.
+- The invention module does not execute generated code, alter live thresholds, promote strategies, or execute trades. Proposed ideas must pass chronological walk-forward, untouched OOS, multiple-testing correction, temporal stability and net-cost gates before any operational review.

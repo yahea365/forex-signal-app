@@ -138,3 +138,34 @@ def test_family_timeframe_endpoint_rejects_non_aligned_dxy_timestamps():
     })
     assert response.status_code == 422
     assert "DXY timestamps must exactly match pair candles" in response.json()["detail"]
+
+
+def test_event_state_is_derived_and_attached_to_the_exact_family_snapshot():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    as_of = datetime.fromisoformat(scalp[-1]["timestamp"])
+    calendar_retrieved = (as_of - timedelta(minutes=1)).isoformat()
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {"SCALP": {"EURUSD": meta(scalp, "M5", "event-aware-scalp")}},
+        "specialist_inputs": {"SCALP": {"EURUSD": {"news": {
+            "calendar_source": "FINNHUB",
+            "calendar_retrieved_at": calendar_retrieved,
+            "calendar_records": [{
+                "evidence_id": "CAL-1", "provider_id": "FINNHUB",
+                "currency": "USD", "impact": "HIGH",
+                "event_name": "Employment report",
+                "scheduled_at": as_of.isoformat(),
+                "actual": 100, "estimate": 95,
+            }],
+        }}}},
+    })
+    assert response.status_code == 200, response.json()
+    result = response.json()["family_results"]["SCALP"]
+    state = result["event_state_by_symbol"]["EURUSD"]
+    assert state["state"] == "RELEASE_WINDOW"
+    report = result["specialist_reports"]["EURUSD"][2]
+    assert report["event_state"]["state"] == "RELEASE_WINDOW"
+    assert report["news_tool_policy"] == "CALENDAR_CONTEXT_ONLY"
+    assert report["normal_market_tool_policy"] == "CONTEXT_ONLY"
+    assert report["weighted_surprise_proxy"] == 0.0

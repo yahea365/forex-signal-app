@@ -4,6 +4,7 @@ from datetime import datetime
 from math import sqrt
 from statistics import mean, pstdev
 from typing import Any
+from app.research.dependence import dependence_diagnostics
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -77,31 +78,26 @@ def _signal(closes,index,fast,slow,family):
         return 1 if f>s and momentum>0 else (-1 if f<s and momentum<0 else 0)
     return 1 if closes[index]>f>s else (-1 if closes[index]<f<s else 0)
 
-def _returns(candles,family,params,start,end,cost_bps,hold_bars):
+def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
     closes=[float(c["close"]) for c in candles]
     outcomes=[]
-    # Signal at close i; enter at next open; exit after family-specific hold bars.
-    # Trades do not overlap. end is exclusive, including the exit candle.
     upper=min(end-hold_bars,len(candles)-hold_bars)
     for i in range(max(start,params[1]),upper,hold_bars):
         direction=_signal(closes,i,params[0],params[1],family)
         if not direction:continue
-        entry=candles[i+1]["open"]
-        exit_price=candles[i+hold_bars]["close"]
-        gross=direction*(float(exit_price)/float(entry)-1)
-        outcomes.append(gross-(cost_bps/10000.0))
+        entry=float(candles[i+1]["open"])
+        exit_price=float(candles[i+hold_bars]["close"])
+        gross=direction*(exit_price/entry-1)
+        ts=candles[i+1]["timestamp"]
+        # Date clusters are a conservative calendar-session grouping for FX.
+        cluster=(datetime.fromtimestamp(float(ts)).date().isoformat()
+                 if isinstance(ts,(int,float)) else str(ts)[:10])
+        outcomes.append((gross-(cost_bps/10000.0),cluster))
     return outcomes
 
-def _hac_tstat(values,max_lag=5):
-    n=len(values)
-    if n<2:return None
-    mu=mean(values); centered=[x-mu for x in values]
-    long_run=sum(x*x for x in centered)/n
-    for lag in range(1,min(max_lag,n-1)+1):
-        covariance=sum(centered[i]*centered[i-lag] for i in range(lag,n))/n
-        long_run+=2*(1-lag/(max_lag+1))*covariance
-    if long_run<=0:return None
-    return mu/sqrt(long_run/n)
+def _returns(candles,family,params,start,end,cost_bps,hold_bars):
+    return [value for value,_ in _return_observations(
+        candles,family,params,start,end,cost_bps,hold_bars)]
 
 def _drawdown(returns):
     equity=peak=1.0; worst=0.0
@@ -118,6 +114,10 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     if family not in FAMILIES:raise ValueError("Unknown research family")
     if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>400:
         raise ValueError("total cost_bps must be between 0 and 400")
+    if not isinstance(folds,int) or folds<2 or folds>8:
+        raise ValueError("folds must be between 2 and 8")
+    if not isinstance(min_oos_trades,int) or min_oos_trades<1:
+        raise ValueError("min_oos_trades must be positive")
     candles=snapshot.get("candles",[]); _validate(candles)
     if not all(snapshot.get(k) for k in ("symbol","timeframe","source","source_timestamp","snapshot_id")):
         raise ValueError("Snapshot symbol, timeframe and provenance are required")
@@ -126,14 +126,12 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         if parsed.tzinfo is None:raise ValueError("timezone offset is required")
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
-    n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
+    n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
     for fold in range(folds):
-        train_end=block*(fold+2)
-        test_start=train_end
-        test_end=min(test_start+block,n)
+        train_end=block*(fold+2); test_start=train_end; test_end=min(test_start+block,n)
         if test_end-test_start<=hold+10:continue
         ranked=[]
         for params in grid:
@@ -141,11 +139,12 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
             ranked.append((sum(train),params))
         best=max(ranked,key=lambda x:x[0])[1]
         selected.append({"fast":best[0],"slow":best[1]})
-        all_oos.extend(_returns(candles,family,best,test_start,test_end,cost_bps,hold))
+        observations=_return_observations(candles,family,best,test_start,test_end,cost_bps,hold)
+        all_oos.extend(value for value,_ in observations)
+        oos_clusters.extend(cluster for _,cluster in observations)
     baseline=[]
     for fold in range(folds):
-        start=block*(fold+2)
-        end=min(start+block,n)
+        start=block*(fold+2); end=min(start+block,n)
         for i in range(start,end-hold,hold):
             baseline.append((float(candles[i+hold]["close"])/float(candles[i+1]["open"])-1)-cost_bps/10000)
     gross=sum(all_oos)+(len(all_oos)*cost_bps/10000)
@@ -154,9 +153,21 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     pf=(sum(wins)/abs(sum(losses))) if losses and sum(losses)!=0 else None
     sd=pstdev(all_oos) if len(all_oos)>1 else 0
     sharpe=(mean(all_oos)/sd*sqrt(len(all_oos))) if sd>0 else None
-    enough=len(all_oos)>=min_oos_trades; positive=net>0
-    baseline_net=sum(baseline); hac_t=_hac_tstat(all_oos)
-    statistical_screen=(len(all_oos)>=50 and hac_t is not None and hac_t>=2.8)
+    dependence=dependence_diagnostics(all_oos,oos_clusters) if len(all_oos)>=2 else {
+        "observations":len(all_oos),"effective_sample_size":float(len(all_oos)),
+        "temporal_design_effect":1.0,"cluster_design_effect":1.0,
+        "combined_design_effect":1.0,"cluster_count":len(set(oos_clusters)),
+        "estimated_cluster_icc":0.0,"hac_max_lag":0,
+        "autocorrelation":[],"hac_standard_error":None,
+        "cluster_robust_standard_error":None,
+        "conservative_robust_standard_error":None,
+        "dependence_aware_t_statistic":None}
+    enough=(len(all_oos)>=min_oos_trades and
+            dependence["effective_sample_size"]>=min_oos_trades)
+    positive=net>0; baseline_net=sum(baseline)
+    robust_t=dependence["dependence_aware_t_statistic"]
+    statistical_screen=(dependence["effective_sample_size"]>=30 and
+                        robust_t is not None and robust_t>=2.8)
     required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
     costs_complete=(cost_components is not None and all(
         key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
@@ -177,9 +188,9 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
       "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW" if not reasons else "REJECTED_OR_INSUFFICIENT")
     out=asdict(result)
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
-                "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":hac_t,
+                "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
+                "dependence_diagnostics":dependence,
                 "cost_bps_round_trip":cost_bps,"cost_components_bps":cost_components,
-                "economic_costs_complete":costs_complete,
-                "test_data_blocked":test_data_blocked,
+                "economic_costs_complete":costs_complete,"test_data_blocked":test_data_blocked,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
     return out

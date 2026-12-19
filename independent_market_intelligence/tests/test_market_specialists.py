@@ -56,9 +56,9 @@ def test_news_specialist_maps_released_currency_surprises_to_pair_direction():
     reports=by_name(build_six_specialist_reports(context("EURUSD"),features(),news_context={
         "source":"test-calendar","source_timestamp":issued,
         "events":[
-            {"event_timestamp":issued,"currency":"EUR","impact":"HIGH","actual":3.0,"consensus":2.0},
-            {"event_timestamp":issued,"currency":"USD","impact":"HIGH","actual":1.0,"consensus":2.0},
-            {"event_timestamp":issued,"currency":"JPY","impact":"HIGH","actual":4.0,"consensus":1.0},
+            {"event_timestamp":issued,"actual_published_at":issued,"currency":"EUR","impact":"HIGH","actual":3.0,"consensus":2.0},
+            {"event_timestamp":issued,"actual_published_at":issued,"currency":"USD","impact":"HIGH","actual":1.0,"consensus":2.0},
+            {"event_timestamp":issued,"actual_published_at":issued,"currency":"JPY","impact":"HIGH","actual":4.0,"consensus":1.0},
         ],
     }))
     assert reports["NEWS_AND_EVENTS"]["directional_view"]=="BUY"

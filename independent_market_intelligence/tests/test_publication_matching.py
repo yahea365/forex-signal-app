@@ -1,0 +1,59 @@
+from app.research.publication_matching import attach_official_release_evidence
+from app.research.publication_evidence import publication_attestation_error
+
+
+def calendar_event(name="CPI", scheduled="2026-12-19T10:00:00Z"):
+    return {
+        "provider_id": "FINNHUB", "source": "FINNHUB", "evidence_id": "cal-1",
+        "event_name": name, "currency": "USD", "impact": "HIGH",
+        "scheduled_at": scheduled, "retrieved_at": "2026-12-19T10:05:00Z",
+    }
+
+
+def official_release(evidence_id="official-1", published="2026-12-19T10:00:30Z", family="CPI"):
+    provider = "OFFICIAL_RELEASE_FEED:BLS_CPI"
+    return {
+        "provider_id": provider, "evidence_id": evidence_id,
+        "event_family": family, "currency": "USD",
+        "actual_published_at": published,
+        "retrieved_at": "2026-12-19T10:06:00Z",
+        "publication_time_provenance": {
+            "provider_id": provider, "evidence_id": evidence_id,
+            "source_url": "https://www.bls.gov/feed/cpi.rss",
+            "source_field": "pubdate",
+            "captured_at": "2026-12-19T10:06:00Z",
+        },
+    }
+
+
+def test_unique_matching_official_release_is_attached_with_independent_provenance():
+    result = attach_official_release_evidence([calendar_event("Consumer Price Index")],
+                                               [official_release()])
+    row = result[0]
+    assert row["actual_published_at"] == "2026-12-19T10:00:30+00:00"
+    assert row["publication_source_id"] == "OFFICIAL_RELEASE_FEED:BLS_CPI"
+    assert row["publication_evidence_id"] == "official-1"
+    assert row["retrieved_at"] == "2026-12-19T10:06:00+00:00"
+    assert publication_attestation_error(row) is None
+
+
+def test_ambiguous_official_release_candidates_are_not_attached():
+    releases = [official_release("one"), official_release("two")]
+    result = attach_official_release_evidence([calendar_event()], releases)
+    assert result[0].get("actual_published_at") is None
+
+
+def test_wrong_family_currency_or_distant_release_is_not_attached():
+    releases = [
+        official_release(family="PPI"),
+        {**official_release("eur"), "currency": "EUR"},
+        official_release("distant", "2026-12-20T10:00:00Z"),
+    ]
+    result = attach_official_release_evidence([calendar_event()], releases)
+    assert result[0].get("actual_published_at") is None
+
+
+def test_unknown_event_name_is_not_fuzzy_matched():
+    result = attach_official_release_evidence([calendar_event("Price data update")],
+                                               [official_release()])
+    assert result[0].get("actual_published_at") is None

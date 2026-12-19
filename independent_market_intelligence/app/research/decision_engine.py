@@ -122,7 +122,7 @@ def arbitrate_family(
             "family_isolation": True,
             "cross_family_borrowing": False,
             "simple_majority_voting": False,
-            "score_semantics": "UN CALIBRATED_EVIDENCE_SCORE_NOT_PROBABILITY",
+            "score_semantics": "UNCALIBRATED_EVIDENCE_SCORE_NOT_PROBABILITY",
             "missing_external_data_policy": "DISCLOSE_AND_ABSTAIN; NO_FABRICATION",
             "live_delivery_authorized": False,
             "trade_execution_authorized": False,

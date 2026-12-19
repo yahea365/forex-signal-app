@@ -167,8 +167,14 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
         result=run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
         # Read-only historical memory is exposed to the central brain for review;
         # it never changes candidate scores, thresholds, or selection.
+        closed_outcomes=FORECAST_LEDGER.list_outcomes(10000)
         result["adaptive_memory_context"]=summarize_adaptive_memory(
-            FORECAST_LEDGER.list_outcomes(10000),min_sample=30)
+            closed_outcomes,min_sample=30)
+        final_decision_outcomes=[row for row in closed_outcomes
+            if row.get("decision_owner")=="IMI_FINAL_EVIDENCE_ARBITER"]
+        result["final_decision_self_audit"]=summarize_adaptive_memory(
+            final_decision_outcomes,min_sample=30)
+        result["final_decision_self_audit"]["scope"]="IMI_FINAL_EVIDENCE_ARBITER_ONLY"
         result["adaptive_memory_policy"]="READ_ONLY_CONTEXT; NO_AUTOMATIC_DECISION_OR_POLICY_UPDATE"
         result["session_tool_audit_context"]=audit_session_tools(
             PERFORMANCE_MEMORY.list(50000), min_sample=100)
@@ -299,6 +305,24 @@ def read_session_tool_audit(
     try:
         observations=PERFORMANCE_MEMORY.list(limit)
         return audit_session_tools(observations,min_sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/final-decision-audit")
+def read_final_decision_audit(
+        min_sample:int=Query(default=30,ge=30,le=10000),
+        limit:int=Query(default=10000,ge=1,le=10000),
+        authorization:str|None=Header(default=None)):
+    """Read closed outcomes attributed only to the final arbiter."""
+    authorize(authorization)
+    try:
+        outcomes=[row for row in FORECAST_LEDGER.list_outcomes(limit)
+                  if row.get("decision_owner")=="IMI_FINAL_EVIDENCE_ARBITER"]
+        report=summarize_adaptive_memory(outcomes,min_sample)
+        report["scope"]="IMI_FINAL_EVIDENCE_ARBITER_ONLY"
+        report["automatic_policy_update"]="DISABLED"
+        return report
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

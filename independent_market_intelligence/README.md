@@ -508,3 +508,20 @@ A candidate that passes the frozen TQI gate and is accepted by evaluator feedbac
 ### Live provider ingestion handoff
 
 The actual Twelve Data endpoint GET /api/data/market-snapshot/{symbol}/{timeframe} now shares the same snapshot-triggered research path. It always stores the provider snapshot; research runs only when the caller explicitly supplies timestamp_semantics=BAR_OPEN or BAR_CLOSE. This avoids silently assuming whether the provider timestamp labels a bar open or close. An optional stored DXY/USDX snapshot is accepted only with the same timeframe. Provider authentication and licensing remain unverified, the fetched feed is not automatically considered research-eligible, and missing spread remains unavailable.
+
+
+### Opt-in scheduled vigilance worker
+
+A bounded background poller is available, but it is OFF by default. It starts only when the operator explicitly configures all prerequisites:
+
+- IMI_ENABLE_RESEARCH_VIGILANCE=true
+- TWELVEDATA_API_KEY is configured
+- IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_STATUS=APPROVED_BY_OPERATOR
+- IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_REFERENCE is provided
+- IMI_RESEARCH_VIGILANCE_TIMESTAMP_SEMANTICS is explicitly BAR_OPEN or BAR_CLOSE
+
+Optional controls: IMI_RESEARCH_VIGILANCE_INTERVAL_SECONDS (60–3600; default 300), IMI_RESEARCH_VIGILANCE_SYMBOLS (up to three of EURUSD, GBPUSD, USDJPY), IMI_RESEARCH_VIGILANCE_TIMEFRAME (default M5), and IMI_RESEARCH_VIGILANCE_OUTPUTSIZE (120–5000; default 500).
+
+Each tick fetches at most one snapshot per configured symbol, verifies and stores the immutable snapshot, skips an unchanged snapshot ID, then runs one bounded detector/inventor cycle. Failed symbols are recorded and retried only on the next scheduled tick. A single worker lock prevents overlapping ticks. The polling cursor and run history persist in research_vigilance.sqlite3. GET /api/research/vigilance/status reports whether the worker is active and its recent activity.
+
+This worker does not poll DXY because no DXY provider adapter is configured; it reports that limitation rather than fabricating context. It does not evaluate candidates, run an automated reviewer, select tools, promote hypotheses, deliver signals or execute trades. Source-license approval is an operator attestation, not independent legal verification. Enabling this worker is a separate operator deployment/configuration action; it is not enabled by these code changes.

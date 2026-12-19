@@ -106,6 +106,8 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
         def get(self, snapshot_id):
             data=snapshot()
             data["snapshot_id"]=snapshot_id
+            normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+            data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
             return data
 
     class FakeAssessmentLedger:

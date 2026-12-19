@@ -321,8 +321,16 @@ class PreregistrationRegistry:
                 for row in rows]
 
     def holm_audit(self,correction_family_id):
-        registered=[item for item in self.list(5000)
-                    if item["protocol"]["correction_family_id"]==correction_family_id]
+        # Multiple-testing correction must include the complete registered family;
+        # do not silently truncate at the public listing endpoint's page-size limit.
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("SELECT protocol_json,result_json FROM preregistered_protocols").fetchall()
+        registered=[]
+        for protocol_json,result_json in rows:
+            protocol=json.loads(protocol_json)
+            if protocol.get("correction_family_id")==correction_family_id:
+                registered.append({"protocol":protocol,
+                    "result":json.loads(result_json) if result_json else None})
         if not registered:
             return {"correction_family_id":correction_family_id,"registered_hypotheses":0,
                     "completed_hypotheses":0,"pending_hypotheses":0,

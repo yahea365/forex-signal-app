@@ -6,6 +6,10 @@ observations by family, symbol and session so evidence cannot leak across them.
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime, timezone
+import hashlib
+import json
+import sqlite3
 from math import sqrt
 from statistics import mean
 from typing import Any
@@ -114,3 +118,44 @@ def summarize_performance(
             "This summary is not a calibrated forecast and does not establish causal improvement.",
         ],
     }
+
+
+class PerformanceMemoryStore:
+    """Append-only SQLite ledger for closed trade and rejected-candidate outcomes."""
+
+    def __init__(self, path: str):
+        self.path = path
+        with sqlite3.connect(self.path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS performance_observations(
+                observation_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                record_json TEXT NOT NULL
+            )""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_performance_created ON performance_observations(created_at)")
+
+    def add_many(self, observations: list[dict]) -> dict:
+        if not isinstance(observations, list):
+            raise ValueError("observations must be a list")
+        # Validate the entire batch before writing any row.
+        summarize_performance(observations, min_sample=30)
+        inserted = 0
+        with sqlite3.connect(self.path) as db:
+            for record in observations:
+                canonical = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+                identity = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                cursor = db.execute(
+                    "INSERT OR IGNORE INTO performance_observations VALUES(?,?,?)",
+                    (identity, datetime.now(timezone.utc).isoformat(), canonical),
+                )
+                inserted += cursor.rowcount
+        return {"received": len(observations), "inserted": inserted,
+                "duplicates_ignored": len(observations) - inserted}
+
+    def list(self, limit: int = 50000) -> list[dict]:
+        bounded = min(max(int(limit), 1), 50000)
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT record_json FROM performance_observations ORDER BY created_at, observation_id LIMIT ?",
+                (bounded,),
+            ).fetchall()
+        return [json.loads(row[0]) for row in rows]

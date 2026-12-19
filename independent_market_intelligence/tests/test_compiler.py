@@ -14,6 +14,7 @@ def test_generated_bounded_baseline_compiles_to_versioned_sandbox_program():
             spec,
             parameter_values={"short_window":spec["parameter_space"]["short_window"][-1]},
             costs_bps={"spread":0.4,"commission":0.2,"slippage":0.3,"swap":0.1},
+            folds=4,
         )
         assert program["dsl_version"]==DSL_VERSION
         assert program["operator"]=="momentum_threshold"

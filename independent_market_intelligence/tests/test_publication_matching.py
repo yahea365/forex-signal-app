@@ -90,3 +90,52 @@ def test_uk_retail_sales_calendar_matches_only_uk_retail_sales_release():
     result=attach_official_release_evidence(calendar,releases)
     assert result[0]["actual_published_at"]=="2026-12-18T07:00:00+00:00"
     assert result[0]["publication_source_id"]=="OFFICIAL_RELEASE_FEED:ONS_RELEASES"
+
+
+def test_uk_ons_event_titles_match_only_their_corresponding_gbp_release_families():
+    cases = [
+        ("Consumer price inflation, UK: November 2026", "CPI"),
+        ("Labour market overview, UK: November 2026", "EMPLOYMENT"),
+        ("Producer price inflation, UK: November 2026", "PPI"),
+        ("Retail sales, Great Britain: November 2026", "RETAIL_SALES"),
+        ("GDP quarterly national accounts, UK", "BEA_RELEASE"),
+    ]
+    for index, (title, family) in enumerate(cases):
+        calendar = {
+            "provider_id": "FINNHUB", "evidence_id": f"gb-calendar-{index}",
+            "event_name": title, "currency": "GBP",
+            "scheduled_at": "2026-12-19T10:00:00Z",
+            "retrieved_at": "2026-12-19T10:01:00Z",
+        }
+        provider = "OFFICIAL_RELEASE_FEED:ONS_RELEASES"
+        release = {
+            "provider_id": provider, "evidence_id": f"ons-release-{index}",
+            "event_family": family, "currency": "GBP",
+            "actual_published_at": "2026-12-19T10:00:30Z",
+            "retrieved_at": "2026-12-19T10:02:00Z",
+            "publication_time_provenance": {
+                "provider_id": provider, "evidence_id": f"ons-release-{index}",
+                "source_url": "https://www.ons.gov.uk/releasecalendar?rss",
+                "source_field": "pubdate", "captured_at": "2026-12-19T10:02:00Z",
+            },
+        }
+        result = attach_official_release_evidence([calendar], [release])[0]
+        assert result["publication_source_id"] == provider
+        assert result["publication_evidence_id"] == f"ons-release-{index}"
+        assert result["actual_published_at"] == "2026-12-19T10:00:30+00:00"
+
+
+def test_uk_release_does_not_match_wrong_family_or_currency():
+    calendar = {
+        "provider_id": "FINNHUB", "evidence_id": "gb-calendar-wrong",
+        "event_name": "Consumer price inflation, UK", "currency": "GBP",
+        "scheduled_at": "2026-12-19T10:00:00Z",
+    }
+    wrong = {
+        "provider_id": "OFFICIAL_RELEASE_FEED:ONS_RELEASES",
+        "evidence_id": "ons-wrong", "event_family": "PPI",
+        "currency": "GBP", "actual_published_at": "2026-12-19T10:00:30Z",
+        "publication_time_provenance": {"source_field": "pubdate"},
+    }
+    result = attach_official_release_evidence([calendar], [wrong])[0]
+    assert result.get("actual_published_at") is None

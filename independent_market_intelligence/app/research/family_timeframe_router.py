@@ -1,0 +1,138 @@
+"""Family-isolated timeframe snapshots for the independent market-intelligence lab.
+
+This adapter keeps each horizon's candle stream and provenance separate. It
+only produces shadow research assessments; it does not issue tradable signals.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from app.research.central_brain import FAMILIES, SUPPORTED_SYMBOLS, run_central_brain
+from app.research.forecast_horizons import build_family_horizons
+
+
+def _aware(value: Any, label: str) -> datetime:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        result = datetime.fromtimestamp(float(value), timezone.utc)
+    elif isinstance(value, str):
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    else:
+        raise ValueError(f"{label} must be a timezone-aware timestamp")
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise ValueError(f"{label} must be a timezone-aware timestamp")
+    return result
+
+
+def _validate_family_payload(family: str, symbol: str, candles: list[dict],
+                             metadata: dict) -> dict:
+    if family not in FAMILIES:
+        raise ValueError(f"unsupported family: {family}")
+    if symbol not in SUPPORTED_SYMBOLS:
+        raise ValueError(f"unsupported symbol: {symbol}")
+    if not isinstance(candles, list) or len(candles) < 60:
+        raise ValueError(f"{family}/{symbol} requires at least 60 candles")
+    required = ("data_source", "data_version", "timeframe", "source_timestamp", "snapshot_id")
+    if not isinstance(metadata, dict) or any(
+        not isinstance(metadata.get(key), str) or not metadata[key].strip()
+        for key in required
+    ):
+        raise ValueError(f"{family}/{symbol} requires complete snapshot metadata")
+    timeframe = metadata["timeframe"].strip().upper()
+    horizon = build_family_horizons(timeframe)
+    last_candle_time = _aware(candles[-1].get("timestamp"), "latest candle timestamp")
+    source_time = _aware(metadata["source_timestamp"], "source_timestamp")
+    if abs((source_time - last_candle_time).total_seconds()) > 1:
+        raise ValueError(f"{family}/{symbol} source_timestamp must match its latest candle")
+    previous = None
+    for index, candle in enumerate(candles):
+        current = _aware(candle.get("timestamp"), f"candle[{index}].timestamp")
+        if previous is not None and current <= previous:
+            raise ValueError(f"{family}/{symbol} candle timestamps must be strictly increasing")
+        previous = current
+    return {
+        "data_source": metadata["data_source"].strip(),
+        "data_version": metadata["data_version"].strip(),
+        "timeframe": timeframe,
+        "source_timestamp": source_time.isoformat(),
+        "snapshot_id": metadata["snapshot_id"].strip(),
+        "horizon": horizon[family],
+        "latest_candle_timestamp": last_candle_time.isoformat(),
+        "candle_count": len(candles),
+    }
+
+
+def run_family_timeframe_analysis(
+    family_snapshots: dict[str, dict[str, list[dict]]],
+    snapshot_metadata: dict[str, dict[str, dict]],
+    max_candidates: int = 12,
+    specialist_inputs: dict[str, dict] | None = None,
+) -> dict:
+    """Analyze each family only from that family's explicitly supplied snapshots."""
+    if not isinstance(family_snapshots, dict) or not family_snapshots:
+        raise ValueError("family_snapshots must contain at least one family")
+    if not isinstance(snapshot_metadata, dict) or set(snapshot_metadata) != set(family_snapshots):
+        raise ValueError("snapshot_metadata family keys must exactly match family_snapshots")
+    if not 1 <= max_candidates <= 12:
+        raise ValueError("max_candidates must be between 1 and 12")
+
+    family_results = {}
+    all_decisions = []
+    for raw_family, symbol_map in family_snapshots.items():
+        family = str(raw_family).upper()
+        if family not in FAMILIES:
+            raise ValueError(f"unsupported family: {family}")
+        if not isinstance(symbol_map, dict) or not symbol_map:
+            raise ValueError(f"{family} must contain at least one symbol snapshot")
+        meta_map = snapshot_metadata[raw_family]
+        if not isinstance(meta_map, dict) or set(meta_map) != set(symbol_map):
+            raise ValueError(f"{family} metadata symbols must exactly match its snapshots")
+        normalized_snapshots = {}
+        normalized_metadata = {}
+        for raw_symbol, candles in symbol_map.items():
+            symbol = str(raw_symbol).upper()
+            if symbol in normalized_snapshots:
+                raise ValueError(f"duplicate normalized symbol in {family}: {symbol}")
+            normalized_snapshots[symbol] = candles
+            normalized_metadata[symbol] = _validate_family_payload(
+                family, symbol, candles, meta_map[raw_symbol]
+            )
+
+        analysis = run_central_brain(
+            normalized_snapshots,
+            max_candidates=max_candidates,
+            specialist_inputs=specialist_inputs or {},
+        )
+        assessments = [
+            item for item in analysis["family_assessments"]
+            if item["family"] == family
+        ]
+        decisions = [
+            item for item in analysis["final_decision_engine"]["decisions"]
+            if item["family"] == family
+        ]
+        for decision in decisions:
+            decision["timeframe_provenance"] = normalized_metadata[decision["symbol"]]
+        all_decisions.extend(decisions)
+        family_results[family] = {
+            "snapshots": normalized_metadata,
+            "assessments": assessments,
+            "final_decisions": decisions,
+            "context_by_symbol": analysis["contexts"],
+            "specialist_reports": analysis["specialist_reports"],
+            "source_isolation": "FAMILY_SPECIFIC_SNAPSHOT_ONLY",
+        }
+
+    return {
+        "brain": "IMI_FAMILY_TIMEFRAME_ROUTER",
+        "mode": "SHADOW_RESEARCH",
+        "families_analyzed": list(family_results),
+        "family_results": family_results,
+        "decision_count": len(all_decisions),
+        "decisions": all_decisions,
+        "cross_family_data_policy": "NO_CROSS_FAMILY_CANDLE_SUBSTITUTION",
+        "scores_are_probabilities": False,
+        "signal_delivery": "DISABLED",
+        "trade_execution": "DISABLED",
+        "promotion": "DISABLED",
+    }

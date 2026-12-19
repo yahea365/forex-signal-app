@@ -88,7 +88,11 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
         def list(self, limit=500):
             return [{"invention_id":"c"*64,"specification":{
                 "name":"test hypothesis",
-                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE"}}]
+                "execution_status":"SANDBOX_COMPILABLE_RESEARCH_ONLY",
+                "family":"SCALP",
+                "parameter_space":{"short_window":[3,5,8]},
+                "sandbox_binding":{"operator":"momentum_threshold",
+                    "window_parameter":"short_window","threshold_bps":5.0,"hold_bars":1}}}]
 
     class FakeSnapshots:
         def get(self, snapshot_id):
@@ -110,14 +114,15 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
     client=TestClient(main.app)
     response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
-        "snapshot_id":"snap-api","program":program()})
+        "snapshot_id":"snap-api","parameter_values":{"short_window":5},
+        "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}})
     assert response.status_code==200
     payload=response.json()
     assert payload["promotion"]=="FORBIDDEN"
-    assert payload["relationship_note"].startswith("The supplied sandbox program")
+    assert payload["relationship_note"].startswith("The compiler used only")
     assert payload["ledger"]["assessment_id"]
     assert ledger.recorded[2]["raw_trade_records_persisted"] is False
     assert "trades" not in ledger.recorded[2]
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
-        "snapshot_id":"snap-api","program":program()})
+        "snapshot_id":"snap-api"})
     assert missing.status_code==404

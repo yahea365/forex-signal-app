@@ -1,0 +1,75 @@
+from types import SimpleNamespace
+from app.research.decision_council import ChiefDecisionEngineer, classify_session
+
+
+def _snapshot():
+    candles = []
+    base = 1.1
+    for i in range(150):
+        close = base + i * 0.0001
+        candles.append({
+            "timestamp": i + 1,
+            "open": close - 0.00002, "high": close + 0.00005,
+            "low": close - 0.00005, "close": close,
+        })
+    return SimpleNamespace(
+        symbol="EURUSD", timeframe="M5", candles=tuple(candles),
+        source="licensed-provider", source_timestamp="2026-01-01T12:30:00+00:00",
+        snapshot_id="test-snapshot", validate=lambda: None,
+    )
+
+
+def _passed_evidence():
+    return {
+        "mathematical_validity": True, "statistical_validity": True,
+        "data_sufficiency": True, "temporal_oos": True,
+        "net_economic_validity": True,
+        "cross_asset_asof_valid": True, "microstructure_review": True,
+        "session_evidence": True, "risk_review": True, "adversarial_review": True,
+        "oos_win_rate": 0.72, "win_rate_target": 0.65,
+        "effective_oos_n": 80, "independent_date_clusters": 20,
+        "net_expectancy_lcb_bps": 0.25,
+    }
+
+
+def test_chief_engineer_is_single_arbiter_and_all_lanes_fail_closed():
+    result = ChiefDecisionEngineer().decide(_snapshot())
+    assert result["decision_authority"] == "CHIEF_DECISION_ENGINEER_ONLY"
+    assert result["final_count"] == 0
+    assert result["approved_shadow_signal_families"] == []
+    assert set(result["family_lanes"]) == {
+        "SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"
+    }
+    assert all(x["final_direction"] == "WAIT" for x in result["family_lanes"].values())
+    assert all(x["gate_result"]["approved"] is False for x in result["family_lanes"].values())
+    assert result["production_execution"] == "DISABLED"
+
+
+def test_family_lanes_use_independent_evidence_not_majority_vote():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(),
+        evidence_by_family={"SCALP": _passed_evidence()},
+        news_feed_verified=True, macro_feed_verified=True,
+    )
+    assert result["family_lanes"]["SCALP"]["gate_result"]["approved"] is True
+    assert result["family_lanes"]["SCALP"]["decision"] == "APPROVED_SHADOW_SIGNAL"
+    assert result["family_lanes"]["SWING"]["gate_result"]["approved"] is False
+    assert result["family_lanes"]["SWING"]["final_direction"] == "WAIT"
+
+
+def test_future_timestamped_news_or_macro_blocks_feed_validation():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(),
+        evidence_by_family={"SCALP": _passed_evidence()},
+        news=[{"timestamp": "2026-01-02T00:00:00+00:00"}],
+        macro=[{"timestamp": "2026-01-01T11:00:00+00:00"}],
+        news_feed_verified=True, macro_feed_verified=True,
+    )
+    assert result["market_context"]["news_items_asof_valid"] is False
+    assert result["market_context"]["macro_items_asof_valid"] is True
+    assert result["family_lanes"]["SCALP"]["final_direction"] == "WAIT"
+
+
+def test_session_classification_is_explicitly_utc():
+    assert classify_session("2026-01-01T08:00:00+00:00") == "LONDON"
+    assert classify_session("invalid") == "UNKNOWN"

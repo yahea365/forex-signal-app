@@ -14,6 +14,10 @@ from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
 from app.research.invention_registry import InventionRegistry
+from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
+from app.research.decision_council import ChiefDecisionEngineer
+from app.research.adaptive_tools import select_research_tools
+from app.data.contracts import MarketSnapshot
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
@@ -33,6 +37,7 @@ SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
+CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -90,6 +95,30 @@ class StoredEvaluationInput(BaseModel):
     folds:int=Field(default=3,ge=2,le=8)
     min_oos_trades:int=Field(default=30,ge=1,le=10000)
 
+
+class AutonomyCycleInput(BaseModel):
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"]="UNKNOWN"
+    regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"]="UNKNOWN"
+    observed:dict=Field(default_factory=dict)
+    available_tools:list[str]=Field(default_factory=list)
+    invention_evidence:dict=Field(default_factory=dict)
+
+class DecisionPreviewInput(BaseModel):
+    evidence_by_family:dict=Field(default_factory=dict)
+    news:list[dict]=Field(default_factory=list)
+    macro:list[dict]=Field(default_factory=list)
+    news_feed_verified:bool=False
+    macro_feed_verified:bool=False
+
+class AdaptiveToolSelectionInput(BaseModel):
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"]
+    regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"]
+    performance:list[dict]=Field(default_factory=list,max_length=500)
+
+class InventionReadinessInput(BaseModel):
+    evidence:dict=Field(default_factory=dict)
 
 class InventionGenerationInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None
@@ -202,6 +231,74 @@ def list_research_inventions(
 ):
     authorize(authorization)
     return {"items":INVENTIONS.list(family,limit)}
+
+
+@app.post("/api/research/autonomy/cycle")
+def run_autonomous_research_cycle(body:AutonomyCycleInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        cycle=build_autonomous_research_cycle(
+            family=body.family,session=body.session,regime=body.regime,
+            observed=body.observed,available_tools=body.available_tools)
+        if body.invention_evidence:
+            for assessment in cycle["invention_evaluations"]:
+                spec=next(x for x in cycle["inventions"]
+                          if x["invention_id"]==assessment["invention_id"])
+                refreshed=evaluate_invention_readiness(spec,body.invention_evidence)
+                assessment.update(refreshed)
+        INVENTIONS.add_many(cycle["inventions"])
+        cycle["persisted_inventions"]=len(cycle["inventions"])
+        cycle["evidence_provenance"]="CALLER_SUPPLIED_EVIDENCE_IS_NOT_INDEPENDENTLY_VERIFIED"
+        return cycle
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/inventions/{invention_id}/readiness")
+def assess_invention_readiness_api(invention_id:str,body:InventionReadinessInput,
+                                   authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=next((x for x in INVENTIONS.list(limit=500)
+               if x["invention_id"]==invention_id),None)
+    if item is None:
+        raise HTTPException(status_code=404,detail="Invention not found")
+    return evaluate_invention_readiness(item["specification"],body.evidence)
+
+
+@app.post("/api/research/tools/select")
+def select_adaptive_research_tool(body:AdaptiveToolSelectionInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        result=select_research_tools(body.family,body.session,body.regime,body.performance)
+        result["performance_evidence_origin"]="CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED"
+        result["use"]="RESEARCH_ROUTING_ONLY"
+        return result
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/decision/{snapshot_id}")
+def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
+                            authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    payload=SNAPSHOTS.get(snapshot_id)
+    if payload is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    snapshot=MarketSnapshot(
+        symbol=payload["symbol"],timeframe=payload["timeframe"],
+        candles=tuple(payload["candles"]),source=payload["source"],
+        source_timestamp=payload["source_timestamp"],
+        snapshot_id=payload["snapshot_id"],status="VALID")
+    try:
+        return CHIEF_ENGINEER.decide(
+            snapshot,evidence_by_family=body.evidence_by_family,
+            news=body.news,macro=body.macro,
+            news_feed_verified=body.news_feed_verified,
+            macro_feed_verified=body.macro_feed_verified)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/power/preregister")

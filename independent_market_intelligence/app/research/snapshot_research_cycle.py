@@ -5,6 +5,7 @@ from math import isfinite
 
 from app.research.market_feature_extractor import build_feature_timeline
 from app.research.bounded_research_orchestrator import run_bounded_research_cycle
+from app.research.need_driven_inventor import invent_from_need_report
 
 
 def run_snapshot_research_cycle(
@@ -12,6 +13,7 @@ def run_snapshot_research_cycle(
     observations: list[dict],
     *,
     timestamp_semantics: str,
+    prior_needs: list[dict] | None = None,
     dxy_snapshot: dict | None = None,
     spread_by_timestamp: dict | None = None,
     spread_source: str | None = None,
@@ -86,6 +88,49 @@ def run_snapshot_research_cycle(
         max_candidates_per_need=max_candidates_per_need,
         blocked_tool_ids=blocked_tool_ids,
     )
+    # Revisit persisted, unresolved diagnostic needs for this instrument. This lets
+    # a closed forecast-error event be consumed by the inventor on the next market
+    # snapshot without borrowing evidence across symbols or timeframes.
+    if prior_needs is not None:
+        if not isinstance(prior_needs, list):
+            raise ValueError("prior_needs must be a list")
+        current_needs = list(cycle["need_report"]["needs"])
+        seen_need_ids = {item.get("need_id") for item in current_needs}
+        for item in prior_needs:
+            if not isinstance(item, dict) or item.get("status") != "RESEARCH_NEEDED":
+                continue
+            context = item.get("context")
+            if not isinstance(context, dict):
+                continue
+            if str(context.get("symbol", "")).upper() != str(snapshot["symbol"]).upper():
+                continue
+            context_timeframe = str(context.get("timeframe") or "UNKNOWN").upper()
+            if context_timeframe not in {"UNKNOWN", str(snapshot["timeframe"]).upper()}:
+                continue
+            need_id = item.get("need_id")
+            if not isinstance(need_id, str) or not need_id or need_id in seen_need_ids:
+                continue
+            current_needs.append(item)
+            seen_need_ids.add(need_id)
+            if len(current_needs) >= max_needs:
+                break
+        cycle["need_report"]["needs"] = current_needs[:max_needs]
+        cycle["need_report"]["need_count"] = len(cycle["need_report"]["needs"])
+        cycle["need_report"]["persisted_prior_need_count"] = max(
+            0, len(cycle["need_report"]["needs"]) - len(seen_need_ids.intersection(
+                {item.get("need_id") for item in cycle["need_report"]["needs"] if item.get("need_id") in {
+                    n.get("need_id") for n in prior_needs if isinstance(n, dict)
+                }}))
+        )
+        invention = invent_from_need_report(
+            need_report=cycle["need_report"],
+            available_features=available_features,
+            max_candidates_per_need=max_candidates_per_need,
+            blocked_tool_ids=blocked_tool_ids,
+        )
+        cycle["invention"] = invention
+        cycle["budgets"]["actual_needs"] = cycle["need_report"]["need_count"]
+        cycle["budgets"]["actual_proposals"] = invention["proposal_count"]
     cycle["market_feature_evidence"] = {
         "snapshot_id": snapshot["snapshot_id"],
         "snapshot_checksum_sha256": snapshot["checksum_sha256"],

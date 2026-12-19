@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from app.data.contracts import MarketSnapshot
+from app.data.providers.base import MarketDataProvider, EconomicCalendarProvider, NewsProvider
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -57,7 +58,7 @@ def _default_http_get(url: str, headers: dict | None = None, timeout: int = 12) 
     return payload
 
 
-class TwelveDataFxProvider:
+class TwelveDataFxProvider(MarketDataProvider):
     """Twelve Data FX candle adapter. Requires a user-provided API key."""
 
     PROVIDER_ID = "TWELVEDATA_FX"
@@ -183,7 +184,7 @@ class TwelveDataFxProvider:
         return snapshot
 
 
-class FinnhubCalendarNewsProvider:
+class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
     """Finnhub economic-calendar and news adapter; all provider/license claims remain unverified."""
 
     PROVIDER_ID = "FINNHUB"

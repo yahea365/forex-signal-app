@@ -149,7 +149,7 @@ def derive_event_state(
     active = [item for item in candidates if item["state"] in {
         "PRE_EVENT", "RELEASE_WINDOW", "POST_RELEASE", "RELEASE_TIME_UNVERIFIED"
     }]
-    if uncertain and not candidates:
+    if uncertain:
         state = "UNKNOWN"
     elif any(item["state"] == "RELEASE_WINDOW" for item in active):
         state = "RELEASE_WINDOW"

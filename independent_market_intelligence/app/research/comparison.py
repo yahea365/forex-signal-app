@@ -62,12 +62,25 @@ def compare_research_families(
     normalized={}
     summaries={}
     distributions={}
-    for index,family in enumerate(families):
-        if family not in hold_bars or not isinstance(hold_bars[family],int) or hold_bars[family]<1:
-            raise ValueError(f"missing valid holding horizon for {family}")
+    excluded={}
+    eligible=[family for family in families
+              if family in hold_bars and isinstance(hold_bars[family],int) and hold_bars[family]>=1]
+    for family in families:
+        if family not in eligible:
+            excluded[family]="missing valid holding horizon"
+            continue
         raw=[float(value) for value in return_samples[family]]
-        if len(raw)<8 or any(not isfinite(value) or value<=-1 for value in raw):
-            raise ValueError(f"{family} requires at least 8 finite returns greater than -100%")
+        if len(raw)<8:
+            excluded[family]="fewer than 8 OOS trades"
+            continue
+        if any(not isfinite(value) or value<=-1 for value in raw):
+            excluded[family]="non-finite return or return <= -100%"
+            continue
+    eligible=[family for family in eligible if family not in excluded]
+    if len(eligible)<2:
+        raise ValueError("fewer than two families have enough valid OOS returns for comparison")
+    for index,family in enumerate(eligible):
+        raw=[float(value) for value in return_samples[family]]
         per_bar=[log1p(value)/hold_bars[family] for value in raw]
         normalized[family]=per_bar
         draws=_block_means(per_bar,resamples=n_resamples,seed=seed+index)
@@ -115,6 +128,7 @@ def compare_research_families(
         "metric":"net_log_return_per_held_input_bar",
         "resamples":n_resamples,
         "family_summaries":summaries,
+        "excluded_families":excluded,
         "pairwise_comparisons":pairs,
         "holm_familywise_control":"all six pairwise comparisons across four families",
         "bootstrap_probability_of_highest_mean_per_bar":{

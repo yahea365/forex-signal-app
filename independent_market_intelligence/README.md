@@ -94,3 +94,14 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - Other generated expressions remain specification-only. The compiler does not parse, approximate, or silently reinterpret unsupported free-form expressions. Supplying a custom program through the API is accepted only if it exactly matches the compiler output.
 - Costs and the training fraction are caller-supplied study assumptions and must be preregistered by the research process before confirmatory interpretation.
 - Sandbox results include fold-level trade counts and net returns. They are diagnostics, not acceptance-gate evidence: no automatic multiple-testing correction, independent cluster inference, calibrated probability, portfolio simulation or economic promotion decision is inferred from this restricted baseline. They do not establish profitability or meet the five-gate promotion policy.
+
+
+## Segmented tool-performance memory (research-only)
+
+- `POST /api/research/tools/attribute-oos` accepts timestamped, explicitly net-of-cost OOS observations and regime labels, and reports performance grouped by the four family lanes, approximate UTC session, and regime. Raw observations are transient and are not persisted.
+- The attribution report deliberately does **not** estimate a confidence bound or claim tool superiority. A dependence-aware registered evaluator and independent review must supply that evidence before a tool can be considered eligible.
+- `POST /api/research/tools/evidence` appends a compact evidence summary to the SQLite tool-evidence ledger. It fingerprints the summary and rejects raw candles, prices, trades, or return arrays.
+- `GET /api/research/tools/evidence` filters the append-only evidence history by family/session/regime.
+- `GET /api/research/tools/select-from-ledger` applies strict eligibility requirements only within the requested exact segment. Missing OOS sample, date clusters, positive confidence bound, cost accounting, temporal holdout, multiplicity correction, independent review, or provenance verification means `BASELINE_ONLY`.
+- Evidence is caller-attested, not automatically vendor-authenticated. All selection APIs are research routing only; operational promotion and live trading remain forbidden.
+- Session labels are approximate UTC buckets, not venue-specific DST-aware calendars. They must not be interpreted as exact London/New York exchange or broker session schedules.

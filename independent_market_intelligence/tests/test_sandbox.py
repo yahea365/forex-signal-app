@@ -1,0 +1,79 @@
+import math
+import pytest
+from app.research.sandbox import DSL_VERSION, execute_sandbox, validate_program
+
+
+def snapshot(n=240):
+    candles=[]
+    price=1.1
+    for i in range(n):
+        # Smooth upward drift with small deterministic oscillation.
+        close=price*(1.0008 if i % 3 else 1.0002)
+        candles.append({"timestamp":f"2026-01-{1+i//288:02d}T{(i%288)//12:02d}:{(i%12)*5:02d}:00Z",
+                        "open":price,"high":max(price,close)*1.0002,
+                        "low":min(price,close)*0.9998,"close":close})
+        price=close
+    return {"snapshot_id":"snap-001","checksum_sha256":"a"*64,
+            "source":"licensed-provider","source_license_ref":"lic-001",
+            "provider_dataset_id":"dataset-001","candles":candles}
+
+
+def program(**updates):
+    result={"dsl_version":DSL_VERSION,"operator":"momentum_threshold",
+            "window":5,"threshold_bps":1.0,"hold_bars":2,
+            "train_fraction":0.6,
+            "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}}
+    result.update(updates)
+    return result
+
+
+def test_sandbox_executes_allowlisted_program_on_untouched_chronological_holdout():
+    result=execute_sandbox(snapshot(),program(), "b"*64)
+    assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"
+    assert result["trade_count"] > 0
+    assert result["oos_start_timestamp"] > snapshot()["candles"][0]["timestamp"]
+    assert all(t["entry_timestamp"] < t["exit_timestamp"] for t in result["trades"])
+    assert result["promotion"]=="FORBIDDEN"
+    assert result["signal_emission"]=="DISABLED"
+    assert result["persistence"]=="NONE_RAW_TRADES_NOT_STORED"
+
+
+@pytest.mark.parametrize("bad", [
+    {"operator":"python_exec"},
+    {"dsl_version":"v999"},
+    {"window":True},
+    {"threshold_bps":float("nan")},
+    {"costs_bps":{"spread":-1}},
+    {"unexpected":"value"},
+])
+def test_sandbox_rejects_unsupported_or_unsafe_programs(bad):
+    candidate=program(); candidate.update(bad)
+    with pytest.raises(ValueError):
+        validate_program(candidate)
+
+
+def test_sandbox_rejects_missing_provenance_and_bad_ohlc():
+    data=snapshot()
+    data["source_license_ref"]=""
+    with pytest.raises(ValueError,match="provenance"):
+        execute_sandbox(data,program(),"b"*64)
+    data=snapshot()
+    data["candles"][10]["low"]=2.0
+    with pytest.raises(ValueError,match="inconsistent OHLC"):
+        execute_sandbox(data,program(),"b"*64)
+
+
+def test_sandbox_rejects_non_monotonic_time_and_missing_checksum():
+    data=snapshot()
+    data["candles"][20]["timestamp"]=data["candles"][19]["timestamp"]
+    with pytest.raises(ValueError,match="strictly increasing"):
+        execute_sandbox(data,program(),"b"*64)
+    data=snapshot(); data["checksum_sha256"]=""
+    with pytest.raises(ValueError,match="checksum-verified"):
+        execute_sandbox(data,program(),"b"*64)
+
+
+def test_range_breakout_operator_is_supported():
+    result=execute_sandbox(snapshot(),program(operator="range_breakout",threshold_bps=0.1),"b"*64)
+    assert result["operator"]=="range_breakout"
+    assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"

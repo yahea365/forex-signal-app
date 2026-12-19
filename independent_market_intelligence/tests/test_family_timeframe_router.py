@@ -45,6 +45,15 @@ def test_family_timeframe_endpoint_keeps_family_snapshots_separate():
             "SCALP": {"EURUSD": meta(scalp, "M5", "scalp-m5-snapshot")},
             "MULTI_DAY": {"EURUSD": meta(multi_day, "H1", "multi-day-h1-snapshot")},
         },
+        "specialist_inputs": {
+            "SCALP": {"EURUSD": {"news": {
+                "source": "test-calendar",
+                "source_timestamp": (datetime.fromisoformat(scalp[-1]["timestamp"]) +
+                                     timedelta(minutes=5)).isoformat(),
+                "events": [],
+            }}},
+            "MULTI_DAY": {},
+        },
     })
     assert response.status_code == 200, response.json()
     payload = response.json()
@@ -57,6 +66,9 @@ def test_family_timeframe_endpoint_keeps_family_snapshots_separate():
     assert scalp_meta["snapshot_id"] != multi_meta["snapshot_id"]
     assert scalp_meta["horizon"]["horizon_bars"] == 3
     assert multi_meta["horizon"]["horizon_bars"] == 48
+    scalp_news = payload["family_results"]["SCALP"]["specialist_reports"]["EURUSD"][2]
+    assert scalp_news["status"] == "EVIDENCE_PENDING"
+    assert "newer than the market snapshot" in scalp_news["reason"]
     assert payload["cross_family_data_policy"] == "NO_CROSS_FAMILY_CANDLE_SUBSTITUTION"
     assert payload["signal_delivery"] == "DISABLED"
     assert payload["trade_execution"] == "DISABLED"

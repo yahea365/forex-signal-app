@@ -51,3 +51,22 @@ def test_unknown_feature_and_invalid_limits_are_rejected():
 def test_need_report_schema_is_required():
     with pytest.raises(ValueError):
         invent_from_need_report({"needs": []}, [])
+
+
+def test_evaluator_revision_creates_new_child_fingerprint_not_same_parent():
+    revision = report(
+        need_type="EVALUATOR_REVISION",
+        required=["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS"],
+        family="SCALP",
+    )
+    revision["needs"][0]["parent_tool_id"] = "IMI-OLD-PARENT"
+    revision["needs"][0]["evaluator_feedback_id"] = "FB-REV-1"
+    result = invent_from_need_report(revision, [
+        "MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS",
+        "EMA_ALIGNMENT", "ATR_PCT", "WICK_REJECTION", "RSI",
+    ])
+    assert result["proposal_count"] >= 1
+    assert all(item["tool_id"] != "IMI-OLD-PARENT" for item in result["proposals"])
+    assert all(item["version_lineage"]["version"] == 2 for item in result["proposals"])
+    assert all(item["version_lineage"]["source_evaluator_feedback_id"] == "FB-REV-1"
+               for item in result["proposals"])

@@ -190,9 +190,13 @@ def evaluate_protocol(protocol,snapshot):
     hold=HOLD_BARS[family]
     cost=protocol["total_cost_bps"]
     ranked=[]
+    minimum_development_trades=max(10,protocol["min_oos_trades"]//2)
     for params in protocol["parameter_candidates"]:
         dev=_returns(candles,family,params,0,holdout_start,hold,cost)
-        ranked.append((sum(dev),len(dev),params))
+        if len(dev)>=minimum_development_trades:
+            ranked.append((sum(dev),len(dev),params))
+    if not ranked:
+        raise ValueError("development partition has insufficient trades for any preregistered parameter candidate")
     # Deterministic tie-break: higher development net, then more observations,
     # then smaller fast and slow windows. Final holdout is not read for selection.
     ranked.sort(key=lambda row:(row[0],row[1],-row[2]["fast"],-row[2]["slow"]),reverse=True)
@@ -220,6 +224,8 @@ def evaluate_protocol(protocol,snapshot):
         "snapshot_checksum_sha256":protocol["snapshot_checksum_sha256"],
         "development_bars":holdout_start,"final_holdout_bars":n-holdout_start,
         "selected_parameters":selected,
+        "minimum_development_trades":minimum_development_trades,
+        "eligible_development_candidates":len(ranked),
         "development_candidate_scores":[
             {"parameters":row[2],"development_net_bps":round(row[0],6),"development_trades":row[1]}
             for row in ranked],
@@ -315,23 +321,39 @@ class PreregistrationRegistry:
                 for row in rows]
 
     def holm_audit(self,correction_family_id):
-        completed=[item["result"] for item in self.list(5000)
-                   if item["protocol"]["correction_family_id"]==correction_family_id and item["result"]]
-        ordered=sorted(completed,key=lambda row:row.get("uncorrected_two_sided_p_value",1.0))
+        registered=[item for item in self.list(5000)
+                    if item["protocol"]["correction_family_id"]==correction_family_id]
+        if not registered:
+            return {"correction_family_id":correction_family_id,"registered_hypotheses":0,
+                    "completed_hypotheses":0,"pending_hypotheses":0,
+                    "method":"HOLM_BONFERRONI","alpha":0.05,"results":[],
+                    "promotion":"DISABLED"}
+        hypotheses=[]
+        for item in registered:
+            result=item["result"]
+            raw=(float(result.get("uncorrected_two_sided_p_value",1.0))
+                 if result else 1.0)
+            hypotheses.append({
+                "protocol_id":item["protocol"]["protocol_id"],
+                "raw_p_value":raw,
+                "status":"COMPLETED" if result else "REGISTERED_NOT_RUN",
+            })
+        ordered=sorted(hypotheses,key=lambda row:row["raw_p_value"])
         m=len(ordered)
         adjusted=[]
         running=0.0
         for index,row in enumerate(ordered):
-            raw=float(row.get("uncorrected_two_sided_p_value",1.0))
-            value=min(1.0,(m-index)*raw)
+            value=min(1.0,(m-index)*row["raw_p_value"])
             running=max(running,value)
             adjusted.append({
-                "protocol_id":row["protocol_id"],
-                "raw_p_value":raw,
+                **row,
                 "holm_adjusted_p_value":running,
-                "reject_null_at_0_05":running<=0.05,
+                "reject_null_at_0_05":running<=0.05 and row["status"]=="COMPLETED",
                 "interpretation":"SCREEN_ONLY_APPROXIMATE_NORMAL_P_VALUE_FROM_HAC_T_STATISTIC",
             })
-        return {"correction_family_id":correction_family_id,"completed_hypotheses":m,
+        return {"correction_family_id":correction_family_id,
+                "registered_hypotheses":m,
+                "completed_hypotheses":sum(row["status"]=="COMPLETED" for row in ordered),
+                "pending_hypotheses":sum(row["status"]!="COMPLETED" for row in ordered),
                 "method":"HOLM_BONFERRONI","alpha":0.05,"results":adjusted,
-                "promotion":"DISABLED","note":"Approximate p-values; small-sample and non-normality limitations remain."}
+                "promotion":"DISABLED","note":"All preregistered hypotheses, including unrun tests, remain in the correction family. Approximate p-values; small-sample and non-normality limitations remain."}

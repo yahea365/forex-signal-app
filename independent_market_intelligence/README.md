@@ -96,3 +96,15 @@ These are transparent research heuristics, not human-like emotional intelligence
 The central brain now calls `app/research/invention_lab.py` to propose falsifiable research hypotheses from observed compression, expansion/rejection, directional impulse, session overlap and cross-pair USD context. Proposal families include compression breakouts, failed-expansion reversals, liquidity-sweep/reclaim proxies, trend-pullback re-entry, volatility-normalized trend continuation and cross-pair confirmation.
 
 Every proposal includes a trigger hypothesis, invalidation hypothesis and a validation plan. All are marked `HYPOTHESIS_ONLY` and `NOT_ELIGIBLE`; the invention lab does not write arbitrary executable strategy code, change family engines, lower acceptance gates, or enable trading. Hypotheses must pass all five independent research gates and human review before any separate promotion decision.
+
+
+### Persistent shadow performance memory
+
+- `POST /api/research/performance-memory` appends validated closed-trade and rejected-candidate observations to an isolated SQLite ledger at `data/performance_memory.sqlite3`.
+- `GET /api/research/performance-memory` returns summaries grouped strictly by family, symbol and session.
+- Identical records are deduplicated by a SHA-256 identity; the ledger is append-only through this API.
+- Accepted outcomes are WIN / LOSS / BREAKEVEN. Rejected candidates are recorded separately as REJECTED_TP / REJECTED_SL.
+- A minimum sample of 100 accepted closed trades is required by default before a group can be considered for shadow review. Smaller groups remain descriptive only.
+- Reports include Wilson 95% intervals, net-return summaries and rejected-to-TP/SL counts.
+- This is not yet a broker/event ingestion pipeline: records must be supplied by a trusted caller and net returns must already include spread, commission, slippage and swap.
+- No threshold changes, model promotion, signal execution or cross-family borrowing are permitted.

@@ -367,3 +367,19 @@ The research API now includes a bounded declarative tool composer. It generates 
 - To retain those attribution fields, append the ordinary closed, net-of-cost observation through `POST /api/research/performance-memory` with the required existing fields plus: `tool_id`, `tool_role` (CHAMPION or CHALLENGER), `evaluation_case_id`, `oos_fold_id`, `is_oos=true`, `preregistration_id`, and `data_snapshot_id`. Each matched incumbent/challenger result must represent the same evaluation case, data snapshot and OOS fold.
 
 All generated tools remain HYPOTHESIS_ONLY. A review candidate is not an approved replacement. There is no automatic strategy switch, parameter update, signal delivery, broker connection or trade execution. A separate independent approval and release process remains mandatory.
+
+
+## One-number candidate screening: Tool Qualification Index (TQI)
+
+Instead of requiring a separate large checklist for every invented hypothesis, the research lab now provides one repeatable composite score: `POST /api/research/tool-qualification-index`.
+
+The TQI returns a 0–100 score with fixed, visible weights:
+- Forecast skill / Brier improvement: 30%
+- Net economic improvement over the incumbent: 25%
+- Positive improvement across chronological OOS folds: 20%
+- Probability calibration error: 15%
+- Drawdown control: 10%
+
+The score is accompanied by hard evidence gates. A candidate cannot qualify if the OOS sample is below 100, costs are omitted, leakage/overlap has not been checked, preregistration or source snapshot is missing, net expectancy is non-positive, the challenger does not beat the incumbent economically, fewer than two thirds of OOS folds improve, Brier skill is not positive, or drawdown reaches 20%.
+
+A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW`. It does not mean proven profitability, production approval, automatic tool switching, signal delivery or trade execution. Metrics must come from the same frozen candidate definition and a genuinely untouched chronological OOS evaluation; the API does not calculate those source metrics itself.

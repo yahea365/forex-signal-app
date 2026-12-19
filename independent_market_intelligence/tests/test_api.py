@@ -57,3 +57,43 @@ def test_adaptive_memory_api_reads_only_closed_directional_forecasts():
     assert body["policy"].startswith("No cross-context borrowing")
     assert body["promotion"]=="DISABLED"
 
+
+
+def test_independent_specialist_forecast_intake_preserves_attribution_and_abstention():
+    client=TestClient(app)
+    base={
+        "issued_at":"2026-12-19T10:00:00+00:00","symbol":"EURUSD",
+        "family":"SWING","session":"LONDON","anchor_price":1.1,
+        "horizon_bars":3,"timeframe":"M5","data_source":"fixture",
+        "data_version":"v1","market_regime_at_issue":"TRENDING",
+        "market_behavior_at_issue":"DIRECTIONAL_IMPULSE",
+        "input_provenance":{"source":"unit-test","snapshot_id":"snap-001"},
+    }
+    response=client.post("/api/research/specialist-forecasts",json={"records":[
+        {**base,"forecast_id":"spec-price-001","specialist_id":"PRICE_STRUCTURE","directional_view":"BUY"},
+        {**base,"forecast_id":"spec-news-001","specialist_id":"NEWS_AND_EVENTS","directional_view":"UNKNOWN"},
+    ]})
+    assert response.status_code==200
+    payload=response.json()
+    assert payload["inserted"]==2
+    assert payload["attribution_policy"].startswith("ONE_RECORD_ONE_ORIGINATING_SPECIALIST")
+    forecasts=client.get("/api/research/forecast-ledger").json()["forecasts"]
+    by_id={row["forecast_id"]:row for row in forecasts}
+    assert by_id["spec-price-001"]["expected_path_direction"]=="UP"
+    assert by_id["spec-price-001"]["specialist_id"]=="PRICE_STRUCTURE"
+    assert by_id["spec-news-001"]["expected_path_direction"] is None
+    assert by_id["spec-news-001"]["specialist_abstained"] is True
+
+
+def test_independent_specialist_forecast_intake_rejects_unregistered_and_fabricated_views():
+    client=TestClient(app)
+    base={"forecast_id":"bad-spec-001","issued_at":"2026-12-19T10:00:00+00:00",
+          "symbol":"EURUSD","family":"SWING","session":"LONDON","anchor_price":1.1,
+          "horizon_bars":3,"data_source":"fixture","data_version":"v1"}
+    bad=client.post("/api/research/specialist-forecasts",json={"records":[
+        {**base,"specialist_id":"CENTRAL_BRAIN","directional_view":"BUY"}]})
+    assert bad.status_code==422
+    invalid=client.post("/api/research/specialist-forecasts",json={"records":[
+        {**base,"forecast_id":"bad-spec-002","specialist_id":"PRICE_STRUCTURE",
+         "directional_view":"MAYBE"}]})
+    assert invalid.status_code==422

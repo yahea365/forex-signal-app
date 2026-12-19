@@ -8,7 +8,6 @@ def snapshot(n=420):
     price=1.1
     for i in range(n):
         op=price
-        # Deterministic oscillating drift provides varied returns for the test fixture only.
         change=0.00015 + 0.0005*math.sin(i/8)
         close=op*(1+change)
         candles.append({"timestamp":f"{i:06d}","open":op,"high":max(op,close)*1.0002,
@@ -17,15 +16,29 @@ def snapshot(n=420):
     return {"symbol":"EURUSD","source":"synthetic-test-fixture","source_timestamp":"2026-12-19T10:00:00Z",
             "snapshot_id":"fixture-001","candles":candles}
 
-def test_walk_forward_never_uses_future_training_rows():
+def test_walk_forward_runs_multiple_out_of_sample_folds():
     result=evaluate_walk_forward(snapshot(),"SCALP",cost_bps=2,min_oos_trades=1,folds=3)
     assert result["folds"]>=2
     assert result["oos_trades"]>0
     assert result["cost_bps_round_trip"]==2
+    assert result["economic_costs_complete"] is False
+    assert result["evidence"]["net_economic_validity"] is False
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
+
+def test_explicit_cost_components_are_recorded():
+    costs={"spread_bps":1.0,"commission_bps":0.5,"slippage_bps":1.0,"swap_bps":0.5}
+    result=evaluate_walk_forward(snapshot(),"SWING",cost_bps=sum(costs.values()),
+        min_oos_trades=1,folds=3,cost_components=costs)
+    assert result["economic_costs_complete"] is True
+    assert result["cost_bps_round_trip"]==3.0
+    assert result["cost_components_bps"]==costs
 
 def test_invalid_provenance_rejected():
     data=snapshot(); data["snapshot_id"]=""
+    with pytest.raises(ValueError):evaluate_walk_forward(data,"SWING")
+
+def test_timezone_required():
+    data=snapshot(); data["source_timestamp"]="2026-12-19T10:00:00"
     with pytest.raises(ValueError):evaluate_walk_forward(data,"SWING")
 
 def test_insufficient_data_rejected():

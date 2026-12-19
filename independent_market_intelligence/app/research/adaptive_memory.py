@@ -122,5 +122,6 @@ def summarize_adaptive_memory(
         "ignored_without_issue_time_direction": ignored,
         "unknown_context_policy": "Missing historical issue-time context remains UNKNOWN; no outcome-derived backfill.",
         "interpretation": "Directional forecast hit rate is not executable-trade win rate or profitability.",
+        "promotion": "DISABLED",
         "policy": "No cross-context borrowing, automatic threshold changes, model updates, or promotion.",
     }

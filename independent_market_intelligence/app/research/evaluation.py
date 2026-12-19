@@ -1,6 +1,7 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 from math import sqrt
+from datetime import datetime
 from statistics import mean, pstdev
 from typing import Any
 
@@ -109,6 +110,10 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     _validate(candles)
     if not all(snapshot.get(k) for k in ("symbol","source","source_timestamp","snapshot_id")):
         raise ValueError("Snapshot provenance is incomplete")
+    try:
+        datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
+    except ValueError as exc:
+        raise ValueError("source_timestamp must be ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
     grid=PARAMETER_GRID[family]
     for fold in range(folds):
@@ -118,7 +123,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         if test_end-test_start<10:continue
         ranked=[]
         for params in grid:
-            train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps)
+            # Exclude first OOS candle from training labels: i+1 is the trade candle.
+            train=_returns(candles,family,params,max(params[1],0),train_end-1,cost_bps)
             ranked.append((_score(train)[0],params))
         best=max(ranked,key=lambda x:x[0])[1]
         selected.append({"fast":best[0],"slow":best[1]})

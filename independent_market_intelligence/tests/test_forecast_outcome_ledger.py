@@ -153,7 +153,7 @@ def test_rejects_nonpositive_or_boolean_anchor_atr():
 
 
 def test_rejects_unregistered_specialist_identity():
-    with pytest.raises(ValueError, match="six registered market specialists"):
+    with pytest.raises(ValueError, match="six registered market specialists or the final evidence arbiter"):
         create_forecast_snapshot(forecast(specialist_id="MADE_UP_SPECIALIST"))
 
 

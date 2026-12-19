@@ -137,3 +137,13 @@ def test_vigilance_scheduler_is_opt_in_and_stops_cleanly(tmp_path):
     assert handle[0].running
     stop_research_vigilance(handle)
     assert not handle[0].running
+
+
+def test_vigilance_worker_enforces_persistent_daily_provider_request_budget(tmp_path):
+    worker = make_worker(tmp_path)
+    worker.max_provider_requests_per_day = 1
+    first = worker.run_once()
+    assert first["poll_budget"]["provider_requests_used_today"] == 1
+    second = worker.run_once()
+    assert second["items"][0]["status"] == "SKIPPED_DAILY_REQUEST_BUDGET"
+    assert second["poll_budget"]["provider_requests_used_today"] == 1

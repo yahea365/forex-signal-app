@@ -128,3 +128,41 @@ def test_holm_audit_counts_all_registered_hypotheses_in_large_family(tmp_path):
     assert report["registered_hypotheses"]==7
     assert report["pending_hypotheses"]==7
     assert all(item["raw_p_value"]==1.0 for item in report["results"])
+
+
+
+def test_holm_family_must_be_sealed_before_final_rejections_and_registration_closes(tmp_path):
+    snap = make_snapshot()
+    store = PreregistrationRegistry(str(tmp_path / "protocol.sqlite3"))
+    first = protocol(snap, protocol_id="sealed-001",
+                     correction_family_id="SEALED-FAMILY")
+    store.register(first, snap)
+    store.evaluate_once("sealed-001", snap)
+
+    open_report = store.holm_audit("SEALED-FAMILY")
+    assert open_report["family_status"] == "OPEN_NOT_FINAL"
+    assert open_report["final_rejections_authorized"] is False
+    assert all(not row["reject_null_at_0_05"] for row in open_report["results"])
+
+    sealed = store.seal_correction_family("SEALED-FAMILY")
+    assert sealed["status"] == "SEALED"
+    assert sealed["hypothesis_count"] == 1
+    assert sealed["registration"] == "CLOSED"
+    assert store.seal_correction_family("SEALED-FAMILY")["status"] == "ALREADY_SEALED"
+
+    final_report = store.holm_audit("SEALED-FAMILY")
+    assert final_report["family_status"] == "SEALED"
+    assert final_report["final_rejections_authorized"] is True
+    assert final_report["manifest_sha256"] == sealed["manifest_sha256"]
+
+    late = protocol(snap, protocol_id="sealed-002",
+                    correction_family_id="SEALED-FAMILY",
+                    hypothesis="A late hypothesis must not enter a sealed correction family.")
+    with pytest.raises(ValueError, match="family is sealed"):
+        store.register(late, snap)
+
+
+def test_cannot_seal_empty_holm_family(tmp_path):
+    store = PreregistrationRegistry(str(tmp_path / "protocol.sqlite3"))
+    with pytest.raises(ValueError, match="empty correction family"):
+        store.seal_correction_family("NO-HYPOTHESES")

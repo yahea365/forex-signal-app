@@ -1,0 +1,257 @@
+"""Evidence-derived five-gate scientific evaluator.
+
+Inputs are immutable experiment artifacts, not caller-provided gate booleans.
+Missing/invalid provenance or preregistration fails closed. This is a research
+screen only: it never promotes a method or emits a trading signal.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from statistics import mean, stdev
+from typing import Any
+
+GATE_NAMES = (
+    "mathematical_validity",
+    "statistical_validity",
+    "data_sufficiency",
+    "temporal_oos",
+    "net_economic_validity",
+)
+
+
+def _finite_series(values: Any, label: str) -> list[float]:
+    if not isinstance(values, list) or not values:
+        raise ValueError(f"{label} must be a non-empty list")
+    result = []
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{label} contains a non-numeric observation")
+        value = float(value)
+        if not math.isfinite(value):
+            raise ValueError(f"{label} contains a non-finite observation")
+        result.append(value)
+    return result
+
+
+def _utc_epoch(value: Any) -> float:
+    from datetime import datetime
+    if isinstance(value, bool):
+        raise ValueError("timestamps must be numeric or timezone-aware ISO-8601")
+    if isinstance(value, (int, float)) and math.isfinite(value):
+        return float(value)
+    if not isinstance(value, str):
+        raise ValueError("timestamps must be numeric or timezone-aware ISO-8601")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("timestamps must be timezone-aware")
+    return parsed.timestamp()
+
+
+def _artifact_fingerprint(artifact: dict[str, Any]) -> str:
+    try:
+        payload = json.dumps(artifact, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("artifact must be canonical finite JSON") from exc
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def evaluate_scientific_evidence(
+    artifact: dict[str, Any],
+    preregistration: dict[str, Any],
+    approved_sources: set[str],
+) -> dict[str, Any]:
+    """Derive gate outcomes from evidence; never trust artifact.gates/status booleans.
+
+    Expected artifact keys: method_id, method_sha256, dsl_version,
+    mathematical_checks (named check results), source, source_license_ref,
+    provider_dataset_id, snapshot_sha256, timestamps, net_returns_bps,
+    gross_returns_bps, costs_bps (spread/commission/slippage/swap), folds,
+    and train_test_boundary_epochs. Preregistration freezes family, minimum
+    observations/clusters, alpha, target expectancy, and planned hold period.
+    """
+    if not isinstance(artifact, dict) or not isinstance(preregistration, dict):
+        raise ValueError("artifact and preregistration must be objects")
+    reasons: dict[str, list[str]] = {name: [] for name in GATE_NAMES}
+    details: dict[str, Any] = {}
+
+    method = artifact.get("method_id")
+    method_digest = artifact.get("method_sha256")
+    dsl = artifact.get("dsl_version")
+    checks = artifact.get("mathematical_checks")
+    math_ok = (
+        isinstance(method, str) and bool(method.strip())
+        and isinstance(method_digest, str) and len(method_digest) == 64
+        and all(ch in "0123456789abcdef" for ch in method_digest.lower())
+        and isinstance(dsl, str) and bool(dsl.strip())
+        and isinstance(checks, dict) and len(checks) >= 1
+        and all(value is True for value in checks.values())
+    )
+    if not math_ok:
+        reasons["mathematical_validity"].append(
+            "versioned method identity, DSL version and all named invariants are required"
+        )
+    details["mathematical_checks"] = checks if isinstance(checks, dict) else {}
+
+    try:
+        net = _finite_series(artifact.get("net_returns_bps"), "net_returns_bps")
+        gross = _finite_series(artifact.get("gross_returns_bps"), "gross_returns_bps")
+        if len(net) != len(gross):
+            raise ValueError("gross and net observations must be aligned")
+    except ValueError as exc:
+        net, gross = [], []
+        reasons["statistical_validity"].append(str(exc))
+        reasons["data_sufficiency"].append(str(exc))
+        reasons["net_economic_validity"].append(str(exc))
+
+    n = len(net)
+    prereg_n = preregistration.get("minimum_effective_observations")
+    prereg_clusters = preregistration.get("minimum_independent_date_clusters")
+    alpha = preregistration.get("alpha")
+    target = preregistration.get("minimum_net_expectancy_bps")
+    family = preregistration.get("family")
+    valid_prereg = (
+        family in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
+        and isinstance(prereg_n, int) and not isinstance(prereg_n, bool) and prereg_n >= 2
+        and isinstance(prereg_clusters, int) and not isinstance(prereg_clusters, bool)
+        and prereg_clusters >= 2
+        and isinstance(alpha, (int, float)) and not isinstance(alpha, bool)
+        and math.isfinite(alpha) and 0 < alpha < 0.5
+        and isinstance(target, (int, float)) and not isinstance(target, bool)
+        and math.isfinite(target)
+    )
+    if not valid_prereg:
+        reasons["statistical_validity"].append(
+            "valid immutable family-specific statistical preregistration is required"
+        )
+        reasons["data_sufficiency"].append("preregistered sample and cluster minima are missing")
+
+    timestamps = artifact.get("timestamps")
+    clusters = set()
+    temporal_ok = isinstance(timestamps, list) and len(timestamps) == n and n > 0
+    epochs = []
+    if temporal_ok:
+        try:
+            epochs = [_utc_epoch(value) for value in timestamps]
+            temporal_ok = all(epochs[i] < epochs[i + 1] for i in range(len(epochs) - 1))
+            clusters = {int(epoch // 86400) for epoch in epochs}
+        except (ValueError, OverflowError):
+            temporal_ok = False
+    boundaries = artifact.get("train_test_boundary_epochs")
+    folds = artifact.get("folds")
+    if not isinstance(folds, list) or not folds:
+        temporal_ok = False
+        reasons["temporal_oos"].append("chronological OOS fold records are missing")
+    else:
+        for fold in folds:
+            if not isinstance(fold, dict):
+                temporal_ok = False
+                break
+            try:
+                train_end = _utc_epoch(fold["train_end"])
+                test_start = _utc_epoch(fold["test_start"])
+                test_end = _utc_epoch(fold["test_end"])
+                if not train_end < test_start < test_end:
+                    temporal_ok = False
+                if fold.get("purged") is not True:
+                    temporal_ok = False
+            except (KeyError, ValueError, OverflowError):
+                temporal_ok = False
+    if boundaries is not None and not isinstance(boundaries, dict):
+        temporal_ok = False
+    if not temporal_ok:
+        reasons["temporal_oos"].append(
+            "strict chronology, non-overlapping purged OOS folds and timestamp alignment required"
+        )
+
+    source = artifact.get("source")
+    provenance_ok = (
+        isinstance(source, str) and source.strip().casefold() in
+        {item.strip().casefold() for item in approved_sources if isinstance(item, str)}
+        and isinstance(artifact.get("source_license_ref"), str)
+        and bool(artifact["source_license_ref"].strip())
+        and isinstance(artifact.get("provider_dataset_id"), str)
+        and bool(artifact["provider_dataset_id"].strip())
+        and isinstance(artifact.get("snapshot_sha256"), str)
+        and len(artifact["snapshot_sha256"]) == 64
+    )
+    enough = valid_prereg and n >= prereg_n and len(clusters) >= prereg_clusters
+    if not provenance_ok:
+        reasons["data_sufficiency"].append(
+            "approved source, licence reference, dataset ID and snapshot fingerprint required"
+        )
+    if not enough:
+        reasons["data_sufficiency"].append(
+            "observations or independent date clusters do not meet preregistered minima"
+        )
+
+    costs = artifact.get("costs_bps")
+    cost_keys = {"spread", "commission", "slippage", "swap"}
+    costs_ok = isinstance(costs, dict) and set(costs) == cost_keys
+    if costs_ok:
+        for value in costs.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                costs_ok = False
+    economic_ok = False
+    if n and costs_ok:
+        observed_cost = sum(float(value) for value in costs.values())
+        # Cost totals must be reconciled with gross/net observations, within
+        # floating point tolerance; this blocks caller-asserted net outcomes.
+        reconciled = all(abs((g - observed_cost) - r) <= 1e-6
+                         for g, r in zip(gross, net))
+        avg_net = mean(net)
+        economic_ok = reconciled and valid_prereg and avg_net > float(target)
+        details["mean_net_expectancy_bps"] = avg_net
+        details["per_observation_cost_bps"] = observed_cost
+        if not reconciled:
+            reasons["net_economic_validity"].append(
+                "net returns do not reconcile to gross returns minus declared all-in costs"
+            )
+        if not economic_ok and reconciled:
+            reasons["net_economic_validity"].append(
+                "net expectancy does not exceed the preregistered minimum"
+            )
+    else:
+        reasons["net_economic_validity"].append(
+            "complete finite non-negative spread/commission/slippage/swap costs required"
+        )
+
+    statistical_ok = False
+    if n >= 2 and valid_prereg:
+        avg = mean(net)
+        se = stdev(net) / math.sqrt(n)
+        # Conservative normal approximation is explicitly a screening diagnostic;
+        # dependence-aware/confirmatory inference must be supplied separately.
+        z = (avg - float(target)) / se if se > 0 else (math.inf if avg > target else 0.0)
+        statistical_ok = n >= prereg_n and z >= 1.959963984540054
+        details.update({"observations": n, "mean_net_bps": avg,
+                        "iid_standard_error_bps": se,
+                        "screening_z_vs_preregistered_target": z,
+                        "inference_warning": "IID normal screen only; serial dependence and multiplicity require separate confirmatory analysis"})
+    if not statistical_ok:
+        reasons["statistical_validity"].append(
+            "sample size and preregistered-target uncertainty screen not satisfied"
+        )
+
+    gates = {name: not reasons[name] for name in GATE_NAMES}
+    passed = all(gates.values())
+    fingerprint = _artifact_fingerprint(artifact)
+    return {
+        "assessment_version": "imi-five-gate-evidence-v1",
+        "artifact_sha256": fingerprint,
+        "preregistration_sha256": _artifact_fingerprint(preregistration),
+        "family": family if valid_prereg else None,
+        "gates": gates,
+        "gate_reasons": reasons,
+        "details": details,
+        "status": "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW" if passed else "RESEARCH_ONLY_BLOCKED",
+        "promotion": "FORBIDDEN",
+        "signal_emission": "DISABLED",
+        "limitations": [
+            "Evidence must be independently sourced and immutable; this function validates structure and arithmetic, not vendor authenticity.",
+            "The IID normal screen is not dependence-aware confirmatory inference or multiple-testing control.",
+            "A research screen pass is not proof of profitability and cannot authorize live trading.",
+        ],
+    }

@@ -62,6 +62,15 @@ def test_explicit_publication_timestamp_must_not_postdate_observation(tmp_path):
         ], "2026-12-19T10:01:00Z")
 
 
+def test_actual_publication_requires_source_attestation(tmp_path):
+    ledger = EventObservationLedger(tmp_path / "events.sqlite3")
+    with pytest.raises(ValueError, match="PUBLICATION_PROVENANCE_MISSING"):
+        ledger.record_batch("FINNHUB", [
+            row(actual_published_at="2026-12-19T10:00:00Z")
+        ], "2026-12-19T10:01:00Z")
+    assert ledger.audit()["observation_count"] == 0
+
+
 def test_mixed_provider_batch_is_rejected_without_partial_write(tmp_path):
     ledger = EventObservationLedger(tmp_path / "events.sqlite3")
     with pytest.raises(ValueError, match="provider"):

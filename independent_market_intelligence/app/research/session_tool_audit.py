@@ -6,6 +6,7 @@ ranking, never an automatic tool switch or a model/threshold update.
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 from math import sqrt
 from statistics import NormalDist, mean
 from typing import Any
@@ -59,6 +60,12 @@ def audit_session_tools(
                 or not isinstance(row.get("closed_at"), str) or not row["closed_at"]):
             ignored_incomplete_tool_records += 1
             continue
+        try:
+            closed_at = datetime.fromisoformat(row["closed_at"].replace("Z", "+00:00"))
+            if closed_at.tzinfo is None:
+                raise ValueError("timezone offset required")
+        except ValueError as exc:
+            raise ValueError(f"observation {index} closed_at must be timezone-aware ISO-8601") from exc
         key = (family, symbol, session, regime, timeframe)
         groups[key].append({"tool_id": tool_id, "outcome": outcome, "net": float(net)})
 

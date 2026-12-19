@@ -20,6 +20,7 @@ from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
+from app.research.adaptive_tool_selection import recommend_session_tool_challengers
 from app.research.tool_invention import invent_tool_candidates, evaluate_tool_spec
 from app.research.tool_qualification_index import calculate_tool_qualification_index
 from app.research.tool_evidence_evaluator import evaluate_tool_evidence
@@ -325,6 +326,25 @@ def read_session_tool_audit(
     try:
         observations=PERFORMANCE_MEMORY.list(limit)
         return audit_session_tools(observations,min_sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+
+
+@app.post("/api/research/session-tool-challengers")
+def recommend_research_session_tool_challengers(body:dict,
+        authorization:str|None=Header(default=None)):
+    """Compare matched OOS challenger tools across contexts with batch-wide Holm correction."""
+    authorize(authorization)
+    try:
+        return recommend_session_tool_challengers(
+            observations=body.get("observations",[]),
+            min_sample=body.get("min_sample",100),
+            min_folds=body.get("min_folds",3),
+            min_improvement_bps=body.get("min_improvement_bps",0.25),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

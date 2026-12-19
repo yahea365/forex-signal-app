@@ -55,5 +55,5 @@ def test_adaptive_memory_api_reads_only_closed_directional_forecasts():
     body=response.json()
     assert body["mode"]=="ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY"
     assert body["policy"].startswith("No cross-context borrowing")
-    assert body["promotion"]=="DISABLED" if "promotion" in body else True
+    assert body["promotion"]=="DISABLED"
 

@@ -139,7 +139,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         selected.append({"fast":best[0],"slow":best[1]})
         all_oos.extend(_returns(candles,family,best,test_start,test_end,cost_bps,hold))
     baseline=[]
-    for start in (block*2,block*3,block*4):
+    for fold in range(folds):
+        start=block*(fold+2)
         end=min(start+block,n)
         for i in range(start,end-hold,hold):
             baseline.append((float(candles[i+hold]["close"])/float(candles[i+1]["open"])-1)-cost_bps/10000)

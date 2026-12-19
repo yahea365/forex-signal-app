@@ -383,3 +383,13 @@ The TQI returns a 0–100 score with fixed, visible weights:
 The score is accompanied by hard evidence gates. A candidate cannot qualify if the OOS sample is below 100, costs are omitted, leakage/overlap has not been checked, preregistration or source snapshot is missing, net expectancy is non-positive, the challenger does not beat the incumbent economically, fewer than two thirds of OOS folds improve, Brier skill is not positive, or drawdown reaches 20%.
 
 A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW`. It does not mean proven profitability, production approval, automatic tool switching, signal delivery or trade execution. Metrics must come from the same frozen candidate definition and a genuinely untouched chronological OOS evaluation; the API does not calculate those source metrics itself.
+
+
+### Unified data-to-TQI evidence pipeline
+
+- `POST /api/research/tool-evidence/evaluate` accepts a frozen, matched candidate/incumbent OOS ledger and **computes** Brier scores, 10-bin calibration error, per-trade net expectancy, chronological drawdown, fold improvements and coverage before calling the single TQI.
+- Each observation requires a unique event ID, issue/resolution timestamps, chronological fold ID, realized binary outcome, candidate/incumbent probabilities, active-trade flags, gross returns and all four explicit cost components (spread, commission, slippage, swap). Net returns are computed by subtracting those costs; callers cannot merely assert that costs were included.
+- The evaluator requires 100–50,000 rows, at least two chronological folds, strictly non-overlapping outcome intervals, both tools trading in each fold, and immutable candidate/incumbent/preregistration/snapshot identifiers. Invalid or incomplete evidence is rejected with HTTP 422.
+- Coverage is reported separately so low signal supply is visible rather than hidden inside win rate or expectancy. Abstentions are retained as zero-return matched observations for economic comparison, while expectancy is calculated over active trades.
+- The computed TQI remains a **screening index**. A score of 75+ with every gate passed permits independent shadow review only. Statistical significance, data authenticity/licensing, untouched holdout review and human approval remain separate requirements. No automatic tool switch, operational signal generation or trade execution is enabled.
+- Input rows must come from genuine frozen OOS evaluations. This endpoint checks schema, ordering, overlap and arithmetic; it cannot independently authenticate the provider or prove that the caller did not leak information into the candidate.

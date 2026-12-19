@@ -50,3 +50,59 @@ def test_central_brain_api_rejects_bad_symbol():
         "snapshots": {"AUDUSD": market_rows()}
     })
     assert response.status_code == 422
+
+
+def recent_market_rows():
+    start=datetime.now(timezone.utc)-timedelta(minutes=5*80)
+    rows=[]
+    price=1.08
+    for i in range(80):
+        close=price*(1+0.0001*i)
+        open_=price*(1+0.0001*max(0,i-1))
+        rows.append({
+            "timestamp":(start+timedelta(minutes=5*i)).isoformat(),
+            "open":open_,"high":max(open_,close)*1.0002,
+            "low":min(open_,close)*0.9998,"close":close,
+        })
+    return rows
+
+
+def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
+    client=TestClient(app)
+    rows=recent_market_rows()
+    response=client.post("/api/research/central-brain/issue",json={
+        "snapshots":{"EURUSD":rows},
+        "snapshot_metadata":{"EURUSD":{
+            "data_source":"verified-fixture-source-for-test",
+            "data_version":"test-v1","timeframe":"M5",
+            "source_timestamp":rows[-1]["timestamp"],
+            "snapshot_id":"issue-self-audit-test-001",
+        }},
+        "max_source_age_seconds":900,
+    })
+    assert response.status_code==200, response.json()
+    body=response.json()
+    assert body["issued_forecasts"]["submitted"]==4
+    assert body["issued_forecasts"]["inserted"]==4
+    forecasts=client.get("/api/research/forecast-ledger").json()["forecasts"]
+    issued=[row for row in forecasts if row["input_provenance"].get("snapshot_id")=="issue-self-audit-test-001"]
+    assert len(issued)==4
+    assert {row["family"] for row in issued}=={
+        "SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
+    assert all(row["decision_owner"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
+    assert body["signal_delivery"]=="DISABLED"
+    assert body["trade_execution"]=="DISABLED"
+
+
+def test_final_brain_issue_rejects_stale_market_snapshots():
+    client=TestClient(app)
+    rows=market_rows()
+    response=client.post("/api/research/central-brain/issue",json={
+        "snapshots":{"EURUSD":rows},
+        "snapshot_metadata":{"EURUSD":{
+            "data_source":"fixture","data_version":"v1","timeframe":"M5",
+            "source_timestamp":rows[-1]["timestamp"],"snapshot_id":"stale-test-001",
+        }},
+        "max_source_age_seconds":60,
+    })
+    assert response.status_code==422

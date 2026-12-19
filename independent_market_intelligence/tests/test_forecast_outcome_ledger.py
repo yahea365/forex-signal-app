@@ -89,3 +89,38 @@ def test_forecast_families_and_pairs_are_preserved_not_merged():
     two = create_forecast_snapshot(forecast(forecast_id="b", family="MULTI_DAY", symbol="GBPUSD"))
     assert (one["family"], one["symbol"]) == ("SCALP", "EURUSD")
     assert (two["family"], two["symbol"]) == ("MULTI_DAY", "GBPUSD")
+
+
+def test_expected_path_direction_scoring_and_error_label():
+    snap = forecast(expected_path_direction="DOWN")
+    outcome = evaluate_completed_path(snap, bars(3))
+    assert outcome["directional_hit"] is False
+    assert outcome["directional_error_category"] == "DIRECTIONAL_MISS_DOWN_VS_UP"
+
+
+def test_repeated_errors_create_scoped_hypothesis_only_not_live_change():
+    from app.research.forecast_outcome_ledger import propose_research_from_path_errors
+    rows = [{
+        "family":"SCALP","symbol":"EURUSD","session":"LONDON",
+        "directional_hit":False,"directional_error_category":"DIRECTIONAL_MISS_DOWN_VS_UP",
+    } for _ in range(10)]
+    report = propose_research_from_path_errors(rows, min_pattern_sample=10)
+    assert report["proposal_count"] == 1
+    proposal = report["proposals"][0]
+    assert proposal["status"] == "HYPOTHESIS_ONLY_NOT_VALIDATED"
+    assert proposal["model_change_authorized"] is False
+    assert proposal["operational_promotion"] == "DISABLED"
+
+
+def test_error_proposal_does_not_merge_other_family_pair_or_session():
+    from app.research.forecast_outcome_ledger import propose_research_from_path_errors
+    rows = [{
+        "family":"SCALP","symbol":"EURUSD","session":"LONDON",
+        "directional_hit":False,"directional_error_category":"MISS",
+    } for _ in range(5)] + [{
+        "family":"SWING","symbol":"GBPUSD","session":"ASIA",
+        "directional_hit":False,"directional_error_category":"MISS",
+    } for _ in range(5)]
+    report = propose_research_from_path_errors(rows, min_pattern_sample=5)
+    assert report["proposal_count"] == 2
+    assert len({tuple(p["scope"].values()) for p in report["proposals"]}) == 2

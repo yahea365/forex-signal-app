@@ -6,6 +6,7 @@ Generated strategies are proposals and remain shadow-only until independent vali
 from __future__ import annotations
 
 from itertools import product
+from math import isfinite
 from typing import Any
 
 BEHAVIOR_LABELS = {
@@ -25,7 +26,8 @@ def market_behavior_features(candles: list[dict]) -> dict[str, float | str]:
     opn = [float(x["open"]) for x in candles]
     high = [float(x["high"]) for x in candles]
     low = [float(x["low"]) for x in candles]
-    if any(min(o, h, l, c) <= 0 or h < max(o, c, l) or l > min(o, c, h)
+    if any(not all(isfinite(v) and v > 0 for v in (o, h, l, c))
+           or h < max(o, c, l) or l > min(o, c, h)
            for o, h, l, c in zip(opn, high, low, close)):
         raise ValueError("invalid OHLC values")
     ranges = [high[i] - low[i] for i in range(len(close))]

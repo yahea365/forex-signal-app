@@ -105,3 +105,10 @@ def test_snapshot_cycle_does_not_borrow_prior_need_from_another_symbol():
     assert result["need_report"]["persisted_prior_need_count"] == 0
     assert all(item["need_id"] != "NEED-OTHER-PAIR"
                for item in result["need_report"]["needs"])
+
+
+def test_snapshot_cycle_rejects_source_timestamp_not_matching_latest_candle():
+    pair = snapshot()
+    pair["source_timestamp"] = "2026-01-05T00:00:00+00:00"
+    with pytest.raises(ValueError, match="source_timestamp must match"):
+        run_snapshot_research_cycle(pair, [], timestamp_semantics="BAR_CLOSE")

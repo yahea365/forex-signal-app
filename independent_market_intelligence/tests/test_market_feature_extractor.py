@@ -78,3 +78,16 @@ def test_rejects_malformed_explicit_spread_values():
     candles[-1]["spread_bps"] = float("nan")
     with pytest.raises(ValueError, match="invalid spread_bps"):
         build_feature_timeline(candles)
+
+
+def test_bar_open_timestamps_are_shifted_to_close_before_session_and_feature_alignment():
+    candles = _candles(40)
+    timeline = build_feature_timeline(candles, timeframe="H1", timestamp_semantics="BAR_OPEN")
+    raw = datetime.fromisoformat(candles[-1]["timestamp"])
+    effective = datetime.fromisoformat(timeline[-1]["timestamp"])
+    assert effective == raw + timedelta(hours=1)
+
+
+def test_bar_open_semantics_require_known_timeframe():
+    with pytest.raises(ValueError, match="supported timeframe"):
+        build_feature_timeline(_candles(), timestamp_semantics="BAR_OPEN")

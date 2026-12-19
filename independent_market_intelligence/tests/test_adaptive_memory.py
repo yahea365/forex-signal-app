@@ -63,6 +63,10 @@ def test_forecasts_without_issue_time_direction_are_not_scored():
     assert report["group_count"] == 0
     assert report["scored_directional_forecasts"] == 0
     assert report["ignored_without_issue_time_direction"] == 1
+    assert report["specialist_activity_group_count"] == 1
+    assert report["specialist_activity"][0]["abstentions"] == 1
+    assert report["specialist_activity"][0]["directional_forecasts"] == 0
+    assert report["specialist_activity"][0]["abstention_rate_descriptive"] == 1.0
 
 
 @pytest.mark.parametrize("bad", [
@@ -93,3 +97,21 @@ def test_specialist_performance_is_not_blended_between_roles():
     assert {g["scope"]["specialist_id"] for g in report["groups"]} == {
         "PRICE_STRUCTURE", "QUANTITATIVE_STATISTICS"
     }
+
+
+def test_specialist_activity_reports_abstention_rate_without_scoring_it():
+    report=summarize_adaptive_memory([
+        outcome(specialist_id="NEWS_AND_EVENTS",expected_path_direction=None,
+                specialist_abstained=True,specialist_directional_view="UNKNOWN"),
+        outcome(specialist_id="NEWS_AND_EVENTS",expected_path_direction="UP",
+                specialist_abstained=False,specialist_directional_view="BUY"),
+        outcome(specialist_id="NEWS_AND_EVENTS",expected_path_direction="DOWN",
+                realized_path_direction="UP",specialist_abstained=False,
+                specialist_directional_view="SELL"),
+    ])
+    activity=report["specialist_activity"][0]
+    assert activity["closed_specialist_forecasts"]==3
+    assert activity["directional_forecasts"]==2
+    assert activity["abstentions"]==1
+    assert activity["abstention_rate_descriptive"]==pytest.approx(1/3)
+    assert report["scored_directional_forecasts"]==2

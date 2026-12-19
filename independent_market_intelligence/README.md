@@ -150,3 +150,8 @@ timing, or volatility-normalized path labels). A pattern count is only a
 descriptive trigger; it is not a significance test, causal claim, or evidence of
 profitability. Each proposal is `HYPOTHESIS_ONLY_NOT_VALIDATED`, requires chronological
 holdout, walk-forward OOS and the five gates, and cannot alter any operational model.
+
+
+## Forecast phase timing ledger (research-only)
+
+`app/research/phase_timing_ledger.py` evaluates the first touch of explicit forecast target and invalidation levels, frozen at issue time. It records bar/time-to-touch and whether target or invalidation was touched first, neither, or only one. If both levels occur inside the same OHLC candle, it reports `AMBIGUOUS_SAME_OHLC_BAR` and `UNRESOLVABLE_FROM_OHLC` rather than guessing intrabar sequence. Levels must be valid relative to anchor and forecast direction; evaluation requires the complete horizon and strictly later chronological candles. This is a descriptive timing label, not a probability, trade result, or profitability claim. Operational updates remain disabled.

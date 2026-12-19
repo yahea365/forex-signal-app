@@ -6,9 +6,11 @@ only produces shadow research assessments; it does not issue tradable signals.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from math import isfinite
 from typing import Any
 
 from app.research.central_brain import FAMILIES, SUPPORTED_SYMBOLS, run_central_brain
+from app.research.decision_engine import arbitrate_family
 from app.research.forecast_horizons import build_family_horizons
 
 
@@ -62,11 +64,88 @@ def _validate_family_payload(family: str, symbol: str, candles: list[dict],
     }
 
 
+
+def _build_dxy_context(family: str, symbol_map: dict, metadata_map: dict,
+                       dxy_record: dict | None) -> dict | None:
+    if dxy_record is None:
+        return None
+    if not isinstance(dxy_record, dict):
+        raise ValueError(f"{family} DXY record must be an object")
+    candles = dxy_record.get("candles")
+    metadata = dxy_record.get("metadata")
+    if not isinstance(candles, list) or len(candles) < 60:
+        raise ValueError(f"{family} DXY snapshot requires at least 60 candles")
+    required = ("symbol", "data_source", "data_version", "timeframe",
+                "source_timestamp", "snapshot_id")
+    if not isinstance(metadata, dict) or any(
+        not isinstance(metadata.get(key), str) or not metadata[key].strip()
+        for key in required
+    ):
+        raise ValueError(f"{family} DXY metadata is incomplete")
+    if metadata["symbol"].strip().upper() not in {"DXY", "USDX"}:
+        raise ValueError(f"{family} DXY metadata symbol must be DXY or USDX")
+    timeframe = metadata["timeframe"].strip().upper()
+    if timeframe not in {"M1", "M5", "M15", "M30", "H1", "H4", "D1"}:
+        raise ValueError(f"{family} DXY timeframe is unsupported")
+    source_time = _aware(metadata["source_timestamp"], "DXY source_timestamp")
+    dxy_times = []
+    dxy_closes = []
+    previous = None
+    for index, candle in enumerate(candles):
+        current = _aware(candle.get("timestamp"), f"DXY candle[{index}].timestamp")
+        close = candle.get("close")
+        if (isinstance(close, bool) or not isinstance(close, (int, float))
+                or not isfinite(float(close)) or float(close) <= 0):
+            raise ValueError(f"{family} DXY candle[{index}] has invalid close")
+        if previous is not None and current <= previous:
+            raise ValueError(f"{family} DXY timestamps must be strictly increasing")
+        previous = current
+        dxy_times.append(current)
+        dxy_closes.append(float(close))
+    if abs((source_time - dxy_times[-1]).total_seconds()) > 1:
+        raise ValueError(f"{family} DXY source_timestamp must match its latest candle")
+
+    expected_times = None
+    for symbol, pair_candles in symbol_map.items():
+        pair_meta = metadata_map[symbol]
+        if pair_meta["timeframe"].strip().upper() != timeframe:
+            raise ValueError(f"{family} DXY timeframe must match every pair snapshot")
+        pair_times = [_aware(row.get("timestamp"), f"{family}/{symbol} candle timestamp")
+                      for row in pair_candles]
+        if expected_times is None:
+            expected_times = pair_times
+        elif pair_times != expected_times:
+            raise ValueError(f"{family} pair snapshots must share exact timestamps when DXY is supplied")
+    if dxy_times != expected_times:
+        raise ValueError(f"{family} DXY timestamps must exactly match pair candles; interpolation is forbidden")
+
+    change = dxy_closes[-1] / dxy_closes[-21] - 1.0
+    usd_direction = "USD_STRONG" if change > 1e-10 else (
+        "USD_WEAK" if change < -1e-10 else "USD_NEUTRAL"
+    )
+    return {
+        "status": "AVAILABLE_UNVERIFIED_SOURCE",
+        "usd_direction": usd_direction,
+        "return_20_bars": round(change, 8),
+        "snapshot_id": metadata["snapshot_id"].strip(),
+        "data_source": metadata["data_source"].strip(),
+        "data_version": metadata["data_version"].strip(),
+        "timeframe": timeframe,
+        "as_of_timestamp": dxy_times[-1].isoformat(),
+        "timestamp_alignment": "EXACT_CANDLE_TIMESTAMP_MATCH",
+        "source_authentication": "NOT_PERFORMED",
+        "license_verification": "NOT_PERFORMED",
+        "used_as_directional_vote": False,
+        "hard_veto": False,
+        "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+    }
+
 def run_family_timeframe_analysis(
     family_snapshots: dict[str, dict[str, list[dict]]],
     snapshot_metadata: dict[str, dict[str, dict]],
     max_candidates: int = 12,
     specialist_inputs: dict[str, dict] | None = None,
+    dxy_snapshots: dict[str, dict] | None = None,
 ) -> dict:
     """Analyze each family only from that family's explicitly supplied snapshots."""
     if not isinstance(family_snapshots, dict) or not family_snapshots:
@@ -113,10 +192,46 @@ def run_family_timeframe_analysis(
             item for item in analysis["family_assessments"]
             if item["family"] == family
         ]
-        decisions = [
-            item for item in analysis["final_decision_engine"]["decisions"]
-            if item["family"] == family
-        ]
+        assessment_by_symbol = {item["symbol"]: item for item in assessments}
+        decisions = []
+        dxy_base = _build_dxy_context(
+            family, symbol_map, meta_map, (dxy_snapshots or {}).get(raw_family)
+        )
+        for symbol in normalized_snapshots:
+            reports = list(analysis["specialist_reports"][symbol])
+            if dxy_base is not None:
+                usd_direction = dxy_base["usd_direction"]
+                pair_direction = (
+                    "BUY" if usd_direction == "USD_STRONG" else
+                    "SELL" if usd_direction == "USD_WEAK" else "NEUTRAL"
+                ) if symbol == "USDJPY" else (
+                    "SELL" if usd_direction == "USD_STRONG" else
+                    "BUY" if usd_direction == "USD_WEAK" else "NEUTRAL"
+                )
+                dxy_report = {
+                    "specialist": "DXY_CONTEXT",
+                    **dxy_base,
+                    "pair_context_direction": pair_direction,
+                }
+            else:
+                dxy_report = {
+                    "specialist": "DXY_CONTEXT",
+                    "status": "EVIDENCE_PENDING",
+                    "usd_direction": "UNKNOWN",
+                    "pair_context_direction": "UNKNOWN",
+                    "used_as_directional_vote": False,
+                    "hard_veto": False,
+                    "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+                }
+            reports.append(dxy_report)
+            decisions.append({
+                "symbol": symbol,
+                **arbitrate_family(
+                    assessment_by_symbol[symbol],
+                    analysis["contexts"][symbol],
+                    reports,
+                ),
+            })
         for decision in decisions:
             decision["timeframe_provenance"] = normalized_metadata[decision["symbol"]]
         all_decisions.extend(decisions)
@@ -125,7 +240,25 @@ def run_family_timeframe_analysis(
             "assessments": assessments,
             "final_decisions": decisions,
             "context_by_symbol": analysis["contexts"],
-            "specialist_reports": analysis["specialist_reports"],
+            "specialist_reports": {
+                symbol: analysis["specialist_reports"][symbol] + [{
+                    "specialist": "DXY_CONTEXT",
+                    **(dxy_base or {
+                        "status": "EVIDENCE_PENDING",
+                        "usd_direction": "UNKNOWN",
+                        "pair_context_direction": "UNKNOWN",
+                        "used_as_directional_vote": False,
+                        "hard_veto": False,
+                        "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+                    }),
+                }]
+                for symbol in normalized_snapshots
+            },
+            "dxy_context": dxy_base or {
+                "status": "EVIDENCE_PENDING",
+                "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+                "reason": "No family-aligned DXY snapshot was supplied.",
+            },
             "source_isolation": "FAMILY_SPECIFIC_SNAPSHOT_ONLY",
         }
 

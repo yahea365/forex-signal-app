@@ -100,8 +100,6 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
         cluster=(datetime.fromtimestamp(float(ts),timezone.utc).date().isoformat()
                  if isinstance(ts,(int,float)) else str(ts)[:10])
         outcomes.append((gross-(cost_bps/10000.0),cluster))
-    if include_return_samples:
-        out["oos_return_samples"]=list(all_oos)
     return outcomes
 
 def _returns(candles,family,params,start,end,cost_bps,hold_bars):
@@ -297,4 +295,6 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "cost_bps_round_trip":cost_bps,"cost_components_bps":cost_components,
                 "economic_costs_complete":costs_complete,"test_data_blocked":test_data_blocked,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
+    if include_return_samples:
+        out["oos_return_samples"]=list(all_oos)
     return out

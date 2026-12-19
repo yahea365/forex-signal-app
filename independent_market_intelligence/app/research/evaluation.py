@@ -1,0 +1,139 @@
+from __future__ import annotations
+from dataclasses import asdict, dataclass
+from math import sqrt
+from statistics import mean, pstdev
+from typing import Any
+
+FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
+PARAMETER_GRID={
+    "SCALP":((3,6),(4,8),(5,10),(6,12)),
+    "SWING":((5,12),(8,18),(10,24),(12,30)),
+    "MULTI_DAY":((10,30),(15,45),(20,60),(25,75)),
+    "FUTURE_TURNING_POINT":((3,8),(4,10),(5,12),(6,15)),
+}
+
+@dataclass(frozen=True)
+class EvaluationResult:
+    family:str
+    symbol:str
+    bars:int
+    folds:int
+    selected_parameters:list[dict[str,int]]
+    oos_trades:int
+    gross_return:float
+    estimated_cost:float
+    net_return:float
+    win_rate:float|None
+    profit_factor:float|None
+    sharpe_per_trade:float|None
+    max_drawdown:float
+    baseline_net_return:float
+    evidence:dict[str,bool]
+    gate_reasons:list[str]
+    status:str
+
+def _validate(candles):
+    if len(candles)<120:
+        raise ValueError("At least 120 OHLC candles are required for walk-forward research")
+    previous=None
+    for i,c in enumerate(candles):
+        for key in ("open","high","low","close"):
+            value=c.get(key)
+            if not isinstance(value,(int,float)) or value<=0:
+                raise ValueError(f"Invalid {key} at candle {i}")
+        if c["high"]<max(c["open"],c["close"],c["low"]) or c["low"]>min(c["open"],c["close"],c["high"]):
+            raise ValueError(f"Invalid OHLC range at candle {i}")
+        ts=c.get("timestamp")
+        if not ts or (previous is not None and ts<=previous):
+            raise ValueError("Candles must have strictly increasing timestamps")
+        previous=ts
+
+def _signal(closes,index,fast,slow,family):
+    if index<slow:return 0
+    f=mean(closes[index-fast+1:index+1])
+    s=mean(closes[index-slow+1:index+1])
+    if family=="FUTURE_TURNING_POINT":
+        prior=closes[index-2]-closes[index-5]
+        recent=closes[index]-closes[index-2]
+        return 1 if prior<0<recent else (-1 if prior>0>recent else 0)
+    if family=="SCALP":
+        momentum=closes[index]/closes[index-3]-1
+        return 1 if f>s and momentum>0 else (-1 if f<s and momentum<0 else 0)
+    return 1 if closes[index]>f>s else (-1 if closes[index]<f<s else 0)
+
+def _returns(candles,family,params,start,end,cost_bps):
+    closes=[float(c["close"]) for c in candles]
+    outcomes=[]
+    # Signal is computed after candle i closes; position is entered/exited within candle i+1.
+    for i in range(max(start,params[1]),min(end,len(candles)-1)):
+        direction=_signal(closes,i,params[0],params[1],family)
+        if not direction:continue
+        nxt=candles[i+1]
+        gross=direction*(float(nxt["close"])/float(nxt["open"])-1)
+        outcomes.append(gross-(cost_bps/10000.0))
+    return outcomes
+
+def _score(values):
+    if not values:return (float("-inf"),0.0)
+    return (sum(values),sum(1 for x in values if x>0)/len(values))
+
+def _drawdown(returns):
+    equity=peak=1.0; worst=0.0
+    for value in returns:
+        equity*=1+value; peak=max(peak,equity)
+        if peak:worst=max(worst,(peak-equity)/peak)
+    return worst
+
+def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
+                          min_oos_trades:int=30,folds:int=3)->dict:
+    family=family.upper()
+    if family not in FAMILIES:raise ValueError("Unknown research family")
+    if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>100:
+        raise ValueError("cost_bps must be between 0 and 100")
+    candles=snapshot.get("candles",[])
+    _validate(candles)
+    if not all(snapshot.get(k) for k in ("symbol","source","source_timestamp","snapshot_id")):
+        raise ValueError("Snapshot provenance is incomplete")
+    n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
+    grid=PARAMETER_GRID[family]
+    for fold in range(folds):
+        train_end=block*(fold+2)
+        test_start=train_end
+        test_end=min(test_start+block,n-1)
+        if test_end-test_start<10:continue
+        ranked=[]
+        for params in grid:
+            train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps)
+            ranked.append((_score(train)[0],params))
+        best=max(ranked,key=lambda x:x[0])[1]
+        selected.append({"fast":best[0],"slow":best[1]})
+        all_oos.extend(_returns(candles,family,best,test_start,test_end,cost_bps))
+    baseline=[]
+    for i in range(max(1,block*2),n-1):
+        baseline.append((float(candles[i+1]["close"])/float(candles[i+1]["open"])-1)-cost_bps/10000)
+    gross=sum(all_oos)+(len(all_oos)*cost_bps/10000)
+    net=sum(all_oos); cost=len(all_oos)*cost_bps/10000
+    wins=[x for x in all_oos if x>0]; losses=[x for x in all_oos if x<0]
+    pf=(sum(wins)/abs(sum(losses))) if losses and sum(losses)!=0 else (None if not wins else float("inf"))
+    sd=pstdev(all_oos) if len(all_oos)>1 else 0
+    sharpe=(mean(all_oos)/sd*sqrt(len(all_oos))) if sd>0 else None
+    enough=len(all_oos)>=min_oos_trades
+    positive=net>0
+    baseline_net=sum(baseline)
+    evidence={
+      "mathematical_validity":True,
+      "statistical_validity":enough and sd>0,
+      "data_sufficiency":len(candles)>=120 and enough,
+      "temporal_oos":len(selected)>=2 and enough,
+      "net_economic_validity":positive and net>baseline_net
+    }
+    reasons=[k for k,v in evidence.items() if not v]
+    result=EvaluationResult(family,snapshot["symbol"],n,len(selected),selected,len(all_oos),
+      gross,cost,net,(len(wins)/len(all_oos) if all_oos else None),pf,sharpe,
+      _drawdown(all_oos),baseline_net,evidence,reasons,
+      "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW" if not reasons else "REJECTED_OR_INSUFFICIENT")
+    out=asdict(result)
+    out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
+                "snapshot_id":snapshot["snapshot_id"],"cost_bps_round_trip":cost_bps,
+                "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
+    return out

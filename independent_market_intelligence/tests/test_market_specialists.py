@@ -51,12 +51,13 @@ def test_macro_specialist_abstains_when_rate_and_yield_signals_diverge():
 
 
 def test_news_specialist_maps_released_currency_surprises_to_pair_direction():
+    issued=stamp()
     reports=by_name(build_six_specialist_reports(context("EURUSD"),features(),news_context={
-        "source":"test-calendar","source_timestamp":stamp(),
+        "source":"test-calendar","source_timestamp":issued,
         "events":[
-            {"event_timestamp":stamp(),"currency":"EUR","impact":"HIGH","actual":3.0,"consensus":2.0},
-            {"event_timestamp":stamp(),"currency":"USD","impact":"HIGH","actual":1.0,"consensus":2.0},
-            {"event_timestamp":stamp(),"currency":"JPY","impact":"HIGH","actual":4.0,"consensus":1.0},
+            {"event_timestamp":issued,"currency":"EUR","impact":"HIGH","actual":3.0,"consensus":2.0},
+            {"event_timestamp":issued,"currency":"USD","impact":"HIGH","actual":1.0,"consensus":2.0},
+            {"event_timestamp":issued,"currency":"JPY","impact":"HIGH","actual":4.0,"consensus":1.0},
         ],
     }))
     assert reports["NEWS_AND_EVENTS"]["directional_view"]=="BUY"

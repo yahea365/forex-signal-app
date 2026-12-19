@@ -295,3 +295,20 @@ def test_official_release_feed_rejects_non_agency_urls_and_dtd():
         http_get=lambda *a,**k:'<!DOCTYPE rss [<!ENTITY x "x">]><rss/>',clock=lambda:now)
     with pytest.raises(ProviderRequestError,match="DTD"):
         provider.fetch_releases(now-timedelta(hours=1),now+timedelta(hours=1))
+
+
+def test_official_ecb_feed_is_allowlisted_and_attributed_to_eur():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<rss><channel><item><title>Monetary policy decisions</title>
+      <link>https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html</link>
+      <guid>ecb-monetary-2026-12</guid>
+      <pubDate>Sat, 19 Dec 2026 10:00:00 GMT</pubDate>
+    </item></channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ECB_PRESS":{"url":"https://www.ecb.europa.eu/rss/press.html","currency":"EUR","event_family":"ECB_MONETARY"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    rows=provider.fetch_releases(now-timedelta(hours=1),now+timedelta(hours=1))
+    assert len(rows)==1
+    assert rows[0]["currency"]=="EUR"
+    assert rows[0]["event_family"]=="ECB_MONETARY"
+    assert rows[0]["provider_id"]=="OFFICIAL_RELEASE_FEED:ECB_PRESS"

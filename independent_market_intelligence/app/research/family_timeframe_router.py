@@ -98,10 +98,16 @@ def run_family_timeframe_analysis(
                 family, symbol, candles, meta_map[raw_symbol]
             )
 
+        # External specialist evidence is also scoped by family. A timestamped
+        # macro/news/quote record supplied for one timeframe must not leak into
+        # another family's analysis.
+        family_inputs = (specialist_inputs or {}).get(raw_family, {})
+        if not isinstance(family_inputs, dict):
+            raise ValueError(f"{family} specialist_inputs must be an object keyed by symbol")
         analysis = run_central_brain(
             normalized_snapshots,
             max_candidates=max_candidates,
-            specialist_inputs=specialist_inputs or {},
+            specialist_inputs=family_inputs,
         )
         assessments = [
             item for item in analysis["family_assessments"]

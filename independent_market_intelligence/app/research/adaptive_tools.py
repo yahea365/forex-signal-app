@@ -44,6 +44,17 @@ def select_research_tools(
 
     eligible: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
+    segment_items = [
+        item for item in (performance or [])
+        if isinstance(item, dict)
+        and (item.get("family", "").upper(), item.get("session", "").upper(),
+             item.get("regime", "").upper()) == (family, session, regime)
+    ]
+    tool_counts: dict[str, int] = {}
+    for item in segment_items:
+        name = item.get("tool")
+        if isinstance(name, str) and name.strip():
+            tool_counts[name.strip()] = tool_counts.get(name.strip(), 0) + 1
     seen: set[str] = set()
     for item in performance or []:
         if not isinstance(item, dict):
@@ -57,7 +68,7 @@ def select_research_tools(
         reasons: list[str] = []
         if not isinstance(tool, str) or not tool.strip():
             reasons.append("missing_tool_identifier")
-        elif tool.strip() in seen:
+        elif tool_counts.get(tool.strip(), 0) > 1:
             reasons.append("duplicate_tool_evidence_record")
         else:
             seen.add(tool.strip())

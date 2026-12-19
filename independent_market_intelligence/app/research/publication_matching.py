@@ -23,6 +23,7 @@ def _family(title: str) -> str | None:
         (r"\b(FOMC|FEDERAL FUNDS RATE|FED RATE DECISION|MONETARY POLICY)\b", "FED_MONETARY"),
         (r"\b(GDP|GROSS DOMESTIC PRODUCT)\b", "BEA_RELEASE"),
         (r"\b(ECB|EUROPEAN CENTRAL BANK|GOVERNING COUNCIL)\b", "ECB_MONETARY"),
+        (r"\b(RETAIL SALES)\b", "RETAIL_SALES"),
     )
     for pattern, family in rules:
         if re.search(pattern, text):

@@ -409,3 +409,12 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 ### Current replay boundary
 
 The walk-forward replay is deterministic and fully testable on supplied frozen observations, but it is not yet a market-data ingestion or feature-generation service. A production research run must first obtain licensed source candles, persist an immutable snapshot, compute point-in-time features without future bars, and construct disjoint outcome windows. The replay then compares the candidate and incumbent on those matched cases. Missing provider credentials or unverified licensing must block a real-data claim; synthetic fixtures are test-only.
+
+
+### Point-in-time feature extraction
+
+- `POST /api/research/features/timeline` reads an immutable stored candle snapshot by `snapshot_id` and returns one feature vector per candle close. Optional DXY context must reference a separately stored snapshot whose symbol is DXY/USDX.
+- OHLC-derived features include EMA alignment normalized by ATR, five-bar momentum z-score, ATR percentage, RSI, range compression, signed wick rejection and rolling session-volatility percentile. Session labels use DST-aware London, New York and Tokyo clocks.
+- DXY return z-score is calculated only when DXY candle timestamps align exactly with the traded-pair candles. Spread is populated only from an explicitly supplied timestamp-keyed spread series accompanied by caller-provided source and snapshot identifiers. Missing external data stays `null`; it is never estimated from OHLC.
+- The feature extractor is point-in-time: the feature vector at a candle close uses no later candle. The endpoint returns per-feature availability and source snapshot provenance. Caller-supplied spread provenance is labeled unverified until independently checked.
+- The current Twelve Data adapter supports selected FX pairs/timeframes but does not itself provide DXY or historical bid/ask spread. A licensed DXY feed and timestamped quote/spread history remain necessary for full cross-asset and microstructure research.

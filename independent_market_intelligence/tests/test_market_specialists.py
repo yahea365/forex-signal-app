@@ -20,6 +20,7 @@ def features():
         "lows":[value*0.999 for value in closes],
         "drift_20":0.02,
         "atr":0.002,
+        "as_of_timestamp":"2026-12-20T00:00:00+00:00",
     }
 
 
@@ -93,3 +94,15 @@ def test_missing_external_data_remains_explicit_abstention():
     assert reports["MACROECONOMICS"]["status"]=="EVIDENCE_PENDING"
     assert reports["NEWS_AND_EVENTS"]["status"]=="EVIDENCE_PENDING"
     assert reports["LIQUIDITY_MICROSTRUCTURE"]["status"]=="EVIDENCE_PENDING"
+
+
+
+def test_external_source_newer_than_market_asof_is_rejected():
+    reports=by_name(build_six_specialist_reports(context(),features(),macro_context={
+        "source":"future-rates","source_timestamp":"2026-12-21T00:00:00+00:00",
+        "policy_rate_differential":1.0,"yield_differential":0.5,
+        "next_central_bank_event":"FOMC",
+    }))
+    assert reports["MACROECONOMICS"]["status"] == "EVIDENCE_PENDING"
+    assert reports["MACROECONOMICS"]["directional_view"] == "UNKNOWN"
+    assert "lookahead" in reports["MACROECONOMICS"]["reason"].lower()

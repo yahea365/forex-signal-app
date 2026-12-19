@@ -363,7 +363,26 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         )
         for family in FAMILIES:
             item = _family_assessment(family, context, features)
-            assessments.append({"symbol": key, **asdict(item)})
+            assessment = {"symbol": key, **asdict(item)}
+            if family == "FUTURE_TURNING_POINT":
+                prior_impulse = features["prior_drift_5"]
+                recent_impulse = features["drift_5"]
+                momentum_shift = features["momentum_shift"]
+                rejection_ratio = features["wick_rejection"]
+                assessment["reversal_evidence"] = {
+                    "prior_impulse": prior_impulse,
+                    "recent_impulse": recent_impulse,
+                    "momentum_shift": momentum_shift,
+                    "wick_rejection_ratio": rejection_ratio,
+                    "turn_confirmed": (
+                        prior_impulse * recent_impulse < 0
+                        and momentum_shift * prior_impulse <= 0
+                        and rejection_ratio >= 0.45
+                    ),
+                    "provenance": "SAME_POINT_IN_TIME_OHLC_SNAPSHOT",
+                    "status": "OBSERVED_PROXY_NOT_VALIDATED_REVERSAL",
+                }
+            assessments.append(assessment)
     candidates = [x for x in assessments if x["disposition"] == "RESEARCH_CANDIDATE"]
     candidates.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
     # Reserve one best available slot per family before filling the remaining budget.

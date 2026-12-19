@@ -36,6 +36,8 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
         assert fold["fit_window_observations"]<=10000
         assert fold["garch"]["status"]=="RESEARCH_ONLY"
         assert fold["state_space"]["status"]=="RESEARCH_ONLY"
+        assert fold["signal_processing"]["status"]=="RESEARCH_ONLY"
+        assert fold["signal_processing"]["decision_role"].startswith("descriptive diagnostics only")
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
 
 def test_explicit_cost_components_are_recorded():

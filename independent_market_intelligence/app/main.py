@@ -1,4 +1,4 @@
-import hmac, os, json, hashlib, math
+import hmac, os, json, hashlib, math, uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -298,8 +298,29 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
         raise HTTPException(status_code=404,detail="Snapshot not found")
     try:
         result=execute_sandbox(snapshot,body.program,invention_id)
+        raw_trades=result.pop("trades")
+        assessment={
+            **result,
+            "assessment_id":uuid.uuid4().hex,
+            "raw_trade_records_persisted":False,
+            "ledger_status":"APPENDED",
+        }
+        ledger=INVENTION_ASSESSMENTS.record(
+            invention_id,
+            {
+                "snapshot_id":snapshot["snapshot_id"],
+                "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+                "program_sha256":result["program_sha256"],
+                "program":body.program,
+            },
+            assessment,
+        )
         return {
             **result,
+            "trades":raw_trades,
+            "ledger":{"assessment_id":ledger["assessment_id"],
+                      "evidence_sha256":ledger["evidence_sha256"],
+                      "assessed_at":ledger["assessed_at"]},
             "invention_name":item["specification"].get("name"),
             "invention_expression_status":item["specification"].get("execution_status"),
             "relationship_note":"The supplied sandbox program is a separately declared restricted experiment; it does not compile or claim to execute the free-form invention expression.",

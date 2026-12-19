@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from statistics import mean, pstdev
+from math import sqrt, erfc
+
+FAMILIES={"SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
+HOLD_BARS={"SCALP":1,"SWING":3,"MULTI_DAY":12,"FUTURE_TURNING_POINT":3}
+COST_KEYS=("spread_bps","commission_bps","slippage_bps","swap_bps")
+
+
+def _finite_number(value, name, minimum=0.0, maximum=1000.0):
+    if isinstance(value,bool) or not isinstance(value,(int,float)):
+        raise ValueError(f"{name} must be numeric")
+    value=float(value)
+    if not math.isfinite(value) or value<minimum or value>maximum:
+        raise ValueError(f"{name} must be finite and between {minimum} and {maximum}")
+    return value
+
+
+def _timestamp(value,name):
+    if not isinstance(value,str):
+        raise ValueError(f"{name} must be timezone-aware ISO-8601")
+    try:
+        dt=datetime.fromisoformat(value.replace("Z","+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be timezone-aware ISO-8601") from exc
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise ValueError(f"{name} must include a timezone")
+    return dt.astimezone(timezone.utc)
+
+
+def _signal(closes,index,fast,slow,family):
+    if index<slow or index<5:
+        return 0
+    fast_mean=mean(closes[index-fast+1:index+1])
+    slow_mean=mean(closes[index-slow+1:index+1])
+    if family=="FUTURE_TURNING_POINT":
+        prior=closes[index-2]-closes[index-5]
+        recent=closes[index]-closes[index-2]
+        return 1 if prior<0<recent else (-1 if prior>0>recent else 0)
+    if family=="SCALP":
+        momentum=closes[index]/closes[index-3]-1
+        return 1 if fast_mean>slow_mean and momentum>0 else (-1 if fast_mean<slow_mean and momentum<0 else 0)
+    return 1 if closes[index]>fast_mean>slow_mean else (-1 if closes[index]<fast_mean<slow_mean else 0)
+
+
+def _returns(candles,family,params,start,end,hold,cost_bps):
+    closes=[float(c["close"]) for c in candles]
+    values=[]
+    # Only signals formed inside [start,end); each fill begins at the next bar open.
+    for i in range(max(start,params["slow"],5),min(end-hold,len(candles)-hold),hold):
+        direction=_signal(closes,i,params["fast"],params["slow"],family)
+        if direction==0:
+            continue
+        entry=float(candles[i+1]["open"])
+        exit_price=float(candles[i+hold]["close"])
+        values.append(direction*(exit_price/entry-1)*10000.0-cost_bps)
+    return values
+
+
+def _hac_tstat(values,max_lag=5):
+    n=len(values)
+    if n<2:
+        return None
+    mu=mean(values)
+    centered=[x-mu for x in values]
+    long_run=sum(x*x for x in centered)/n
+    lag_limit=min(max_lag,n-1)
+    for lag in range(1,lag_limit+1):
+        covariance=sum(centered[i]*centered[i-lag] for i in range(lag,n))/n
+        long_run+=2*(1-lag/(lag_limit+1))*covariance
+    if long_run<=0:
+        return None
+    return mu/sqrt(long_run/n)
+
+
+def _validate_snapshot(snapshot):
+    candles=snapshot.get("candles")
+    if not isinstance(candles,list) or len(candles)<300:
+        raise ValueError("at least 300 candles are required for locked final holdout research")
+    previous=None
+    for i,candle in enumerate(candles):
+        if not isinstance(candle,dict):
+            raise ValueError(f"candle {i} must be an object")
+        vals=[]
+        for key in ("open","high","low","close"):
+            value=candle.get(key)
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+                raise ValueError(f"invalid {key} at candle {i}")
+            vals.append(float(value))
+        o,h,l,cl=vals
+        if h<max(o,cl,l) or l>min(o,cl,h):
+            raise ValueError(f"invalid OHLC range at candle {i}")
+        stamp=candle.get("timestamp")
+        if isinstance(stamp,(int,float)) and not isinstance(stamp,bool) and math.isfinite(stamp):
+            order=float(stamp)
+        else:
+            order=_timestamp(stamp,f"candle {i} timestamp").timestamp()
+        if previous is not None and order<=previous:
+            raise ValueError("candles must be strictly increasing")
+        previous=order
+    required=("snapshot_id","checksum_sha256","symbol","timeframe","source","source_timestamp")
+    if any(not snapshot.get(k) for k in required):
+        raise ValueError("snapshot checksum and complete provenance are required")
+    _timestamp(snapshot["source_timestamp"],"source_timestamp")
+
+
+def normalize_protocol(record,snapshot):
+    if not isinstance(record,dict):
+        raise ValueError("protocol must be an object")
+    _validate_snapshot(snapshot)
+    family=str(record.get("family") or "").upper()
+    if family not in FAMILIES:
+        raise ValueError("unsupported family")
+    if str(record.get("symbol") or "").upper()!=str(snapshot["symbol"]).upper():
+        raise ValueError("protocol symbol must match the immutable snapshot")
+    if str(record.get("timeframe") or "").upper()!=str(snapshot["timeframe"]).upper():
+        raise ValueError("protocol timeframe must match the immutable snapshot")
+    if str(record.get("snapshot_id") or "")!=snapshot["snapshot_id"]:
+        raise ValueError("protocol snapshot_id does not match the stored snapshot")
+    hypothesis=str(record.get("hypothesis") or "").strip()
+    if len(hypothesis)<20 or len(hypothesis)>2000:
+        raise ValueError("hypothesis must contain 20 to 2000 characters")
+    metric=str(record.get("primary_metric") or "NET_EXPECTANCY_BPS").upper()
+    if metric!="NET_EXPECTANCY_BPS":
+        raise ValueError("primary_metric must be NET_EXPECTANCY_BPS")
+    candidates=record.get("parameter_candidates")
+    if not isinstance(candidates,list) or not 1<=len(candidates)<=32:
+        raise ValueError("parameter_candidates must contain 1 to 32 frozen candidates")
+    normalized=[]
+    for candidate in candidates:
+        if not isinstance(candidate,dict):
+            raise ValueError("each parameter candidate must be an object")
+        fast=candidate.get("fast"); slow=candidate.get("slow")
+        if type(fast) is not int or type(slow) is not int or not 2<=fast<slow<=150:
+            raise ValueError("each candidate requires integer 2 <= fast < slow <= 150")
+        normalized.append({"fast":fast,"slow":slow})
+    if len({(x["fast"],x["slow"]) for x in normalized})!=len(normalized):
+        raise ValueError("duplicate parameter candidates are not allowed")
+    fraction=_finite_number(record.get("holdout_fraction",0.25),"holdout_fraction",0.2,0.4)
+    costs=record.get("costs_bps")
+    if not isinstance(costs,dict) or any(key not in costs for key in COST_KEYS):
+        raise ValueError("all four cost components are required")
+    costs={key:_finite_number(costs[key],key,0,100) for key in COST_KEYS}
+    if sum(costs.values())>400:
+        raise ValueError("total round-trip costs cannot exceed 400 bps")
+    min_trades=record.get("min_oos_trades",50)
+    if type(min_trades) is not int or not 30<=min_trades<=10000:
+        raise ValueError("min_oos_trades must be an integer from 30 to 10000")
+    correction_family=str(record.get("correction_family_id") or f"{snapshot['symbol']}:{family}:{snapshot['timeframe']}").strip()
+    if not correction_family or len(correction_family)>120:
+        raise ValueError("correction_family_id must contain 1 to 120 characters")
+    source=str(snapshot["source"]).strip().lower()
+    if any(token in source for token in ("synthetic","fixture","test-","demo")):
+        raise ValueError("synthetic, fixture, test and demo snapshots cannot be preregistered")
+    return {
+        "protocol_id":str(record.get("protocol_id") or "").strip(),
+        "registered_at":datetime.now(timezone.utc).isoformat(),
+        "family":family,"symbol":str(snapshot["symbol"]).upper(),
+        "timeframe":str(snapshot["timeframe"]).upper(),
+        "snapshot_id":snapshot["snapshot_id"],
+        "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+        "source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
+        "hypothesis":hypothesis,"primary_metric":metric,
+        "parameter_candidates":normalized,"holdout_fraction":fraction,
+        "costs_bps":costs,"total_cost_bps":sum(costs.values()),
+        "min_oos_trades":min_trades,"correction_family_id":correction_family,
+        "selection_policy":"SELECT_ON_DEVELOPMENT_ONLY; EVALUATE_ONE_FROZEN_CONFIGURATION_ON_FINAL_HOLDOUT",
+        "final_holdout_policy":"ONE_SHOT_IMMUTABLE; NO_REPEATED_TUNING",
+        "promotion":"DISABLED",
+    }
+
+
+def evaluate_protocol(protocol,snapshot):
+    _validate_snapshot(snapshot)
+    if snapshot["snapshot_id"]!=protocol["snapshot_id"] or snapshot["checksum_sha256"]!=protocol["snapshot_checksum_sha256"]:
+        raise ValueError("stored snapshot checksum does not match preregistered protocol")
+    candles=snapshot["candles"]
+    n=len(candles)
+    holdout_start=int(n*(1.0-protocol["holdout_fraction"]))
+    if holdout_start<150 or n-holdout_start<80:
+        raise ValueError("development or final holdout partition is too small")
+    family=protocol["family"]
+    hold=HOLD_BARS[family]
+    cost=protocol["total_cost_bps"]
+    ranked=[]
+    for params in protocol["parameter_candidates"]:
+        dev=_returns(candles,family,params,0,holdout_start,hold,cost)
+        ranked.append((sum(dev),len(dev),params))
+    # Deterministic tie-break: higher development net, then more observations,
+    # then smaller fast and slow windows. Final holdout is not read for selection.
+    ranked.sort(key=lambda row:(row[0],row[1],-row[2]["fast"],-row[2]["slow"]),reverse=True)
+    selected=ranked[0][2]
+    oos=_returns(candles,family,selected,holdout_start,n,hold,cost)
+    baseline=[]
+    for i in range(holdout_start,n-hold,hold):
+        entry=float(candles[i+1]["open"])
+        exit_price=float(candles[i+hold]["close"])
+        baseline.append((exit_price/entry-1)*10000.0-cost)
+    wins=[x for x in oos if x>0]
+    losses=[x for x in oos if x<0]
+    net=sum(oos)
+    expectancy=mean(oos) if oos else None
+    hac=_hac_tstat(oos)
+    p_value=(erfc(abs(hac)/sqrt(2)) if hac is not None else 1.0)
+    enough=len(oos)>=protocol["min_oos_trades"]
+    positive=net>0
+    beats_baseline=bool(oos and net>sum(baseline))
+    statistically_screened=(len(oos)>=50 and hac is not None and hac>=2.8)
+    return {
+        "protocol_id":protocol["protocol_id"],
+        "family":family,"symbol":protocol["symbol"],"timeframe":protocol["timeframe"],
+        "snapshot_id":protocol["snapshot_id"],
+        "snapshot_checksum_sha256":protocol["snapshot_checksum_sha256"],
+        "development_bars":holdout_start,"final_holdout_bars":n-holdout_start,
+        "selected_parameters":selected,
+        "development_candidate_scores":[
+            {"parameters":row[2],"development_net_bps":round(row[0],6),"development_trades":row[1]}
+            for row in ranked],
+        "final_holdout_trade_count":len(oos),
+        "final_holdout_wins":len(wins),"final_holdout_losses":len(losses),
+        "final_holdout_breakeven":len(oos)-len(wins)-len(losses),
+        "net_win_rate":(len(wins)/len(oos) if oos else None),
+        "net_expectancy_bps":expectancy,
+        "total_net_return_bps":net,
+        "total_cost_bps":len(oos)*cost,
+        "baseline_net_return_bps":sum(baseline),
+        "hac_t_statistic":hac,"uncorrected_two_sided_p_value":p_value,
+        "evidence":{
+            "minimum_oos_sample":enough,
+            "positive_net_return":positive,
+            "beats_predefined_passive_baseline":beats_baseline,
+            "statistical_screen":statistically_screened,
+        },
+        "status":"OOS_SCREEN_PENDING_HOLM_CORRECTION_AND_INDEPENDENT_REVIEW",
+        "final_holdout_evaluated_once":True,
+        "parameter_selection_used_final_holdout":False,
+        "data_source_authentication":"NOT_PERFORMED",
+        "fill_authentication":"NOT_APPLICABLE_CANDLE_BACKTEST",
+        "cost_assumptions":"DECLARED_NOT_BROKER_VERIFIED",
+        "promotion":"DISABLED","signal_delivery":"DISABLED","trade_execution":"DISABLED",
+    }
+
+
+class PreregistrationRegistry:
+    def __init__(self,path):
+        self.path=str(path)
+        Path(self.path).parent.mkdir(parents=True,exist_ok=True)
+        with sqlite3.connect(self.path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS preregistered_protocols(
+                protocol_id TEXT PRIMARY KEY, registered_at TEXT NOT NULL,
+                config_sha256 TEXT NOT NULL, protocol_json TEXT NOT NULL,
+                result_json TEXT)""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_protocol_family ON preregistered_protocols(correction_family_id,registered_at)")
+
+    def register(self,record,snapshot):
+        protocol=normalize_protocol(record,snapshot)
+        if not protocol["protocol_id"]:
+            import uuid
+            protocol["protocol_id"]=str(uuid.uuid4())
+        config=json.dumps(protocol,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+        digest=hashlib.sha256(config.encode()).hexdigest()
+        with sqlite3.connect(self.path) as db:
+            row=db.execute("SELECT config_sha256,registered_at FROM preregistered_protocols WHERE protocol_id=?",
+                           (protocol["protocol_id"],)).fetchone()
+            if row:
+                if row[0]!=digest:
+                    raise ValueError("protocol_id already exists with different frozen configuration")
+                return {"protocol_id":protocol["protocol_id"],"config_sha256":digest,
+                        "registered_at":row[1],"status":"ALREADY_PREREGISTERED"}
+            db.execute("INSERT INTO preregistered_protocols VALUES(?,?,?,?,NULL)",
+                       (protocol["protocol_id"],protocol["registered_at"],digest,config))
+        return {"protocol_id":protocol["protocol_id"],"config_sha256":digest,
+                "registered_at":protocol["registered_at"],"status":"PRE_REGISTERED_FINAL_HOLDOUT_LOCKED"}
+
+    def get(self,protocol_id):
+        with sqlite3.connect(self.path) as db:
+            row=db.execute("SELECT protocol_json,result_json FROM preregistered_protocols WHERE protocol_id=?",
+                           (protocol_id,)).fetchone()
+        if not row:
+            return None
+        return json.loads(row[0]),(json.loads(row[1]) if row[1] else None)
+
+    def evaluate_once(self,protocol_id,snapshot):
+        found=self.get(protocol_id)
+        if not found:
+            raise KeyError("preregistered protocol not found")
+        protocol,existing=found
+        if existing:
+            return {**existing,"status":"ALREADY_EVALUATED_IMMUTABLE"}
+        result=evaluate_protocol(protocol,snapshot)
+        serialized=json.dumps(result,sort_keys=True,separators=(",",":"),allow_nan=False)
+        with sqlite3.connect(self.path) as db:
+            cursor=db.execute("UPDATE preregistered_protocols SET result_json=? WHERE protocol_id=? AND result_json IS NULL",
+                              (serialized,protocol_id))
+            if cursor.rowcount==0:
+                row=db.execute("SELECT result_json FROM preregistered_protocols WHERE protocol_id=?",
+                               (protocol_id,)).fetchone()
+                return json.loads(row[0])
+        return result
+
+    def list(self,limit=1000):
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("SELECT protocol_json,result_json FROM preregistered_protocols ORDER BY registered_at DESC LIMIT ?",
+                            (min(max(int(limit),1),5000),)).fetchall()
+        return [{"protocol":json.loads(row[0]),"result":json.loads(row[1]) if row[1] else None}
+                for row in rows]
+
+    def holm_audit(self,correction_family_id):
+        completed=[item["result"] for item in self.list(5000)
+                   if item["protocol"]["correction_family_id"]==correction_family_id and item["result"]]
+        ordered=sorted(completed,key=lambda row:row.get("uncorrected_two_sided_p_value",1.0))
+        m=len(ordered)
+        adjusted=[]
+        running=0.0
+        for index,row in enumerate(ordered):
+            raw=float(row.get("uncorrected_two_sided_p_value",1.0))
+            value=min(1.0,(m-index)*raw)
+            running=max(running,value)
+            adjusted.append({
+                "protocol_id":row["protocol_id"],
+                "raw_p_value":raw,
+                "holm_adjusted_p_value":running,
+                "reject_null_at_0_05":running<=0.05,
+                "interpretation":"SCREEN_ONLY_APPROXIMATE_NORMAL_P_VALUE_FROM_HAC_T_STATISTIC",
+            })
+        return {"correction_family_id":correction_family_id,"completed_hypotheses":m,
+                "method":"HOLM_BONFERRONI","alpha":0.05,"results":adjusted,
+                "promotion":"DISABLED","note":"Approximate p-values; small-sample and non-normality limitations remain."}

@@ -275,3 +275,8 @@ The arbiter is a transparent deterministic baseline. It is not yet a trained AI 
 - Tool comparisons report sample count, net expectancy and Bonferroni-adjusted simultaneous Wilson intervals for win rate. Small samples remain ineligible for shadow review.
 - A top candidate is only a request for chronological untouched-OOS replication and independent review. It does not switch tools, rewrite code, adjust thresholds or promote a model.
 - The system can compare only tools that have actually produced attributed observations; it does not claim to invent or run a new scientific method automatically.
+
+
+### Final arbiter owns the selected research candidates
+
+The `final_decision_engine` is now the source of truth for the returned `selected_research_candidates`. The pre-arbitration family shortlist is retained separately as `pre_arbiter_research_candidates` for audit comparison. Candidate supply reports distinguish (1) passing the original family quality floor, (2) passing the final consistency arbiter, and (3) selection after the output budget. A candidate rejected or placed on watch by the final arbiter cannot appear in the selected list. This remains research-only; no signal is sent to a broker or external user.

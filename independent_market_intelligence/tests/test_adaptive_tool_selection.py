@@ -74,3 +74,21 @@ def test_matched_comparison_rejects_different_source_snapshots():
     assert result["ignored_records"]["mismatched_case_provenance"]==1
     assert result["contexts"][0]["challengers"][0]["matched_oos_cases"]==0
     assert result["contexts"][0]["review_candidate"] is None
+
+
+def test_holm_correction_is_global_across_sessions_not_reset_per_context():
+    rows=[]
+    for session in ("LONDON","ASIA"):
+        for i in range(150):
+            fold=f"F{i//50}"
+            base=row("BASE","CHAMPION",f"{session}-{i}",1,fold)
+            challenger=row("NEW","CHALLENGER",f"{session}-{i}",3,fold)
+            base["session"]=session
+            challenger["session"]=session
+            rows.extend([base,challenger])
+    result=recommend_session_tool_challengers(rows)
+    assert result["multiple_testing"] == "HOLM_BONFERRONI_ACROSS_ALL_OBSERVED_CONTEXT_TOOL_TESTS_IN_THIS_BATCH"
+    assert result["multiple_testing_test_count"] == 2
+    candidates=[context["challengers"][0] for context in result["contexts"]]
+    assert all(item["holm_adjusted_p_value"] >= item["one_sided_p_value"] for item in candidates)
+    assert max(item["holm_adjusted_p_value"] for item in candidates) > min(item["one_sided_p_value"] for item in candidates)

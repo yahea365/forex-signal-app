@@ -488,3 +488,15 @@ The workflow is event-triggered by outcome ingestion and explicit API calls; it 
 - On the next checksum-verified market snapshot for the same instrument, the snapshot-triggered cycle re-reads unresolved RESEARCH_NEEDED events and supplies only symbol-matched needs (and matching timeframe, or explicitly UNKNOWN timeframe) to the bounded inventor.
 - The inventor still requires all need-specific features to be present in the new snapshot's latest point-in-time feature row. Missing features block that proposal; they are not inferred or filled.
 - This closes the event chain from forecast issue → realized future path → diagnostic need → next matching market snapshot → bounded hypothesis proposal. It remains a research hypothesis workflow, not an automatic model update or signal generator.
+
+
+### Independent shadow-review result stage
+
+A candidate that passes the frozen TQI gate and is accepted by evaluator feedback is placed in the immutable independent shadow-review queue. The next review stage is now represented explicitly:
+
+- POST /api/research/shadow-review-queue/{feedback_id}/reviews records a second-stage review only for a candidate already present in that queue.
+- The reviewer must provide an independence attestation, a reasoned verdict and all seven evidence checks: frozen OOS reproduction, source/license, costs, calibration, temporal stability, multiple-testing review, and leakage/overlap.
+- VERIFIED_FOR_EXTENDED_SHADOW is accepted only when every check is true and no evidence gap is declared. This status means the review record is complete; it does not authorize live shadow execution, signal delivery or production promotion.
+- REVISE, REJECT and INSUFFICIENT_EVIDENCE remain distinct immutable outcomes. Missing evidence is recorded, not silently waived.
+- GET /api/research/shadow-review-results returns the append-only review ledger. Duplicate review IDs are idempotent only when the content is identical; conflicting content is rejected.
+- Reviewer identity and independence are still caller-attested, not cryptographically authenticated. Human review remains necessary; no automated reviewer is simulated.

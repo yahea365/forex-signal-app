@@ -182,3 +182,21 @@ def test_rejects_non_finite_future_ohlc_values(bad_value):
 def test_rejects_non_finite_flat_threshold(bad_threshold):
     with pytest.raises(ValueError, match="flat_threshold_bps"):
         evaluate_completed_path(forecast(), bars(), flat_threshold_bps=bad_threshold)
+
+
+def test_final_evidence_arbiter_is_a_registered_forecast_owner():
+    from app.research.forecast_outcome_ledger import create_forecast_snapshot
+    row = {
+        "forecast_id":"arbiter-owner-001",
+        "issued_at":"2026-12-19T10:00:00+00:00",
+        "symbol":"EURUSD","family":"SCALP","session":"LONDON",
+        "anchor_price":1.1,"horizon_bars":1,
+        "data_source":"fixture","data_version":"v1",
+        "specialist_id":"IMI_FINAL_EVIDENCE_ARBITER",
+        "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
+        "specialist_directional_view":"WAIT","specialist_abstained":True,
+        "expected_path_direction":None,
+    }
+    normalized=create_forecast_snapshot(row)
+    assert normalized["specialist_id"]=="IMI_FINAL_EVIDENCE_ARBITER"
+    assert normalized["specialist_abstained"] is True

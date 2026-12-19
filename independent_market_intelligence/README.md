@@ -94,3 +94,6 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - Other generated expressions remain specification-only. The compiler does not parse, approximate, or silently reinterpret unsupported free-form expressions. Supplying a custom program through the API is accepted only if it exactly matches the compiler output.
 - Costs and the training fraction are caller-supplied study assumptions and must be preregistered by the research process before confirmatory interpretation.
 - Sandbox results are diagnostics, not acceptance-gate evidence. They do not establish profitability or meet the five-gate promotion policy.
+
+
+Compiler integrity: each compilation rechecks the registered invention's canonical SHA-256 identity, requested API invention ID, grammar version, executable status, exact family parameter space and allow-listed operator. Any mismatch fails closed.

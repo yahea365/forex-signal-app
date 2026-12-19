@@ -98,3 +98,38 @@ def test_oos_attribution_api_rejects_bad_timestamp():
         "observations": [{"timestamp": "not-a-time", "net_return": 0.1}],
     })
     assert result.status_code == 422
+
+
+def test_news_validation_and_window_api():
+    client = TestClient(app)
+    event = {
+        "event_id": "cpi-x", "timestamp": "2026-01-05T13:30:00Z",
+        "currency": "USD", "impact": "HIGH", "title": "CPI",
+    }
+    validated = client.post("/api/research/news/validate", json={
+        "events": [event], "snapshot_timestamp": "2026-01-05T14:00:00Z",
+        "feed_complete": True, "provider_id": "provider-x",
+        "dataset_id": "dataset-1", "licence_reference": "licence-ref",
+    })
+    assert validated.status_code == 200
+    assert validated.json()["feed_status"] == "VALID_ASOF_COMPLETE"
+    window = client.post("/api/research/news/high-impact-window", json={
+        "events": [event], "now_timestamp": "2026-01-05T13:10:00Z",
+    })
+    assert window.status_code == 200
+    assert window.json()["high_impact_window_active"] is True
+
+
+def test_news_api_rejects_future_event_lookahead():
+    client = TestClient(app)
+    result = client.post("/api/research/news/validate", json={
+        "events": [{
+            "event_id": "future", "timestamp": "2026-01-05T15:00:00Z",
+            "currency": "USD", "impact": "HIGH", "title": "CPI",
+        }],
+        "snapshot_timestamp": "2026-01-05T14:00:00Z",
+        "feed_complete": True, "provider_id": "provider-x",
+        "dataset_id": "dataset-1", "licence_reference": "licence-ref",
+    })
+    assert result.status_code == 200
+    assert result.json()["feed_status"] == "INCOMPLETE_OR_INVALID"

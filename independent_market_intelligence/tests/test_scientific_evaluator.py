@@ -1,0 +1,108 @@
+from datetime import datetime, timezone, timedelta
+
+import pytest
+
+from app.research.scientific_evaluator import evaluate_scientific_evidence
+
+
+def fixture():
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    timestamps = [(start + timedelta(days=i)).isoformat() for i in range(60)]
+    return {
+        "method_id": "demo-method-v1",
+        "method_sha256": "a" * 64,
+        "dsl_version": "imi-dsl-v1",
+        "mathematical_checks": {"bounded_parameters": True, "no_lookahead": True},
+        "source": "licensed-provider",
+        "source_license_ref": "licence:dataset-123",
+        "provider_dataset_id": "dataset-123",
+        "snapshot_sha256": "b" * 64,
+        "timestamps": timestamps,
+        "gross_returns_bps": [2.0] * 60,
+        "net_returns_bps": [1.0] * 60,
+        "costs_bps": {"spread": 0.25, "commission": 0.25,
+                      "slippage": 0.25, "swap": 0.25},
+        "folds": [
+            {"train_end": timestamps[19], "test_start": timestamps[20],
+             "test_end": timestamps[39], "purged": True},
+            {"train_end": timestamps[39], "test_start": timestamps[40],
+             "test_end": timestamps[59], "purged": True},
+        ],
+    }
+
+
+def preregistration():
+    return {
+        "family": "SWING",
+        "minimum_effective_observations": 30,
+        "minimum_independent_date_clusters": 10,
+        "alpha": 0.05,
+        "minimum_net_expectancy_bps": 0.1,
+        "planned_holding_period_bars": 3,
+    }
+
+
+def test_evaluator_derives_all_five_gates_from_artifacts():
+    result = evaluate_scientific_evidence(fixture(), preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"] == {
+        "mathematical_validity": True,
+        "statistical_validity": True,
+        "data_sufficiency": True,
+        "temporal_oos": True,
+        "net_economic_validity": True,
+    }
+    assert result["status"] == "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
+    assert result["promotion"] == "FORBIDDEN"
+    assert len(result["artifact_sha256"]) == 64
+
+
+def test_caller_supplied_gate_booleans_are_ignored_and_missing_math_fails():
+    artifact = fixture()
+    artifact["gates"] = {name: True for name in (
+        "mathematical_validity", "statistical_validity", "data_sufficiency",
+        "temporal_oos", "net_economic_validity")}
+    artifact["mathematical_checks"] = {"no_lookahead": False}
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["mathematical_validity"] is False
+    assert result["status"] == "RESEARCH_ONLY_BLOCKED"
+
+
+def test_unapproved_or_unlicensed_source_fails_data_gate():
+    artifact = fixture()
+    artifact["source_license_ref"] = ""
+    result = evaluate_scientific_evidence(artifact, preregistration(), set())
+    assert result["gates"]["data_sufficiency"] is False
+
+
+def test_gross_net_cost_mismatch_fails_economic_gate():
+    artifact = fixture()
+    artifact["net_returns_bps"][0] = 1.5
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["net_economic_validity"] is False
+    assert any("reconcile" in item for item in
+               result["gate_reasons"]["net_economic_validity"])
+
+
+def test_overlapping_or_unpurged_fold_fails_temporal_gate():
+    artifact = fixture()
+    artifact["folds"][0]["purged"] = False
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["temporal_oos"] is False
+
+
+def test_missing_preregistration_fails_closed():
+    result = evaluate_scientific_evidence(fixture(), {}, {"licensed-provider"})
+    assert not all(result["gates"].values())
+    assert result["status"] == "RESEARCH_ONLY_BLOCKED"
+
+
+def test_nonfinite_returns_are_rejected():
+    artifact = fixture()
+    artifact["net_returns_bps"][3] = float("nan")
+    with pytest.raises(ValueError):
+        evaluate_scientific_evidence(artifact, preregistration(),
+                                     {"licensed-provider"})

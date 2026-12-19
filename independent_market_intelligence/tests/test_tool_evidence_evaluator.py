@@ -14,6 +14,7 @@ def sample_payload(count=120):
         outcome = i % 2
         rows.append({
             "event_id": f"event-{i}",
+            "is_oos": True,
             "issued_at": issued.isoformat(),
             "resolved_at": resolved.isoformat(),
             "fold_id": f"fold-{i // 40 + 1}",

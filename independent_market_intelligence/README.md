@@ -555,19 +555,19 @@ This worker does not poll DXY because no DXY provider adapter is configured; it 
 
 ### Official agency release timestamp evidence
 
-An isolated read-only release-feed adapter is available for source-reported publication timestamps. It currently polls official feeds for BLS CPI, Employment Situation and PPI; Federal Reserve monetary-policy releases; BEA releases; and ECB press releases. The feed URLs are declared in `OfficialReleaseFeedProvider.DEFAULT_FEEDS` and only HTTPS hosts on the BLS, Federal Reserve, BEA and ECB allowlist are accepted.
+An isolated read-only release-feed adapter is available for source-reported publication timestamps. It polls official feeds for BLS CPI, Employment Situation and PPI; Federal Reserve monetary-policy releases; BEA releases; ECB press releases; and the ONS UK release calendar (GBP). The ONS adapter classifies each item independently from its title into CPI, employment, PPI, GDP or retail-sales families; unknown ONS items are not assigned a generic family and cannot be matched. The feed URLs are declared in `OfficialReleaseFeedProvider.DEFAULT_FEEDS` and only HTTPS hosts on the BLS, Federal Reserve, BEA, ECB and ONS allowlist are accepted.
 
 - `GET /api/data/official-releases?start=<ISO-8601>&end=<ISO-8601>` fetches official feed items and appends each provider's observations to the event ledger.
 - `GET /api/data/economic-calendar/attested?start=<ISO-8601>&end=<ISO-8601>` joins Finnhub scheduled events to a unique official feed item only when event family, currency and publication-to-schedule distance match. Ambiguous or unknown matches are left unattested.
-- Matching supports CPI, employment, PPI, Fed monetary policy, ECB monetary policy and GDP/BEA event families. It does not infer economic impact; impact remains UNKNOWN unless supplied separately by the calendar provider.
+- Matching supports CPI, employment, PPI, retail sales, Fed monetary policy, ECB monetary policy and GDP/BEA event families, including GBP ONS titles. It does not infer economic impact; impact remains UNKNOWN unless supplied separately by the calendar provider.
 - RSS `pubDate` and Atom `published` are accepted. Atom `updated` is deliberately not treated as original publication time. Items without a timezone-aware publication timestamp are skipped.
 - Feed publication time is a timestamp reported by the official agency feed and captured at retrieval. It is not cryptographic proof of the precise public availability instant, nor a legal/source-license attestation. The API reports this limitation explicitly.
 - Feed retrieval is opt-in per API request; no continuous poller is enabled. Provider failures do not turn scheduled events into confirmed releases.
 - Official feed records and enriched calendar observations are stored append-only with their source IDs, revision IDs, retrieval time and provenance. Historical queries remain point-in-time.
-- The six feed families currently cover selected U.S. and euro-area releases only. UK/GBP official publication-time coverage is not configured; do not treat missing GBP evidence as no event.
+- The ONS RSS feed is a rolling latest-items feed, not a complete historical archive; it cannot backfill older UK releases. Coverage is limited to the ONS families recognized by explicit title rules. Bank of England monetary-policy RSS coverage has not been independently verified and is not configured. Missing GBP evidence must never be treated as evidence that no UK event occurred.
 - All release evidence remains research context only. Specialist injection, automatic promotion, signal delivery and trade execution remain DISABLED.
 
-The BLS states that its economic news releases appear on its homepage within seconds of official release time and maintains dedicated RSS feeds for CPI, employment and PPI. The ECB publishes official RSS feeds for press releases and statistical releases. These facts support using the feeds as source-attributed publication observations, but do not elevate them to cryptographic attestation or independent scientific validation.
+The BLS states that its economic news releases appear on its homepage within seconds of official release time and maintains dedicated RSS feeds for CPI, employment and PPI. The ECB publishes official RSS feeds for press releases and statistical releases. The ONS release calendar exposes an RSS feed with item publication timestamps; those remain source-reported metadata rather than independently authenticated publication instants. These facts support using the feeds as source-attributed publication observations, but do not elevate them to cryptographic attestation or independent scientific validation.
 
 
 ### UK/GBP official publication-time evidence (ONS)

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 from app.research.sandbox import DSL_VERSION, validate_program
+from app.research.invention import FAMILIES, GRAMMAR_VERSION, WINDOWS
 
 SUPPORTED_BINDINGS = {
     "momentum_threshold": {
@@ -42,6 +43,10 @@ def compile_invention(specification: dict[str, Any], *,
                       train_fraction: float = 0.7) -> dict[str, Any]:
     """Compile only a registered, explicit binding; never parse free-form expressions."""
     verify_invention_identity(specification)
+    if specification.get("grammar_version") != GRAMMAR_VERSION:
+        raise ValueError("invention grammar version is not supported")
+    if specification.get("execution_status") != "SANDBOX_COMPILABLE_RESEARCH_ONLY":
+        raise ValueError("invention is specification-only and cannot be compiled")
     binding = specification.get("sandbox_binding")
     if not isinstance(binding, dict):
         raise ValueError("this invention has no approved sandbox binding; expression remains specification-only")
@@ -55,10 +60,12 @@ def compile_invention(specification: dict[str, Any], *,
         raise ValueError("registered expression does not semantically match the allow-listed sandbox binding")
     family = specification.get("family")
     parameter_space = specification.get("parameter_space")
-    if family not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}:
+    if family not in FAMILIES:
         raise ValueError("unknown invention family")
     if not isinstance(parameter_space, dict):
         raise ValueError("invention parameter space is missing")
+    if parameter_space != WINDOWS[family]:
+        raise ValueError("invention parameter space differs from the canonical family grammar")
     parameter_name = binding["window_parameter"]
     allowed_windows = parameter_space.get(parameter_name)
     if not isinstance(allowed_windows, list) or not allowed_windows:

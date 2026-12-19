@@ -4,12 +4,14 @@ from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+from typing import Literal
 from dotenv import load_dotenv
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.power_registry import PowerRegistry
+from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
@@ -25,6 +27,7 @@ STORE=SignalStore(str(DB_PATH))
 EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
+STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -93,6 +96,17 @@ class PowerAssessmentInput(BaseModel):
     observed_n:int=Field(ge=0,le=200000)
     observed_returns_bps:list[float]|None=Field(default=None,max_length=200000)
     cluster_ids:list[str]|None=Field(default=None,max_length=200000)
+
+class StudyPreRegistrationInput(BaseModel):
+    study_name:str=Field(min_length=3,max_length=120)
+    hypothesis_count:int=Field(ge=1,le=256)
+    planned_looks:int=Field(ge=1,le=100)
+    familywise_alpha:float=Field(default=0.05,gt=0,lt=1)
+    correction:Literal["holm","bonferroni"]="holm"
+
+class StudyAssessmentInput(BaseModel):
+    look_number:int=Field(ge=1,le=100)
+    p_values:list[float]=Field(min_length=1,max_length=256)
 
 class EvaluationInput(BaseModel):
     symbol:str
@@ -183,6 +197,33 @@ def assess_preregistered_power(analysis_id:str,body:PowerAssessmentInput,
                    "observed_dependence":diagnostics,
                    "assessment_note":"Assumptions are immutable; this assessment does not authorize method promotion."})
     return POWER.record_assessment(analysis_id,result)
+
+@app.post("/api/research/studies/preregister")
+def preregister_study(body:StudyPreRegistrationInput,
+                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return STUDIES.preregister(**body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/studies")
+def list_studies(limit:int=Query(default=100,ge=1,le=500),
+                 authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":STUDIES.list(limit)}
+
+@app.post("/api/research/studies/{study_id}/assess")
+def assess_study(study_id:str,body:StudyAssessmentInput,
+                 authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return STUDIES.assess(study_id,look_number=body.look_number,
+                              p_values=body.p_values)
+    except KeyError:
+        raise HTTPException(status_code=404,detail="Study preregistration not found")
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 @app.post("/api/research/run")
 def run_research(authorization:str|None=Header(default=None)):

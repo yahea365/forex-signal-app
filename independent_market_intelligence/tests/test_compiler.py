@@ -17,6 +17,7 @@ def test_generated_bounded_baseline_compiles_to_versioned_sandbox_program():
         )
         assert program["dsl_version"]==DSL_VERSION
         assert program["operator"]=="momentum_threshold"
+        assert program["folds"]==4
         assert program["window"]==spec["parameter_space"]["short_window"][-1]
         assert sum(program["costs_bps"].values())==pytest.approx(1.0)
 

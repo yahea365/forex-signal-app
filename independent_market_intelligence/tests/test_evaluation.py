@@ -41,6 +41,8 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
         assert fold["supervised_models"]["status"]=="RESEARCH_ONLY"
         assert fold["supervised_models"]["test_rows"]>=10
         assert fold["supervised_models"]["preprocessing_fit_scope"]=="training segment only"
+        assert fold["bayesian_changepoint"]["status"]=="RESEARCH_ONLY"
+        assert fold["bayesian_changepoint"]["observations"]==fold["fit_window_observations"]
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
 
 def test_explicit_cost_components_are_recorded():

@@ -1,0 +1,87 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def observation(index=0):
+    return {
+        "family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+        "market_regime_at_issue": "TRENDING", "timeframe": "M5",
+        "accepted": True, "outcome": "WIN", "net_return_bps": 3.0,
+    }
+
+
+def feedback_payload(verdict="REVISE", feedback_id="API-FB-1"):
+    return {
+        "feedback_id": feedback_id,
+        "evaluator_id": "independent-reviewer",
+        "independence_attestation": "I attest that this review is independent of the inventor and candidate author.",
+        "tool_id": "IMI-PARENT-TOOL",
+        "need_id": "NEED-API-1",
+        "evaluation_id": "EVAL-API-1",
+        "snapshot_id": "SNAP-API-1",
+        "context": {"family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+                    "market_regime": "TRENDING", "timeframe": "M5"},
+        "verdict": verdict,
+        "rationale": "A different allow-listed composition is required before this hypothesis can proceed.",
+        "required_features": ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS"],
+        "missing_evidence": [],
+    }
+
+
+def test_need_detector_api_uses_persisted_outcomes(monkeypatch):
+    from app.main import PERFORMANCE_MEMORY
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: [observation(i) for i in range(100)])
+    client = TestClient(app)
+    response = client.post("/api/research/need-detector", json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["observation_source"] == "PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
+    assert body["evidence_observation_count"] == 100
+    assert body["policy"]["automatic_promotion"] is False
+
+
+def test_need_driven_inventor_api_generates_hypothesis_only(monkeypatch):
+    from app.main import PERFORMANCE_MEMORY
+    rows = [observation(i) for i in range(100)]
+    rows += [{**observation(), "accepted": False, "outcome": "REJECTED_TP",
+              "net_return_bps": 0.0} for _ in range(6)]
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: rows)
+    client = TestClient(app)
+    response = client.post("/api/research/need-driven-inventor", json={
+        "available_features": ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE",
+                               "SPREAD_BPS", "EMA_ALIGNMENT", "ATR_PCT"],
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["invention"]["proposal_count"] >= 1
+    assert all(x["status"] == "HYPOTHESIS_ONLY" for x in body["invention"]["proposals"])
+    assert body["trade_execution"] == "DISABLED"
+
+
+def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint():
+    client = TestClient(app)
+    recorded = client.post("/api/research/evaluator-feedback", json=feedback_payload())
+    assert recorded.status_code == 200
+    assert recorded.json()["status"] == "RECORDED_IMMUTABLY"
+    revised = client.post("/api/research/evaluator-feedback/API-FB-1/revision-proposals",
+                          json={"available_features": [
+                              "MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS",
+                              "EMA_ALIGNMENT", "ATR_PCT", "WICK_REJECTION", "RSI",
+                          ]})
+    assert revised.status_code == 200
+    body = revised.json()
+    assert body["status"] == "REVISION_HYPOTHESES_PROPOSED"
+    assert body["fresh_preregistration_required"] is True
+    assert all(x["version_lineage"]["version"] == 2 for x in body["invention"]["proposals"])
+
+
+def test_rejected_feedback_cannot_be_routed_to_revision():
+    client = TestClient(app)
+    payload = feedback_payload(verdict="REJECT", feedback_id="API-FB-REJECT")
+    payload["required_features"] = []
+    response = client.post("/api/research/evaluator-feedback", json=payload)
+    assert response.status_code == 200
+    revision = client.post("/api/research/evaluator-feedback/API-FB-REJECT/revision-proposals",
+                           json={"available_features": ["MOMENTUM_Z"]})
+    assert revision.status_code == 409

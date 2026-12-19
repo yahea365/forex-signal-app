@@ -12,6 +12,7 @@ from typing import Any
 from app.research.central_brain import FAMILIES, SUPPORTED_SYMBOLS, run_central_brain
 from app.research.decision_engine import arbitrate_family
 from app.research.forecast_horizons import build_family_horizons
+from app.research.event_state import derive_event_state
 
 
 def _aware(value: Any, label: str) -> datetime:
@@ -183,10 +184,56 @@ def run_family_timeframe_analysis(
         family_inputs = (specialist_inputs or {}).get(raw_family, {})
         if not isinstance(family_inputs, dict):
             raise ValueError(f"{family} specialist_inputs must be an object keyed by symbol")
+
+        # Event state is derived independently for each symbol/family snapshot.
+        # The candle timestamp is the sole as-of clock; later calendar retrieval
+        # is rejected by the event-state contract as look-ahead.
+        scoped_inputs = {}
+        event_states = {}
+        for symbol in normalized_snapshots:
+            supplied = family_inputs.get(symbol, {})
+            if not isinstance(supplied, dict):
+                raise ValueError(f"{family}/{symbol} specialist input must be an object")
+            scoped = dict(supplied)
+            news_input = dict(scoped.get("news") or {})
+            records = news_input.get("calendar_records")
+            source = news_input.get("calendar_source") or news_input.get("source")
+            retrieved = news_input.get("calendar_retrieved_at") or news_input.get("retrieved_at")
+            if isinstance(records, list) and source and retrieved:
+                event_state = derive_event_state(
+                    symbol=symbol,
+                    as_of_timestamp=normalized_metadata[symbol]["latest_candle_timestamp"],
+                    calendar_records=records,
+                    calendar_source=source,
+                    calendar_retrieved_at=retrieved,
+                    pre_event_window_seconds=news_input.get("pre_event_window_seconds", 900),
+                    release_window_seconds=news_input.get("release_window_seconds", 300),
+                    post_release_window_seconds=news_input.get("post_release_window_seconds", 1800),
+                )
+                news_input["events"] = [
+                    row for row in records
+                    if isinstance(row, dict) and row.get("actual_published_at")
+                ]
+                news_input["source"] = str(source)
+                news_input["source_timestamp"] = str(retrieved)
+            else:
+                event_state = {
+                    "state": "UNKNOWN",
+                    "reason": "SOURCE_ATTRIBUTED_CALENDAR_RECORDS_AND_RETRIEVAL_TIME_REQUIRED",
+                    "news_tool_policy": "BLOCKED",
+                    "normal_market_tool_policy": "BLOCKED",
+                    "operational_promotion": "DISABLED",
+                }
+                news_input["events"] = []
+            news_input["event_state"] = event_state
+            scoped["news"] = news_input
+            scoped_inputs[symbol] = scoped
+            event_states[symbol] = event_state
+
         analysis = run_central_brain(
             normalized_snapshots,
             max_candidates=max_candidates,
-            specialist_inputs=family_inputs,
+            specialist_inputs=scoped_inputs,
         )
         assessments = [
             item for item in analysis["family_assessments"]
@@ -260,6 +307,7 @@ def run_family_timeframe_analysis(
                 "reason": "No family-aligned DXY snapshot was supplied.",
             },
             "source_isolation": "FAMILY_SPECIFIC_SNAPSHOT_ONLY",
+            "event_state_by_symbol": event_states,
         }
 
     return {

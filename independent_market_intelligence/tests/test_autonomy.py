@@ -52,6 +52,7 @@ def test_adaptive_tool_selection_is_segmented_and_fail_closed():
         "effective_oos_n": 60, "independent_date_clusters": 15,
         "net_expectancy_lcb_bps": 0.4, "all_costs_included": True,
         "temporal_holdout_passed": True, "multiple_testing_adjusted": True,
+        "independent_review_passed": True, "provenance_verified": True,
     }
     result = select_research_tools("SCALP", "LONDON", "TRENDING", [
         {**base, "tool": "tool_a"},

@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "main.py"
+      - "engine_contracts.py"
+      - "elia98_market_data.py"
       - "requirements.txt"
       - "tests/**"
       - "scripts/prepare_online_android_assets.py"
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - "main.py"
+      - "engine_contracts.py"
+      - "elia98_market_data.py"
       - "requirements.txt"
       - "tests/**"
       - ".github/workflows/backend-ci.yml"
@@ -35,6 +39,6 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Compile backend
-        run: python -m py_compile main.py
+        run: python -m py_compile main.py engine_contracts.py elia98_market_data.py
       - name: Test API contracts and safe defaults
         run: python -m unittest discover -s tests -v

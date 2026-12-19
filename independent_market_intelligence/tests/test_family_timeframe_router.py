@@ -54,6 +54,19 @@ def test_family_timeframe_endpoint_keeps_family_snapshots_separate():
             }}},
             "MULTI_DAY": {},
         },
+        "dxy_snapshots": {
+            "SCALP": {
+                "candles": rows_for(5, 80),
+                "metadata": {
+                    "symbol": "DXY",
+                    "data_source": "test-dxy-source",
+                    "data_version": "v1",
+                    "timeframe": "M5",
+                    "source_timestamp": scalp[-1]["timestamp"],
+                    "snapshot_id": "dxy-scalp-m5",
+                },
+            },
+        },
     })
     assert response.status_code == 200, response.json()
     payload = response.json()
@@ -69,6 +82,12 @@ def test_family_timeframe_endpoint_keeps_family_snapshots_separate():
     scalp_news = payload["family_results"]["SCALP"]["specialist_reports"]["EURUSD"][2]
     assert scalp_news["status"] == "EVIDENCE_PENDING"
     assert "newer than the market snapshot" in scalp_news["reason"]
+    dxy = payload["family_results"]["SCALP"]["dxy_context"]
+    assert dxy["status"] == "AVAILABLE_UNVERIFIED_SOURCE"
+    assert dxy["timestamp_alignment"] == "EXACT_CANDLE_TIMESTAMP_MATCH"
+    assert dxy["policy"] == "CONTEXT_ONLY_NO_HARD_VETO"
+    assert payload["family_results"]["SCALP"]["final_decisions"][0]["dxy_context"]["hard_veto"] is False
+    assert payload["family_results"]["MULTI_DAY"]["dxy_context"]["status"] == "EVIDENCE_PENDING"
     assert payload["cross_family_data_policy"] == "NO_CROSS_FAMILY_CANDLE_SUBSTITUTION"
     assert payload["signal_delivery"] == "DISABLED"
     assert payload["trade_execution"] == "DISABLED"

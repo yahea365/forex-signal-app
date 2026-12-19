@@ -233,3 +233,11 @@ first read-only bridge from delayed forecast outcomes into context-aware
 performance memory; actual specialist-level trade performance still requires
 separately attributed, cost-adjusted closed trade records.
 
+
+
+The adaptive memory also preserves the optional issue-time `specialist_id`
+for the six registered market-domain specialists. Reports never blend one
+specialist's directional forecasts into another's. Records without an attributed
+specialist remain `UNKNOWN`; a specialist that abstains or supplies no directional
+forecast is not scored as a hit or miss. This attribution is only valid when the
+specialist actually emitted and registered its own directional view at issue time.

@@ -34,6 +34,7 @@ def audit_session_tools(
 
     groups: dict[tuple, list[dict]] = defaultdict(list)
     ignored_without_tool_attribution = 0
+    ignored_incomplete_tool_records = 0
     for index, row in enumerate(observations):
         if not isinstance(row, dict):
             raise ValueError(f"observation {index} must be an object")
@@ -53,12 +54,11 @@ def audit_session_tools(
             raise ValueError(f"observation {index} has unsupported family, symbol or session")
         if len(tool_id) > 100:
             raise ValueError(f"observation {index} has an oversized tool_id")
-        if outcome not in {"WIN", "LOSS", "BREAKEVEN"} or accepted is not True:
-            raise ValueError(f"observation {index} must be an accepted, closed trade")
-        if not isinstance(net, (int, float)) or isinstance(net, bool):
-            raise ValueError(f"observation {index} requires numeric net_return_bps")
-        if not isinstance(row.get("closed_at"), str) or not row["closed_at"]:
-            raise ValueError(f"observation {index} requires closed_at")
+        if (outcome not in {"WIN", "LOSS", "BREAKEVEN"} or accepted is not True
+                or not isinstance(net, (int, float)) or isinstance(net, bool)
+                or not isinstance(row.get("closed_at"), str) or not row["closed_at"]):
+            ignored_incomplete_tool_records += 1
+            continue
         key = (family, symbol, session, regime, timeframe)
         groups[key].append({"tool_id": tool_id, "outcome": outcome, "net": float(net)})
 
@@ -117,6 +117,7 @@ def audit_session_tools(
         "groups": reports,
         "group_count": len(reports),
         "ignored_without_tool_attribution": ignored_without_tool_attribution,
+        "ignored_incomplete_tool_records": ignored_incomplete_tool_records,
         "min_sample": min_sample,
         "uncertainty": "BONFERRONI_ADJUSTED_SIMULTANEOUS_WILSON_INTERVALS_WITHIN_EACH_CONTEXT",
         "switch_authorized": False,

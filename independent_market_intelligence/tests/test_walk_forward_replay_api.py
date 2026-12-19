@@ -14,8 +14,6 @@ def _replay_request():
     )
     candidate = next(x for x in specs if x["tool_name"] == "SESSION_NORMALIZED_MOMENTUM")
     incumbent = next(x for x in specs if x["tool_name"] == "TREND_PULLBACK_CONFIRMATION")
-    incumbent["buy_rules"], incumbent["sell_rules"] = incumbent["sell_rules"], incumbent["buy_rules"]
-    incumbent["tool_id"] = "IMI-API-INCUMBENT-INVERTED"
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     rows = []
     for i in range(120):

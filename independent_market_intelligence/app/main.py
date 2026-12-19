@@ -874,14 +874,18 @@ def build_research_feature_timeline(body:dict,authorization:str|None=Header(defa
         spread_meta={"source":spread_source.strip(),"snapshot_id":spread_snapshot_id.strip(),
                      "verification":"CALLER_SUPPLIED_PROVENANCE_NOT_INDEPENDENTLY_AUTHENTICATED"}
     try:
+        limit=body.get("limit",5000)
+        if type(limit) is not int or not 1<=limit<=20000:
+            raise ValueError("limit must be an integer from 1 to 20000")
         timeline=build_feature_timeline(snapshot["candles"],
             dxy_candles=dxy_snapshot["candles"] if dxy_snapshot else None,
             spread_by_timestamp=spreads)
+        returned=timeline[-limit:]
         return {
             "snapshot_id":snapshot_id,"symbol":snapshot["symbol"],"timeframe":snapshot["timeframe"],
             "source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
             "dxy_snapshot_id":dxy_id,"spread_metadata":spread_meta,
-            "feature_count":len(timeline),"timeline":timeline,
+            "total_feature_count":len(timeline),"returned_feature_count":len(returned),"timeline":returned,
             "policy":{"point_in_time_only":True,"missing_external_data":"NONE_NOT_SYNTHESIZED",
                       "operational_signal_generation":"DISABLED","trade_execution":"DISABLED"},
         }

@@ -12,6 +12,7 @@ from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
+from app.research.central_brain import run_central_brain
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -68,6 +69,10 @@ class SnapshotInput(BaseModel):
     snapshot_id:str
     candles:list[dict]=Field(min_length=120,max_length=200000)
 
+class CentralBrainInput(BaseModel):
+    snapshots:dict[str,list[dict]]
+    max_candidates:int=Field(default=12,ge=1,le=12)
+
 class StoredEvaluationInput(BaseModel):
     spread_bps:float=Field(ge=0,le=100)
     commission_bps:float=Field(ge=0,le=100)
@@ -115,6 +120,15 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
+
+@app.post("/api/research/central-brain")
+def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Header(default=None)):
+    """Adaptive multi-pair, four-family shadow analysis with future-path scenarios."""
+    authorize(authorization)
+    try:
+        return run_central_brain(body.snapshots,body.max_candidates)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 @app.post("/api/research/specialists/review")
 def review_with_specialists(case:dict,authorization:str|None=Header(default=None)):

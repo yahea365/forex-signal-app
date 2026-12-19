@@ -209,3 +209,9 @@ stop/target execution or spread/commission/slippage/swap. It never changes
 thresholds, updates models or enables operational promotion. Chronological
 holdout, walk-forward replication, costs and independent scientific review remain
 required.
+
+The forecast ledger also preserves optional market regime and behavior labels as
+they were observed at forecast issue time. The directional audit segments by
+family, pair, session, regime and behavior, so outcomes from trending/impulse
+conditions cannot be blended with ranging/choppy conditions. Missing legacy
+labels remain `UNKNOWN`; they are not inferred from future candles.

@@ -44,6 +44,7 @@ from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
 from app.research.event_observation_ledger import EventObservationLedger
+from app.research.publication_evidence import has_source_attested_publication
 from app.research.trade_execution_ledger import TradeExecutionLedger
 from app.research.preregistration import PreregistrationRegistry
 from app.research.phase_timing_store import PhaseTimingStore
@@ -1403,8 +1404,11 @@ def fetch_economic_calendar(start:str,end:str,
             "records":records,
             "ledger_write":ledger_write,
             "ledger_audit":EVENT_OBSERVATIONS.audit(),
-            "scheduled_context_count":sum(row.get("actual_published_at") in (None, "") for row in records),
-            "released_count":sum(row.get("actual_published_at") not in (None, "") for row in records),
+            "scheduled_context_count":sum(not has_source_attested_publication(
+                row, str(row.get("retrieved_at") or observed_at)) for row in records),
+            "released_count":sum(has_source_attested_publication(
+                row, str(row.get("retrieved_at") or observed_at)) for row in records),
+            "publication_time_policy":"SOURCE_ATTESTED_PROVENANCE_REQUIRED; NOT_CRYPTOGRAPHICALLY_AUTHENTICATED",
             "impact_policy":"PROVIDER_VALUE_OR_UNKNOWN; NO_IMPACT_GUESSING",
             "timestamp_policy":"SCHEDULED_TIME_IS_NOT_ACTUAL_PUBLICATION_TIME",
             "license_status":"UNKNOWN_PENDING_REVIEW",

@@ -2,6 +2,13 @@
 
 Standalone research application code under `independent_market_intelligence/`. **Repository isolation is not yet complete:** this folder and its branch still live inside `yahea365/forex-signal-app`, rather than a separate GitHub repository. The code changes are scoped to this folder and its dedicated CI workflow; no ELIA QUANT or ELIA98 application files or Railway services are changed. Do not merge or deploy this branch.
 
+## Operational readiness check
+
+- `GET /api/operations/readiness` reports a fail-closed checklist for deployment readiness.
+- It reports whether production mode, a strong API token, a source allowlist, and all four transaction-cost variables are configured.
+- It explicitly lists non-configurable blockers that still require implementation or independent verification: licensed live market-data adapter, verified news and macro/cross-asset providers, independent AI agents, physical repository isolation, real-market validation and external scientific review.
+- This route is diagnostic only. It never enables trading, broker execution, strategy promotion, or deployment. `/health` is a liveness check, not an operational approval.
+
 ## Run locally
 Python 3.11+:
 

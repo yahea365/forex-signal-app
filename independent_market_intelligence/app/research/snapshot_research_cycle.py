@@ -1,6 +1,7 @@
 """Build bounded research hypotheses from checksum-verified stored market snapshots."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from math import isfinite
 
 from app.research.market_feature_extractor import build_feature_timeline
@@ -36,6 +37,20 @@ def run_snapshot_research_cycle(
     if any(not isinstance(snapshot.get(key), str) or not snapshot[key].strip()
            for key in required[:-1]) or not isinstance(snapshot.get("candles"), list):
         raise ValueError("snapshot is missing immutable identity, provenance or candles")
+    try:
+        source_time = datetime.fromisoformat(snapshot["source_timestamp"].replace("Z", "+00:00"))
+        candle_time = datetime.fromisoformat(
+            str(snapshot["candles"][-1].get("timestamp")).replace("Z", "+00:00")
+        )
+        if source_time.tzinfo is None or source_time.utcoffset() is None:
+            raise ValueError()
+        if candle_time.tzinfo is None or candle_time.utcoffset() is None:
+            raise ValueError()
+        if abs((source_time.astimezone(timezone.utc) -
+                candle_time.astimezone(timezone.utc)).total_seconds()) > 1:
+            raise ValueError()
+    except (IndexError, AttributeError, TypeError, ValueError) as exc:
+        raise ValueError("snapshot source_timestamp must match the latest timezone-aware candle timestamp") from exc
     if dxy_snapshot is not None:
         if not isinstance(dxy_snapshot, dict):
             raise ValueError("DXY snapshot must be an immutable stored snapshot")

@@ -49,3 +49,37 @@ def test_failed_impulse_reversal_uses_opposite_signed_wicks_for_buy_and_sell():
     sell=evaluate_tool_spec(spec,{"WICK_REJECTION":-0.8,"MOMENTUM_Z":0.5,"RSI":75})
     assert buy["direction"]=="BUY"
     assert sell["direction"]=="SELL"
+
+
+def test_composer_expands_scientific_hypothesis_families_with_existing_features():
+    features = ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS",
+                "EMA_ALIGNMENT", "ATR_PCT", "WICK_REJECTION", "RSI",
+                "DXY_RETURN_Z", "RANGE_COMPRESSION"]
+    specs = invent_tool_candidates("SCALP", "LONDON", "TRENDING", features)
+    names = {item["tool_name"] for item in specs}
+    assert {"COMPRESSION_RELEASE_CONFIRMATION", "VOLATILITY_EXPANSION_MOMENTUM",
+            "RANGE_EXTREME_REJECTION"} <= names
+    assert len({item["tool_id"] for item in specs}) == len(specs)
+    assert all(item["status"] == "HYPOTHESIS_ONLY" for item in specs)
+
+
+def test_new_compression_and_rejection_hypotheses_are_directionally_symmetric():
+    features = ["RANGE_COMPRESSION", "MOMENTUM_Z", "ATR_PCT", "SPREAD_BPS",
+                "RSI", "WICK_REJECTION", "SESSION_VOLATILITY_PERCENTILE"]
+    specs = invent_tool_candidates("SCALP", "LONDON", "TRENDING", features)
+    compression = next(x for x in specs if x["tool_name"] == "COMPRESSION_RELEASE_CONFIRMATION")
+    rejection = next(x for x in specs if x["tool_name"] == "RANGE_EXTREME_REJECTION")
+    buy = evaluate_tool_spec(compression, {
+        "RANGE_COMPRESSION": 0.2, "MOMENTUM_Z": 0.8, "ATR_PCT": 0.005, "SPREAD_BPS": 1.0,
+    })
+    sell = evaluate_tool_spec(compression, {
+        "RANGE_COMPRESSION": 0.2, "MOMENTUM_Z": -0.8, "ATR_PCT": 0.005, "SPREAD_BPS": 1.0,
+    })
+    assert buy["direction"] == "BUY"
+    assert sell["direction"] == "SELL"
+    assert evaluate_tool_spec(rejection, {
+        "RSI": 25, "WICK_REJECTION": 0.8, "RANGE_COMPRESSION": 0.3, "SPREAD_BPS": 1.0,
+    })["direction"] == "BUY"
+    assert evaluate_tool_spec(rejection, {
+        "RSI": 75, "WICK_REJECTION": -0.8, "RANGE_COMPRESSION": 0.3, "SPREAD_BPS": 1.0,
+    })["direction"] == "SELL"

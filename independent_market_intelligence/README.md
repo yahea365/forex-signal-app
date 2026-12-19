@@ -22,8 +22,10 @@ Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory 
 - `POST /api/research/evaluate`: runs four cost-aware walk-forward experiments on a supplied, provenance-complete historical snapshot; persists results in SQLite.
 - `GET /api/research/experiments`: lists saved experiments.
 - `GET /api/audit/latest`: reports signal outcomes and experiment status.
+- The 22:30 Berlin job also runs an autonomous review planner. It creates one isolated research proposal per family based on observed TP/SL outcomes or missing evidence, and deduplicates the daily report. It never changes or deploys a strategy.
 - Family holding periods in the current research baseline are 1, 3, 12 and 3 input bars respectively. These are experimental defaults, not established optimal horizons. Supply the intended timeframe and do not compare results across different timeframes without normalization.
-- The evaluator uses sequential expanding training windows and non-overlapping out-of-sample trades. It reports gross/net returns, estimated costs, descriptive win rate, profit factor, drawdown and a Newey-West-style screening statistic. The statistic is a screening heuristic, not a formal proof or fully multiple-testing-adjusted inference.
+- The evaluator uses sequential expanding training windows, family-specific holding periods (1/3/12/3 bars), and non-overlapping out-of-sample trades. It reports gross/net returns, estimated costs, descriptive win rate, profit factor, drawdown and a Newey-West-style screening statistic. The statistic is a screening heuristic, not a formal proof or fully multiple-testing-adjusted inference.
+- Synthetic/test/demo source labels are explicitly blocked from passing the data-sufficiency gate. Synthetic data is used only in unit tests.
 
 ## Transaction costs and evidence
 The walk-forward API requires all four cost components in basis points: `spread_bps`, `commission_bps`, `slippage_bps`, and `swap_bps`. These are summed and charged per round-trip research trade. If the supplied cost model does not reflect the intended instrument, broker, direction and holding period, the economic result is not meaningful.

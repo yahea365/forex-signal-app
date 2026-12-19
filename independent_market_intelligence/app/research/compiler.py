@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from app.research.sandbox import DSL_VERSION, validate_program
+from app.research.invention import FAMILIES, GRAMMAR_VERSION, WINDOWS
 
 SUPPORTED_BINDINGS = {
     "momentum_threshold": {
@@ -46,6 +47,10 @@ def compile_invention(specification: dict[str, Any], *,
     verify_invention_identity(specification, invention_id)
     if specification.get("execution_status") != "SANDBOX_COMPILABLE_RESEARCH_ONLY":
         raise ValueError("this invention is specification-only and has no approved sandbox binding")
+    if specification.get("grammar_version") != GRAMMAR_VERSION:
+        raise ValueError("invention grammar version is not supported")
+    if specification.get("execution_status") != "SANDBOX_COMPILABLE_RESEARCH_ONLY":
+        raise ValueError("invention is specification-only and cannot be compiled")
     binding = specification.get("sandbox_binding")
     if not isinstance(binding, dict):
         raise ValueError("this invention has no approved sandbox binding; expression remains specification-only")

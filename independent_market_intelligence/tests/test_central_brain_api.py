@@ -100,6 +100,22 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     assert body["research_need_monitor"]["automatic_promotion"]=="DISABLED"
     assert body["issued_forecasts"]["submitted"]==4
     assert body["issued_forecasts"]["inserted"]==4
+    repeated=client.post("/api/research/central-brain/issue",json={
+        "snapshots":{"EURUSD":rows},
+        "snapshot_metadata":{"EURUSD":{
+            "data_source":"verified-fixture-source-for-test",
+            "data_version":"test-v1","timeframe":"M5",
+            "source_timestamp":rows[-1]["timestamp"],
+            "snapshot_id":"issue-self-audit-test-001",
+        }},
+        "max_source_age_seconds":900,
+    })
+    assert repeated.status_code==200, repeated.json()
+    assert repeated.json()["issued_forecasts"]["submitted"]==4
+    assert repeated.json()["issued_forecasts"]["inserted"]==0
+    assert {row["forecast_id"] for row in repeated.json()["issued_forecasts"]["records"]} == {
+        row["forecast_id"] for row in body["issued_forecasts"]["records"]
+    }
     forecasts=client.get("/api/research/forecast-ledger").json()["forecasts"]
     issued=[row for row in forecasts if row["input_provenance"].get("snapshot_id")=="issue-self-audit-test-001"]
     assert len(issued)==4

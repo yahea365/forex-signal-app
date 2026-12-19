@@ -29,6 +29,8 @@ class MarketContext:
     directional_efficiency: float
     atr_fraction: float
     observations: int
+    market_stress: float
+    behavior: str
 
 
 @dataclass(frozen=True)
@@ -104,8 +106,8 @@ def analyze_context(symbol: str, candles: list[dict]) -> tuple[MarketContext, di
     returns = [abs(closes[i] / closes[i-1] - 1) for i in range(1, len(closes))]
     recent_vol = median(returns[-14:])
     baseline_vol = median(returns[-50:-14])
-    vol_pct = 100.0 if baseline_vol == 0 and recent_vol > 0 else (
-        min(100.0, max(0.0, 100.0 * recent_vol / baseline_vol)) if baseline_vol else 0.0
+    vol_pct = 500.0 if baseline_vol == 0 and recent_vol > 0 else (
+        min(500.0, max(0.0, 100.0 * recent_vol / baseline_vol)) if baseline_vol else 0.0
     )
     drift = closes[-1] / closes[-21] - 1
     path = sum(abs(closes[i] / closes[i-1] - 1) for i in range(len(closes)-20, len(closes)))
@@ -121,17 +123,48 @@ def analyze_context(symbol: str, candles: list[dict]) -> tuple[MarketContext, di
         regime = "RANGING"
     else:
         regime = "TRANSITIONAL"
+    recent_ranges = [highs[i] - lows[i] for i in range(-10, 0)]
+    prior_ranges = [highs[i] - lows[i] for i in range(-30, -10)]
+    range_ratio = (median(recent_ranges) / max(median(prior_ranges), 1e-12))
+    body = abs(closes[-1] - opens[-1])
+    last_range = max(highs[-1] - lows[-1], 1e-12)
+    body_ratio = body / last_range
+    close_location = (closes[-1] - lows[-1]) / last_range
+    upper_wick = highs[-1] - max(opens[-1], closes[-1])
+    lower_wick = min(opens[-1], closes[-1]) - lows[-1]
+    wick_rejection = max(upper_wick, lower_wick) / last_range
+    prior_drift = closes[-6] / closes[-11] - 1
+    momentum_shift = (closes[-1] / closes[-6] - 1) - prior_drift
+    market_stress = min(100.0, max(0.0, (vol_pct - 100.0) * 0.5 + max(0.0, range_ratio - 1.0) * 25.0))
+    if range_ratio >= 1.8 and body_ratio < 0.35:
+        behavior = "EXPANSION_WITH_REJECTION"
+    elif range_ratio <= 0.65:
+        behavior = "RANGE_COMPRESSION"
+    elif wick_rejection >= 0.62:
+        behavior = "WICK_REJECTION"
+    elif efficiency >= 0.55 and trend_strength >= 0.35:
+        behavior = "DIRECTIONAL_IMPULSE"
+    elif efficiency <= 0.22:
+        behavior = "CHOPPY_ROTATION"
+    else:
+        behavior = "MIXED_TRANSITION"
     ctx = MarketContext(symbol, market_session(candles[-1]["timestamp"]), regime,
                         round(vol_pct, 3), round(trend_strength, 4),
-                        round(efficiency, 4), round(atr_fraction, 8), len(candles))
-    features = {"closes": closes, "atr": atr, "drift_5": closes[-1]/closes[-6]-1,
-                "drift_20": drift, "efficiency": efficiency, "trend_strength": trend_strength}
+                        round(efficiency, 4), round(atr_fraction, 8), len(candles),
+                        round(market_stress, 2), behavior)
+    features = {"closes": closes, "highs": highs, "lows": lows, "opens": opens,
+                "atr": atr, "drift_5": closes[-1]/closes[-6]-1,
+                "drift_20": drift, "prior_drift_5": prior_drift,
+                "momentum_shift": momentum_shift, "range_ratio": range_ratio,
+                "body_ratio": body_ratio, "close_location": close_location,
+                "wick_rejection": wick_rejection, "efficiency": efficiency,
+                "trend_strength": trend_strength}
     return ctx, features
 
 
 def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAssessment:
     d5, d20 = f["drift_5"], f["drift_20"]
-    reasons = [f"regime={context.regime}", f"session={context.session}"]
+    reasons = [f"regime={context.regime}", f"session={context.session}", f"behavior={context.behavior}", f"market_stress={context.market_stress}"]
     direction = "WAIT"
     score = 0.0
     if family == "SCALP":
@@ -139,15 +172,20 @@ def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAs
         elif d5 < 0 and d20 < 0: direction = "SELL"
         score = 35 + min(35, abs(d5) / max(context.atr_fraction, 1e-12) * 12)
         if context.regime == "HIGH_VOLATILITY": score -= 12
+        if context.behavior in ("CHOPPY_ROTATION", "EXPANSION_WITH_REJECTION"): score -= 10
+        if context.behavior == "DIRECTIONAL_IMPULSE": score += 5
     elif family == "SWING":
         if d20 > 0 and f["efficiency"] >= 0.18: direction = "BUY"
         elif d20 < 0 and f["efficiency"] >= 0.18: direction = "SELL"
         score = 38 + 32 * f["trend_strength"] + 15 * f["efficiency"]
+        if context.behavior == "DIRECTIONAL_IMPULSE": score += 5
+        if context.behavior == "CHOPPY_ROTATION": score -= 8
     elif family == "MULTI_DAY":
         if d20 > 0 and f["efficiency"] >= 0.25: direction = "BUY"
         elif d20 < 0 and f["efficiency"] >= 0.25: direction = "SELL"
         score = 35 + 35 * f["trend_strength"] + 20 * f["efficiency"]
         if context.regime == "RANGING": score -= 10
+        if context.behavior == "DIRECTIONAL_IMPULSE": score += 5
     else:
         # A reversal candidate requires a sign change between the recent and prior impulse.
         prior = f["closes"][-6] / f["closes"][-11] - 1
@@ -155,6 +193,9 @@ def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAs
         elif prior > 0 > d5: direction = "SELL"
         score = 40 + 25 * min(1.0, abs(prior-d5) / max(context.atr_fraction, 1e-12))
         if context.regime == "TRENDING": score -= 8
+        # A reversal must show a genuine momentum change and rejection, not a single color flip.
+        if f["momentum_shift"] * prior <= 0 and f["wick_rejection"] >= 0.45: score += 8
+        else: score -= 8
     if direction == "WAIT":
         reasons.append("directional structure is not sufficiently aligned")
     else:
@@ -166,6 +207,8 @@ def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAs
         threshold += 8
     if context.regime == "TRANSITIONAL":
         threshold += 3
+    if context.market_stress >= 65:
+        threshold += 6
     if family == "SCALP" and context.session == "LONDON_NEW_YORK_OVERLAP":
         threshold -= 3
     score = round(max(0.0, min(100.0, score)), 2)
@@ -267,6 +310,13 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         "trading": "DISABLED",
         "contexts": {k: asdict(v) for k, v in contexts.items()},
         "cross_pair_context": _cross_pair_context(contexts, features_by_symbol),
+        "behavioral_profiles": {k: {"behavior": v.behavior, "market_stress": v.market_stress,
+            "volatility_ratio_pct": v.volatility_pct, "trend_strength": v.trend_strength,
+            "directional_efficiency": v.directional_efficiency,
+            "momentum_shift": round(features_by_symbol[k]["momentum_shift"], 8),
+            "range_expansion_ratio": round(features_by_symbol[k]["range_ratio"], 4),
+            "wick_rejection_ratio": round(features_by_symbol[k]["wick_rejection"], 4)}
+            for k, v in contexts.items()},
         "family_assessments": assessments,
         "selected_research_candidates": selected,
         "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),

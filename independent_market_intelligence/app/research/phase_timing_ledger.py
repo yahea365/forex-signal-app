@@ -87,11 +87,18 @@ def evaluate_phase_timing(record: dict, future_candles: list[dict]) -> dict:
         hit_target = snap["target_price"] is not None and candle["low"] <= snap["target_price"] <= candle["high"]
         hit_invalid = snap["invalidation_price"] is not None and candle["low"] <= snap["invalidation_price"] <= candle["high"]
         if hit_target and hit_invalid:
-            ambiguous_idx = i
-            if target_idx is None:
+            # OHLC cannot order two first touches in this bar. If one level
+            # was touched in an earlier bar, however, the overall first-touch
+            # sequence is already known and must not be relabeled ambiguous.
+            if target_idx is None and invalid_idx is None:
+                ambiguous_idx = i
                 target_idx, target_time = i + 1, timestamps[i].isoformat()
-            if invalid_idx is None:
                 invalid_idx, invalid_time = i + 1, timestamps[i].isoformat()
+            else:
+                if target_idx is None:
+                    target_idx, target_time = i + 1, timestamps[i].isoformat()
+                if invalid_idx is None:
+                    invalid_idx, invalid_time = i + 1, timestamps[i].isoformat()
             break
         if hit_target and target_idx is None:
             target_idx, target_time = i + 1, timestamps[i].isoformat()

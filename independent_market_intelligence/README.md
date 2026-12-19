@@ -420,3 +420,12 @@ The walk-forward replay is deterministic and fully testable on supplied frozen o
 - The current Twelve Data adapter supports selected FX pairs/timeframes but does not itself provide DXY or historical bid/ask spread. A licensed DXY feed and timestamped quote/spread history remain necessary for full cross-asset and microstructure research.
 
 The reversal template's bearish rejection condition requires a negative signed wick-rejection value (upper-wick rejection); the bullish condition requires a positive value (lower-wick rejection). This polarity correction is covered by directional unit tests.
+
+
+### One-shot tool comparison registry
+
+- `POST /api/research/tool-comparisons/register` freezes candidate and incumbent DSL specs, their content-derived IDs, the immutable market snapshot checksum, session, timestamp semantics, OOS start index, horizon, fold count, spread source metadata and commission/slippage/swap assumptions.
+- Registration rejects synthetic/demo/test sources, mismatched candidate/incumbent family or session, modified DSL fingerprints, missing spread observations, insufficient session-matched OOS cases and incomplete provenance. The caller must attest that the locked OOS segment was not used during tool invention or selection.
+- `POST /api/research/tool-comparisons/{comparison_id}/evaluate` rebuilds point-in-time features from the same immutable snapshot, forms each research condition at candle close, enters at the next candle open, exits at the frozen horizon close, and runs the prequential replay. It persists one result; subsequent requests return the existing immutable result rather than rerunning or retuning.
+- The OOS boundary, candidate specs and cost assumptions cannot be changed after registration. Snapshot checksums are verified again at evaluation. DXY is optional but, when used, must be a separately stored DXY/USDX snapshot on the same timeframe.
+- This remains a candle-proxy evaluation. Source authenticity/licensing, caller OOS attestation, exact bid/ask fill, intrabar stop/target ordering, broker execution and multiple-testing correction are not independently verified here. The result explicitly reports these limitations. A TQI pass is only eligibility for independent shadow review, never automatic promotion.

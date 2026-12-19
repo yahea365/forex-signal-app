@@ -160,3 +160,14 @@ def test_broker_quote_adapter_rejects_stale_inverted_and_invalid_imbalance():
         http_get=lambda *a,**k:bad_imbalance,clock=lambda:now)
     with pytest.raises(ProviderRequestError,match="imbalance"):
         provider.quote("EURUSD")
+
+def test_finnhub_calendar_naive_provider_timestamp_is_interpreted_as_documented_utc():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    payload={"economicCalendar":[{"id":"utc-naive","time":"2026-12-19 09:00:00",
+        "event":"Employment report","country":"US","actual":1.0,"estimate":0.9}]}
+    provider=FinnhubCalendarNewsProvider(api_key="x",
+        http_get=lambda *a,**k:payload,clock=lambda:now)
+    rows=provider.economic_calendar(now-timedelta(days=1),now+timedelta(days=1))
+    assert len(rows)==1
+    assert rows[0]["event_state"]=="RELEASED"
+    assert rows[0]["observed_at"].endswith("+00:00")

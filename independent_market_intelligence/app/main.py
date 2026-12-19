@@ -394,6 +394,22 @@ def select_adaptive_research_tool(body:AdaptiveToolSelectionInput,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
+@app.get("/api/research/tools/select-from-ledger")
+def select_tool_from_evidence_ledger(
+        family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"],
+        session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"],
+        regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"],
+        authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    records=TOOL_EVIDENCE.list(family,session,regime,limit=500)
+    evidence=[item["evidence"] for item in records]
+    result=select_research_tools(family,session,regime,evidence)
+    result["performance_evidence_origin"]="APPEND_ONLY_LEDGER_CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED"
+    result["ledger_evidence_ids"]=[item["evidence_id"] for item in records]
+    result["use"]="RESEARCH_ROUTING_ONLY"
+    return result
+
+
 @app.post("/api/research/decision/{snapshot_id}")
 def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
                             authorization:str|None=Header(default=None)):

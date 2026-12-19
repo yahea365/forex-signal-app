@@ -80,15 +80,17 @@ def test_range_breakout_operator_is_supported():
 
 
 
-def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypatch, tmp_path):
+def test_sandbox_api_compiles_registered_invention_and_records_summary(monkeypatch):
     from fastapi.testclient import TestClient
     from app import main
+    from app.research.invention import generate_inventions
+
+    spec=next(x for x in generate_inventions("SCALP",limit=9)
+              if x["name"]=="bounded_momentum_baseline")
 
     class FakeInventions:
         def list(self, limit=500):
-            return [{"invention_id":"c"*64,"specification":{
-                "name":"test hypothesis",
-                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE"}}]
+            return [{"invention_id":spec["invention_id"],"specification":spec}]
 
     class FakeSnapshots:
         def get(self, snapshot_id):
@@ -109,15 +111,22 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
     client=TestClient(main.app)
-    response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
-        "snapshot_id":"snap-api","program":program()})
-    assert response.status_code==200
+    response=client.post("/api/research/inventions/"+spec["invention_id"]+"/sandbox",json={
+        "snapshot_id":"snap-api","parameters":{"short_window":3},
+        "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}})
+    assert response.status_code==200, response.text
     payload=response.json()
     assert payload["promotion"]=="FORBIDDEN"
-    assert payload["relationship_note"].startswith("The supplied sandbox program")
+    assert payload["compiled_program"]["operator"]=="momentum_threshold"
+    assert payload["compiled_program"]["window"]==3
+    assert payload["relationship_note"].startswith("The compiler verifies")
     assert payload["ledger"]["assessment_id"]
     assert ledger.recorded[2]["raw_trade_records_persisted"] is False
     assert "trades" not in ledger.recorded[2]
+
+    invalid=client.post("/api/research/inventions/"+spec["invention_id"]+"/sandbox",json={
+        "snapshot_id":"snap-api","parameters":{"short_window":4}})
+    assert invalid.status_code==422
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
-        "snapshot_id":"snap-api","program":program()})
+        "snapshot_id":"snap-api","parameters":{"short_window":3}})
     assert missing.status_code==404

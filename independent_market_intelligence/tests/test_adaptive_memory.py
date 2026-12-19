@@ -126,3 +126,26 @@ def test_final_arbiter_outcomes_are_isolated_from_specialist_forecasts():
     scopes=[group["scope"] for group in report["groups"]]
     assert {scope["decision_owner"] for scope in scopes}=={
         "IMI_FINAL_EVIDENCE_ARBITER","SPECIALIST_EMITTER"}
+
+
+def test_specialist_activity_scope_preserves_decision_owner_and_all_context_dimensions():
+    report=summarize_adaptive_memory([
+        outcome(
+            decision_owner="IMI_FINAL_EVIDENCE_ARBITER",
+            specialist_id="IMI_FINAL_EVIDENCE_ARBITER",
+            family="FUTURE_TURNING_POINT",symbol="GBPUSD",session="ASIA",
+            timeframe="H1",horizon_bars=12,
+            market_regime_at_issue="RANGING",
+            market_behavior_at_issue="WICK_REJECTION",
+            expected_path_direction=None,specialist_abstained=True,
+        )
+    ])
+    scope=report["specialist_activity"][0]["scope"]
+    assert scope == {
+        "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
+        "specialist_id":"IMI_FINAL_EVIDENCE_ARBITER",
+        "family":"FUTURE_TURNING_POINT","symbol":"GBPUSD","session":"ASIA",
+        "timeframe":"H1","horizon_bars":12,
+        "market_regime_at_issue":"RANGING",
+        "market_behavior_at_issue":"WICK_REJECTION",
+    }

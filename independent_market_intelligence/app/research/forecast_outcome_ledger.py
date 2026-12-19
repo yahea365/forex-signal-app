@@ -21,6 +21,7 @@ SPECIALIST_IDS = {
     "PRICE_STRUCTURE", "MACROECONOMICS", "NEWS_AND_EVENTS",
     "LIQUIDITY_MICROSTRUCTURE", "QUANTITATIVE_STATISTICS",
     "ADAPTIVE_MARKET_BEHAVIOR",
+    "IMI_FINAL_EVIDENCE_ARBITER",
 }
 
 
@@ -106,7 +107,7 @@ def create_forecast_snapshot(record: dict) -> dict:
     if normalized["anchor_atr"] is not None and (isinstance(record.get("anchor_atr"), bool) or not isinstance(record.get("anchor_atr"), (int, float)) or record["anchor_atr"] <= 0):
         raise ValueError("anchor_atr must be positive when supplied")
     if normalized["specialist_id"] != "UNKNOWN" and normalized["specialist_id"] not in SPECIALIST_IDS:
-        raise ValueError("specialist_id must identify one of the six registered market specialists")
+        raise ValueError("specialist_id must identify a registered market specialist or the final evidence arbiter")
     if len(normalized["decision_owner"]) > 100:
         raise ValueError("decision_owner must be at most 100 characters")
     if normalized["specialist_directional_view"] not in {"BUY", "SELL", "NEUTRAL", "UNKNOWN"}:

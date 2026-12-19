@@ -102,3 +102,10 @@ def test_any_unresolved_relevant_record_blocks_normal_state_even_with_clean_even
     ])
     assert result["state"] == "UNKNOWN"
     assert result["normal_market_tool_policy"] == "BLOCKED"
+
+
+def test_unknown_impact_is_not_silently_treated_as_low_or_normal():
+    result = derive([event(impact="UNKNOWN")])
+    assert result["state"] == "UNKNOWN"
+    assert result["news_tool_policy"] == "BLOCKED"
+    assert result["normal_market_tool_policy"] == "BLOCKED"

@@ -86,3 +86,10 @@ def test_oos_return_samples_are_opt_in_and_match_trade_count():
                                    include_return_samples=True)
     assert "oos_return_samples" not in normal
     assert len(detailed["oos_return_samples"])==detailed["oos_trades"]
+
+
+def test_source_timestamp_cannot_precede_latest_market_candle():
+    data=snapshot()
+    data["source_timestamp"]="2025-12-31T23:59:00Z"
+    with pytest.raises(ValueError,match="cannot precede"):
+        evaluate_walk_forward(data,"SCALP")

@@ -204,4 +204,3 @@ def study_event_reactions(
         "signal_delivery": "DISABLED",
         "trade_execution": "DISABLED",
     }
-}

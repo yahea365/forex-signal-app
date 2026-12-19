@@ -124,7 +124,17 @@ class TwelveDataFxProvider:
             if not isinstance(row, dict):
                 raise ProviderRequestError(f"invalid candle row {index}")
             try:
-                stamp = _parse_provider_time(row.get("datetime"))
+                raw_stamp = row.get("datetime")
+                try:
+                    stamp = _parse_provider_time(raw_stamp)
+                except ValueError:
+                    # The request explicitly asks Twelve Data for timezone=UTC;
+                    # its intraday response omits the offset, so interpret that
+                    # provider-defined wall time as UTC rather than local time.
+                    if isinstance(raw_stamp, str):
+                        stamp = datetime.strptime(raw_stamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                    else:
+                        raise
                 values = {}
                 for key in ("open", "high", "low", "close"):
                     value = float(row[key])

@@ -11,6 +11,7 @@ from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
+from app.research.specialists import review_research_case
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -114,6 +115,15 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
+
+@app.post("/api/research/specialists/review")
+def review_with_specialists(case:dict,authorization:str|None=Header(default=None)):
+    """Run six independent evidence reviewers; passing never enables deployment."""
+    authorize(authorization)
+    try:
+        return review_research_case(case)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 @app.post("/api/research/snapshots")
 def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):

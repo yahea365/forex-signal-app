@@ -19,6 +19,7 @@ from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.research_need_detector import detect_research_needs
+from app.research.need_driven_inventor import invent_from_need_report
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -327,6 +328,44 @@ def run_research_need_detector(body:dict,authorization:str|None=Header(default=N
         report["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
         report["diagnostic_source"]="CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED"
         return report
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+@app.post("/api/research/need-driven-inventor")
+def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=None)):
+    """Run persisted-outcome diagnostics and propose bounded DSL hypotheses for eligible needs."""
+    authorize(authorization)
+    try:
+        if not isinstance(body,dict):
+            raise ValueError("request body must be an object")
+        diagnostics=body.get("diagnostics",[])
+        available_features=body.get("available_features",[])
+        if not isinstance(diagnostics,list) or len(diagnostics)>10000:
+            raise ValueError("diagnostics must be a list of at most 10000 records")
+        observations=PERFORMANCE_MEMORY.list(50000)
+        need_report=detect_research_needs(
+            observations=observations,
+            diagnostics=diagnostics,
+            min_sample=body.get("min_sample",100),
+            max_needs=body.get("max_needs",100),
+        )
+        invention=invent_from_need_report(
+            need_report=need_report,
+            available_features=available_features,
+            max_candidates_per_need=body.get("max_candidates_per_need",4),
+        )
+        return {
+            "need_report":need_report,
+            "invention":invention,
+            "observation_source":"PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY",
+            "diagnostic_source":"CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED",
+            "evaluation":"NOT_RUN",
+            "promotion":"DISABLED",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

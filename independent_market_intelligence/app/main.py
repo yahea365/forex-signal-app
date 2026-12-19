@@ -129,6 +129,7 @@ class SandboxExecutionInput(BaseModel):
     parameter_values:dict[str,int]=Field(default_factory=dict)
     costs_bps:dict[str,float]=Field(default_factory=dict)
     train_fraction:float=Field(default=0.7,ge=0.5,le=0.9)
+    folds:int=Field(default=3,ge=2,le=8)
     program:dict|None=None
 
 class InventionGenerationInput(BaseModel):
@@ -308,6 +309,7 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
             parameter_values=body.parameter_values,
             costs_bps=body.costs_bps,
             train_fraction=body.train_fraction,
+            folds=body.folds,
         )
         if body.program is not None and body.program != compiled_program:
             raise ValueError("caller-supplied program does not exactly match the registered invention compilation")

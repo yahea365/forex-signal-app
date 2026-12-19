@@ -430,3 +430,11 @@ The reversal template's bearish rejection condition requires a negative signed w
 - `POST /api/research/tool-comparisons/{comparison_id}/evaluate` rebuilds point-in-time features from the same immutable snapshot, forms each research condition at candle close, enters at the next candle open, exits at the frozen horizon close, and runs the prequential replay. It persists one result; subsequent requests return the existing immutable result rather than rerunning or retuning.
 - The OOS boundary, candidate specs and cost assumptions cannot be changed after registration. Snapshot checksums are verified again at evaluation. DXY is optional but, when used, must be a separately stored DXY/USDX snapshot on the same timeframe.
 - This remains a candle-proxy evaluation. Source authenticity/licensing, caller OOS attestation, exact bid/ask fill, intrabar stop/target ordering, broker execution and multiple-testing correction are not independently verified here. The result explicitly reports these limitations. A TQI pass is only eligibility for independent shadow review, never automatic promotion.
+
+
+### Adaptive challenger multiplicity control
+
+- Challenger selection applies one Holm-Bonferroni correction across every observed `(family, symbol, session, regime, timeframe, tool)` comparison in the same analysis batch. The correction is not reset when the report changes session or market regime.
+- Candidate/champion pairs are matched only when evaluation case, OOS fold, immutable snapshot ID and preregistration ID all agree. Mismatched provenance is excluded and counted.
+- This batch correction cannot account for hypotheses that were planned but never supplied to the batch. Confirmatory inference must use a complete, immutable preregistered hypothesis family; the existing `/api/research/preregistration/correction/{correction_family_id}` audit includes registered-but-unrun protocols in its Holm family.
+- All adaptive results remain review-only. A statistically screened challenger is not automatically selected, promoted, switched into a specialist, or allowed to issue signals or trades.

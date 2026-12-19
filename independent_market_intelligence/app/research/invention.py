@@ -65,6 +65,23 @@ WINDOWS = {
 }
 
 
+# Explicitly executable baseline hypotheses. These are deliberately narrow:
+# the expression and execution binding describe the same single-window momentum
+# rule; richer templates remain specification-only until their operators exist.
+for _family in FAMILIES:
+    TEMPLATES[_family] = TEMPLATES[_family] + ({
+        "name": "bounded_momentum_baseline",
+        "expression": "MOMENTUM(short_window) >= threshold OR MOMENTUM(short_window) <= -threshold",
+        "expected": "A bounded single-window momentum baseline provides a transparent comparator for richer family-specific hypotheses.",
+        "sandbox_binding": {
+            "operator": "momentum_threshold",
+            "window_parameter": "short_window",
+            "threshold_bps": 5.0,
+            "hold_bars": 1,
+        },
+    },)
+
+
 def generate_inventions(family: str | None = None, limit: int = 32) -> list[dict[str, Any]]:
     """Return deterministic, bounded, falsifiable hypothesis specifications."""
     if family is not None:
@@ -99,7 +116,8 @@ def generate_inventions(family: str | None = None, limit: int = 32) -> list[dict
                     "temporal_oos",
                     "net_economic_validity",
                 ],
-                "execution_status": "SPECIFICATION_ONLY_NOT_EXECUTABLE",
+                "execution_status": "SANDBOX_COMPILABLE_RESEARCH_ONLY" if "sandbox_binding" in template else "SPECIFICATION_ONLY_NOT_EXECUTABLE",
+                "sandbox_binding": template.get("sandbox_binding"),
                 "promotion_status": "FORBIDDEN_PENDING_ALL_FIVE_GATES_AND_INDEPENDENT_REVIEW",
             }
             canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

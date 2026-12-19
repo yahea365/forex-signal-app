@@ -60,7 +60,7 @@ class EvaluationInput(BaseModel):
 
 @app.on_event("startup")
 def startup():
-    start_daily_audit(STORE)
+    start_daily_audit(STORE,EXPERIMENTS)
 
 @app.on_event("shutdown")
 def shutdown():
@@ -116,7 +116,7 @@ def list_experiments(limit:int=Query(default=100,ge=1,le=500),
 @app.get("/api/audit/latest")
 def latest_audit(authorization:str|None=Header(default=None)):
     authorize(authorization)
-    report=build_daily_audit(STORE)
+    report=build_daily_audit(STORE,experiment_store=EXPERIMENTS)
     audit_dir=DATA_DIR/"audits"
     audit_dir.mkdir(parents=True,exist_ok=True)
     (audit_dir/f'{report["audit_date"]}.json').write_text(

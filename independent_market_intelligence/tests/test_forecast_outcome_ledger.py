@@ -10,7 +10,7 @@ def forecast(**overrides):
     record = {
         "forecast_id": "f-001", "issued_at": "2026-12-19T08:00:00+00:00",
         "symbol": "EURUSD", "family": "SWING", "session": "LONDON",
-        "anchor_price": 1.1000, "horizon_bars": 3,
+        "anchor_price": 1.1000, "horizon_bars": 3, "timeframe": "M5",
         "data_source": "vendor-feed", "data_version": "v1",
         "scenarios": ["CONTINUATION"],
     }
@@ -48,6 +48,7 @@ def test_evaluation_waits_until_full_horizon_and_only_uses_future_bars():
         evaluate_completed_path(forecast(), bars(2))
     outcome = evaluate_completed_path(forecast(), bars(3))
     assert outcome["realized_path_direction"] == "UP"
+    assert outcome["timeframe"] == "M5"
     assert outcome["terminal_move_bps"] > 0
     assert outcome["brier_score"] is None
     assert outcome["operational_update"] == "DISABLED"

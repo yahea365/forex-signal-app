@@ -13,6 +13,7 @@ from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
+from app.research.performance_memory import summarize_performance
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -74,6 +75,10 @@ class CentralBrainInput(BaseModel):
     max_candidates:int=Field(default=12,ge=1,le=12)
     specialist_inputs:dict[str,dict]=Field(default_factory=dict)
 
+class PerformanceMemoryInput(BaseModel):
+    observations:list[dict]=Field(default_factory=list,max_length=50000)
+    min_sample:int=Field(default=100,ge=30,le=10000)
+
 class StoredEvaluationInput(BaseModel):
     spread_bps:float=Field(ge=0,le=100)
     commission_bps:float=Field(ge=0,le=100)
@@ -128,6 +133,15 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
     authorize(authorization)
     try:
         return run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/performance-memory")
+def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header(default=None)):
+    """Return isolated descriptive performance summaries; never changes live policy."""
+    authorize(authorization)
+    try:
+        return summarize_performance(body.observations,body.min_sample)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

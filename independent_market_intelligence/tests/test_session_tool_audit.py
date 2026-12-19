@@ -48,3 +48,10 @@ def test_tool_audit_uses_multiple_comparison_adjustment():
     result=audit_session_tools(observations,min_sample=100)
     assert "BONFERRONI_ADJUSTED" in result["uncertainty"]
     assert result["groups"][0]["comparison_count"]==5
+
+
+def test_tool_audit_rejects_naive_close_timestamp():
+    bad=row("MOMENTUM")
+    bad["closed_at"]="2026-12-19T10:00:00"
+    with pytest.raises(ValueError,match="timezone-aware"):
+        audit_session_tools([bad])

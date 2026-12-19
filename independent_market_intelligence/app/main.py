@@ -46,6 +46,7 @@ from app.research.evidence_provenance import verify_evidence_batch
 from app.research.event_observation_ledger import EventObservationLedger
 from app.research.publication_evidence import has_source_attested_publication
 from app.research.publication_matching import attach_official_release_evidence
+from app.research.event_reaction_study import study_event_reactions
 from app.research.trade_execution_ledger import TradeExecutionLedger
 from app.research.preregistration import PreregistrationRegistry
 from app.research.phase_timing_store import PhaseTimingStore
@@ -1698,6 +1699,53 @@ def evaluate_registered_tool_comparison(comparison_id:str,authorization:str|None
         return TOOL_COMPARISONS.evaluate_once(comparison_id,snapshot,dxy_snapshot)
     except KeyError as exc:
         raise HTTPException(status_code=404,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/event-reaction-study")
+def run_event_reaction_study(body:dict,authorization:str|None=Header(default=None)):
+    """Measure descriptive post-release price moves from immutable snapshots and ledgered official releases."""
+    authorize(authorization)
+    snapshot_id=body.get("snapshot_id")
+    if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+        raise HTTPException(status_code=422,detail="snapshot_id is required")
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="immutable market snapshot not found")
+    as_of_value=body.get("as_of")
+    try:
+        as_of=_parse_aware_query_time(as_of_value,"as_of")
+        if as_of > datetime.now(timezone.utc):
+            raise ValueError("as_of cannot be in the future")
+        horizons=body.get("horizons_bars",[1,3,6,12])
+        costs=body.get("cost_components_bps")
+        cost_source=body.get("cost_source")
+        provider_ids=body.get("provider_ids")
+        if provider_ids is None:
+            provider_ids=[f"{OFFICIAL_RELEASES.PROVIDER_PREFIX}:{feed_id.upper()}"
+                          for feed_id in OFFICIAL_RELEASES.feeds]
+        if (not isinstance(provider_ids,list) or not provider_ids or len(provider_ids)>20
+                or any(not isinstance(item,str) or not item.startswith("OFFICIAL_RELEASE_FEED:")
+                       for item in provider_ids)):
+            raise ValueError("provider_ids must contain 1 to 20 official release feed provider IDs")
+        events=[]
+        for provider_id in sorted(set(provider_ids)):
+            events.extend(EVENT_OBSERVATIONS.list_as_of(as_of.isoformat(),provider_id))
+        result=study_event_reactions(
+            snapshot["candles"],events,snapshot["symbol"],horizons,costs,cost_source,
+            timestamp_semantics=body.get("timestamp_semantics","BAR_CLOSE"),
+        )
+        result.update({
+            "snapshot_id":snapshot_id,
+            "snapshot_checksum_sha256":snapshot.get("checksum_sha256"),
+            "snapshot_source":snapshot["source"],
+            "snapshot_timeframe":snapshot["timeframe"],
+            "event_ledger_as_of":as_of.isoformat(),
+            "event_providers_queried":sorted(set(provider_ids)),
+            "event_evidence_policy":"LEDGERED_OFFICIAL_RELEASES_WITH_VALID_PUBLICATION_PROVENANCE_ONLY",
+        })
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

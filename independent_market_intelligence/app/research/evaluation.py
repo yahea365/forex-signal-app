@@ -100,6 +100,8 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
         cluster=(datetime.fromtimestamp(float(ts),timezone.utc).date().isoformat()
                  if isinstance(ts,(int,float)) else str(ts)[:10])
         outcomes.append((gross-(cost_bps/10000.0),cluster))
+    if include_return_samples:
+        out["oos_return_samples"]=list(all_oos)
     return outcomes
 
 def _returns(candles,family,params,start,end,cost_bps,hold_bars):
@@ -116,7 +118,8 @@ def _drawdown(returns):
 def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                           min_oos_trades:int=30,folds:int=3,
                           cost_components:dict[str,float]|None=None,
-                          parameter_candidates:tuple[tuple[int,int],...]|None=None)->dict:
+                          parameter_candidates:tuple[tuple[int,int],...]|None=None,
+                          include_return_samples:bool=False)->dict:
     family=family.upper()
     if family not in FAMILIES:raise ValueError("Unknown research family")
     if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>400:

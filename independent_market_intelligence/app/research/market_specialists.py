@@ -88,7 +88,7 @@ def _news_direction(record: dict, symbol: str, as_of_timestamp: str | None = Non
         actual = _finite_number(event, "actual")
         consensus = _finite_number(event, "consensus")
         try:
-            event_time = datetime.fromisoformat(str(event.get("event_timestamp") or "").replace("Z", "+00:00"))
+            event_time = datetime.fromisoformat(str(event.get("actual_published_at") or "").replace("Z", "+00:00"))
             if event_time.tzinfo is None or event_time.utcoffset() is None:
                 continue
         except ValueError:
@@ -166,6 +166,9 @@ def build_six_specialist_reports(context, features: dict,
         "source_timestamp": (news_context or {}).get("source_timestamp") if news_ok else None,
         "required_inputs": ["event timestamp", "currency", "impact", "consensus",
                             "actual", "surprise", "post-release price reaction"],
+        "event_state": (news_context or {}).get("event_state", {"state": "UNKNOWN"}),
+        "news_tool_policy": ((news_context or {}).get("event_state") or {}).get("news_tool_policy", "BLOCKED"),
+        "normal_market_tool_policy": ((news_context or {}).get("event_state") or {}).get("normal_market_tool_policy", "BLOCKED"),
         "caution": "Unstandardized surprise sign proxy; no historical surprise normalization or causal post-release attribution.",
     }
 

@@ -97,3 +97,18 @@ def test_independent_specialist_forecast_intake_rejects_unregistered_and_fabrica
         {**base,"forecast_id":"bad-spec-002","specialist_id":"PRICE_STRUCTURE",
          "directional_view":"MAYBE"}]})
     assert invalid.status_code==422
+
+
+def test_specialist_forecast_batch_validation_prevents_partial_writes():
+    client=TestClient(app)
+    base={"issued_at":"2026-12-19T10:00:00+00:00","symbol":"EURUSD",
+          "family":"SWING","session":"LONDON","anchor_price":1.1,
+          "horizon_bars":3,"data_source":"fixture","data_version":"v1"}
+    response=client.post("/api/research/specialist-forecasts",json={"records":[
+        {**base,"forecast_id":"atomic-valid-001","specialist_id":"PRICE_STRUCTURE","directional_view":"BUY"},
+        {**base,"forecast_id":"atomic-invalid-002","specialist_id":"UNKNOWN_SPECIALIST","directional_view":"SELL"},
+    ]})
+    assert response.status_code==422
+    ids={row["forecast_id"] for row in client.get("/api/research/forecast-ledger").json()["forecasts"]}
+    assert "atomic-valid-001" not in ids
+    assert "atomic-invalid-002" not in ids

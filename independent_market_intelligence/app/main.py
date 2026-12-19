@@ -16,6 +16,7 @@ from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.adaptive_memory import summarize_adaptive_memory
+from app.research.session_tool_audit import audit_session_tools
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.phase_timing_store import PhaseTimingStore
@@ -188,6 +189,20 @@ def read_performance_memory(min_sample:int=Query(default=100,ge=30,le=10000),
     try:
         observations=PERFORMANCE_MEMORY.list(limit)
         return summarize_performance(observations,min_sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/session-tool-audit")
+def read_session_tool_audit(
+        min_sample:int=Query(default=100,ge=30,le=10000),
+        limit:int=Query(default=50000,ge=1,le=50000),
+        authorization:str|None=Header(default=None)):
+    """Audit supplied closed-trade tool performance by family/session/regime; never auto-switch."""
+    authorize(authorization)
+    try:
+        observations=PERFORMANCE_MEMORY.list(limit)
+        return audit_session_tools(observations,min_sample)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

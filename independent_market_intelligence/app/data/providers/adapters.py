@@ -530,7 +530,7 @@ class OfficialReleaseFeedProvider:
     Only official BLS, Federal Reserve Board, and BEA HTTPS hosts are accepted.
     """
     PROVIDER_PREFIX = "OFFICIAL_RELEASE_FEED"
-    ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov")
+    ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov", "ecb.europa.eu")
 
     DEFAULT_FEEDS = {
         "BLS_CPI": {
@@ -552,6 +552,10 @@ class OfficialReleaseFeedProvider:
         "BEA_RELEASES": {
             "url": "https://apps.bea.gov/rss/rss.xml",
             "currency": "USD", "event_family": "BEA_RELEASE",
+        },
+        "ECB_PRESS": {
+            "url": "https://www.ecb.europa.eu/rss/press.html",
+            "currency": "EUR", "event_family": "ECB_MONETARY",
         },
     }
 

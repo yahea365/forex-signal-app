@@ -9,13 +9,15 @@ def test_study_preregistration_and_assessment_api(monkeypatch,tmp_path):
     client=TestClient(main.app)
     created=client.post("/api/research/studies/preregister",json={
         "study_name":"GBPUSD confirmatory study","hypothesis_count":2,
-        "planned_looks":4,"familywise_alpha":0.05,"correction":"holm"})
+        "planned_looks":4,"familywise_alpha":0.05,"correction":"holm",
+        "hypothesis_ids":["main_edge","benchmark_gap"]})
     assert created.status_code==200
     study=created.json()
     assessed=client.post(f"/api/research/studies/{study['study_id']}/assess",
         json={"look_number":1,"p_values":[0.001,0.03]})
     assert assessed.status_code==200
     assert assessed.json()["look_alpha_after_bonferroni_spending"]==0.0125
+    assert assessed.json()["hypothesis_results"][0]["hypothesis_id"]=="main_edge"
     assert client.get("/api/research/studies").json()["items"][0]["assessment_count"]==1
     assert client.post("/api/research/studies/missing/assess",
         json={"look_number":1,"p_values":[0.01]}).status_code==404

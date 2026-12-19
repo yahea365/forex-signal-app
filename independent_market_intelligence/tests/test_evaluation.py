@@ -69,3 +69,11 @@ def test_experiment_registry_persists(tmp_path):
     item={"family":"SCALP","symbol":"EURUSD","snapshot_id":"snap","status":"REJECTED_OR_INSUFFICIENT"}
     saved=registry.save(item)
     assert registry.list()[0]["experiment_id"]==saved["experiment_id"]
+
+
+def test_invalid_or_duplicate_candidate_grids_fail_closed():
+    data=snapshot()
+    with pytest.raises(ValueError):
+        evaluate_walk_forward(data,"SCALP",parameter_candidates=[[3,6],[4,8]])
+    with pytest.raises(ValueError):
+        evaluate_walk_forward(data,"SCALP",parameter_candidates=[(3,6),(3,6)])

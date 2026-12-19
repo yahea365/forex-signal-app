@@ -44,3 +44,21 @@ def test_snapshot_rejects_non_monotonic_candles(tmp_path):
 def test_snapshot_rejects_non_finite_ohlc(tmp_path):
     data=payload(); data["candles"][0]["close"]=float("nan")
     with pytest.raises(ValueError): SnapshotRegistry(str(tmp_path/"snapshots.db")).save(data)
+
+
+def test_snapshot_rejects_source_timestamp_before_latest_candle(tmp_path):
+    data=payload()
+    data["source_timestamp"]="2026-01-01T00:05:00Z"
+    with pytest.raises(ValueError,match="cannot precede"):
+        SnapshotRegistry(str(tmp_path/"snapshots.db")).save(data)
+
+
+def test_snapshot_persists_license_and_provider_dataset_provenance(tmp_path):
+    data=payload()
+    data["source_license_ref"]="contract-2026-001"
+    data["provider_dataset_id"]="eurusd-m5-history-v3"
+    registry=SnapshotRegistry(str(tmp_path/"snapshots.db"))
+    registry.save(data)
+    loaded=registry.get(data["snapshot_id"])
+    assert loaded["source_license_ref"]=="contract-2026-001"
+    assert loaded["provider_dataset_id"]=="eurusd-m5-history-v3"

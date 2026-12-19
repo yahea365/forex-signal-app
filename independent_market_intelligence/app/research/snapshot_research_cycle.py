@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from hashlib import sha256
+import json
 from math import isfinite
 
 from app.research.market_feature_extractor import build_feature_timeline
@@ -149,6 +151,12 @@ def run_snapshot_research_cycle(
         cycle["invention"] = invention
         cycle["budgets"]["actual_needs"] = cycle["need_report"]["need_count"]
         cycle["budgets"]["actual_proposals"] = invention["proposal_count"]
+        cycle_identity = json.dumps({
+            "snapshot_id": snapshot["snapshot_id"],
+            "need_ids": sorted(item.get("need_id", "") for item in current_needs),
+            "proposal_ids": sorted(item["tool_id"] for item in invention["proposals"]),
+        }, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        cycle["cycle_id"] = "CYCLE-" + sha256(cycle_identity.encode("utf-8")).hexdigest()[:20].upper()
     cycle["market_feature_evidence"] = {
         "snapshot_id": snapshot["snapshot_id"],
         "snapshot_checksum_sha256": snapshot["checksum_sha256"],

@@ -48,9 +48,20 @@ def _validate(candles):
         if c["high"]<max(c["open"],c["close"],c["low"]) or c["low"]>min(c["open"],c["close"],c["high"]):
             raise ValueError(f"Invalid OHLC range at candle {i}")
         ts=c.get("timestamp")
-        if not ts or (previous is not None and ts<=previous):
+        if isinstance(ts,(int,float)):
+            ts_order=float(ts)
+        elif isinstance(ts,str):
+            try:
+                parsed_ts=datetime.fromisoformat(ts.replace("Z","+00:00"))
+                if parsed_ts.tzinfo is None:raise ValueError("timezone offset required")
+                ts_order=parsed_ts.timestamp()
+            except ValueError as exc:
+                raise ValueError(f"Invalid timezone-aware candle timestamp at {i}") from exc
+        else:
+            raise ValueError(f"Invalid candle timestamp at {i}")
+        if previous is not None and ts_order<=previous:
             raise ValueError("Candles must have strictly increasing timestamps")
-        previous=ts
+        previous=ts_order
 
 def _signal(closes,index,fast,slow,family):
     if index<slow:return 0

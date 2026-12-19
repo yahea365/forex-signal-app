@@ -9,7 +9,11 @@ def test_generator_creates_bounded_deterministic_hypotheses_for_four_families():
     assert len(first) == 32
     assert {item["family"] for item in first} == set(FAMILIES)
     assert len({item["invention_id"] for item in first}) == 32
-    assert all(item["execution_status"] == "SPECIFICATION_ONLY_NOT_EXECUTABLE" for item in first)
+    compilable=[item for item in first if item["execution_status"]=="SANDBOX_COMPILABLE_RESEARCH_ONLY"]
+    assert len(compilable)==4
+    assert {item["family"] for item in compilable}==set(FAMILIES)
+    assert all(item["execution_status"]=="SPECIFICATION_ONLY_NOT_EXECUTABLE"
+               for item in first if item not in compilable)
 
 
 def test_family_scoped_generation_and_validation():

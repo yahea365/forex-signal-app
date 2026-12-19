@@ -834,6 +834,8 @@ def read_research_vigilance_status(authorization:str|None=Header(default=None)):
         "enabled":bool(scheduler.running),
         "status":"RUNNING" if scheduler.running else "STOPPED",
         "interval_seconds":int(os.getenv("IMI_RESEARCH_VIGILANCE_INTERVAL_SECONDS","300")),
+        "daily_provider_request_budget":worker.max_provider_requests_per_day,
+        "provider_requests_used_today":worker.state_store.provider_requests_today(),
         "worker_state":worker.state_store.status(),
         "dxy_context":"NOT_POLLED_NO_CONFIGURED_DXY_PROVIDER",
         "automatic_evaluation":"DISABLED",

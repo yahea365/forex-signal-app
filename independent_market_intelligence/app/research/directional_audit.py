@@ -36,7 +36,7 @@ def summarize_directional_outcomes(
         raise ValueError("outcomes must be a list")
     if isinstance(min_sample, bool) or not isinstance(min_sample, int) or min_sample < 30:
         raise ValueError("min_sample must be an integer >= 30")
-    groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
+    groups: dict[tuple[str, str, str, str, str], list[dict]] = defaultdict(list)
     ignored_without_forecast = 0
     for i, row in enumerate(outcomes):
         if not isinstance(row, dict):
@@ -54,17 +54,21 @@ def summarize_directional_outcomes(
         hit = row.get("directional_hit")
         if not isinstance(hit, bool) or hit != (expected == realized):
             raise ValueError(f"outcome {i} directional_hit does not match labels")
-        groups[(family, symbol, session)].append(row)
+        regime = str(row.get('market_regime_at_issue') or 'UNKNOWN').upper()
+        behavior = str(row.get('market_behavior_at_issue') or 'UNKNOWN').upper()
+        if len(regime) > 64 or len(behavior) > 64:
+            raise ValueError(f'outcome {i} has oversized regime or behavior label')
+        groups[(family, symbol, session, regime, behavior)].append(row)
 
     reports = []
-    for (family, symbol, session), rows in sorted(groups.items()):
+    for (family, symbol, session, regime, behavior), rows in sorted(groups.items()):
         n = len(rows)
         hits = sum(1 for r in rows if r["directional_hit"])
         misses = n - hits
         rate = hits / n
         enough = n >= min_sample
         reports.append({
-            "scope": {"family": family, "symbol": symbol, "session": session},
+            "scope": {"family": family, "symbol": symbol, "session": session, "market_regime_at_issue": regime, "market_behavior_at_issue": behavior},
             "closed_directional_forecasts": n,
             "directional_hits": hits,
             "directional_misses": misses,
@@ -84,7 +88,7 @@ def summarize_directional_outcomes(
         })
     return {
         "mode": "CLOSED_FORECAST_DIRECTIONAL_AUDIT",
-        "scope_isolation": ["family", "symbol", "session"],
+        "scope_isolation": ["family", "symbol", "session", "market_regime_at_issue", "market_behavior_at_issue"],
         "scored_outcomes": sum(len(rows) for rows in groups.values()),
         "ignored_no_direction_forecast": ignored_without_forecast,
         "group_count": len(reports),

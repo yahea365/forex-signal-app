@@ -133,10 +133,10 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     try:
         parsed=datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
         if parsed.tzinfo is None:raise ValueError("timezone offset is required")
-        if parsed.timestamp()<last_candle_timestamp:
-            raise ValueError("source_timestamp cannot precede the latest candle timestamp")
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
+    if parsed.timestamp()<last_candle_timestamp:
+        raise ValueError("source_timestamp cannot precede the latest candle timestamp")
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):

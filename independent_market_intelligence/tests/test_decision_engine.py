@@ -17,8 +17,15 @@ def specialist_reports(price="BUY", quant="BUY"):
 
 def assessments():
     return [
-        {"symbol":"EURUSD","family":family,"direction":"BUY","evidence_score":80,
-         "threshold":60,"disposition":"RESEARCH_CANDIDATE"}
+        {
+            "symbol":"EURUSD","family":family,"direction":"BUY","evidence_score":80,
+            "threshold":60,"disposition":"RESEARCH_CANDIDATE",
+            **({"reversal_evidence":{
+                "prior_impulse":-0.004,"recent_impulse":0.001,
+                "momentum_shift":0.003,"wick_rejection_ratio":0.61,
+                "turn_confirmed":True,
+            }} if family == "FUTURE_TURNING_POINT" else {}),
+        }
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
     ]
 

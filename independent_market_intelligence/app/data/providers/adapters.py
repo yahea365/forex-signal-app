@@ -67,10 +67,12 @@ class TwelveDataFxProvider:
         "M1": "1min", "M5": "5min", "M15": "15min", "M30": "30min",
         "H1": "1h", "H4": "4h", "D1": "1day",
     }
+    FRESHNESS_SECONDS = {"M1": 180, "M5": 900, "M15": 1800, "M30": 3600,
+                         "H1": 7200, "H4": 21600, "D1": 172800}
 
     def __init__(self, api_key: str | None = None,
                  http_get: Callable = _default_http_get,
-                 max_age_seconds: int = 900, timeout_seconds: int = 12,
+                 max_age_seconds: int | None = None, timeout_seconds: int = 12,
                  clock: Callable = lambda: datetime.now(timezone.utc)):
         self.api_key = (api_key if api_key is not None else os.getenv("TWELVEDATA_API_KEY", "")).strip()
         self.http_get = http_get
@@ -162,7 +164,9 @@ class TwelveDataFxProvider:
         age = (now - observed_at).total_seconds()
         if age < -60:
             raise ProviderRequestError("provider returned a future-dated latest candle")
-        if age > self.max_age_seconds:
+        freshness_limit = (self.max_age_seconds if self.max_age_seconds is not None
+                           else self.FRESHNESS_SECONDS[timeframe])
+        if age > freshness_limit:
             raise ProviderRequestError("latest provider candle is stale")
         snapshot_payload = {
             "provider": self.PROVIDER_ID, "symbol": symbol, "timeframe": timeframe,

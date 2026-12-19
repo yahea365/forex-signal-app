@@ -200,3 +200,4 @@ def test_final_evidence_arbiter_is_a_registered_forecast_owner():
     normalized=create_forecast_snapshot(row)
     assert normalized["specialist_id"]=="IMI_FINAL_EVIDENCE_ARBITER"
     assert normalized["specialist_abstained"] is True
+    assert normalized["specialist_directional_view"]=="UNKNOWN"

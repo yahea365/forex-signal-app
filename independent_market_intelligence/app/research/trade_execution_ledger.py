@@ -39,8 +39,7 @@ def normalize_trade(record, now=None):
     if not isinstance(record, dict):
         raise ValueError("trade record must be an object")
     required = ("trade_id", "forecast_id", "family", "symbol", "session", "direction",
-                "opened_at", "closed_at", "entry_price", "exit_price", "quantity",
-                "exit_reason", "execution_venue", "fill_id", "data_source")
+                "opened_at", "closed_at", "exit_reason", "execution_venue", "fill_id", "data_source")
     if any(not isinstance(record.get(key), str) or not record[key].strip() for key in required):
         raise ValueError("trade identity, attribution, timestamps, fill and source metadata are required")
     item = dict(record)

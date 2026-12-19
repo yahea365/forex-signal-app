@@ -140,6 +140,8 @@ def evaluate_tool_evidence(payload: dict) -> dict:
                             [r["outcome"] for r in normalized])
     metrics = {
         "oos_sample_size": len(normalized),
+        "candidate_oos_trade_count": len(candidate_trades),
+        "incumbent_oos_trade_count": len(baseline_trades),
         "baseline_brier": baseline_brier,
         "candidate_brier": candidate_brier,
         "baseline_net_expectancy_bps": mean(baseline_trades),

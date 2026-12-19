@@ -62,7 +62,7 @@ def validate_program(program: dict[str, Any]) -> dict[str, Any]:
 def _verify_snapshot_checksum(snapshot: dict[str, Any]) -> None:
     required = ("snapshot_id", "symbol", "timeframe", "source", "source_timestamp",
                 "source_license_ref", "provider_dataset_id", "candles", "checksum_sha256")
-    if any(key not in snapshot for key in required):
+    if any(key not in snapshot or not snapshot.get(key) for key in required):
         raise ValueError("complete stored snapshot provenance and checksum are required")
     normalized = {key: snapshot[key] for key in required if key != "checksum_sha256"}
     try:

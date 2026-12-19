@@ -56,7 +56,7 @@ def test_feature_timeline_api_rejects_non_dxy_context_snapshot(monkeypatch):
     other = _snapshot("GBPUSD")
     monkeypatch.setattr(main.SNAPSHOTS, "get", lambda sid: pair if sid == pair["snapshot_id"] else other)
     response = TestClient(app).post("/api/research/features/timeline", json={
-        "snapshot_id": pair["snapshot_id"], "dxy_snapshot_id": "NOT-DXY",
+        "snapshot_id": pair["snapshot_id"], "timestamp_semantics": "BAR_CLOSE", "dxy_snapshot_id": "NOT-DXY",
     })
     assert response.status_code == 422
 

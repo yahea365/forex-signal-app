@@ -33,6 +33,7 @@ from app.research.tool_qualification_index import calculate_tool_qualification_i
 from app.research.tool_evidence_evaluator import evaluate_tool_evidence
 from app.research.walk_forward_replay import replay_tool_specs
 from app.research.market_feature_extractor import build_feature_timeline
+from app.research.snapshot_research_cycle import run_snapshot_research_cycle
 from app.research.tool_comparison_registry import ToolComparisonRegistry
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
@@ -338,6 +339,55 @@ def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
+
+
+
+@app.post("/api/research/autonomous-cycle/from-snapshot")
+def run_snapshot_driven_research_cycle(body:dict,
+        authorization:str|None=Header(default=None)):
+    """Derive available features from checksum-verified stored market snapshots."""
+    authorize(authorization)
+    try:
+        if not isinstance(body,dict):
+            raise ValueError("request body must be an object")
+        snapshot_id=body.get("snapshot_id")
+        if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+            raise ValueError("snapshot_id is required")
+        snapshot=SNAPSHOTS.get(snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="market snapshot not found")
+        dxy_snapshot=None
+        dxy_id=body.get("dxy_snapshot_id")
+        if dxy_id:
+            if not isinstance(dxy_id,str) or not dxy_id.strip():
+                raise ValueError("dxy_snapshot_id must be a non-empty string")
+            dxy_snapshot=SNAPSHOTS.get(dxy_id)
+            if dxy_snapshot is None:
+                raise HTTPException(status_code=404,detail="DXY snapshot not found")
+        observations=PERFORMANCE_MEMORY.list(50000)
+        cycle=run_snapshot_research_cycle(
+            snapshot=snapshot,
+            observations=observations,
+            timestamp_semantics=body.get("timestamp_semantics"),
+            dxy_snapshot=dxy_snapshot,
+            spread_by_timestamp=body.get("spread_by_timestamp"),
+            spread_source=body.get("spread_source"),
+            spread_snapshot_id=body.get("spread_snapshot_id"),
+            min_sample=body.get("min_sample",100),
+            max_needs=body.get("max_needs",20),
+            max_candidates_per_need=body.get("max_candidates_per_need",2),
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+        )
+        cycle["need_event_storage"]=RESEARCH_NEEDS.add_report(cycle["need_report"])
+        cycle["hypothesis_event_storage"]=TOOL_HYPOTHESES.add_many(cycle["invention"]["proposals"])
+        cycle["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
+        cycle["evaluation"]="NOT_RUN"
+        cycle["promotion"]="DISABLED"
+        cycle["signal_delivery"]="DISABLED"
+        cycle["trade_execution"]="DISABLED"
+        return cycle
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/autonomous-cycle")

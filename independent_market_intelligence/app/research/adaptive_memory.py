@@ -45,8 +45,8 @@ def summarize_adaptive_memory(
 ) -> dict:
     """Summarize closed directional forecasts by their immutable issue-time context.
 
-    The grouping dimensions are family, pair, session, timeframe, horizon, regime,
-    and behavior. Missing historical context is explicitly grouped as UNKNOWN.
+    The grouping dimensions are specialist, family, pair, session, timeframe, horizon,
+    regime and behavior. Missing historical context is explicitly grouped as UNKNOWN.
     Outcomes without an issue-time directional forecast are excluded from scoring.
     """
     if not isinstance(outcomes, list):

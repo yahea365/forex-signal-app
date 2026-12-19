@@ -11,6 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 from app.research.market_specialists import build_six_specialist_reports
 from app.research.invention_lab import invent_hypotheses
+from app.research.behavioral_invention import market_behavior_features, propose_adaptive_hypotheses
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -335,9 +336,14 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
     if unknown:
         raise ValueError("unsupported symbols: " + ", ".join(sorted(unknown)))
     contexts, features_by_symbol, assessments, paths, specialist_reports = {}, {}, [], {}, {}
+    behavior_invention_reports = {}
     for symbol, candles in snapshots.items():
         key = symbol.upper()
         context, features = analyze_context(key, candles)
+        behavior_report = market_behavior_features(candles)
+        behavior_invention_reports[key] = propose_adaptive_hypotheses(
+            key, behavior_report, context.session, context.regime
+        )
         contexts[key] = context
         features_by_symbol[key] = features
         paths[key] = forecast_path(context, features)
@@ -377,6 +383,7 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         "trading": "DISABLED",
         "contexts": {k: asdict(v) for k, v in contexts.items()},
         "cross_pair_context": cross_pair,
+        "behavioral_invention_lab": behavior_invention_reports,
         "research_invention_lab": {"status": "HYPOTHESIS_GENERATION_ONLY",
             "proposal_count": len(hypotheses), "proposals": hypotheses,
             "policy": "No generated hypothesis can alter a live strategy or enter execution."},

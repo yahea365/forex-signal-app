@@ -76,3 +76,16 @@ Important limitations:
 - The current central brain is deterministic research code, not an autonomous foundation model or a live-feed system.
 - Its ATR scenario path must pass historical path-error, turning-point timing, calibration and economic-cost validation before operational use.
 - No live data, trade execution, or automatic strategy promotion has been enabled.
+
+
+## Adaptive behavior layer and six market specialists
+
+The central-brain research path now adds:
+- Market behavior labels for directional impulse, range compression, choppy rotation, wick rejection, expansion with rejection, and mixed transition.
+- Volatility ratio, ATR-normalized trend strength, directional efficiency, range expansion, wick rejection, momentum shift and a bounded market-stress proxy.
+- Family-specific scoring adjustments and a higher evidence threshold in high-stress conditions. The system never lowers the evidence floor merely to fill a signal quota.
+- Six separate market-domain reports: price structure, macroeconomics, news/events, liquidity/microstructure, quantitative statistics, and adaptive market behavior.
+- Missing macro, news or liquidity inputs explicitly abstain as `EVIDENCE_PENDING`; externally supplied inputs remain `INPUTS_PRESENT_UNVERIFIED` until provider identity, freshness, licensing and data integrity are independently verified.
+- Optional API input shape: `specialist_inputs` keyed by symbol, with `macro`, `news`, and `microstructure` records. These reports do not hard-veto other families and are not represented as a live feed.
+
+These are transparent research heuristics, not human-like emotional intelligence, external AI agents, calibrated forecasts or evidence of improved win rate. Session and behavior effects must be validated separately by pair, family, timeframe and session using untouched out-of-sample data before operational use.

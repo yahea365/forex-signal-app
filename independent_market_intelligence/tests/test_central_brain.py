@@ -51,6 +51,8 @@ def test_central_brain_keeps_four_families_independent_and_no_forced_signals():
     assert set(result["family_counts"]) == set(FAMILIES)
     assert result["candidate_budget"]["selected"] <= 12
     assert result["cross_pair_context"]["policy"] == "CONTEXT_ONLY_NO_HARD_VETO"
+    assert result["cross_pair_context"]["consensus"] == "USD_WEAK"
+    assert result["cross_pair_context"]["agreement_ratio"] == 1.0
     assert set(result["future_path_scenarios"]) == {"EURUSD", "GBPUSD", "USDJPY"}
 
 

@@ -54,7 +54,10 @@ class EvaluationInput(BaseModel):
     source_timestamp:str
     snapshot_id:str
     candles:list[dict]=Field(min_length=120,max_length=200000)
-    cost_bps:float=Field(default=2.0,ge=0,le=100)
+    spread_bps:float=Field(ge=0,le=100)
+    commission_bps:float=Field(ge=0,le=100)
+    slippage_bps:float=Field(ge=0,le=100)
+    swap_bps:float=Field(ge=0,le=100)
     folds:int=Field(default=3,ge=2,le=8)
     min_oos_trades:int=Field(default=30,ge=1,le=10000)
 
@@ -99,8 +102,11 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
     results=[]
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
-            result=evaluate_walk_forward(snapshot,family,cost_bps=body.cost_bps,
-                min_oos_trades=body.min_oos_trades,folds=body.folds)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            total_cost=sum(costs.values())
+            result=evaluate_walk_forward(snapshot,family,cost_bps=total_cost,
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs)
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

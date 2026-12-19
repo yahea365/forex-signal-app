@@ -314,3 +314,13 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - Each record receives a deterministic SHA-256 checksum and explicit rejection reasons. Scheduled economic/news events, stale/future evidence, naive timestamps, duplicate IDs and non-finite JSON values are rejected.
 - A provider allowlist match from `IMI_TRUSTED_PROVIDER_IDS` is only a metadata match; it is **not authentication**. Declared license status is also a claim, not legal verification.
 - Every record remains `research_eligible=false`; this endpoint is a provenance preflight only. It does not ingest evidence into specialists, authenticate vendors, verify licensing, or activate live feeds. Trusted provider adapters and independent license review remain required.
+
+
+### Immutable closed-execution ledger (research-only)
+
+- `POST /api/research/execution-ledger` stores batches of closed execution-fill records in a separate append-only SQLite ledger; identical retries are idempotent and conflicting reuse of a trade ID is rejected.
+- Each record links to a forecast ID and requires family, pair, session, direction, timezone-aware open/close times, entry/exit fill prices, quantity, execution venue, fill ID, data source, and all four cost components: spread, commission, slippage and swap.
+- Gross return is calculated from direction and actual supplied fill prices; net return is calculated by subtracting all four declared costs. The caller cannot supply a replacement net return.
+- TP/SL exits must include compatible frozen target/stop levels. Outcomes are derived from net return, not from a caller's WIN/LOSS label.
+- `GET /api/research/execution-ledger` reports net win rate and net expectancy separately by family, pair and session. Groups below 100 closed fills remain descriptive only.
+- The ledger does not connect to a broker, authenticate venue/fill IDs, verify costs, or prove that supplied fills are real. No signal delivery, execution, policy update or promotion is enabled.

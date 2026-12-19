@@ -1,4 +1,8 @@
-"""Evidence-gated tool selection, segmented by family, session and regime."""
+"""Evidence-gated, auditable tool selection by family/session/regime.
+
+This selector is research-only. Caller-supplied evidence is never treated as
+vendor-authenticated or automatically promoted to live signal execution.
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -7,6 +11,17 @@ import math
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
 REGIMES = ("TRENDING", "RANGING", "HIGH_VOLATILITY", "LOW_VOLATILITY", "TRANSITION", "UNKNOWN")
+
+
+def _positive_int(item: dict[str, Any], key: str) -> int:
+    value = item.get(key, 0)
+    if isinstance(value, bool):
+        return 0
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return number if number >= 0 else 0
 
 
 def select_research_tools(
@@ -20,41 +35,62 @@ def select_research_tools(
     family, session, regime = family.upper(), session.upper(), regime.upper()
     if family not in FAMILIES or session not in SESSIONS or regime not in REGIMES:
         raise ValueError("unknown family, session or regime")
-    eligible = []
-    rejected = []
+    if not isinstance(min_effective_n, int) or min_effective_n < 1:
+        raise ValueError("min_effective_n must be a positive integer")
+    if not isinstance(min_date_clusters, int) or min_date_clusters < 1:
+        raise ValueError("min_date_clusters must be a positive integer")
+    if performance is not None and not isinstance(performance, list):
+        raise ValueError("performance must be a list of evidence records")
+
+    eligible: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for item in performance or []:
-        if (item.get("family", "").upper(), item.get("session", "").upper(),
-            item.get("regime", "").upper()) != (family, session, regime):
+        if not isinstance(item, dict):
+            rejected.append({"tool": None, "reasons": ["malformed_evidence_record"]})
             continue
-        reasons = []
-        n = int(item.get("effective_oos_n", 0) or 0)
-        clusters = int(item.get("independent_date_clusters", 0) or 0)
+        key = (item.get("family", "").upper(), item.get("session", "").upper(),
+               item.get("regime", "").upper())
+        if key != (family, session, regime):
+            continue
+        tool = item.get("tool")
+        reasons: list[str] = []
+        if not isinstance(tool, str) or not tool.strip():
+            reasons.append("missing_tool_identifier")
+        elif tool.strip() in seen:
+            reasons.append("duplicate_tool_evidence_record")
+        else:
+            seen.add(tool.strip())
+        n = _positive_int(item, "effective_oos_n")
+        clusters = _positive_int(item, "independent_date_clusters")
         if n < min_effective_n:
             reasons.append("insufficient_effective_oos_sample")
         if clusters < min_date_clusters:
             reasons.append("insufficient_independent_date_clusters")
         try:
             lcb = float(item.get("net_expectancy_lcb_bps"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             lcb = float("nan")
         if not math.isfinite(lcb) or lcb <= 0:
             reasons.append("non_positive_or_missing_lower_confidence_bound")
-        if not item.get("tool"):
-            reasons.append("missing_tool_identifier")
-        if item.get("all_costs_included") is not True:
-            reasons.append("all_transaction_costs_not_verified")
-        if item.get("temporal_holdout_passed") is not True:
-            reasons.append("untouched_temporal_holdout_not_passed")
-        if item.get("multiple_testing_adjusted") is not True:
-            reasons.append("multiple_testing_not_controlled")
+        for field, reason in (
+            ("all_costs_included", "all_transaction_costs_not_verified"),
+            ("temporal_holdout_passed", "untouched_temporal_holdout_not_passed"),
+            ("multiple_testing_adjusted", "multiple_testing_not_controlled"),
+            ("independent_review_passed", "independent_review_not_passed"),
+            ("provenance_verified", "data_provenance_not_verified"),
+        ):
+            if item.get(field) is not True:
+                reasons.append(reason)
+        if item.get("operationally_approved") is True:
+            reasons.append("operational_promotion_is_not_supported_by_research_selector")
         if reasons:
-            rejected.append({"tool": item.get("tool"), "reasons": reasons})
+            rejected.append({"tool": tool, "reasons": reasons})
         else:
-            eligible.append(item)
-    eligible.sort(key=lambda x: (
-        float(x["net_expectancy_lcb_bps"]),
-        int(x["effective_oos_n"]),
-    ), reverse=True)
+            eligible.append({**item, "tool": tool.strip(), "_score": lcb, "_n": n})
+
+    eligible.sort(key=lambda x: (x["_score"], x["_n"], x["tool"]), reverse=True)
+    public_eligible = [{k: v for k, v in x.items() if not k.startswith("_")} for x in eligible]
     return {
         "family": family, "session": session, "regime": regime,
         "selected_tool": eligible[0]["tool"] if eligible else "BASELINE_ONLY",
@@ -65,4 +101,5 @@ def select_research_tools(
         "min_independent_date_clusters": min_date_clusters,
         "operational_promotion": "FORBIDDEN",
         "segmentation_rule": "No borrowing of performance across families, sessions or regimes.",
+        "evidence_boundary": "Inputs are caller-supplied; independent authenticity is not established by this selector.",
     }

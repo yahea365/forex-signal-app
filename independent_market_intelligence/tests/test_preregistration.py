@@ -114,3 +114,17 @@ def test_development_partition_must_support_candidate_selection():
     normalized=normalize_protocol(record,snap)
     with pytest.raises(ValueError,match="development partition"):
         evaluate_protocol(normalized,snap)
+
+
+def test_holm_audit_counts_all_registered_hypotheses_in_large_family(tmp_path):
+    snap=make_snapshot()
+    store=PreregistrationRegistry(str(tmp_path/"protocol.sqlite3"))
+    for i in range(7):
+        row=protocol(snap,protocol_id=f"family-{i}",
+            correction_family_id="LARGE-FAMILY",
+            hypothesis=f"Frozen hypothesis number {i} for this multiple testing family.")
+        store.register(row,snap)
+    report=store.holm_audit("LARGE-FAMILY")
+    assert report["registered_hypotheses"]==7
+    assert report["pending_hypotheses"]==7
+    assert all(item["raw_p_value"]==1.0 for item in report["results"])

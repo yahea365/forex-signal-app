@@ -311,6 +311,9 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
         if len(family_aligned_samples)==4:
             comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
         else:
+            if len(family_aligned_samples)==4:
+            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
+        else:
             comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}
@@ -327,6 +330,7 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
     snapshot=body.model_dump()
     results=[]
     family_return_samples={}
+    family_aligned_samples={}
     history=EXPERIMENTS.list(limit=500)
     try:
         for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
@@ -338,6 +342,9 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
                 min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
                 parameter_candidates=candidates,include_return_samples=True)
             family_return_samples[family]=result.pop("oos_return_samples",[])
+            aligned=result.pop("oos_aligned_returns",None)
+            if aligned is not None:
+                family_aligned_samples[family]=aligned
             results.append(EXPERIMENTS.save(result))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

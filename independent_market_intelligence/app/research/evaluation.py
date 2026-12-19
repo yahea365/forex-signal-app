@@ -22,6 +22,7 @@ class EvaluationResult:
     bars:int
     hold_bars:int
     folds:int
+    candidate_count:int
     selected_parameters:list[dict[str,int]]
     oos_trades:int
     gross_return:float
@@ -111,7 +112,8 @@ def _drawdown(returns):
 
 def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                           min_oos_trades:int=30,folds:int=3,
-                          cost_components:dict[str,float]|None=None)->dict:
+                          cost_components:dict[str,float]|None=None,
+                          parameter_candidates:tuple[tuple[int,int],...]|None=None)->dict:
     family=family.upper()
     if family not in FAMILIES:raise ValueError("Unknown research family")
     if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>400:
@@ -125,7 +127,9 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
-    hold=HOLD_BARS[family]; grid=PARAMETER_GRID[family]
+    hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
+    if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
+        raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
     for fold in range(folds):
         train_end=block*(fold+2)
         test_start=train_end
@@ -167,7 +171,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
       "net_economic_validity":costs_complete and positive and net>baseline_net
     }
     reasons=[k for k,v in evidence.items() if not v]
-    result=EvaluationResult(family,snapshot["symbol"],snapshot["timeframe"],n,hold,len(selected),
+    result=EvaluationResult(family,snapshot["symbol"],snapshot["timeframe"],n,hold,len(selected),len(grid),
       selected,len(all_oos),gross,cost,net,(len(wins)/len(all_oos) if all_oos else None),
       pf,sharpe,_drawdown(all_oos),baseline_net,evidence,reasons,
       "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW" if not reasons else "REJECTED_OR_INSUFFICIENT")

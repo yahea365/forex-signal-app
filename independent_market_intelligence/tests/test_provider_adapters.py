@@ -334,7 +334,7 @@ def test_ons_published_rss_items_are_classified_per_title_and_unknowns_skipped()
         feeds={"ONS_RELEASES":{"url":"https://www.ons.gov.uk/releasecalendar?rss&highlight=true&limit=10&page=1&release-type=type-published&sort=date-newest","currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
         http_get=lambda *a,**k:xml,clock=lambda:now)
     rows=provider.fetch_releases(now-timedelta(days=5),now+timedelta(days=1))
-    assert [row["event_family"] for row in rows]==["CPI","EMPLOYMENT","RETAIL_SALES"]
+    assert [row["event_family"] for row in rows]==["EMPLOYMENT","CPI","RETAIL_SALES"]  # sorted by publication timestamp
     assert all(row["currency"]=="GBP" and row["country"]=="GB" for row in rows)
     assert all(row["publication_time_provenance"]["source_field"]=="pubdate" for row in rows)
 

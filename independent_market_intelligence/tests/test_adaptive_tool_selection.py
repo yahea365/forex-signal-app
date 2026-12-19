@@ -92,3 +92,13 @@ def test_holm_correction_is_global_across_sessions_not_reset_per_context():
     candidates=[context["challengers"][0] for context in result["contexts"]]
     assert all(item["holm_adjusted_p_value"] >= item["one_sided_p_value"] for item in candidates)
     assert max(item["holm_adjusted_p_value"] for item in candidates) > min(item["one_sided_p_value"] for item in candidates)
+
+
+def test_matched_comparison_requires_same_preregistration_id():
+    base=row("BASE","CHAMPION","CASE-1",1,"FOLD-1")
+    candidate=row("NEW","CHALLENGER","CASE-1",8,"FOLD-1")
+    candidate["preregistration_id"]="DIFFERENT-PREREGISTRATION"
+    result=recommend_session_tool_challengers([base,candidate],min_sample=30)
+    assert result["ignored_records"]["mismatched_case_provenance"]==1
+    assert result["contexts"][0]["challengers"][0]["matched_oos_cases"]==0
+    assert result["contexts"][0]["review_candidate"] is None

@@ -27,9 +27,10 @@ def test_performance_memory_api_groups_without_promoting():
     })
     assert response.status_code==200
     body=response.json()
-    assert body["group_count"]==2
-    assert all(group["promotion"]=="DISABLED" for group in body["groups"])
-    assert all(group["threshold_change"]==0.0 for group in body["groups"])
+    assert body["storage"]["inserted"] == 2
+    assert body["batch_summary"]["group_count"] == 2
+    assert all(group["promotion"]=="DISABLED" for group in body["batch_summary"]["groups"])
+    assert all(group["threshold_change"]==0.0 for group in body["batch_summary"]["groups"])
 
 
 def test_performance_memory_api_rejects_invalid_records():
@@ -39,3 +40,10 @@ def test_performance_memory_api_rejects_invalid_records():
                          "accepted":True,"outcome":"WIN","net_return_bps":5.0}],
     })
     assert response.status_code==422
+
+
+def test_performance_memory_get_reads_persistent_ledger():
+    client=TestClient(app)
+    response=client.get("/api/research/performance-memory?min_sample=30")
+    assert response.status_code==200
+    assert response.json()["mode"]=="SHADOW_DESCRIPTIVE_PERFORMANCE_MEMORY"

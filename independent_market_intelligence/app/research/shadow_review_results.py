@@ -8,6 +8,8 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
+from app.research.tool_invention import FEATURES
+
 REVIEW_VERDICTS = {
     "VERIFIED_FOR_EXTENDED_SHADOW", "REVISE", "REJECT", "INSUFFICIENT_EVIDENCE",
 }
@@ -59,6 +61,14 @@ class ShadowReviewResults:
         if any(not isinstance(item, str) or not item.strip() for item in missing):
             raise ValueError("missing_evidence items must be non-empty strings")
         missing = sorted({item.strip().upper() for item in missing})
+        required_features = record.get("required_features", [])
+        if not isinstance(required_features, list) or len(required_features) > 9:
+            raise ValueError("required_features must be a list of at most 9 features")
+        required_features = sorted({str(item).upper() for item in required_features})
+        if set(required_features) - FEATURES:
+            raise ValueError("required_features contains unsupported feature names")
+        if verdict == "REVISE" and not required_features and not missing:
+            raise ValueError("REVISE requires typed feature changes or explicit missing evidence")
         if verdict == "VERIFIED_FOR_EXTENDED_SHADOW":
             if not all(checks.values()) or missing:
                 raise ValueError("verified review requires every independent check to pass and no missing evidence")
@@ -87,6 +97,7 @@ class ShadowReviewResults:
             "rationale": rationale,
             "checks": {key: checks[key] for key in sorted(REQUIRED_CHECKS)},
             "missing_evidence": missing,
+            "required_features": required_features,
             "result_status": {
                 "VERIFIED_FOR_EXTENDED_SHADOW": "INDEPENDENT_REVIEW_VERIFIED_EXTENDED_SHADOW_ONLY",
                 "REVISE": "RETURN_TO_INVENTOR_FOR_RESEARCH_REVISION",

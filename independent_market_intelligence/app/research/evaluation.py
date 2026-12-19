@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from math import sqrt
 from statistics import mean, pstdev
 from typing import Any
@@ -90,7 +90,7 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
         gross=direction*(exit_price/entry-1)
         ts=candles[i+1]["timestamp"]
         # Date clusters are a conservative calendar-session grouping for FX.
-        cluster=(datetime.fromtimestamp(float(ts)).date().isoformat()
+        cluster=(datetime.fromtimestamp(float(ts),timezone.utc).date().isoformat()
                  if isinstance(ts,(int,float)) else str(ts)[:10])
         outcomes.append((gross-(cost_bps/10000.0),cluster))
     return outcomes

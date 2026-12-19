@@ -196,3 +196,8 @@ def test_central_brain_rejects_non_finite_ohlc_and_timestamps():
         market_session(float("nan"))
     with pytest.raises(ValueError):
         market_session(True)
+
+
+def test_central_brain_rejects_out_of_range_unix_timestamp():
+    with pytest.raises(ValueError,match="supported datetime range"):
+        market_session(1e100)

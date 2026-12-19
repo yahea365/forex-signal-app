@@ -64,3 +64,13 @@ def test_challenger_comparisons_are_separated_by_market_session():
     assert result["context_count"]==2
     assert {item["context"]["session"] for item in result["contexts"]}=={"ASIA","LONDON"}
     assert all(item["operational_switch_authorized"] is False for item in result["contexts"])
+
+
+def test_matched_comparison_rejects_different_source_snapshots():
+    base=row("BASE","CHAMPION","CASE-1",1,"FOLD-1")
+    candidate=row("NEW","CHALLENGER","CASE-1",8,"FOLD-1")
+    candidate["data_snapshot_id"]="DIFFERENT-SNAPSHOT"
+    result=recommend_session_tool_challengers([base,candidate],min_sample=30)
+    assert result["ignored_records"]["mismatched_case_provenance"]==1
+    assert result["contexts"][0]["challengers"][0]["matched_oos_cases"]==0
+    assert result["contexts"][0]["review_candidate"] is None

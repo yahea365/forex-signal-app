@@ -19,6 +19,7 @@ from app.research.autonomy import build_autonomous_research_cycle, evaluate_inve
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
 from app.research.tool_evidence_registry import ToolEvidenceRegistry
+from app.research.segmented_performance import summarize_segmented_oos
 from app.research.sandbox import execute_sandbox
 from app.research.compiler import compile_invention
 from app.data.contracts import MarketSnapshot
@@ -359,8 +360,39 @@ def list_invention_evaluations(invention_id:str,
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
 
 
+class SegmentedAttributionInput(BaseModel):
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    tool:str=Field(min_length=1,max_length=128)
+    observations:list[dict]=Field(default_factory=list,max_length=20000)
+    regime_by_timestamp:dict[str,str]=Field(default_factory=dict,max_length=20000)
+    costs_included:bool=False
+    temporal_holdout_passed:bool=False
+    multiple_testing_adjusted:bool=False
+    independent_review_passed:bool=False
+    provenance_verified:bool=False
+
+
 class ToolEvidenceInput(BaseModel):
     evidence:dict=Field(default_factory=dict)
+
+
+@app.post("/api/research/tools/attribute-oos")
+def attribute_tool_oos(body:SegmentedAttributionInput,
+                       authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return {
+            "segments":summarize_segmented_oos(
+                body.family,body.tool,body.observations,body.regime_by_timestamp,
+                body.costs_included,body.temporal_holdout_passed,
+                body.multiple_testing_adjusted,body.independent_review_passed,
+                body.provenance_verified),
+            "raw_oos_observations_persisted":False,
+            "confidence_bound_status":"NOT_COMPUTED_REQUIRES_DEPENDENCE_AWARE_REGISTERED_EVALUATOR",
+            "promotion":"FORBIDDEN",
+        }
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/tools/evidence")

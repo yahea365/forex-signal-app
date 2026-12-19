@@ -108,7 +108,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
             item["_holm_family_test_key"]="|".join(context)+"::"+item["tool_id"]
         reports.append({"context":dict(zip(FIELDS,context)),"status":"CHALLENGERS_EVALUATED",
             "champion_tool_id":champions[0],"challengers":candidates,
-            "review_candidate":next((x["tool_id"] for x in candidates if x["shadow_review_eligible"]),None),
+            "review_candidate":None,
             "operational_switch_authorized":False})
     # Correct across every observed context/tool comparison in this analysis batch,
     # not separately within each session/regime. Unrun hypotheses cannot be inferred

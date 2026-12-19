@@ -10,6 +10,7 @@ from app.research.tool_invention import FEATURES, invent_tool_candidates
 ELIGIBLE_NEED_TYPES = {
     "MISSED_OPPORTUNITY", "NEGATIVE_NET_ECONOMICS", "CALIBRATION_WEAKNESS",
     "FALSE_BREAKOUTS", "REVERSAL_DETECTION_GAP", "DRAWDOWN_CONTROL",
+    "EVALUATOR_REVISION",
 }
 
 
@@ -69,7 +70,8 @@ def invent_from_need_report(
             max_candidates=max_candidates_per_need,
         )
         relevant = [candidate for candidate in candidates
-                    if required_features.intersection(candidate["required_features"])]
+                    if required_features.intersection(candidate["required_features"])
+                    and candidate["tool_id"] != str(need.get("parent_tool_id") or "")]
         if not relevant:
             skipped.append({"need_id": need.get("need_id"),
                             "reason": "NO_COMPATIBLE_ALLOWLISTED_TEMPLATE"})
@@ -83,10 +85,11 @@ def invent_from_need_report(
                 **candidate,
                 "need_id": need.get("need_id"),
                 "need_type": need_type,
+                "revision_of": need.get("parent_tool_id"),
                 "parent_tool_id": need.get("parent_tool_id"),
                 "evaluator_feedback_id": need.get("evaluator_feedback_id"),
                 "version_lineage": {
-                    "version": 1,
+                    "version": 2 if need.get("parent_tool_id") else 1,
                     "parent_tool_id": need.get("parent_tool_id"),
                     "source_need_id": need.get("need_id"),
                     "source_evaluator_feedback_id": need.get("evaluator_feedback_id"),

@@ -147,3 +147,20 @@ def test_vigilance_worker_enforces_persistent_daily_provider_request_budget(tmp_
     second = worker.run_once()
     assert second["items"][0]["status"] == "SKIPPED_DAILY_REQUEST_BUDGET"
     assert second["poll_budget"]["provider_requests_used_today"] == 1
+
+
+def test_vigilance_scheduler_refuses_to_start_without_operator_license_attestation(tmp_path):
+    provider = FakeProvider()
+    args = (
+        provider, SnapshotRegistry(str(tmp_path / "s.sqlite3")),
+        PerformanceMemoryStore(str(tmp_path / "p.sqlite3")),
+        ResearchNeedStore(str(tmp_path / "n.sqlite3")),
+        ToolHypothesisRegistry(str(tmp_path / "h.sqlite3")),
+        EvaluatorFeedbackStore(str(tmp_path / "f.sqlite3")), tmp_path,
+    )
+    config = {
+        "IMI_ENABLE_RESEARCH_VIGILANCE": "true",
+        "IMI_RESEARCH_VIGILANCE_TIMESTAMP_SEMANTICS": "BAR_CLOSE",
+        "IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_REFERENCE": "some-reference",
+    }
+    assert start_research_vigilance(*args, environ=config) is None

@@ -312,3 +312,42 @@ def test_official_ecb_feed_is_allowlisted_and_attributed_to_eur():
     assert rows[0]["currency"]=="EUR"
     assert rows[0]["event_family"]=="ECB_MONETARY"
     assert rows[0]["provider_id"]=="OFFICIAL_RELEASE_FEED:ECB_PRESS"
+
+
+def test_ons_published_rss_items_are_classified_per_title_and_unknowns_skipped():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<?xml version="1.0"?><rss><channel>
+      <item><title>Consumer price inflation, UK: November 2026</title>
+        <link>https://www.ons.gov.uk/releases/consumerpriceinflationuknovember2026</link>
+        <guid>ons-cpi-2026-11</guid><pubDate>Wed, 16 Dec 2026 07:00:00 +0000</pubDate></item>
+      <item><title>Labour market overview, UK: December 2026</title>
+        <link>https://www.ons.gov.uk/releases/labourmarketoverviewukdecember2026</link>
+        <guid>ons-labour-2026-12</guid><pubDate>Tue, 15 Dec 2026 07:00:00 +0000</pubDate></item>
+      <item><title>Retail sales, Great Britain: November 2026</title>
+        <link>https://www.ons.gov.uk/releases/retailsalesgreatbritainnovember2026</link>
+        <guid>ons-retail-2026-11</guid><pubDate>Fri, 18 Dec 2026 07:00:00 +0000</pubDate></item>
+      <item><title>Deaths registered weekly in England and Wales</title>
+        <link>https://www.ons.gov.uk/releases/deaths</link>
+        <guid>ons-deaths</guid><pubDate>Fri, 18 Dec 2026 09:30:00 +0000</pubDate></item>
+    </channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ONS_RELEASES":{"url":"https://www.ons.gov.uk/releasecalendar?rss&highlight=true&limit=10&page=1&release-type=type-published&sort=date-newest","currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    rows=provider.fetch_releases(now-timedelta(days=5),now+timedelta(days=1))
+    assert [row["event_family"] for row in rows]==["CPI","EMPLOYMENT","RETAIL_SALES"]
+    assert all(row["currency"]=="GBP" and row["country"]=="GB" for row in rows)
+    assert all(row["publication_time_provenance"]["source_field"]=="pubdate" for row in rows)
+
+
+def test_ons_feed_rejects_timezone_naive_pubdate_and_unknown_title_family():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<rss><channel>
+      <item><title>GDP quarterly national accounts, UK</title>
+        <guid>ons-gdp-no-zone</guid><pubDate>2026-12-18T07:00:00</pubDate></item>
+      <item><title>Unrelated statistical bulletin</title>
+        <guid>ons-unknown</guid><pubDate>Fri, 18 Dec 2026 07:00:00 +0000</pubDate></item>
+    </channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ONS_RELEASES":{"url":"https://www.ons.gov.uk/releasecalendar?rss","currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    assert provider.fetch_releases(now-timedelta(days=2),now+timedelta(days=1))==[]

@@ -87,6 +87,10 @@ class TwelveDataFxProvider(MarketDataProvider):
                  clock: Callable = lambda: datetime.now(timezone.utc)):
         self.api_key = (api_key if api_key is not None else os.getenv("TWELVEDATA_API_KEY", "")).strip()
         self.http_get = http_get
+        if max_age_seconds is not None and (type(max_age_seconds) is not int or not 1 <= max_age_seconds <= 604800):
+            raise ValueError("max_age_seconds must be between 1 and 604800")
+        if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 60:
+            raise ValueError("timeout_seconds must be between 1 and 60")
         self.max_age_seconds = max_age_seconds
         self.timeout_seconds = timeout_seconds
         self.clock = clock
@@ -164,14 +168,17 @@ class TwelveDataFxProvider(MarketDataProvider):
                 candle = {"timestamp": _utc_iso(stamp), **values}
                 if row.get("volume") not in (None, ""):
                     volume = float(row["volume"])
-                    if volume < 0 or volume == float("inf"):
+                    if not (volume >= 0 and volume < float("inf")):
                         raise ValueError("invalid volume")
                     candle["volume"] = volume
                 candles.append(candle)
             except (KeyError, TypeError, ValueError) as exc:
                 raise ProviderRequestError(f"invalid provider candle at index {index}: {exc}") from exc
         observed_at = _parse_provider_time(candles[-1]["timestamp"])
-        now = self.clock().astimezone(timezone.utc)
+        clock_value = self.clock()
+        if not isinstance(clock_value, datetime) or clock_value.tzinfo is None or clock_value.utcoffset() is None:
+            raise ValueError("provider clock must return a timezone-aware datetime")
+        now = clock_value.astimezone(timezone.utc)
         age = (now - observed_at).total_seconds()
         if age < -60:
             raise ProviderRequestError("provider returned a future-dated latest candle")

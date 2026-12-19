@@ -9,7 +9,7 @@ def test_positive_autocorrelation_reduces_effective_sample_size():
     values=[]
     x=0.0
     for i in range(500):
-        x=0.85*x + math.sin(i*1.73)*0.2
+        x=0.85*x + math.sin(i*12.9898)*0.2
         values.append(x)
     result=dependence_diagnostics(values,max_lag=20)
     assert result["effective_sample_size"] < result["observations"]

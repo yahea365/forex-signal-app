@@ -32,6 +32,8 @@ from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 from app.core.readiness import operational_readiness
+from app.research.scientific_evaluator import evaluate_scientific_evidence
+from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -46,6 +48,7 @@ STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
+SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -66,6 +69,10 @@ async def lifespan(app):
 app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
     description="Independent shadow research. No broker connection and no trade execution.",
     lifespan=lifespan)
+
+class ScientificEvidenceInput(BaseModel):
+    artifact:dict
+    preregistration:dict
 
 class SignalInput(BaseModel):
     family:str
@@ -781,3 +788,28 @@ def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=He
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     if result is None:raise HTTPException(status_code=404,detail="Signal not found")
     return result
+
+
+@app.post("/api/research/scientific-assessments")
+def assess_scientific_evidence(body:ScientificEvidenceInput,
+                               authorization:str|None=Header(default=None)):
+    """Run evidence-derived gates against server-configured approved data sources."""
+    authorize(authorization)
+    approved_sources={
+        item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",")
+        if item.strip()
+    }
+    try:
+        result=evaluate_scientific_evidence(body.artifact,body.preregistration,approved_sources)
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {**persisted,"evaluation_scope":"RESEARCH_SCREEN_ONLY",
+            "production_promotion":"FORBIDDEN","signal_emission":"DISABLED",
+            "artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
+
+@app.get("/api/research/scientific-assessments")
+def list_scientific_assessments(limit:int=Query(default=100,ge=1,le=500),
+                                authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SCIENTIFIC_ASSESSMENTS.list(limit)}

@@ -105,3 +105,11 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - `GET /api/research/tools/select-from-ledger` applies strict eligibility requirements only within the requested exact segment. Missing OOS sample, date clusters, positive confidence bound, cost accounting, temporal holdout, multiplicity correction, independent review, or provenance verification means `BASELINE_ONLY`.
 - Evidence is caller-attested, not automatically vendor-authenticated. All selection APIs are research routing only; operational promotion and live trading remain forbidden.
 - Session labels are approximate UTC buckets, not venue-specific DST-aware calendars. They must not be interpreted as exact London/New York exchange or broker session schedules.
+
+
+## Timestamp-safe economic-news adapter (research context only)
+
+- `POST /api/research/news/validate` validates provider event identifiers, timezone-aware release timestamps, currency, impact and snapshot as-of chronology. It requires operator-attested completeness and provider/dataset/licence references.
+- Future events are rejected from historical decision context to prevent lookahead. Duplicate event IDs and malformed records invalidate feed completeness.
+- `POST /api/research/news/high-impact-window` reports HIGH-impact release windows using explicit configurable pre/post intervals. It does not create events or fetch a vendor calendar.
+- News remains context only, never a specialist vote or standalone signal. No real provider is configured, and provenance is not vendor-signature verified.

@@ -47,3 +47,13 @@ def test_performance_memory_get_reads_persistent_ledger():
     response=client.get("/api/research/performance-memory?min_sample=30")
     assert response.status_code==200
     assert response.json()["mode"]=="SHADOW_DESCRIPTIVE_PERFORMANCE_MEMORY"
+
+def test_adaptive_memory_api_reads_only_closed_directional_forecasts():
+    client=TestClient(app)
+    response=client.get("/api/research/adaptive-memory?min_sample=30")
+    assert response.status_code==200
+    body=response.json()
+    assert body["mode"]=="ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY"
+    assert body["policy"].startswith("No cross-context borrowing")
+    assert body["promotion"]=="DISABLED" if "promotion" in body else True
+

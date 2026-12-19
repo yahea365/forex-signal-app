@@ -56,6 +56,11 @@ def test_need_driven_inventor_api_generates_hypothesis_only(monkeypatch):
     body = response.json()
     assert body["invention"]["proposal_count"] >= 1
     assert all(x["status"] == "HYPOTHESIS_ONLY" for x in body["invention"]["proposals"])
+    assert body["hypothesis_event_storage"]["inserted"] == body["invention"]["proposal_count"]
+    need_id = body["need_report"]["needs"][0]["need_id"]
+    stored = client.get("/api/research/tool-hypotheses", params={"need_id": need_id})
+    assert stored.status_code == 200
+    assert len(stored.json()["items"]) == body["invention"]["proposal_count"]
     assert body["trade_execution"] == "DISABLED"
 
 
@@ -78,6 +83,7 @@ def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint(m
     body = revised.json()
     assert body["status"] == "REVISION_HYPOTHESES_PROPOSED"
     assert body["fresh_preregistration_required"] is True
+    assert body["hypothesis_event_storage"]["inserted"] == body["invention"]["proposal_count"]
     assert all(x["version_lineage"]["version"] == 2 for x in body["invention"]["proposals"])
 
 

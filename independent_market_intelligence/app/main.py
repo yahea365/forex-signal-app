@@ -18,6 +18,7 @@ from app.research.invention_evaluation_registry import InventionEvaluationRegist
 from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
+from app.research.sandbox import execute_sandbox
 from app.data.contracts import MarketSnapshot
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
@@ -121,6 +122,10 @@ class AdaptiveToolSelectionInput(BaseModel):
 
 class InventionReadinessInput(BaseModel):
     evidence:dict=Field(default_factory=dict)
+
+class SandboxExecutionInput(BaseModel):
+    snapshot_id:str=Field(min_length=1,max_length=128)
+    program:dict=Field(default_factory=dict)
 
 class InventionGenerationInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None
@@ -277,6 +282,30 @@ def evaluate_invention_api(invention_id:str,body:InventionReadinessInput,
     return {**stored,"assessment":assessment,
             "evidence_provenance":"CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
             "production_promotion":"FORBIDDEN"}
+
+
+@app.post("/api/research/inventions/{invention_id}/sandbox")
+def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
+                                 authorization:str|None=Header(default=None)):
+    """Run a bounded allow-listed DSL program against a checksum-verified snapshot."""
+    authorize(authorization)
+    item=next((x for x in INVENTIONS.list(limit=500)
+               if x["invention_id"]==invention_id),None)
+    if item is None:
+        raise HTTPException(status_code=404,detail="Invention not found")
+    snapshot=SNAPSHOTS.get(body.snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        result=execute_sandbox(snapshot,body.program,invention_id)
+        return {
+            **result,
+            "invention_name":item["specification"].get("name"),
+            "invention_expression_status":item["specification"].get("execution_status"),
+            "relationship_note":"The supplied sandbox program is a separately declared restricted experiment; it does not compile or claim to execute the free-form invention expression.",
+        }
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.get("/api/research/inventions/{invention_id}/evaluations")

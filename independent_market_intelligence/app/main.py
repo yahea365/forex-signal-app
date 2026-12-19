@@ -16,6 +16,7 @@ from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
+from app.research.phase_timing_store import PhaseTimingStore
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -29,6 +30,7 @@ EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlite3"))
 FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
+PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -87,6 +89,13 @@ class ForecastSnapshotInput(BaseModel):
     record:dict
 
 class ForecastOutcomeInput(BaseModel):
+    forecast_id:str
+    future_candles:list[dict]=Field(min_length=1,max_length=10000)
+
+class PhaseForecastInput(BaseModel):
+    record:dict
+
+class PhaseTimingEvaluationInput(BaseModel):
     forecast_id:str
     future_candles:list[dict]=Field(min_length=1,max_length=10000)
 
@@ -199,6 +208,35 @@ def read_forecast_ledger(limit:int=Query(default=1000,ge=1,le=10000),
             "outcomes":outcomes,
             "error_hypotheses":propose_research_from_path_errors(outcomes),
             "mode":"DELAYED_PATH_RESEARCH_ONLY","promotion":"DISABLED"}
+
+
+
+@app.post("/api/research/phase-timing/forecasts")
+def record_phase_forecast(body:PhaseForecastInput,authorization:str|None=Header(default=None)):
+    """Store explicit issue-time target/invalidation geometry immutably."""
+    authorize(authorization)
+    try:
+        return PHASE_TIMING.add_forecast(body.record)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/phase-timing/evaluate")
+def evaluate_phase_forecast(body:PhaseTimingEvaluationInput,authorization:str|None=Header(default=None)):
+    """Evaluate target/invalidation touch timing after the complete OHLC horizon."""
+    authorize(authorization)
+    try:
+        return PHASE_TIMING.evaluate(body.forecast_id,body.future_candles)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/phase-timing")
+def read_phase_timing(limit:int=Query(default=1000,ge=1,le=10000),
+                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"forecasts":PHASE_TIMING.list_forecasts(limit),
+            "outcomes":PHASE_TIMING.list_outcomes(limit),
+            "mode":"PHASE_TIMING_DESCRIPTIVE_RESEARCH_ONLY",
+            "probabilities":None,"operational_update":"DISABLED"}
 
 @app.post("/api/research/specialists/review")
 def review_with_specialists(case:dict,authorization:str|None=Header(default=None)):

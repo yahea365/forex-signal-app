@@ -71,6 +71,7 @@ def _validate(candles):
         if previous is not None and ts_order<=previous:
             raise ValueError("Candles must have strictly increasing timestamps")
         previous=ts_order
+    return previous
 
 def _signal(closes,index,fast,slow,family):
     if index<slow:return 0
@@ -126,12 +127,14 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         raise ValueError("folds must be between 2 and 8")
     if not isinstance(min_oos_trades,int) or min_oos_trades<1:
         raise ValueError("min_oos_trades must be positive")
-    candles=snapshot.get("candles",[]); _validate(candles)
+    candles=snapshot.get("candles",[]); last_candle_timestamp=_validate(candles)
     if not all(snapshot.get(k) for k in ("symbol","timeframe","source","source_timestamp","snapshot_id")):
         raise ValueError("Snapshot symbol, timeframe and provenance are required")
     try:
         parsed=datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
         if parsed.tzinfo is None:raise ValueError("timezone offset is required")
+        if parsed.timestamp()<last_candle_timestamp:
+            raise ValueError("source_timestamp cannot precede the latest candle timestamp")
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]

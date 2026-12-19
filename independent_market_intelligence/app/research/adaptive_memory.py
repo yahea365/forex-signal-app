@@ -74,7 +74,7 @@ def summarize_adaptive_memory(
         if specialist_id != UNKNOWN and specialist_id not in SPECIALIST_IDS:
             raise ValueError(f"outcome {index} has an unregistered specialist_id")
         key = (
-            specialist_id, family, symbol, session,
+            _context_value(row, "decision_owner"), specialist_id, family, symbol, session,
             _context_value(row, "timeframe"),
             horizon,
             _context_value(row, "market_regime_at_issue"),
@@ -105,10 +105,11 @@ def summarize_adaptive_memory(
         sufficient = n >= min_sample
         reports.append({
             "scope": {
-                "specialist_id": key[0], "family": key[1], "symbol": key[2], "session": key[3],
-                "timeframe": key[4], "horizon_bars": key[5],
-                "market_regime_at_issue": key[6],
-                "market_behavior_at_issue": key[7],
+                "decision_owner": key[0], "specialist_id": key[1],
+                "family": key[2], "symbol": key[3], "session": key[4],
+                "timeframe": key[5], "horizon_bars": key[6],
+                "market_regime_at_issue": key[7],
+                "market_behavior_at_issue": key[8],
             },
             "closed_directional_forecasts": n,
             "directional_hits": hits,
@@ -144,7 +145,7 @@ def summarize_adaptive_memory(
         "mode": "ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY",
         "source": "CLOSED_FORECAST_OUTCOME_LEDGER",
         "grouping": [
-            "specialist_id", "family", "symbol", "session", "timeframe", "horizon_bars",
+            "decision_owner", "specialist_id", "family", "symbol", "session", "timeframe", "horizon_bars",
             "market_regime_at_issue", "market_behavior_at_issue",
         ],
         "groups": reports,

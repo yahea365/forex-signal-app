@@ -346,7 +346,10 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
     try:
-        comparison=compare_research_families(family_return_samples,HOLD_BARS)
+        if len(family_aligned_samples)==4:
+            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
+        else:
+            comparison=compare_research_families(family_return_samples,HOLD_BARS)
     except ValueError as exc:
         comparison={"status":"UNAVAILABLE","reason":str(exc)}
     confirmatory=_confirmatory_assessment(body.confirmatory_study_id,

@@ -14,6 +14,7 @@ from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
 from app.research.invention_registry import InventionRegistry
+from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
@@ -37,6 +38,7 @@ SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
+INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -248,22 +250,45 @@ def run_autonomous_research_cycle(body:AutonomyCycleInput,
                 refreshed=evaluate_invention_readiness(spec,body.invention_evidence)
                 assessment.update(refreshed)
         INVENTIONS.add_many(cycle["inventions"])
+        for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
+            INVENTION_ASSESSMENTS.record(
+                spec["invention_id"], body.invention_evidence, assessment)
         cycle["persisted_inventions"]=len(cycle["inventions"])
+        cycle["persisted_assessments"]=len(cycle["invention_evaluations"])
         cycle["evidence_provenance"]="CALLER_SUPPLIED_EVIDENCE_IS_NOT_INDEPENDENTLY_VERIFIED"
         return cycle
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/inventions/{invention_id}/readiness")
-def assess_invention_readiness_api(invention_id:str,body:InventionReadinessInput,
-                                   authorization:str|None=Header(default=None)):
+@app.post("/api/research/inventions/{invention_id}/evaluate")
+def evaluate_invention_api(invention_id:str,body:InventionReadinessInput,
+                           authorization:str|None=Header(default=None)):
     authorize(authorization)
     item=next((x for x in INVENTIONS.list(limit=500)
                if x["invention_id"]==invention_id),None)
     if item is None:
         raise HTTPException(status_code=404,detail="Invention not found")
-    return evaluate_invention_readiness(item["specification"],body.evidence)
+    assessment=evaluate_invention_readiness(item["specification"],body.evidence)
+    try:
+        stored=INVENTION_ASSESSMENTS.record(invention_id,body.evidence,assessment)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {**stored,"assessment":assessment,
+            "evidence_provenance":"CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED",
+            "production_promotion":"FORBIDDEN"}
+
+
+@app.get("/api/research/inventions/{invention_id}/evaluations")
+def list_invention_evaluations(invention_id:str,
+                               limit:int=Query(default=100,ge=1,le=500),
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=next((x for x in INVENTIONS.list(limit=500)
+               if x["invention_id"]==invention_id),None)
+    if item is None:
+        raise HTTPException(status_code=404,detail="Invention not found")
+    return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
 
 
 @app.post("/api/research/tools/select")

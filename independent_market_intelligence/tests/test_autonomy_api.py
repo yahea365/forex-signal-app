@@ -14,6 +14,7 @@ def test_autonomy_cycle_api_persists_inventions_and_reports_blocked_evaluation()
     assert payload["diagnostic"]["needs"]
     assert payload["inventions_generated"] == 8
     assert payload["persisted_inventions"] == 8
+    assert payload["persisted_assessments"] == 8
     assert all(x["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
                for x in payload["invention_evaluations"])
     assert payload["cycle_status"] == "RESEARCH_ONLY_NO_PRODUCTION_PROMOTION"
@@ -49,3 +50,26 @@ def test_chief_decision_api_reads_immutable_snapshot_and_fails_closed():
     assert result["final_count"] == 0
     assert all(lane["final_direction"] == "WAIT"
                for lane in result["family_lanes"].values())
+
+
+
+def test_invention_evaluation_api_persists_append_only_assessment():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    created = client.post("/api/research/inventions/generate", json={
+        "family": "SWING", "limit": 1,
+    })
+    assert created.status_code == 200
+    invention_id = created.json()["items"][0]["invention_id"]
+    evaluated = client.post(
+        "/api/research/inventions/" + invention_id + "/evaluate",
+        json={"evidence": {}},
+    )
+    assert evaluated.status_code == 200
+    assert evaluated.json()["assessment"]["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
+    listed = client.get("/api/research/inventions/" + invention_id + "/evaluations")
+    assert listed.status_code == 200
+    assert len(listed.json()["items"]) == 1
+    assert listed.json()["items"][0]["evidence_sha256"]

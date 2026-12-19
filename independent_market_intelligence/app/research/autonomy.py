@@ -15,6 +15,7 @@ from typing import Any
 from app.research.experiment_lab import propose_experiment
 from app.research.engines import ENGINES
 from app.research.invention_registry import InventionRegistry
+from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
@@ -212,6 +213,7 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
     family_reviews = {}
     autonomy_cycles = []
     invention_ledger = InventionRegistry(str(target / "inventions.sqlite3"))
+    assessment_ledger = InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
     for family in ENGINES:
         items = [row for row in rows if row.get("family") == family]
         tp = sum(1 for row in items if row.get("status") == "HIT_TP")
@@ -232,6 +234,8 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
             available_tools=[],
         )
         invention_ledger.add_many(cycle["inventions"])
+        for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
+            assessment_ledger.record(spec["invention_id"], {}, assessment)
         autonomy_cycles.append(cycle)
         family_reviews[family] = {
             "signals": len(items), "take_profits": tp, "stop_losses": sl,

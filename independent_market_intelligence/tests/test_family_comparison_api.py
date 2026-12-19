@@ -23,7 +23,7 @@ def test_research_api_compares_four_families_without_persisting_raw_returns(monk
     response=client.post("/api/research/evaluate",json={
         "symbol":"EURUSD","timeframe":"M5","source":"licensed-historical-test",
         "source_timestamp":"2026-12-19T18:00:00Z","snapshot_id":"api-family-comparison",
-        "candles":[],"spread_bps":0.5,"commission_bps":0.5,
+        "candles":[{"open":1.0,"high":1.1,"low":0.9,"close":1.0,"timestamp":i} for i in range(120)],"spread_bps":0.5,"commission_bps":0.5,
         "slippage_bps":0.5,"swap_bps":0.5,"folds":3,"min_oos_trades":1})
     assert response.status_code==200
     payload=response.json()

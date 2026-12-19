@@ -27,6 +27,7 @@ class ShadowReviewResults:
         with sqlite3.connect(self.path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS shadow_review_results(
                 review_id TEXT PRIMARY KEY,
+                feedback_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 content_sha256 TEXT NOT NULL,
                 record_json TEXT NOT NULL
@@ -117,8 +118,8 @@ class ShadowReviewResults:
                     raise ValueError("review_id already exists with different immutable content")
                 return {"review_id": normalized["review_id"], "content_sha256": digest,
                         "status": "ALREADY_RECORDED"}
-            db.execute("INSERT INTO shadow_review_results VALUES(?,?,?,?)", (
-                normalized["review_id"], normalized["created_at"], digest,
+            db.execute("INSERT INTO shadow_review_results VALUES(?,?,?,?,?)", (
+                normalized["review_id"], normalized["feedback_id"], normalized["created_at"], digest,
                 json.dumps(normalized, sort_keys=True, separators=(",", ":"),
                            ensure_ascii=False, allow_nan=False),
             ))

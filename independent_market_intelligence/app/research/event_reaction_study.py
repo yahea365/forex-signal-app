@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from statistics import median
 from typing import Any
 
@@ -32,6 +32,67 @@ def _finite_nonnegative(value: Any, label: str) -> float:
     return float(value)
 
 
+def _group_summaries(rows: list[dict], horizons: list[int], total_cost_bps: float) -> list[dict]:
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for row in rows:
+        key = (str(row.get("event_family") or "UNKNOWN").upper(),
+               str(row.get("currency") or "UNKNOWN").upper())
+        groups.setdefault(key, []).append(row)
+    result = []
+    for (family, currency), members in sorted(groups.items()):
+        for horizon in horizons:
+            measured = [next(item for item in row["horizons"] if item["horizon_bars"] == horizon)
+                        for row in members]
+            measured = [item for item in measured if item["status"] == "MEASURED"]
+            moves = [item["absolute_move_bps"] for item in measured]
+            result.append({
+                "event_family": family,
+                "currency": currency,
+                "horizon_bars": horizon,
+                "sample_size": len(measured),
+                "median_absolute_move_bps": round(median(moves), 6) if moves else None,
+                "mean_absolute_move_bps": round(sum(moves) / len(moves), 6) if moves else None,
+                "fraction_absolute_move_exceeds_cost": (
+                    round(sum(item["movement_exceeds_cost"] for item in measured) / len(measured), 6)
+                    if measured else None
+                ),
+                "cost_bps": round(total_cost_bps, 6),
+                "independence_warning": "EVENTS_MAY_BE_CLUSTERED_OR_CONFOUNDED",
+            })
+    return result
+
+
+def _mark_overlapping_windows(rows: list[dict], max_horizon: int) -> list[dict]:
+    """Mark overlapping event windows; never treat overlapping rows as independent."""
+    intervals = []
+    for index, row in enumerate(rows):
+        result = next((item for item in row["horizons"]
+                       if item["horizon_bars"] == max_horizon and item["status"] == "MEASURED"), None)
+        if result is None:
+            continue
+        start = _timestamp(row["actual_published_at"])
+        end = _timestamp(result["end_close_at"])
+        if start is not None and end is not None:
+            intervals.append((index, start, end))
+    overlaps: dict[int, set[int]] = {index: set() for index, _, _ in intervals}
+    intervals.sort(key=lambda item: item[1])
+    active: list[tuple[int, datetime, datetime]] = []
+    for current in intervals:
+        active = [item for item in active if item[2] >= current[1]]
+        for other in active:
+            overlaps[current[0]].add(other[0])
+            overlaps[other[0]].add(current[0])
+        active.append(current)
+    for index, row in enumerate(rows):
+        neighbors = sorted(overlaps.get(index, set()))
+        row["overlapping_event_count"] = len(neighbors)
+        row["overlapping_event_evidence_ids"] = [
+            rows[other].get("evidence_id") for other in neighbors
+        ]
+        row["independent_observation"] = not bool(neighbors)
+    return rows
+
+
 def study_event_reactions(
     candles: list[dict],
     events: list[dict],
@@ -40,14 +101,14 @@ def study_event_reactions(
     cost_components_bps: dict,
     cost_source: str,
     timestamp_semantics: str = "BAR_CLOSE",
+    pre_event_lookback_bars: int = 0,
 ) -> dict:
-    """Measure absolute/signed post-release movement from the last pre-event close.
+    """Measure post-release moves, optional pre-release drift, and event overlap.
 
-    Candle timestamps must mean BAR_CLOSE. For each event, baseline is the last
-    close strictly before publication; horizon 1 is the first close at/after
-    publication. No price is interpolated and no missing bar is synthesized.
-    Absolute movement minus explicit round-trip costs is a descriptive coverage
-    statistic, not a directional strategy PnL.
+    Candle timestamps must mean BAR_CLOSE. Baseline is the last close strictly
+    before publication; horizon 1 is the first close at/after publication.
+    The optional pre-event measure compares the close N bars before baseline
+    with baseline. It is an anticipation/drift diagnostic, not causal evidence.
     """
     if not isinstance(candles, list) or len(candles) < 2:
         raise ValueError("at least two candles are required")
@@ -63,6 +124,8 @@ def study_event_reactions(
     if any(type(h) is not int or not 1 <= h <= 500 for h in horizons_bars):
         raise ValueError("each horizon must be an integer from 1 to 500 bars")
     horizons = sorted(set(horizons_bars))
+    if type(pre_event_lookback_bars) is not int or not 0 <= pre_event_lookback_bars <= 500:
+        raise ValueError("pre_event_lookback_bars must be an integer from 0 to 500")
     required_costs = ("spread", "commission", "slippage", "swap")
     if not isinstance(cost_components_bps, dict) or set(cost_components_bps) != set(required_costs):
         raise ValueError("cost_components_bps must contain exactly spread, commission, slippage and swap")
@@ -89,6 +152,7 @@ def study_event_reactions(
 
     allowed_currencies = {symbol[:3], symbol[3:]}
     normalized_events = []
+    seen_evidence = set()
     for index, event in enumerate(events):
         if not isinstance(event, dict):
             raise ValueError(f"event {index} must be an object")
@@ -101,6 +165,11 @@ def study_event_reactions(
         published = _timestamp(event.get("actual_published_at"))
         if published is None:
             continue
+        evidence_id = str(event.get("publication_evidence_id") or event.get("evidence_id") or "").strip()
+        if evidence_id and evidence_id in seen_evidence:
+            continue
+        if evidence_id:
+            seen_evidence.add(evidence_id)
         normalized_events.append((event, published))
     normalized_events.sort(key=lambda pair: (pair[1], str(pair[0].get("evidence_id") or "")))
 
@@ -118,25 +187,37 @@ def study_event_reactions(
             rejected += 1
             continue
         baseline = normalized[baseline_index][1]
+        pre_event = None
+        if pre_event_lookback_bars:
+            pre_index = baseline_index - pre_event_lookback_bars
+            if pre_index >= 0:
+                pre_move = math.log(baseline / normalized[pre_index][1]) * 10000.0
+                pre_event = {
+                    "status": "MEASURED",
+                    "lookback_bars": pre_event_lookback_bars,
+                    "start_close_at": normalized[pre_index][0].isoformat(),
+                    "end_close_at": normalized[baseline_index][0].isoformat(),
+                    "signed_move_bps": round(pre_move, 6),
+                    "absolute_move_bps": round(abs(pre_move), 6),
+                }
+            else:
+                pre_event = {"status": "INSUFFICIENT_PRE_EVENT_BARS",
+                             "lookback_bars": pre_event_lookback_bars}
         horizon_results = []
         for horizon in horizons:
             end_index = first_post_index + horizon - 1
             if end_index >= len(normalized):
                 horizon_results.append({
-                    "horizon_bars": horizon,
-                    "status": "INSUFFICIENT_FUTURE_BARS",
-                    "signed_move_bps": None,
-                    "absolute_move_bps": None,
-                    "absolute_move_after_cost_bps": None,
-                    "movement_exceeds_cost": None,
+                    "horizon_bars": horizon, "status": "INSUFFICIENT_FUTURE_BARS",
+                    "signed_move_bps": None, "absolute_move_bps": None,
+                    "absolute_move_after_cost_bps": None, "movement_exceeds_cost": None,
                 })
                 continue
             final_close = normalized[end_index][1]
             signed_move = math.log(final_close / baseline) * 10000.0
             absolute_move = abs(signed_move)
             horizon_results.append({
-                "horizon_bars": horizon,
-                "status": "MEASURED",
+                "horizon_bars": horizon, "status": "MEASURED",
                 "start_close_at": normalized[baseline_index][0].isoformat(),
                 "end_close_at": normalized[end_index][0].isoformat(),
                 "signed_move_bps": round(signed_move, 6),
@@ -148,23 +229,24 @@ def study_event_reactions(
             "evidence_id": event.get("evidence_id"),
             "event_name": event.get("event_name"),
             "event_family": event.get("event_family"),
-            "currency": event.get("currency"),
+            "currency": currency,
             "actual_published_at": published.isoformat(),
             "publication_source_id": event.get("publication_source_id") or event.get("provider_id"),
             "baseline_close_at": normalized[baseline_index][0].isoformat(),
             "baseline_close": baseline,
             "first_post_release_close_at": normalized[first_post_index][0].isoformat(),
+            "pre_event_drift": pre_event,
             "horizons": horizon_results,
         })
 
     summaries = []
     for horizon in horizons:
-        measured = [row["horizons"][horizons.index(horizon)] for row in rows
-                    if row["horizons"][horizons.index(horizon)]["status"] == "MEASURED"]
+        measured = [next(item for item in row["horizons"] if item["horizon_bars"] == horizon)
+                    for row in rows]
+        measured = [item for item in measured if item["status"] == "MEASURED"]
         moves = [item["absolute_move_bps"] for item in measured]
         summaries.append({
-            "horizon_bars": horizon,
-            "sample_size": len(measured),
+            "horizon_bars": horizon, "sample_size": len(measured),
             "median_absolute_move_bps": round(median(moves), 6) if moves else None,
             "mean_absolute_move_bps": round(sum(moves) / len(moves), 6) if moves else None,
             "fraction_absolute_move_exceeds_cost": (
@@ -173,16 +255,17 @@ def study_event_reactions(
             ),
             "cost_bps": round(total_cost_bps, 6),
         })
-
+    _mark_overlapping_windows(rows, max(horizons))
     return {
         "study_type": "DESCRIPTIVE_POST_RELEASE_PRICE_REACTION",
         "symbol": symbol,
         "timestamp_semantics": "BAR_CLOSE",
         "baseline_policy": "LAST_CLOSE_STRICTLY_BEFORE_PUBLICATION",
         "horizon_policy": "FIRST_CLOSE_AT_OR_AFTER_PUBLICATION_THEN_N_BARS",
+        "pre_event_policy": ("LAST_CLOSE_N_BARS_BEFORE_BASELINE" if pre_event_lookback_bars else "DISABLED"),
+        "overlap_policy": "OVERLAPPING_MAX_HORIZON_WINDOWS_FLAGGED_NOT_ASSUMED_INDEPENDENT",
         "cost_model": {
-            "components_bps": costs,
-            "round_trip_total_bps": round(total_cost_bps, 6),
+            "components_bps": costs, "round_trip_total_bps": round(total_cost_bps, 6),
             "source": cost_source.strip(),
             "verification": "CALLER_SUPPLIED_NOT_INDEPENDENTLY_AUTHENTICATED",
         },
@@ -190,6 +273,13 @@ def study_event_reactions(
         "event_count_measured": len(rows),
         "event_count_rejected_or_unmatched": rejected,
         "summaries": summaries,
+        "grouped_summaries": _group_summaries(rows, horizons, total_cost_bps),
+        "overlap_diagnostics": {
+            "events_with_overlapping_windows": sum(1 for row in rows if row["overlapping_event_count"]),
+            "events_without_detected_overlap": sum(1 for row in rows if not row["overlapping_event_count"]),
+            "max_horizon_bars": max(horizons),
+            "warning": "Overlapping observations are dependent; grouped summaries are descriptive only.",
+        },
         "events": rows,
         "interpretation_limits": [
             "DESCRIPTIVE_ASSOCIATION_ONLY_NOT_CAUSAL_ATTRIBUTION",
@@ -198,6 +288,8 @@ def study_event_reactions(
             "NO_CONFIDENCE_OR_SIGNIFICANCE_CLAIM",
             "EVENT_OVERLAP_AND_OTHER_SIMULTANEOUS_NEWS_MAY_CONFOUND_RESULTS",
             "COSTS_ARE_CALLER_SUPPLIED_AND_MAY_VARY_BY_HORIZON",
+            "GROUPED_EVENT_COUNTS_ARE_NOT_INDEPENDENT_SAMPLE_COUNTS",
+            "PRE_EVENT_DRIFT_IS_NOT_PROOF_OF_INFORMATION_LEAKAGE_OR_CAUSAL_ANTICIPATION",
         ],
         "operational_promotion": "DISABLED",
         "specialist_injection": "DISABLED",

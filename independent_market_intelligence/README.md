@@ -297,3 +297,12 @@ The `final_decision_engine` is now the source of truth for the returned `selecte
 - `GET /api/research/final-decision-audit` isolates only closed outcomes whose immutable `decision_owner` is `IMI_FINAL_EVIDENCE_ARBITER`. Specialist-originated outcomes are not mixed into this report.
 - The central-brain response includes the same report as `final_decision_self_audit` for read-only context. It remains descriptive until minimum sample and uncertainty requirements are met.
 - No outcome is scored before its full future horizon is closed. No self-audit report can autonomously alter the final arbiter, specialist weights, thresholds, or selected tool.
+
+
+### Provisional external specialist calculations
+
+When caller-supplied macro/news/microstructure records are present, the corresponding specialists now compute transparent provisional views:
+- Macro compares base-minus-quote policy-rate and yield differentials and abstains when they are zero, invalid or divergent.
+- News maps released HIGH/MEDIUM event surprise signs to base/quote currency direction, ignores future/unreleased events, and does not mix raw indicator magnitudes.
+- Microstructure validates spread, tick volume, liquidity-state text and optional bounded order-flow imbalance; it abstains directionally when imbalance is absent or invalid.
+- Every external view remains `INPUTS_PRESENT_UNVERIFIED` until provider identity, licensing, freshness, revisions and data integrity are independently verified. These views are contextual research evidence, not hard votes or trade instructions.

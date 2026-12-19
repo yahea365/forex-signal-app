@@ -20,6 +20,7 @@ from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
+from app.research.evaluator_feedback import EvaluatorFeedbackStore
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -51,6 +52,7 @@ FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
 EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.sqlite3"))
 TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
+EVALUATOR_FEEDBACK=EvaluatorFeedbackStore(str(DATA_DIR/"evaluator_feedback.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
@@ -361,6 +363,84 @@ def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=Non
             "invention":invention,
             "observation_source":"PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY",
             "diagnostic_source":"CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED",
+            "evaluation":"NOT_RUN",
+            "promotion":"DISABLED",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+@app.post("/api/research/evaluator-feedback")
+def record_independent_evaluator_feedback(body:dict,authorization:str|None=Header(default=None)):
+    """Persist immutable independent-evaluator feedback; reviewer identity remains attested."""
+    authorize(authorization)
+    try:
+        return EVALUATOR_FEEDBACK.add(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/evaluator-feedback")
+def list_independent_evaluator_feedback(limit:int=Query(default=1000,ge=1,le=5000),
+                                        authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":EVALUATOR_FEEDBACK.list(limit),
+            "persistence":"APPEND_ONLY_IMMUTABLE",
+            "reviewer_independence":"CALLER_ATTESTED_NOT_INDEPENDENTLY_VERIFIED"}
+
+
+@app.post("/api/research/evaluator-feedback/{feedback_id}/revision-proposals")
+def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
+        authorization:str|None=Header(default=None)):
+    """Route REVISE feedback to the bounded inventor; never revise rejected/accepted items."""
+    authorize(authorization)
+    try:
+        feedback=EVALUATOR_FEEDBACK.get(feedback_id)
+        if feedback is None:
+            raise HTTPException(status_code=404,detail="Evaluator feedback not found")
+        if feedback["verdict"] != "REVISE":
+            raise HTTPException(status_code=409,detail="Only REVISE feedback can request a child hypothesis")
+        if feedback["missing_evidence"]:
+            return {
+                "feedback_id":feedback_id,
+                "status":"BLOCKED_MISSING_EVIDENCE",
+                "missing_evidence":feedback["missing_evidence"],
+                "invention":"NOT_RUN",
+                "promotion":"DISABLED",
+            }
+        if not feedback["required_features"]:
+            return {
+                "feedback_id":feedback_id,
+                "status":"BLOCKED_NO_TYPED_REVISION_REQUIREMENTS",
+                "invention":"NOT_RUN",
+                "promotion":"DISABLED",
+            }
+        context=feedback["context"]
+        need={
+            "need_id":"REVISION-"+feedback_id,
+            "need_type":"EVALUATOR_REVISION",
+            "status":"RESEARCH_NEEDED",
+            "context":context,
+            "required_features":feedback["required_features"],
+            "parent_tool_id":feedback["tool_id"],
+            "evaluator_feedback_id":feedback_id,
+        }
+        report={"mode":"DETERMINISTIC_RESEARCH_NEED_DETECTION","needs":[need]}
+        invention=invent_from_need_report(
+            need_report=report,
+            available_features=body.get("available_features",[]),
+            max_candidates_per_need=body.get("max_candidates_per_need",4),
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+        )
+        return {
+            "feedback_id":feedback_id,
+            "status":"REVISION_HYPOTHESES_PROPOSED" if invention["proposal_count"] else "NO_NEW_COMPATIBLE_FINGERPRINT",
+            "invention":invention,
+            "fresh_preregistration_required":True,
+            "fresh_untouched_oos_required":True,
             "evaluation":"NOT_RUN",
             "promotion":"DISABLED",
             "signal_delivery":"DISABLED",

@@ -27,12 +27,10 @@ class ShadowReviewResults:
         with sqlite3.connect(self.path) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS shadow_review_results(
                 review_id TEXT PRIMARY KEY,
-                feedback_id TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 content_sha256 TEXT NOT NULL,
                 record_json TEXT NOT NULL
             )""")
-            db.execute("CREATE INDEX IF NOT EXISTS idx_shadow_reviews_feedback ON shadow_review_results(feedback_id,created_at)")
 
     @staticmethod
     def normalize(record: dict, queue_item: dict) -> dict:
@@ -118,8 +116,8 @@ class ShadowReviewResults:
                     raise ValueError("review_id already exists with different immutable content")
                 return {"review_id": normalized["review_id"], "content_sha256": digest,
                         "status": "ALREADY_RECORDED"}
-            db.execute("INSERT INTO shadow_review_results VALUES(?,?,?,?,?)", (
-                normalized["review_id"], normalized["feedback_id"], normalized["created_at"], digest,
+            db.execute("INSERT INTO shadow_review_results VALUES(?,?,?,?)", (
+                normalized["review_id"], normalized["created_at"], digest,
                 json.dumps(normalized, sort_keys=True, separators=(",", ":"),
                            ensure_ascii=False, allow_nan=False),
             ))
@@ -146,17 +144,14 @@ class ShadowReviewResults:
     def list(self, limit: int = 1000, feedback_id: str | None = None) -> list[dict]:
         bounded = min(max(int(limit), 1), 5000)
         with sqlite3.connect(self.path) as db:
-            if feedback_id:
-                rows = db.execute(
-                    "SELECT review_id FROM shadow_review_results WHERE feedback_id=? ORDER BY created_at DESC LIMIT ?",
-                    (feedback_id, bounded),
-                ).fetchall()
-            else:
-                rows = db.execute(
-                    "SELECT review_id FROM shadow_review_results ORDER BY created_at DESC LIMIT ?",
-                    (bounded,),
-                ).fetchall()
-        return [self.get(row[0]) for row in rows]
+            rows = db.execute(
+                "SELECT review_id FROM shadow_review_results ORDER BY created_at DESC LIMIT ?",
+                (5000 if feedback_id else bounded,),
+            ).fetchall()
+        records = [self.get(row[0]) for row in rows]
+        if feedback_id:
+            records = [item for item in records if item and item.get("feedback_id") == feedback_id]
+        return records[:bounded]
 
     def count(self) -> int:
         with sqlite3.connect(self.path) as db:

@@ -34,6 +34,7 @@ class SnapshotRegistry:
         except (TypeError,ValueError) as exc:
             raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
         previous=None
+        last_candle_epoch=None
         for i,c in enumerate(candles):
             if not isinstance(c,dict): raise ValueError(f"Candle {i} must be an object")
             vals=[c.get(k) for k in ("open","high","low","close")]
@@ -52,6 +53,9 @@ class SnapshotRegistry:
             else: raise ValueError(f"Invalid candle timestamp at {i}")
             if previous is not None and order<=previous: raise ValueError("Candle timestamps must be strictly increasing")
             previous=order
+            last_candle_epoch=order
+        if last_candle_epoch is not None and source_time.timestamp() < last_candle_epoch:
+            raise ValueError("source_timestamp cannot precede the latest candle timestamp")
         normalized={"snapshot_id":str(payload["snapshot_id"]).strip(),"symbol":str(payload["symbol"]).strip().upper(),
             "timeframe":str(payload["timeframe"]).strip().upper(),"source":str(payload["source"]).strip(),
             "source_timestamp":source_time.astimezone(timezone.utc).isoformat(),"candles":candles}

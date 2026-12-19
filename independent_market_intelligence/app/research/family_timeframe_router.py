@@ -210,10 +210,16 @@ def run_family_timeframe_analysis(
                     release_window_seconds=news_input.get("release_window_seconds", 300),
                     post_release_window_seconds=news_input.get("post_release_window_seconds", 1800),
                 )
+                confirmed_ids = {
+                    item["evidence_id"] for item in event_state.get("events", [])
+                    if item.get("state") == "POST_RELEASE"
+                }
                 news_input["events"] = [
                     {**row, "consensus": row.get("consensus", row.get("estimate"))}
                     for row in records
-                    if isinstance(row, dict) and row.get("actual_published_at")
+                    if isinstance(row, dict)
+                    and row.get("actual_published_at")
+                    and str(row.get("evidence_id") or row.get("revision_id") or "") in confirmed_ids
                 ]
                 news_input["source"] = str(source)
                 news_input["source_timestamp"] = str(retrieved)

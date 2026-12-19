@@ -96,6 +96,7 @@ def run_snapshot_research_cycle(
             raise ValueError("prior_needs must be a list")
         current_needs = list(cycle["need_report"]["needs"])
         seen_need_ids = {item.get("need_id") for item in current_needs}
+        prior_added = 0
         for item in prior_needs:
             if not isinstance(item, dict) or item.get("status") != "RESEARCH_NEEDED":
                 continue
@@ -112,16 +113,12 @@ def run_snapshot_research_cycle(
                 continue
             current_needs.append(item)
             seen_need_ids.add(need_id)
+            prior_added += 1
             if len(current_needs) >= max_needs:
                 break
         cycle["need_report"]["needs"] = current_needs[:max_needs]
         cycle["need_report"]["need_count"] = len(cycle["need_report"]["needs"])
-        cycle["need_report"]["persisted_prior_need_count"] = max(
-            0, len(cycle["need_report"]["needs"]) - len(seen_need_ids.intersection(
-                {item.get("need_id") for item in cycle["need_report"]["needs"] if item.get("need_id") in {
-                    n.get("need_id") for n in prior_needs if isinstance(n, dict)
-                }}))
-        )
+        cycle["need_report"]["persisted_prior_need_count"] = prior_added
         invention = invent_from_need_report(
             need_report=cycle["need_report"],
             available_features=available_features,

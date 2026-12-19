@@ -95,6 +95,9 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     assert {row["family"] for row in issued}=={
         "SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
     assert all(row["decision_owner"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
+    assert all(row["specialist_id"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
+    assert all(row["specialist_abstained"] is (row["expected_path_direction"] is None)
+               for row in issued)
     future_start=datetime.now(timezone.utc)+timedelta(minutes=5)
     future=[]
     price=1.09

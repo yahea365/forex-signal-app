@@ -6,12 +6,15 @@ from app.research.study_registry import StudyRegistry
 def test_study_preregistration_alpha_spending_and_append_only_assessments(tmp_path):
     registry=StudyRegistry(str(tmp_path/"studies.sqlite3"))
     study=registry.preregister(study_name="EURUSD confirmation",hypothesis_count=2,
-        planned_looks=5,familywise_alpha=0.05,correction="holm")
+        planned_looks=5,familywise_alpha=0.05,correction="holm",
+        hypothesis_ids=["primary_edge","baseline_difference"])
     assert study["immutable"] is True
     assert study["assumptions"]["look_alpha"]==pytest.approx(0.01)
     result=registry.assess(study["study_id"],look_number=1,p_values=[0.001,0.02])
     assert result["adjusted_p_values"]==pytest.approx([0.002,0.02])
     assert result["reject_null_hypotheses"]==[True,False]
+    assert [item["hypothesis_id"] for item in result["hypothesis_results"]]==[
+        "primary_edge","baseline_difference"]
     assert result["remaining_looks"]==4
     with pytest.raises(ValueError):
         registry.assess(study["study_id"],look_number=1,p_values=[0.001,0.02])
@@ -28,6 +31,9 @@ def test_study_registry_rejects_invalid_preregistration_and_pvalues(tmp_path):
         registry.preregister(study_name="x",hypothesis_count=1,planned_looks=1)
     with pytest.raises(ValueError):
         registry.preregister(study_name="valid study",hypothesis_count=0,planned_looks=1)
+    with pytest.raises(ValueError):
+        registry.preregister(study_name="valid study",hypothesis_count=2,planned_looks=1,
+                             hypothesis_ids=["same","same"])
     study=registry.preregister(study_name="valid study",hypothesis_count=1,planned_looks=1)
     with pytest.raises(ValueError):
         registry.assess(study["study_id"],look_number=1,p_values=[float("nan")])

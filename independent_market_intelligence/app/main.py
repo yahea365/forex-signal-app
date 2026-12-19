@@ -1,4 +1,4 @@
-import hmac, os, json, hashlib
+import hmac, os, json, hashlib, math
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -180,6 +180,8 @@ def preregister_bootstrap_power(body:BootstrapPowerInput,
                                 authorization:str|None=Header(default=None)):
     authorize(authorization)
     pilot=[float(value) for value in body.pilot_returns_bps]
+    if any(not math.isfinite(value) for value in pilot):
+        raise HTTPException(status_code=422,detail="pilot returns must be finite")
     pilot_fingerprint=hashlib.sha256(
         json.dumps(pilot,separators=(",",":"),allow_nan=False).encode("utf-8")
     ).hexdigest()
@@ -222,6 +224,9 @@ def assess_preregistered_power(analysis_id:str,body:PowerAssessmentInput,
     if registered is None:
         raise HTTPException(status_code=404,detail="Power preregistration not found")
     assumptions=registered["assumptions"]
+    if assumptions.get("method")=="two_sided_circular_moving_block_bootstrap_power_location_shift":
+        raise HTTPException(status_code=422,
+            detail="bootstrap power plans are immutable planning results and cannot use the normal-power assessment endpoint")
     temporal_deff=assumptions["temporal_design_effect"]
     cluster_deff=assumptions["cluster_design_effect"]
     diagnostics=None

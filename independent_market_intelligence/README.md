@@ -81,3 +81,14 @@ The walk-forward evaluator also rejects a snapshot whose declared source timesta
 
 ## Isolation
 All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory of the shared `forex-signal-app` repository. A physically separate GitHub repository remains a required isolation task and cannot be completed with the currently available GitHub connection (which exposes no repository-creation operation). Do not merge to `main` or deploy until a separate repository is created, CI passes there, provider/data licensing is reviewed and the research process receives an independent audit.
+
+
+## Restricted invention sandbox (research-only)
+
+- `POST /api/research/inventions/{invention_id}/sandbox` runs a bounded, versioned JSON DSL program against a checksum-verified stored snapshot.
+- The allow-listed operators are currently `momentum_threshold` and `range_breakout`; there is no Python, shell, SQL, dynamic import, network, or arbitrary-code execution.
+- Required request fields: `snapshot_id` and `program`. Program fields: `dsl_version=imi-sandbox-dsl-v1`, `operator`, `window` (3–120), `threshold_bps`, `hold_bars` (1–120), optional `train_fraction` (0.5–0.9), and optional explicit `costs_bps` components (`spread`, `commission`, `slippage`, `swap`).
+- Entry is the next candle open after a signal; exit is the close after the declared holding bars. Trades do not overlap. The initial chronological segment is excluded from OOS scoring. All four cost components are deducted per trade.
+- Raw trades are returned for immediate inspection but are not persisted by the sandbox. No signals are emitted, no engines are changed, and promotion remains forbidden.
+- Important boundary: this restricted JSON program is a separately declared sandbox experiment. It does **not** compile or execute the free-form expressions stored in the invention grammar. Those expressions remain specification-only until a separately reviewed compiler and semantic mapping are implemented.
+- Sandbox results are diagnostics, not acceptance-gate evidence. They do not establish profitability or meet the five-gate promotion policy.

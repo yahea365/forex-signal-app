@@ -1567,6 +1567,17 @@ def list_preregistered_protocols(limit:int=Query(default=100,ge=1,le=5000),
     }
 
 
+@app.post("/api/research/preregistration/correction/{correction_family_id}/seal")
+def seal_preregistered_multiple_test_family(correction_family_id:str,
+                                            authorization:str|None=Header(default=None)):
+    """Close hypothesis registration before final Holm-Bonferroni decisions."""
+    authorize(authorization)
+    try:
+        return PREREGISTRATIONS.seal_correction_family(correction_family_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.get("/api/research/preregistration/correction/{correction_family_id}")
 def audit_preregistered_multiple_tests(correction_family_id:str,
                                        authorization:str|None=Header(default=None)):

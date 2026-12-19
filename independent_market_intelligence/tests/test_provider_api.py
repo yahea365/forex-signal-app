@@ -96,3 +96,26 @@ def test_provider_routes_reject_naive_calendar_timestamps():
     response=client.get("/api/data/economic-calendar",params={
         "start":"2026-12-19T00:00:00","end":"2026-12-20T00:00:00"})
     assert response.status_code==422
+
+def test_macro_rate_and_microstructure_routes_keep_evidence_shadow_only(monkeypatch):
+    now=datetime.now(timezone.utc)
+    class Macro:
+        PROVIDER_ID="TEST_FRED"
+        def policy_rates(self,currencies,start,end):
+            return [{"currency":"USD","value":3.5,"unit":"percent",
+                "timestamp_semantics":"OBSERVATION_DATE_NOT_RELEASE_TIMESTAMP"}]
+    class Quotes:
+        PROVIDER_ID="TEST_QUOTES"
+        def quote(self,symbol):
+            return {"symbol":symbol,"spread_bps":1.2,"order_flow_imbalance":None}
+    monkeypatch.setattr(main,"FRED_MACRO",Macro())
+    monkeypatch.setattr(main,"BROKER_QUOTES",Quotes())
+    client=TestClient(main.app)
+    macro=client.get("/api/data/macro-rates",params={
+        "currencies":"USD,EUR","start":(now-timedelta(days=2)).isoformat(),
+        "end":now.isoformat()})
+    assert macro.status_code==200,macro.json()
+    assert macro.json()["specialist_injection"]=="DISABLED"
+    quote=client.get("/api/data/microstructure/EURUSD")
+    assert quote.status_code==200,quote.json()
+    assert quote.json()["specialist_injection"]=="DISABLED"

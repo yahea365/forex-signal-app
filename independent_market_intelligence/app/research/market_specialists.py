@@ -108,10 +108,18 @@ def build_six_specialist_reports(context, features: dict,
         "caution": "Descriptive statistics only; no calibrated probability or significance claim.",
     }
 
+    pressure_state = (
+        "PANIC_OR_SHOCK_PROXY" if context.market_stress >= 80 else
+        "FAILED_CHASE_OR_SWEEP_PROXY" if context.behavior == "EXPANSION_WITH_REJECTION" else
+        "TREND_FOLLOWING_PRESSURE" if context.behavior == "DIRECTIONAL_IMPULSE" else
+        "COMPRESSION_AND_WAIT" if context.behavior == "RANGE_COMPRESSION" else
+        "INDECISION_OR_ROTATION"
+    )
     adaptive = {
         "specialist": SPECIALISTS[5], "status": "AVAILABLE",
         "regime": context.regime, "behavior": context.behavior,
         "market_stress": context.market_stress,
+        "market_pressure_state": pressure_state,
         "adaptation": (
             "REDUCE_EXPOSURE_AND_REQUIRE_STRONGER_EVIDENCE" if context.market_stress >= 65 else
             "PREFER_BREAKOUT_CONFIRMATION" if context.behavior == "RANGE_COMPRESSION" else
@@ -121,5 +129,6 @@ def build_six_specialist_reports(context, features: dict,
         ),
         "evidence": ["volatility regime", "range expansion/compression",
                      "momentum change", "wick rejection"],
+        "caution": "Market-pressure proxy inferred from OHLC only; not a direct measure of trader emotions, positioning or order flow.",
     }
     return [price_structure, macro, news, micro, quant, adaptive]

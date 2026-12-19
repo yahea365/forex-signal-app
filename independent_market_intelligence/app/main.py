@@ -1263,7 +1263,8 @@ def verify_external_evidence(body:dict, authorization:str|None=Header(default=No
         max_age=body.get("max_age_seconds",900)
         if type(max_age) is not int:
             raise ValueError("max_age_seconds must be an integer")
-        allowed={item.strip() for item in os.getenv("IMI_TRUSTED_PROVIDER_IDS","").split(",") if item.strip()}        return verify_evidence_batch(records,max_age_seconds=max_age,
+        allowed={item.strip() for item in os.getenv("IMI_TRUSTED_PROVIDER_IDS","").split(",") if item.strip()}
+        return verify_evidence_batch(records,max_age_seconds=max_age,
                                      allowed_provider_ids=allowed)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

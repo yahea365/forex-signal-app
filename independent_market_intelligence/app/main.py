@@ -22,6 +22,7 @@ from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.tool_invention import invent_tool_candidates, evaluate_tool_spec
 from app.research.tool_qualification_index import calculate_tool_qualification_index
+from app.research.tool_evidence_evaluator import evaluate_tool_evidence
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
@@ -837,6 +838,16 @@ def evaluate_research_tool_hypothesis(body:dict,authorization:str|None=Header(de
     authorize(authorization)
     try:
         return evaluate_tool_spec(body.get("spec"),body.get("features"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/tool-evidence/evaluate")
+def evaluate_research_tool_evidence(body:dict,authorization:str|None=Header(default=None)):
+    """Compute chronological OOS metrics from matched observations, then feed the single TQI."""
+    authorize(authorization)
+    try:
+        return evaluate_tool_evidence(body)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

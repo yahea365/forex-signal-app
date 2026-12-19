@@ -64,3 +64,13 @@ def test_invalid_observation_contract_is_rejected(bad):
 def test_rejects_too_small_minimum_sample_setting():
     with pytest.raises(ValueError):
         summarize_performance([], min_sample=5)
+
+
+def test_sqlite_memory_is_append_only_and_deduplicates(tmp_path):
+    from app.research.performance_memory import PerformanceMemoryStore
+
+    store = PerformanceMemoryStore(str(tmp_path / "memory.sqlite3"))
+    first = row()
+    result = store.add_many([first, first])
+    assert result == {"received": 2, "inserted": 1, "duplicates_ignored": 1}
+    assert store.list() == [first]

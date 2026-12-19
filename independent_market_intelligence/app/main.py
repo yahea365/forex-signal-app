@@ -15,6 +15,7 @@ from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
+from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.phase_timing_store import PhaseTimingStore
@@ -178,6 +179,20 @@ def read_performance_memory(min_sample:int=Query(default=100,ge=30,le=10000),
     try:
         observations=PERFORMANCE_MEMORY.list(limit)
         return summarize_performance(observations,min_sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/adaptive-memory")
+def read_adaptive_memory(
+        min_sample:int=Query(default=30,ge=30,le=10000),
+        limit:int=Query(default=10000,ge=1,le=10000),
+        authorization:str|None=Header(default=None)):
+    """Read context-isolated directional memory from closed forecasts only."""
+    authorize(authorization)
+    try:
+        outcomes=FORECAST_LEDGER.list_outcomes(limit)
+        return summarize_adaptive_memory(outcomes,min_sample)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

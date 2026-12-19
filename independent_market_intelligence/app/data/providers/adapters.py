@@ -528,7 +528,8 @@ class OfficialReleaseFeedProvider:
     """Read official agency RSS/Atom publication timestamps without inferring release times.
 
     Feed timestamps are source-reported publication metadata, not cryptographic proof.
-    Only official BLS, Federal Reserve Board, and BEA HTTPS hosts are accepted.
+    Accepted hosts are limited to official BLS, Federal Reserve, BEA, ECB and ONS domains.
+    ONS item families are classified per title; unknown titles are excluded from matching.
     """
     PROVIDER_PREFIX = "OFFICIAL_RELEASE_FEED"
     ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov", "ecb.europa.eu", "ons.gov.uk")

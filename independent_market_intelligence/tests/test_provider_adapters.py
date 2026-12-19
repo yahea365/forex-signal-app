@@ -171,3 +171,33 @@ def test_finnhub_calendar_naive_provider_timestamp_is_interpreted_as_documented_
     assert len(rows)==1
     assert rows[0]["event_state"]=="RELEASED"
     assert rows[0]["observed_at"].endswith("+00:00")
+
+
+def test_fred_rejects_naive_date_range_instead_of_using_machine_timezone():
+    provider=FREDMacroRatesProvider(api_key="x",
+        series_map={"USD":{"series_id":"DFF","unit":"percent","metric":"policy_rate"}},
+        http_get=lambda *a,**k:{"observations":[]})
+    with pytest.raises(ValueError,match="timezone-aware"):
+        provider.policy_rates(["USD"],datetime(2026,1,1),datetime(2026,1,2))
+
+
+def test_broker_quote_requires_https_endpoint_and_rejects_embedded_credentials():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    payload={"bid":1.1,"ask":1.1002,"timestamp":now.isoformat()}
+    provider=BrokerQuoteHttpProvider(endpoint="http://broker.example/quote",token="x",
+        http_get=lambda *a,**k:payload,clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="HTTPS"):
+        provider.quote("EURUSD")
+    provider=BrokerQuoteHttpProvider(endpoint="https://user:pass@broker.example/quote",token="x",
+        http_get=lambda *a,**k:payload,clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="HTTPS"):
+        provider.quote("EURUSD")
+
+
+def test_broker_quote_rejects_naive_provider_clock():
+    provider=BrokerQuoteHttpProvider(endpoint="https://broker.example/quote",token="x",
+        http_get=lambda *a,**k:{"bid":1.1,"ask":1.1002,
+            "timestamp":"2026-12-19T10:00:00+00:00"},
+        clock=lambda:datetime(2026,12,19,10,0))
+    with pytest.raises(ValueError,match="timezone-aware"):
+        provider.quote("EURUSD")

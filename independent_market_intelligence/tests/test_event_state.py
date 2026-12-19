@@ -38,9 +38,23 @@ def test_actual_value_does_not_substitute_for_publication_timestamp():
 
 def test_explicit_actual_publication_time_confirms_post_release():
     result = derive([event(scheduled_at="2026-12-19T09:00:00Z",
-                           actual_published_at="2026-12-19T09:50:00Z")])
+                           actual_published_at="2026-12-19T09:50:00Z",
+                           publication_time_provenance={
+                               "provider_id":"FINNHUB","evidence_id":"EV-1",
+                               "source_url":"https://example.com/economic-release",
+                               "source_field":"published_at",
+                               "captured_at":"2026-12-19T09:55:00Z",
+                           })])
     assert result["state"] == "POST_RELEASE"
     assert result["news_tool_policy"] == "RELEASE_RESEARCH_ONLY"
+
+
+def test_unattested_publication_timestamp_cannot_confirm_post_release():
+    result = derive([event(scheduled_at="2026-12-19T09:00:00Z",
+                           actual_published_at="2026-12-19T09:50:00Z")])
+    assert result["state"] == "UNKNOWN"
+    assert result["news_tool_policy"] == "BLOCKED"
+    assert "RECORD_0_PUBLICATION_PROVENANCE_MISSING" in result["uncertainty_reasons"]
 
 
 def test_publication_after_snapshot_is_not_visible_to_historical_snapshot():

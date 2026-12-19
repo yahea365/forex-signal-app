@@ -2,7 +2,7 @@ import pytest
 from app.research.tool_qualification_index import calculate_tool_qualification_index
 
 def good():
-    return {"oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.03,
+    return {"oos_sample_size":180,"candidate_oos_trade_count":150,"incumbent_oos_trade_count":150,"baseline_brier":0.24,"candidate_brier":0.03,
       "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":40.0,
       "calibration_error":0.01,"max_drawdown_pct":1.0,
       "fold_net_improvements_bps":[5.2,7.1,4.8],
@@ -50,3 +50,19 @@ def test_invalid_metrics_are_rejected(field,value):
 def test_requires_multiple_chronological_folds():
     data=good(); data["fold_net_improvements_bps"]=[1]
     with pytest.raises(ValueError): calculate_tool_qualification_index(data)
+
+
+def test_coverage_retention_penalizes_severe_signal_supply_collapse_without_fixed_target():
+    data=good()
+    data["candidate_oos_trade_count"]=30
+    result=calculate_tool_qualification_index(data)
+    assert result["components"]["coverage_retention"]==20.0
+    assert result["sample"]["candidate_coverage_pct"] < result["sample"]["incumbent_coverage_pct"]
+    assert result["policy"]["automatic_tool_switch"]=="DISABLED"
+
+
+def test_invalid_trade_counts_are_rejected():
+    data=good()
+    data["candidate_oos_trade_count"]=181
+    with pytest.raises(ValueError):
+        calculate_tool_qualification_index(data)

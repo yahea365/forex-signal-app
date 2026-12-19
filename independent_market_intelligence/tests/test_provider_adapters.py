@@ -92,7 +92,7 @@ def test_finnhub_news_never_invents_impact_and_requires_credentials():
         clock=lambda:now)
     rows=provider.news()
     assert rows[0]["impact"]=="UNKNOWN"
-    assert rows[0]["event_state"]=="SCHEDULED_TIME_ONLY"
+    assert rows[0]["event_state"]=="RELEASED"
     with pytest.raises(ProviderNotConfigured):
         FinnhubCalendarNewsProvider(api_key="").news()
 
@@ -169,7 +169,7 @@ def test_finnhub_calendar_naive_provider_timestamp_is_interpreted_as_documented_
         http_get=lambda *a,**k:payload,clock=lambda:now)
     rows=provider.economic_calendar(now-timedelta(days=1),now+timedelta(days=1))
     assert len(rows)==1
-    assert rows[0]["event_state"]=="RELEASED"
+    assert rows[0]["event_state"]=="SCHEDULED_TIME_ONLY"
     assert rows[0]["observed_at"].endswith("+00:00")
 
 

@@ -1,0 +1,30 @@
+name: Independent Market Intelligence live official feed smoke test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-official-feeds:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: independent_market_intelligence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Probe official feeds without writing to the event ledger
+        run: python scripts/live_official_feed_smoke.py
+      - name: Upload live feed smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-live-official-feed-smoke
+          path: independent_market_intelligence/live-official-feed-smoke.json
+          if-no-files-found: warn
+          retention-days: 14

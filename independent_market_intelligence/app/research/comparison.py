@@ -54,22 +54,31 @@ def compare_research_families(
     normalizes each net trade to log-return per held input bar. It still does
     not model portfolio capital usage or cross-family trade overlap.
     """
-    if len(return_samples)<2:
+    if not isinstance(return_samples,dict) or len(return_samples)<2:
         raise ValueError("at least two research families are required")
-    if not isinstance(n_resamples,int) or not 199<=n_resamples<=5000:
+    if any(not isinstance(family,str) or not family.strip() for family in return_samples):
+        raise ValueError("family names must be non-empty strings")
+    if not isinstance(hold_bars,dict):
+        raise ValueError("hold_bars must be a mapping")
+    if not isinstance(n_resamples,int) or isinstance(n_resamples,bool) or not 199<=n_resamples<=5000:
         raise ValueError("n_resamples must be between 199 and 5000")
+    if not isinstance(seed,int) or isinstance(seed,bool):
+        raise ValueError("seed must be an integer")
     families=sorted(return_samples)
-    normalized={}
     summaries={}
     distributions={}
     excluded={}
     eligible=[family for family in families
-              if family in hold_bars and isinstance(hold_bars[family],int) and hold_bars[family]>=1]
+              if family in hold_bars and type(hold_bars[family]) is int and hold_bars[family]>=1]
     for family in families:
         if family not in eligible:
             excluded[family]="missing valid holding horizon"
             continue
-        raw=[float(value) for value in return_samples[family]]
+        try:
+            raw=[float(value) for value in return_samples[family]]
+        except (TypeError,ValueError,OverflowError):
+            excluded[family]="returns are not a finite numeric sequence"
+            continue
         if len(raw)<8:
             excluded[family]="fewer than 8 OOS trades"
             continue
@@ -83,7 +92,6 @@ def compare_research_families(
     for index,family in enumerate(families):
         raw=[float(value) for value in return_samples[family]]
         per_bar=[log1p(value)/hold_bars[family] for value in raw]
-        normalized[family]=per_bar
         draws=_block_means(per_bar,resamples=n_resamples,seed=seed+index)
         distributions[family]=draws
         summaries[family]={
@@ -129,6 +137,9 @@ def compare_research_families(
         "method":"independent_circular_block_bootstrap_pairwise_family_comparison",
         "metric":"net_log_return_per_held_input_bar",
         "resamples":n_resamples,
+        "bootstrap_seed":seed,
+        "eligible_family_count":len(families),
+        "pairwise_test_count":len(pairs),
         "family_summaries":summaries,
         "excluded_families":excluded,
         "pairwise_comparisons":pairs,

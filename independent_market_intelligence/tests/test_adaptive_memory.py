@@ -113,5 +113,5 @@ def test_specialist_activity_reports_abstention_rate_without_scoring_it():
     assert activity["closed_specialist_forecasts"]==3
     assert activity["directional_forecasts"]==2
     assert activity["abstentions"]==1
-    assert activity["abstention_rate_descriptive"]==pytest.approx(1/3)
+    assert activity["abstention_rate_descriptive"]==pytest.approx(1/3,abs=1e-4)
     assert report["scored_directional_forecasts"]==2

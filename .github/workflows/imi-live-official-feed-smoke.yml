@@ -7,6 +7,7 @@ on:
       - "independent-market-intelligence/**"
     paths:
       - "independent_market_intelligence/scripts/live_official_feed_smoke.py"
+      - "independent_market_intelligence/app/data/providers/adapters.py"
       - ".github/workflows/imi-live-official-feed-smoke.yml"
 
 permissions:

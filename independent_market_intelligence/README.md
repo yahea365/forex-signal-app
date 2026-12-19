@@ -176,3 +176,18 @@ completed horizon is marked `NOT_EVALUABLE_TARGET_NOT_TOUCHED`, not assigned a
 made-up error. Timing estimates are optional and must be recorded before future
 bars are observed; no retrospective forecast edits, calibration claims, or
 operational updates are enabled.
+
+
+### Signal opportunity volume vs. quality monitor (research-only)
+
+The central brain now reports every pair × family assessment before candidate
+budget truncation, including session/regime/behavior, evidence margin, pass-floor
+status and selected status. It separates genuinely low opportunity supply from
+candidates omitted only because the caller's output budget was reached. It also
+emits research-review triggers for low signal supply, high volume with weak
+shadow outcomes, pair/family/session specialization and budget truncation.
+
+This is deliberately not a quota generator: it never lowers the evidence floor,
+forces a signal, or describes candidates as validated trades. Candidate supply
+and quality must be audited together against immutable shadow outcomes and
+untouched OOS data before any threshold/model adaptation.

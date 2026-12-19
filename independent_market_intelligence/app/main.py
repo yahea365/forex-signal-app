@@ -16,6 +16,7 @@ from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNe
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
+from app.research.family_timeframe_router import run_family_timeframe_analysis
 from app.research.central_brain import behavioral_path_projection
 from app.research.forecast_horizons import build_family_horizons
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
@@ -208,6 +209,21 @@ def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
 
+@app.post("/api/research/central-brain/family-timeframes")
+def run_family_timeframe_brain(body:dict,authorization:str|None=Header(default=None)):
+    """Analyze each family from its own immutable timeframe snapshot; shadow only."""
+    authorize(authorization)
+    try:
+        return run_family_timeframe_analysis(
+            family_snapshots=body.get("family_snapshots"),
+            snapshot_metadata=body.get("snapshot_metadata"),
+            max_candidates=body.get("max_candidates",12),
+            specialist_inputs=body.get("specialist_inputs",{}),
+        )
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.post("/api/research/central-brain")
 def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Header(default=None)):
     """Adaptive multi-pair, four-family shadow analysis with future-path scenarios."""
@@ -247,8 +263,7 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
         records=[]
         need_diagnostics=[]
         for raw_symbol,candles in body.snapshots.items():
-            symbol=str(raw_symbol).upper()
-            meta=metadata_by_symbol[symbol]
+            symbol=str(raw_symbol).upper()            meta=metadata_by_symbol[symbol]
             required=("data_source","data_version","timeframe","source_timestamp","snapshot_id")
             if any(not isinstance(meta.get(key),str) or not meta[key].strip() for key in required):
                 raise ValueError(f"{symbol} requires data_source, data_version, timeframe, source_timestamp and snapshot_id")
@@ -497,8 +512,7 @@ def run_research_need_detector(body:dict,authorization:str|None=Header(default=N
 
 
 
-@app.post("/api/research/need-driven-inventor")
-def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=None)):
+@app.post("/api/research/need-driven-inventor")def run_need_driven_inventor(body:dict,authorization:str|None=Header(default=None)):
     """Run persisted-outcome diagnostics and propose bounded DSL hypotheses for eligible needs."""
     authorize(authorization)
     try:
@@ -747,8 +761,7 @@ def propose_evaluator_feedback_revision(feedback_id:str,body:dict,
             raise ValueError("a stored snapshot_id is required for revision feature extraction")
         if timestamp_semantics not in {"BAR_OPEN","BAR_CLOSE"}:
             raise ValueError("timestamp_semantics must explicitly be BAR_OPEN or BAR_CLOSE")
-        snapshot=SNAPSHOTS.get(snapshot_id)
-        if snapshot is None:
+        snapshot=SNAPSHOTS.get(snapshot_id)        if snapshot is None:
             raise HTTPException(status_code=404,detail="revision market snapshot not found")
         context=feedback["context"]
         if str(snapshot.get("symbol","")).upper()!=context["symbol"]:
@@ -997,8 +1010,7 @@ def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
             if specialist not in registered:
                 raise ValueError("each record must identify one registered specialist")
             if view not in {"BUY","SELL","NEUTRAL","UNKNOWN"}:
-                raise ValueError("directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")
-            record["specialist_id"]=specialist
+                raise ValueError("directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")            record["specialist_id"]=specialist
             record["specialist_directional_view"]=view
             record["specialist_abstained"]=view in {"NEUTRAL","UNKNOWN"}
             record["expected_path_direction"]=("UP" if view=="BUY" else
@@ -1247,8 +1259,7 @@ def verify_external_evidence(body:dict, authorization:str|None=Header(default=No
         max_age=body.get("max_age_seconds",900)
         if type(max_age) is not int:
             raise ValueError("max_age_seconds must be an integer")
-        allowed={item.strip() for item in os.getenv("IMI_TRUSTED_PROVIDER_IDS","").split(",") if item.strip()}
-        return verify_evidence_batch(records,max_age_seconds=max_age,
+        allowed={item.strip() for item in os.getenv("IMI_TRUSTED_PROVIDER_IDS","").split(",") if item.strip()}        return verify_evidence_batch(records,max_age_seconds=max_age,
                                      allowed_provider_ids=allowed)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
@@ -1497,8 +1508,7 @@ def fetch_macro_rates(currencies:str,start:str,end:str,
 
 
 @app.get("/api/data/microstructure/{symbol}")
-def fetch_microstructure_quote(symbol:str,
-                               authorization:str|None=Header(default=None)):
+def fetch_microstructure_quote(symbol:str,                               authorization:str|None=Header(default=None)):
     """Fetch a configured broker/venue quote; never infer bid/ask or imbalance from OHLC."""
     authorize(authorization)
     try:

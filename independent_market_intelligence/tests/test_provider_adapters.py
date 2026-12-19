@@ -220,3 +220,25 @@ def test_fred_filters_out_of_range_observations_and_deduplicates_currency_reques
     assert len(calls)==1
     assert len(rows)==1
     assert rows[0]["value"]==3.5
+
+
+def test_twelvedata_rejects_nan_volume_and_naive_clock():
+    now=datetime(2026,12,19,10,0,tzinfo=timezone.utc)
+    payload=twelve_payload(now)
+    payload["values"][10]["volume"]="nan"
+    provider=TwelveDataFxProvider(api_key="x",http_get=lambda *a,**k:payload,
+        clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="volume"):
+        provider.latest("EURUSD","M5",120)
+    payload=twelve_payload(now)
+    provider=TwelveDataFxProvider(api_key="x",http_get=lambda *a,**k:payload,
+        clock=lambda:datetime(2026,12,19,10,0))
+    with pytest.raises(ValueError,match="timezone-aware"):
+        provider.latest("EURUSD","M5",120)
+
+
+def test_twelvedata_validates_explicit_freshness_and_timeout_bounds():
+    with pytest.raises(ValueError,match="max_age_seconds"):
+        TwelveDataFxProvider(api_key="x",max_age_seconds=0)
+    with pytest.raises(ValueError,match="timeout_seconds"):
+        TwelveDataFxProvider(api_key="x",timeout_seconds=0)

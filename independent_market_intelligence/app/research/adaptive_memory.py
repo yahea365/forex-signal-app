@@ -15,6 +15,11 @@ SYMBOLS = {"EURUSD", "GBPUSD", "USDJPY"}
 SESSIONS = {"ASIA", "LONDON", "NEW_YORK", "LONDON_NEW_YORK_OVERLAP", "ROLLOVER_OR_QUIET"}
 DIRECTIONS = {"UP", "DOWN", "FLAT"}
 UNKNOWN = "UNKNOWN"
+SPECIALIST_IDS = {
+    "PRICE_STRUCTURE", "MACROECONOMICS", "NEWS_AND_EVENTS",
+    "LIQUIDITY_MICROSTRUCTURE", "QUANTITATIVE_STATISTICS",
+    "ADAPTIVE_MARKET_BEHAVIOR",
+}
 
 
 def _wilson_interval(hits: int, n: int, z: float = 1.96) -> list[float] | None:
@@ -69,8 +74,11 @@ def summarize_adaptive_memory(
         horizon = row.get("horizon_bars")
         if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 1:
             raise ValueError(f"outcome {index} has invalid horizon_bars")
+        specialist_id = _context_value(row, "specialist_id")
+        if specialist_id != UNKNOWN and specialist_id not in SPECIALIST_IDS:
+            raise ValueError(f"outcome {index} has an unregistered specialist_id")
         key = (
-            family, symbol, session,
+            specialist_id, family, symbol, session,
             _context_value(row, "timeframe"),
             horizon,
             _context_value(row, "market_regime_at_issue"),
@@ -91,10 +99,10 @@ def summarize_adaptive_memory(
         sufficient = n >= min_sample
         reports.append({
             "scope": {
-                "family": key[0], "symbol": key[1], "session": key[2],
-                "timeframe": key[3], "horizon_bars": key[4],
-                "market_regime_at_issue": key[5],
-                "market_behavior_at_issue": key[6],
+                "specialist_id": key[0], "family": key[1], "symbol": key[2], "session": key[3],
+                "timeframe": key[4], "horizon_bars": key[5],
+                "market_regime_at_issue": key[6],
+                "market_behavior_at_issue": key[7],
             },
             "closed_directional_forecasts": n,
             "directional_hits": hits,
@@ -113,7 +121,7 @@ def summarize_adaptive_memory(
         "mode": "ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY",
         "source": "CLOSED_FORECAST_OUTCOME_LEDGER",
         "grouping": [
-            "family", "symbol", "session", "timeframe", "horizon_bars",
+            "specialist_id", "family", "symbol", "session", "timeframe", "horizon_bars",
             "market_regime_at_issue", "market_behavior_at_issue",
         ],
         "groups": reports,

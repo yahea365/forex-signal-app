@@ -22,6 +22,7 @@ from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
 from app.research.evaluator_feedback import EvaluatorFeedbackStore
 from app.research.shadow_review_queue import ShadowReviewQueue
+from app.research.shadow_review_results import ShadowReviewResults
 from app.research.research_need_store import ResearchNeedStore
 from app.research.bounded_research_orchestrator import run_bounded_research_cycle
 from app.research.forecast_error_diagnostics import build_forecast_error_diagnostics
@@ -60,6 +61,7 @@ PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.s
 TOOL_COMPARISONS=ToolComparisonRegistry(str(DATA_DIR/"tool_comparisons.sqlite3"))
 EVALUATOR_FEEDBACK=EvaluatorFeedbackStore(str(DATA_DIR/"evaluator_feedback.sqlite3"))
 SHADOW_REVIEW_QUEUE=ShadowReviewQueue(str(DATA_DIR/"shadow_review_queue.sqlite3"))
+SHADOW_REVIEW_RESULTS=ShadowReviewResults(str(DATA_DIR/"shadow_review_results.sqlite3"))
 RESEARCH_NEEDS=ResearchNeedStore(str(DATA_DIR/"research_needs.sqlite3"))
 TOOL_HYPOTHESES=ToolHypothesisRegistry(str(DATA_DIR/"tool_hypotheses.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
@@ -539,6 +541,41 @@ def list_independent_shadow_review_queue(limit:int=Query(default=1000,ge=1,le=50
         "queue_policy":"ACCEPTED_TQI_ONLY; HUMAN_REVIEW_REQUIRED",
         "automatic_execution":"DISABLED",
         "operational_promotion":"DISABLED",
+    }
+
+
+@app.post("/api/research/shadow-review-queue/{feedback_id}/reviews")
+def record_independent_shadow_review(feedback_id:str,body:dict,
+        authorization:str|None=Header(default=None)):
+    """Record a second-stage independent review; never authorize execution or promotion."""
+    authorize(authorization)
+    try:
+        if not isinstance(body,dict):
+            raise ValueError("review record must be an object")
+        items=SHADOW_REVIEW_QUEUE.list(5000)
+        queued=next((item for item in items if item.get("feedback_id")==feedback_id),None)
+        if queued is None:
+            raise HTTPException(status_code=404,detail="Candidate is not present in the independent shadow-review queue")
+        if body.get("feedback_id") != feedback_id:
+            raise ValueError("feedback_id in the review body must match the route")
+        return SHADOW_REVIEW_RESULTS.add(body,queued)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/shadow-review-results")
+def list_independent_shadow_review_results(
+        limit:int=Query(default=1000,ge=1,le=5000),
+        feedback_id:str|None=Query(default=None),
+        authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {
+        "items":SHADOW_REVIEW_RESULTS.list(limit,feedback_id),
+        "event_count":SHADOW_REVIEW_RESULTS.count(),
+        "reviewer_independence":"CALLER_ATTESTED_NOT_INDEPENDENTLY_AUTHENTICATED",
+        "operational_promotion":"DISABLED",
+        "signal_delivery":"DISABLED",
+        "trade_execution":"DISABLED",
     }
 
 

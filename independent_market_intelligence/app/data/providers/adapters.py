@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from app.data.contracts import MarketSnapshot
-from app.data.providers.base import MarketDataProvider, EconomicCalendarProvider, NewsProvider
+from app.data.providers.base import MarketDataProvider, EconomicCalendarProvider, NewsProvider, MacroRatesProvider, MicrostructureProvider
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -295,3 +295,198 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
                 "impact": "UNKNOWN",
             })
         return result
+
+
+
+class FREDMacroRatesProvider(MacroRatesProvider):
+    """FRED adapter driven by an explicit operator-supplied currency-to-series map."""
+
+    PROVIDER_ID = "FRED_MACRO_RATES"
+
+    def __init__(self, api_key: str | None = None, series_map: dict | None = None,
+                 http_get: Callable = _default_http_get, timeout_seconds: int = 12,
+                 clock: Callable = lambda: datetime.now(timezone.utc)):
+        self.api_key = (api_key if api_key is not None else os.getenv("FRED_API_KEY", "")).strip()
+        raw_map = series_map
+        if raw_map is None:
+            raw = os.getenv("IMI_MACRO_SERIES_MAP", "{}")
+            try:
+                raw_map = json.loads(raw)
+            except json.JSONDecodeError:
+                raw_map = {}
+        self.series_map = raw_map if isinstance(raw_map, dict) else {}
+        self.http_get = http_get
+        self.timeout_seconds = timeout_seconds
+        self.clock = clock
+
+    @property
+    def configured(self):
+        return bool(self.api_key and self.series_map)
+
+    def status(self):
+        return {
+            "provider_id": self.PROVIDER_ID,
+            "configured": self.configured,
+            "mapped_currencies": sorted(self.series_map),
+            "connection_test": "NOT_PERFORMED",
+            "license_verification": "NOT_PERFORMED",
+            "status": "CONFIGURED_NOT_CONNECTED" if self.configured else "NOT_CONFIGURED",
+        }
+
+    def policy_rates(self, currencies: list[str], start: datetime, end: datetime) -> list[dict]:
+        if not self.api_key:
+            raise ProviderNotConfigured("FRED_API_KEY is not configured")
+        if not isinstance(self.series_map, dict) or not self.series_map:
+            raise ProviderNotConfigured("IMI_MACRO_SERIES_MAP has no explicit currency-to-series mapping")
+        start_utc, end_utc = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+        if start_utc >= end_utc or (end_utc-start_utc).days > 3660:
+            raise ValueError("macro observation range must be positive and no longer than 10 years")
+        retrieved = _utc_iso(self.clock())
+        result = []
+        for raw_currency in currencies:
+            currency = str(raw_currency).strip().upper()
+            config = self.series_map.get(currency)
+            if not isinstance(config, dict):
+                continue
+            series_id = str(config.get("series_id") or "").strip().upper()
+            unit = str(config.get("unit") or "").strip()
+            metric = str(config.get("metric") or "").strip()
+            if not series_id or not unit or not metric:
+                raise ValueError(f"{currency} series mapping requires series_id, unit and metric")
+            params = urlencode({
+                "series_id": series_id,
+                "api_key": self.api_key,
+                "file_type": "json",
+                "observation_start": start_utc.date().isoformat(),
+                "observation_end": end_utc.date().isoformat(),
+                "sort_order": "asc",
+            })
+            payload = self.http_get(
+                f"https://api.stlouisfed.org/fred/series/observations?{params}",
+                timeout=self.timeout_seconds)
+            observations = payload.get("observations") if isinstance(payload, dict) else None
+            if not isinstance(observations, list):
+                raise ProviderRequestError(f"FRED returned no observations list for {currency}")
+            for row in observations:
+                if not isinstance(row, dict) or row.get("value") in (None, ".", ""):
+                    continue
+                try:
+                    value = float(row["value"])
+                    if not (value == value and abs(value) != float("inf")):
+                        raise ValueError("non-finite value")
+                    observed = datetime.strptime(str(row["date"]), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                except (TypeError, ValueError, KeyError) as exc:
+                    raise ProviderRequestError(f"invalid FRED observation for {currency}") from exc
+                result.append({
+                    "evidence_id": f"fred-{series_id}-{row['date']}",
+                    "evidence_type": "MACRO_RATES",
+                    "provider_id": self.PROVIDER_ID,
+                    "provider_version": "v1",
+                    "revision_id": str(row.get("realtime_start") or row["date"]),
+                    "observed_at": _utc_iso(observed),
+                    "retrieved_at": retrieved,
+                    "license_status": "UNKNOWN",
+                    "license_reference": "",
+                    "event_state": "RELEASED",
+                    "timestamp_semantics": "OBSERVATION_DATE_NOT_RELEASE_TIMESTAMP",
+                    "currency": currency,
+                    "series_id": series_id,
+                    "metric": metric,
+                    "value": value,
+                    "unit": unit,
+                    "source": self.PROVIDER_ID,
+                })
+        return result
+
+
+class BrokerQuoteHttpProvider(MicrostructureProvider):
+    """Operator-configured broker quote endpoint adapter; no broker is assumed."""
+
+    PROVIDER_ID = "CONFIGURED_BROKER_QUOTE_HTTP"
+
+    def __init__(self, endpoint: str | None = None, token: str | None = None,
+                 http_get: Callable = _default_http_get, timeout_seconds: int = 8,
+                 max_age_seconds: int = 15,
+                 clock: Callable = lambda: datetime.now(timezone.utc)):
+        self.endpoint = (endpoint if endpoint is not None else os.getenv("IMI_BROKER_QUOTE_URL", "")).strip()
+        self.token = (token if token is not None else os.getenv("IMI_BROKER_QUOTE_TOKEN", "")).strip()
+        self.http_get = http_get
+        self.timeout_seconds = timeout_seconds
+        self.max_age_seconds = max_age_seconds
+        self.clock = clock
+
+    @property
+    def configured(self):
+        return bool(self.endpoint and self.token)
+
+    def status(self):
+        return {
+            "provider_id": self.PROVIDER_ID,
+            "configured": self.configured,
+            "credential_present": bool(self.token),
+            "connection_test": "NOT_PERFORMED",
+            "license_verification": "NOT_PERFORMED",
+            "status": "CONFIGURED_NOT_CONNECTED" if self.configured else "NOT_CONFIGURED",
+        }
+
+    def quote(self, symbol: str) -> dict | None:
+        if not self.configured:
+            raise ProviderNotConfigured("IMI_BROKER_QUOTE_URL and IMI_BROKER_QUOTE_TOKEN are required")
+        symbol = str(symbol).strip().upper()
+        if symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
+            raise ValueError("unsupported microstructure symbol")
+        url = f"{self.endpoint}?{urlencode({'symbol': symbol})}"
+        payload = self.http_get(url, headers={"Authorization": f"Bearer {self.token}"},
+                                timeout=self.timeout_seconds)
+        if not isinstance(payload, dict):
+            raise ProviderRequestError("broker quote endpoint must return a JSON object")
+        try:
+            bid = _finite_quote_number(payload.get("bid"), "bid")
+            ask = _finite_quote_number(payload.get("ask"), "ask")
+            observed = _parse_provider_time(payload.get("timestamp"))
+        except ValueError as exc:
+            raise ProviderRequestError(str(exc)) from exc
+        if ask < bid:
+            raise ProviderRequestError("ask must be greater than or equal to bid")
+        now = self.clock().astimezone(timezone.utc)
+        age = (now-observed).total_seconds()
+        if age < -2 or age > self.max_age_seconds:
+            raise ProviderRequestError("broker quote is stale or future-dated")
+        mid = (bid+ask)/2
+        record = {
+            "evidence_id": f"quote-{symbol}-{payload.get('sequence') or observed.isoformat()}",
+            "evidence_type": "MICROSTRUCTURE",
+            "provider_id": self.PROVIDER_ID,
+            "provider_version": str(payload.get("provider_version") or "operator-endpoint-v1"),
+            "revision_id": str(payload.get("sequence") or observed.isoformat()),
+            "observed_at": _utc_iso(observed),
+            "retrieved_at": _utc_iso(now),
+            "license_status": "UNKNOWN",
+            "license_reference": "",
+            "event_state": "RELEASED",
+            "symbol": symbol,
+            "venue": str(payload.get("venue") or "UNKNOWN"),
+            "bid": bid, "ask": ask, "mid": mid,
+            "spread": ask-bid,
+            "spread_bps": (ask-bid)/mid*10000 if mid else 0.0,
+            "source": self.PROVIDER_ID,
+            "order_flow_imbalance": None,
+        }
+        imbalance = payload.get("order_flow_imbalance")
+        if imbalance is not None:
+            if isinstance(imbalance,bool) or not isinstance(imbalance,(int,float)) or not -1<=float(imbalance)<=1:
+                raise ProviderRequestError("order_flow_imbalance must be between -1 and 1")
+            record["order_flow_imbalance"] = float(imbalance)
+        return record
+
+
+def _finite_quote_number(value, name):
+    if isinstance(value,bool) or not isinstance(value,(int,float,str)):
+        raise ValueError(f"{name} must be a positive number")
+    try:
+        number=float(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive number") from exc
+    if not (number>0 and number<float("inf")):
+        raise ValueError(f"{name} must be finite and positive")
+    return number

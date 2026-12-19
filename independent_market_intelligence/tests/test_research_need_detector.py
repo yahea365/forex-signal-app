@@ -102,3 +102,23 @@ def test_empty_evidence_is_not_interpreted_as_good_performance():
     result = detect_research_needs([])
     assert result["need_count"] == 0
     assert result["contexts_examined"] == 0
+
+
+def test_coverage_loss_relative_to_incumbent_is_flagged_not_silently_accepted():
+    rows = [observation() for _ in range(100)]
+    result = detect_research_needs(rows, [
+        diagnostic(candidate_coverage_pct=25, incumbent_coverage_pct=80)
+    ])
+    need = next(n for n in result["needs"] if n["need_type"] == "OVER_FILTERING_COVERAGE_LOSS")
+    assert need["diagnostic_evidence"]["coverage_retention_ratio"] == 0.3125
+    assert need["inventor_action"] == "PROPOSE_BOUNDED_HYPOTHESES_ONLY"
+
+
+def test_coverage_retention_requires_comparable_incumbent_denominator():
+    rows = [observation() for _ in range(100)]
+    with pytest.raises(ValueError):
+        detect_research_needs(rows, [diagnostic(candidate_coverage_pct=20)])
+    with pytest.raises(ValueError):
+        detect_research_needs(rows, [
+            diagnostic(candidate_coverage_pct=20, incumbent_coverage_pct=0)
+        ])

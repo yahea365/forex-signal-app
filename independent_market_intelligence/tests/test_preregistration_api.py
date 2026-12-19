@@ -33,6 +33,9 @@ def prereg_record():
         "costs_bps":{"spread_bps":0.5,"commission_bps":0.2,
             "slippage_bps":0.2,"swap_bps":0.0},
         "min_oos_trades":30,"correction_family_id":"API-EURUSD-SCALP-SET",
+        "power_analysis":{"minimum_detectable_effect_bps":5.0,
+            "expected_std_dev_bps":10.0,"target_power":0.8,
+            "alpha":0.05,"design_effect":1.0},
     }
 
 
@@ -82,3 +85,18 @@ def test_api_holm_audit_endpoint_is_available(monkeypatch,tmp_path):
     assert response.status_code==200
     assert response.json()["method"]=="HOLM_BONFERRONI"
     assert response.json()["completed_hypotheses"]==0
+
+
+
+def test_api_can_seal_holm_family_before_final_audit(monkeypatch,tmp_path):
+    setup_stores(monkeypatch,tmp_path)
+    client=TestClient(main.app)
+    registered=client.post("/api/research/preregistration",json={"record":prereg_record()})
+    assert registered.status_code==200,registered.json()
+    sealed=client.post("/api/research/preregistration/correction/API-EURUSD-SCALP-SET/seal")
+    assert sealed.status_code==200,sealed.json()
+    assert sealed.json()["status"]=="SEALED"
+    audit=client.get("/api/research/preregistration/correction/API-EURUSD-SCALP-SET")
+    assert audit.status_code==200
+    assert audit.json()["family_status"]=="SEALED"
+    assert audit.json()["final_rejections_authorized"] is True

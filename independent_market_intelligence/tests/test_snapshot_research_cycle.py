@@ -6,7 +6,7 @@ from app.research.snapshot_research_cycle import run_snapshot_research_cycle
 
 
 def snapshot(snapshot_id="SNAP-PAIR-1", symbol="EURUSD", timeframe="M5", spread=False):
-    start = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 1, 5, 0, 0, tzinfo=timezone.utc)
     candles = []
     for i in range(130):
         close = 1.10 + i * 0.0001

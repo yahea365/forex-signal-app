@@ -83,14 +83,6 @@ def market_session(timestamp: str) -> str:
     return "ROLLOVER_OR_QUIET"
 
 
-def _ema(values, period):
-    alpha = 2.0 / (period + 1.0)
-    value = values[0]
-    for item in values[1:]:
-        value = alpha * item + (1.0 - alpha) * value
-    return value
-
-
 def _true_ranges(rows):
     ranges = []
     for i, (_, candle) in enumerate(rows):

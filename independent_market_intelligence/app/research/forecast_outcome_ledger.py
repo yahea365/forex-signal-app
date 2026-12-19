@@ -81,12 +81,15 @@ def create_forecast_snapshot(record: dict) -> dict:
         "data_version": str(record["data_version"]),
         "behavior_context": record.get("behavior_context", {}),
         "scenarios": [str(s).upper() for s in scenarios],
+        "expected_path_direction": (str(record.get("expected_path_direction", "")).upper() or None),
         "scenario_invalidation": record.get("scenario_invalidation", {}),
         "notes": str(record.get("notes", "")),
         "probabilities": None,
         "status": "FORECAST_ISSUED_AWAITING_HORIZON",
         "model_promotion": "DISABLED",
     }
+    if normalized["expected_path_direction"] not in {None, "UP", "DOWN", "FLAT"}:
+        raise ValueError("expected_path_direction must be UP, DOWN, FLAT or omitted")
     if not normalized["forecast_id"].strip():
         raise ValueError("forecast_id cannot be blank")
     json.dumps(normalized, allow_nan=False)
@@ -125,6 +128,11 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
         "max_favorable_excursion_bps": round((max(highs) / anchor - 1) * 10000, 4),
         "max_adverse_excursion_bps": round((min(lows) / anchor - 1) * 10000, 4),
         "scenario_labels_at_issue": snap["scenarios"],
+        "expected_path_direction": snap["expected_path_direction"],
+        "directional_hit": (direction == snap["expected_path_direction"] if snap["expected_path_direction"] else None),
+        "directional_error_category": (("DIRECTIONAL_MISS_" + snap["expected_path_direction"] + "_VS_" + direction)
+            if snap["expected_path_direction"] and direction != snap["expected_path_direction"] else
+            ("DIRECTIONAL_HIT" if snap["expected_path_direction"] else "NO_DIRECTIONAL_FORECAST_TO_SCORE")),
         "scenario_probabilities": None, "brier_score": None, "log_score": None,
         "status": "CLOSED_PATH_RESEARCH_LABEL",
         "probability_scoring": "NOT_AVAILABLE_NO_CALIBRATED_PROBABILITIES",
@@ -185,3 +193,54 @@ class ForecastOutcomeLedger:
             rows = db.execute("SELECT record_json FROM forecast_outcomes ORDER BY evaluated_through LIMIT ?",
                               (bounded,)).fetchall()
         return [json.loads(row[0]) for row in rows]
+
+
+def propose_research_from_path_errors(outcomes: list[dict], min_pattern_sample: int = 10) -> dict:
+    """Turn repeated path mismatches into falsifiable research suggestions only.
+
+    Groups stay isolated by family/symbol/session. This is a descriptive trigger,
+    not a significance test, model selection or automatic parameter adaptation.
+    """
+    if not isinstance(outcomes, list):
+        raise ValueError("outcomes must be a list")
+    if isinstance(min_pattern_sample, bool) or not isinstance(min_pattern_sample, int) or min_pattern_sample < 5:
+        raise ValueError("min_pattern_sample must be an integer >= 5")
+    groups: dict[tuple[str, str, str], list[dict]] = {}
+    for row in outcomes:
+        if not isinstance(row, dict):
+            raise ValueError("every outcome must be an object")
+        family, symbol, session = row.get("family"), row.get("symbol"), row.get("session")
+        if family not in FAMILIES or symbol not in SYMBOLS or session not in SESSIONS:
+            raise ValueError("outcome has unsupported family, symbol or session")
+        if row.get("directional_error_category", "NO_DIRECTIONAL_FORECAST_TO_SCORE") == "NO_DIRECTIONAL_FORECAST_TO_SCORE":
+            continue
+        key = (family, symbol, session)
+        groups.setdefault(key, []).append(row)
+    proposals = []
+    for key, rows in sorted(groups.items()):
+        errors = [r for r in rows if r.get("directional_hit") is False]
+        if len(errors) < min_pattern_sample:
+            continue
+        categories = sorted({str(r.get("directional_error_category")) for r in errors})
+        proposals.append({
+            "scope": {"family": key[0], "symbol": key[1], "session": key[2]},
+            "evaluated_forecasts": len(rows), "directional_misses": len(errors),
+            "miss_rate_descriptive": round(len(errors) / len(rows), 4),
+            "error_categories": categories,
+            "hypothesis": "Forecast path or regime transition logic may be systematically mis-timed in this isolated scope.",
+            "candidate_research": ["test regime-transition lag features",
+                                   "test false-break and reclaim confirmation timing",
+                                   "test volatility-normalized path labels"],
+            "required_validation": ["chronological holdout", "walk-forward OOS",
+                                    "five scientific/economic gates", "net costs when trading edge is tested"],
+            "status": "HYPOTHESIS_ONLY_NOT_VALIDATED",
+            "model_change_authorized": False,
+            "operational_promotion": "DISABLED",
+        })
+    return {
+        "mode": "DESCRIPTIVE_FORECAST_ERROR_RESEARCH",
+        "scope_isolation": ["family", "symbol", "session"],
+        "proposal_count": len(proposals), "proposals": proposals,
+        "policy": "No automatic learning update, threshold change, or operational promotion.",
+        "warning": "A repeated error cluster is a research lead, not proof of causality or statistical significance.",
+    }

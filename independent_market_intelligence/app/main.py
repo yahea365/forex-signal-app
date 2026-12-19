@@ -90,6 +90,9 @@ class PerformanceMemoryInput(BaseModel):
 class ForecastSnapshotInput(BaseModel):
     record:dict
 
+class SpecialistForecastBatchInput(BaseModel):
+    records:list[dict]=Field(min_length=1,max_length=500)
+
 class ForecastOutcomeInput(BaseModel):
     forecast_id:str
     future_candles:list[dict]=Field(min_length=1,max_length=10000)
@@ -209,6 +212,41 @@ def record_forecast(body:ForecastSnapshotInput,authorization:str|None=Header(def
     authorize(authorization)
     try:
         return FORECAST_LEDGER.add_forecast(body.record)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/specialist-forecasts")
+def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
+                                             authorization:str|None=Header(default=None)):
+    """Persist only genuinely supplied per-specialist views; neutral/unknown views are abstentions."""
+    authorize(authorization)
+    registered={"PRICE_STRUCTURE","MACROECONOMICS","NEWS_AND_EVENTS",
+                "LIQUIDITY_MICROSTRUCTURE","QUANTITATIVE_STATISTICS",
+                "ADAPTIVE_MARKET_BEHAVIOR"}
+    results=[]
+    try:
+        for supplied in body.records:
+            if not isinstance(supplied,dict):
+                raise ValueError("each specialist record must be an object")
+            record=dict(supplied)
+            specialist=str(record.get("specialist_id") or "").strip().upper()
+            view=str(record.get("directional_view") or "UNKNOWN").strip().upper()
+            if specialist not in registered:
+                raise ValueError("each record must identify one registered specialist")
+            if view not in {"BUY","SELL","NEUTRAL","UNKNOWN"}:
+                raise ValueError("directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")
+            record["specialist_id"]=specialist
+            record["specialist_directional_view"]=view
+            record["specialist_abstained"]=view in {"NEUTRAL","UNKNOWN"}
+            record["expected_path_direction"]=("UP" if view=="BUY" else
+                "DOWN" if view=="SELL" else None)
+            record.pop("directional_view",None)
+            results.append(FORECAST_LEDGER.add_forecast(record))
+        return {"mode":"INDEPENDENT_SPECIALIST_FORECAST_LEDGER",
+                "submitted":len(results),"inserted":sum(x["inserted"] for x in results),
+                "records":results,
+                "attribution_policy":"ONE_RECORD_ONE_ORIGINATING_SPECIALIST; NO_SHARED_OUTPUT_ATTRIBUTION",
+                "abstentions_are_directionally_unscored":True,"promotion":"DISABLED"}
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

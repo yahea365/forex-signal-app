@@ -67,3 +67,30 @@ def test_candidate_budget_does_not_force_signals():
     flat = candles_for(slope=0.0)
     result = run_central_brain({"EURUSD": flat})
     assert result["candidate_budget"]["selected"] == 0
+
+
+
+def test_behavioral_engine_detects_expansion_rejection_and_raises_stress():
+    rows = candles_for()
+    for row in rows[-10:]:
+        center = row["close"]
+        row["high"] = center * 1.0015
+        row["low"] = center * 0.9985
+    context, features = analyze_context("EURUSD", rows)
+    assert context.behavior == "EXPANSION_WITH_REJECTION"
+    assert context.market_stress >= 65
+    result = run_central_brain({"EURUSD": rows})
+    assessments = result["family_assessments"]
+    assert all(item["threshold"] >= 61 for item in assessments)
+
+
+def test_behavioral_profile_reports_momentum_range_and_wick_metrics():
+    result = run_central_brain({"EURUSD": candles_for()})
+    profile = result["behavioral_profiles"]["EURUSD"]
+    assert profile["behavior"] in {
+        "DIRECTIONAL_IMPULSE", "MIXED_TRANSITION", "RANGE_COMPRESSION",
+        "WICK_REJECTION", "CHOPPY_ROTATION", "EXPANSION_WITH_REJECTION"
+    }
+    assert 0 <= profile["wick_rejection_ratio"] <= 1
+    assert profile["range_expansion_ratio"] >= 0
+    assert isinstance(profile["momentum_shift"], float)

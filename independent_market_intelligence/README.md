@@ -404,3 +404,8 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 - The replay does not fetch market data, infer missing costs, optimize thresholds, or authenticate the source snapshot. It requires a separate upstream data adapter and immutable feature/outcome ledger. The user or research operator must ensure the snapshot is licensed and truly unseen by candidate development.
 - This replay currently evaluates the frozen DSL templates only; it is not a general-purpose strategy simulator and does not model intrabar stop/target ordering, partial fills, market impact, financing schedules or broker-specific execution. Until those execution details are represented in the outcome ledger, results are research estimates, not live-trading performance.
 - TQI status remains a screening result only. Tool promotion, automatic switching, signal generation and trade execution remain disabled.
+
+
+### Current replay boundary
+
+The walk-forward replay is deterministic and fully testable on supplied frozen observations, but it is not yet a market-data ingestion or feature-generation service. A production research run must first obtain licensed source candles, persist an immutable snapshot, compute point-in-time features without future bars, and construct disjoint outcome windows. The replay then compares the candidate and incumbent on those matched cases. Missing provider credentials or unverified licensing must block a real-data claim; synthetic fixtures are test-only.

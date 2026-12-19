@@ -33,6 +33,7 @@ def audit_session_tools(
         raise ValueError("min_sample must be an integer of at least 30")
 
     groups: dict[tuple, list[dict]] = defaultdict(list)
+    ignored_without_tool_attribution = 0
     for index, row in enumerate(observations):
         if not isinstance(row, dict):
             raise ValueError(f"observation {index} must be an object")
@@ -45,10 +46,13 @@ def audit_session_tools(
         outcome = str(row.get("outcome") or "").upper()
         accepted = row.get("accepted")
         net = row.get("net_return_bps")
+        if not tool_id:
+            ignored_without_tool_attribution += 1
+            continue
         if family not in FAMILIES or symbol not in SYMBOLS or session not in SESSIONS:
             raise ValueError(f"observation {index} has unsupported family, symbol or session")
-        if not tool_id or len(tool_id) > 100:
-            raise ValueError(f"observation {index} requires a bounded tool_id")
+        if len(tool_id) > 100:
+            raise ValueError(f"observation {index} has an oversized tool_id")
         if outcome not in {"WIN", "LOSS", "BREAKEVEN"} or accepted is not True:
             raise ValueError(f"observation {index} must be an accepted, closed trade")
         if not isinstance(net, (int, float)) or isinstance(net, bool):
@@ -112,6 +116,7 @@ def audit_session_tools(
         "mode": "SESSION_CONDITIONED_TOOL_SELF_AUDIT",
         "groups": reports,
         "group_count": len(reports),
+        "ignored_without_tool_attribution": ignored_without_tool_attribution,
         "min_sample": min_sample,
         "uncertainty": "BONFERRONI_ADJUSTED_SIMULTANEOUS_WILSON_INTERVALS_WITHIN_EACH_CONTEXT",
         "switch_authorized": False,

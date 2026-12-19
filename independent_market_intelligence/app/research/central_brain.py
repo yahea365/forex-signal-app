@@ -163,6 +163,7 @@ def analyze_context(symbol: str, candles: list[dict]) -> tuple[MarketContext, di
                         round(efficiency, 4), round(atr_fraction, 8), len(candles),
                         round(market_stress, 2), behavior)
     features = {"closes": closes, "highs": highs, "lows": lows, "opens": opens,
+                "as_of_timestamp": _timestamp(candles[-1]["timestamp"]).isoformat(),
                 "atr": atr, "drift_5": closes[-1]/closes[-6]-1,
                 "drift_20": drift, "prior_drift_5": prior_drift,
                 "momentum_shift": momentum_shift, "range_ratio": range_ratio,

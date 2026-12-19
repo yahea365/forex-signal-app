@@ -79,7 +79,8 @@ def compare_research_families(
     eligible=[family for family in eligible if family not in excluded]
     if len(eligible)<2:
         raise ValueError("fewer than two families have enough valid OOS returns for comparison")
-    for index,family in enumerate(eligible):
+    families=eligible
+    for index,family in enumerate(families):
         raw=[float(value) for value in return_samples[family]]
         per_bar=[log1p(value)/hold_bars[family] for value in raw]
         normalized[family]=per_bar

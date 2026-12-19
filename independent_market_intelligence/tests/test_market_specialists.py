@@ -106,3 +106,16 @@ def test_external_source_newer_than_market_asof_is_rejected():
     assert reports["MACROECONOMICS"]["status"] == "EVIDENCE_PENDING"
     assert reports["MACROECONOMICS"]["directional_view"] == "UNKNOWN"
     assert "lookahead" in reports["MACROECONOMICS"]["reason"].lower()
+
+
+def test_news_source_newer_than_market_asof_is_rejected_to_prevent_lookahead():
+    reports=by_name(build_six_specialist_reports(context(),features(),news_context={
+        "source":"future-calendar","source_timestamp":"2026-12-21T00:00:00+00:00",
+        "events":[{
+            "event_timestamp":"2026-12-19T10:00:00+00:00",
+            "currency":"EUR","impact":"HIGH","actual":3.0,"consensus":2.0,
+        }],
+    }))
+    assert reports["NEWS_AND_EVENTS"]["status"] == "EVIDENCE_PENDING"
+    assert reports["NEWS_AND_EVENTS"]["directional_view"] == "UNKNOWN"
+    assert "lookahead" in reports["NEWS_AND_EVENTS"]["reason"].lower()

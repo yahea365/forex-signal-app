@@ -177,8 +177,7 @@ def evaluate_supervised_models(
         train_x=train_x[-2000:]; train_y=train_y[-2000:]
     tree=_fit_tree_node(train_x,train_y,0,max_depth=3,min_leaf=10)
     tree_predictions=[_tree_predict(tree,row) for row in test_x]
-    standardized_train,standardized_test,_,_=_standardize(train_x,train_x)
-    _,standardized_test,_,_=_standardize(train_x,test_x)
+    standardized_train,standardized_test,_,_=_standardize(train_x,test_x)
     mlp=_fit_mlp(standardized_train,train_y,seed=seed,epochs=mlp_epochs)
     mlp_predictions=_mlp_predict(mlp,standardized_test)
     return {

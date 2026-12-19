@@ -1,0 +1,156 @@
+# AUTONOMOUS / Independent Market Intelligence — وضعیت کامل و برنامه ادامه
+**شناسهٔ یادآوری:** `AUTONOMOUS_IMI_CONTINUATION_2026-12-20`  
+**تاریخ ثبت:** 2026-12-19  
+**عنوان رسمی:** Independent Market Intelligence — Autonomous Quantitative Research Lab  
+**عنوان فارسی:** پژوهش مستقل هوش پیش‌بینی بازار
+
+> این سند مرجع ادامهٔ فرداست. وضعیت‌ها از تاریخچهٔ GitHub و اقدامات ثبت‌شده استخراج شده‌اند. «وجود کد» به معنی اتصال واقعی، تست موفق، اعتبار علمی یا آمادگی تولید نیست.
+
+## 1) مرزهای قطعی پروژه
+- این پروژه باید مستقل از ELIA QUANT، ELIA98 و YK65 بماند.
+- هیچ تغییری در کد، تنظیمات، داده‌ها، سرویس‌ها یا استقرار آن پروژه‌ها مجاز نیست.
+- هیچ Merge به شاخهٔ اصلی و هیچ Deploy/اجرای معاملهٔ زنده بدون اجازهٔ صریح جداگانه انجام نشود.
+- وضعیت فعلی فقط پژوهش/Shadow است؛ صدور سیگنال معاملاتی و ارتقای تولیدی غیرفعال بماند.
+- هیچ روش یا فرضیه‌ای صرفاً به‌خاطر نوشته‌شدن/پیاده‌سازی اولیه، «اثبات‌شده»، «سودآور» یا «آمادهٔ معامله» نامیده نشود.
+- دادهٔ مصنوعی یا قیمت ساختگی برای پرکردن خلأ داده استفاده نشود؛ کمبود داده باید به WAIT/NO_DATA منتهی شود.
+
+## 2) محل فعلی GitHub
+- مخزن موجود: `yahea365/forex-signal-app` (پروژه هنوز در مخزن مشترک فعلی است؛ مخزن مستقل AUTONOMOUS هنوز ایجاد نشده).
+- شاخه: `independent-market-intelligence/bootstrap`
+- PR: #15، مقصد `main`، باز و Draft، بدون Merge.
+- آخرین HEAD تأییدشده هنگام نگارش: `297420d6a254ff16f111d22ccef1275ffabbe936`
+- وضعیت PR هنگام ثبت: 301 commit، 93 فایل تغییرکرده.
+- این شمارش شامل سابقهٔ تغییرات قبلی PR است؛ نباید به‌عنوان کار همین جلسه تعبیر شود.
+- CI روی یک commit قبلی از تغییرات جدید در حال اجرا دیده شد، اما نتیجهٔ نهایی تأیید نشده است. برای HEAD نهایی سند، نتیجهٔ موفق CI در دست نیست.
+- Railway/Render یا سرویس تولیدی تغییر نکرده و استقراری انجام نشده است.
+
+## 3) کارهای موجود در پروژه پیش از این نوبت
+طبق تاریخچهٔ پروژه و محتوای PR:
+- چهار خانوادهٔ پژوهشی: SCALP، SWING، MULTI_DAY، FUTURE_TURNING_POINT.
+- ثبت SQLite برای سیگنال‌ها، آزمایش‌ها، snapshotها و مطالعات preregister.
+- ورودی دادهٔ بازار fail-closed؛ provider پیش‌فرض خاموش؛ نبود داده به WAIT/NO_DATA، بدون کندل مصنوعی.
+- baselineهای پژوهشی و آزمایش walk-forward خارج از نمونه با هزینه‌های spread، commission، slippage و swap.
+- محاسبات آماری با توجه به وابستگی زمانی، HAC/IPS/ESS، خوشه‌بندی زمانی و آزمون‌های مقاوم.
+- preregistration برای توان آزمون و فرضیه‌ها، دفتر ارزیابی append-only، circular moving-block bootstrap و تعدیل Holm/Bonferroni.
+- پنج دروازهٔ پذیرش علمی با fail-closed.
+- مطالعات تشخیصی HMM، GARCH، Kalman، FFT/Haar/Hilbert، CART/MLP و BOCPD؛ خروجی‌ها پژوهشی‌اند.
+- مقایسهٔ خانواده‌ها با دادهٔ OOS هم‌تراز و paired block bootstrap.
+- DSL محدود برای پیشنهاد روش/فرضیه و دفتر ارزیابی پایدار؛ پیشنهادها Research-only.
+- نقش‌های متخصص قطعی/قابل‌تکرار، مهندس تصمیم مرکزی در حالت Shadow، چرخهٔ تشخیص → ابداع فرضیه → ارزیابی.
+- چرخهٔ بررسی شبانه و پیشنهاد پژوهشی، بدون تغییر خودکار استراتژی یا Deploy.
+- موانع شناخته‌شده: provider واقعی/اعتبارنامه، لایسنس داده، اتصال متخصصان AI خارجی، اجرای cloud/supercomputer، ارزیابی مستقل و repo کاملاً جدا هنوز حل نشده‌اند.
+
+## 4) کارهای واقعی ثبت‌شده در این ادامه
+### readiness و حفاظت عملیاتی
+- فایل جدید `independent_market_intelligence/app/core/readiness.py`
+- گزارش readiness با وضعیت fail-closed: `NOT_READY_FOR_LIVE_OPERATION`
+- mode برابر `SHADOW_RESEARCH_ONLY` و trading برابر `DISABLED`
+- بررسی پیکربندی `IMI_ENV`، توکن API، فهرست منابع مجاز و هزینه‌های تراکنش.
+- گزارش موانع باقی‌مانده: adapter دادهٔ زنده، provider اخبار، دادهٔ macro/cross-asset، متخصصان AI بیرونی، جداسازی repo و اعتبارسنجی مستقل/لایسنس.
+- تست‌های `tests/test_readiness.py` و endpoint محافظت‌شدهٔ `GET /api/operations/readiness` در `app/main.py`.
+- مستند readiness به README افزوده شده؛ این endpoint فقط گزارش وضعیت است و live را روشن نمی‌کند.
+
+### دفتر ارزیابی علمی پایدار
+- فایل جدید `app/research/scientific_assessment_registry.py`
+- ذخیرهٔ ارزیابی‌ها به SQLite با شناسه و timestamp، fingerprint روش، fingerprint preregistration، وضعیت و JSON کامل.
+- توابع append/list/get؛ رد ارزیابی فاقد fingerprint.
+- تست جدید `tests/test_scientific_assessment_registry.py`.
+
+### API ارزیابی علمی
+- `POST /api/research/scientific-assessments`
+- `GET /api/research/scientific-assessments`
+- اتصال به `evaluate_scientific_evidence` و دفتر SQLite.
+- منبع مجاز از تنظیمات سرور `IMI_APPROVED_DATA_SOURCES` خوانده می‌شود، نه از ادعای کاربر در payload.
+- پاسخ به‌صراحت `RESEARCH_SCREEN_ONLY`، ارتقای تولید `FORBIDDEN`، صدور سیگنال `DISABLED` و اصالت artifact `NOT_INDEPENDENTLY_VERIFIED` را مشخص می‌کند.
+- تست API در `tests/test_scientific_evaluator_api.py`.
+- README دربارهٔ API، دفتر و مرزهای ایمنی به‌روزرسانی شد.
+
+### Commitهای این بخش
+- readiness module: `cdc99b232dc2e930092ab089aa2b753dd17cfe0f`
+- readiness tests: `6f67aaecdabf168f0f8ea0e2b5b73fa2d88e426e`
+- readiness API: `bf15bae245e36223a914d2f89b351fe5d6c92d57`
+- API auth test fix: `41fde568ad9c34cb926d9ecada933fa197a8e9d6`
+- readiness README: `55f217880560caae07c11b2e7d29b661af0c6936`
+- assessment registry: `a9f8fb5fa2b2c00fd3b18cf1870ac6923029262e`
+- registry tests: `c76e9e15b640e8880943945726c5ab5346c63331`
+- scientific API: `148535b3cf04bce20344e3395b06de26e7372894`
+- API test: `a82dc7835f77f043fb4b7e316c26700da0956a52`
+- README science API: `297420d6a254ff16f111d22ccef1275ffabbe936`
+
+## 5) وضعیت تأیید و کیفیت فعلی
+- فایل‌ها و commitهای فوق از GitHub تأیید شده‌اند.
+- تست‌ها به repo اضافه شده‌اند، اما اجرای کامل محلی در این محیط انجام نشده است.
+- CI برای commit قبلی یک run در حال اجرا گزارش داد؛ نتیجهٔ آن را موفق فرض نکن.
+- برای آخرین HEAD `297420d6...` نتیجهٔ CI موفق و نهایی هنوز ثبت/تأیید نشده.
+- API پنج‌دروازه‌ای یک screen علمی است؛ ورودی‌ها، provenance، لایسنس و صحت داده‌ها هنوز ممیزی مستقل نشده‌اند.
+- به‌خاطر نبود دادهٔ مجاز و validation مستقل، نتیجهٔ PASS احتمالی نباید به‌عنوان اثبات علمی/سودآوری یا مجوز معامله تعبیر شود.
+
+## 6) کارهای باقی‌مانده — برنامهٔ دقیق و اولویت‌دار
+### مرحله A — اعتبارسنجی همین تغییرات (اولین کار فردا)
+1. آخرین HEAD شاخه و وضعیت PR #15 را دوباره از GitHub بخوان.
+2. CI را تا پایان دنبال کن؛ در صورت شکست، log job را بخوان و علت را مشخص کن.
+3. اجرای تست کامل پروژه را در محیط مناسب انجام بده؛ نتیجهٔ واقعی و شمارش pass/fail را در همین سند ثبت کن.
+4. بررسی importها، routeها، auth، schema و سازگاری تست API با evaluator واقعی؛ در صورت نیاز اصلاح و commit جداگانه.
+5. تست‌های منفی اضافه/تأیید کن: توکن نادرست → 401، payload نامعتبر → 422، منبع ناشناخته → fail-closed، دادهٔ ناقص → gate رد، نتیجهٔ ثبت‌شده قابل بازیابی، بدون live/signal side effect.
+6. بررسی کن endpoint readiness و scientific assessment هیچ مسیر اجرای معامله یا promotion را فعال نکنند.
+
+### مرحله B — قرارداد شواهد کامل و سخت‌گیرانه
+7. یک schema نسخه‌دار برای artifact روش تعریف کن: کد/DSL، hash، نسخه، پارامترها، symbol/timeframe، زمان‌های داده، منبع، license reference، snapshot hash، universe، splitهای train/validation/OOS و معیارهای ازپیش‌ثبت‌شده.
+8. schema preregistration را تعریف و immutable کن: فرضیه، outcome اصلی/فرعی، معیار حذف، تعداد آزمون‌ها، planned looks، horizon، هزینه‌ها و حداقل نمونه.
+9. پنج gate را با معیار دقیق، ورودی اجباری، علت رد و خروجی قابل ممیزی مستند کن: ریاضی، آماری، provenance/اطلاعات، temporal OOS، اقتصاد خالص.
+10. هر gate باید در صورت دادهٔ ناقص/نامعتبر/غیرقابل‌ردیابی fail شود؛ وضعیت‌ها و دلیل‌ها machine-readable باشند.
+11. ثبت fingerprintهای ورودی و خروجی، نسخهٔ evaluator و timestamp؛ تکرار آزمون یا تغییر preregistration باید در ledger تاریخچه داشته باشد، نه overwrite.
+
+### مرحله C — اتصال دادهٔ واقعی و اخبار
+12. providerها را به‌صورت adapter مجزا بساز؛ بدون credential/provider واقعی، حالت روشن نشود.
+13. از ابتدا یک provider آزمایشی/مجاز و سپس provider production با شرایط licensing روشن انتخاب کن؛ هیچ لایسنس را خودکار فرض نکن.
+14. schema دادهٔ OHLC/tick را همراه timezone، source timestamp، ingestion timestamp، gaps، duplicates، corrections و quality flags بساز.
+15. هر snapshot واقعی را ذخیره و hash کن؛ امکان بازتولید دقیق یک آزمایش از همان snapshot فراهم شود.
+16. مسیر اخبار و macro calendar جدا: provider، timestamp، currency/asset impact، event importance، source URL/ref و revision history.
+17. پیوند بازارهای وابسته (FX، DXY، نرخ‌ها/عوامل کلان) فقط با timestampهای هم‌زمان و دادهٔ واقعی؛ اختلاف timezone و stale data باید تشخیص داده شود.
+18. دادهٔ نبود/تعطیلی/خرابی provider به NO_DATA/WAIT منتهی شود، نه تولید قیمت یا خبر ساختگی.
+
+### مرحله D — متخصصان، ابزارها و مهندس تصمیم مرکزی
+19. هر متخصص قرارداد مستقل داشته باشد: ورودی snapshot مشترک، افق مشخص، خروجی ساخت‌یافته، confidence/calibration، evidence refs، dissent و وضعیت abstain.
+20. نقش‌ها شامل تحلیل روند، نوسان، ساختار، برگشت، اخبار/macro، microstructure، آمار و ممیزی ریسک باشند؛ همه مستقل و versioned.
+21. هر ابزار باید provenance، version، input/output schema، timeout، retry policy، هزینه و audit log داشته باشد.
+22. متخصص‌ها نباید رأی hard-veto کور یا خبر/پیش‌بینی را به‌عنوان truth وارد کنند؛ اختلاف نظر و عدم‌قطعیت باید به مهندس مرکزی گزارش شود.
+23. مهندس تصمیم مرکزی خروجی متخصص‌ها را روی شواهد هم‌زمان، کیفیت داده، اختلاف نظر، هزینه و افق جمع‌بندی کند؛ در این فاز فقط Shadow decision، نه سیگنال اجرایی.
+24. ثبت کامل «چه چیزی دید، چه چیزی رد کرد، چرا، و چه نتیجه‌ای بعداً رخ داد» برای هر تصمیم.
+
+### مرحله E — چرخهٔ خودمختار پژوهش
+25. چرخهٔ خودکار: تشخیص ضعف/رژیم → طرح سؤال → تولید چند فرضیه → preregistration → ارزیابی sandbox → آزمون OOS → گزارش → پیشنهاد بازبینی انسانی.
+26. ابداع روش فقط از DSL محدود و sandbox؛ اجرای کد arbitrary، دسترسی به secretها یا تغییر استراتژی اصلی ممنوع.
+27. ثبت تمام فرضیه‌ها، duplicate detection، تاریخچهٔ شکست‌ها و جلوگیری از انتخاب گزینشی نتایج.
+28. بودجهٔ محاسباتی/زمانی، سقف آزمایش‌ها، توقف در صورت عدم‌کیفیت داده و کنترل multiple testing.
+29. زمان‌بندی شبانه فقط گزارش/پیشنهاد تولید کند؛ نه تغییر خودکار قواعد، merge یا deploy.
+
+### مرحله F — Workspace و استقلال زیرساخت
+30. ایجاد مخزن مستقل `AUTONOMOUS` / IMI و انتقال/بازسازی تاریخچه با حفظ audit trail؛ قبل از این کار بررسی شود که کد پژوهشی در مخزن مشترک به هیچ ELIA component وابسته نیست.
+31. ساخت محیط جداگانهٔ dev/test/staging، secret management، backup و database migration.
+32. ساخت UI/Workspace برای وضعیت provider، data freshness، متخصص‌ها، آزمایش‌ها، فرضیه‌ها، پنج gate، اختلاف نظر، readiness و audit history.
+33. API و UI فقط با auth، rate limits، input validation، logs و health/readiness تفکیک‌شده.
+34. Deploy staging فقط پس از اجازهٔ کاربر؛ live mode همچنان خاموش و ممنوع تا validation و approval جداگانه.
+
+### مرحله G — اعتبارسنجی مستقل و دروازهٔ نهایی
+35. بررسی leakage، look-ahead، survivorship، selection bias، overfit، regime drift، dependence، costs و execution assumptions.
+36. مقایسه با baselineها و کنترل‌ها؛ گزارش uncertainty و confidence intervals؛ ثبت نتایج منفی.
+37. آزمون بازتولید توسط شخص/فرایند مستقل و بازبینی license/data rights.
+38. مستند کردن محدودیت‌ها، عدم قطعیت، risk of ruin و معیار توقف.
+39. تنها پس از عبور مستند از تمام gates، ارائهٔ پیشنهاد برای مرحلهٔ بعد به کاربر؛ خودکار promotion/real trading انجام نشود.
+
+## 7) چک‌لیست کوتاه شروع فردا
+- [ ] بازکردن این سند و ادامه از بخش 6، مرحله A.
+- [ ] بررسی PR #15 و آخرین HEAD/CI.
+- [ ] خواندن log شکست یا تأیید pass واقعی تست‌ها.
+- [ ] اجرای/تکمیل تست‌های evaluator و API، ثبت شمارش تست‌ها.
+- [ ] بررسی fail-closed و عدم وجود side effect اجرایی.
+- [ ] اصلاحات کوچک با commit مجزا؛ بدون Merge و Deploy.
+- [ ] سپس حرکت به مرحله B: قرارداد artifact و preregistration نسخه‌دار.
+
+## 8) لینک مرجع
+- PR #15: https://github.com/yahea365/forex-signal-app/pull/15
+- شاخه: https://github.com/yahea365/forex-signal-app/tree/independent-market-intelligence/bootstrap
+- این سند: `docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA.md`
+
+**تعریف پایان واقعی پروژه:** repo مستقل، providerهای مجاز و فعال، شواهد قابل بازتولید، متخصصان/ابزارهای متصل، چرخهٔ خودمختار پایدار، Workspace کامل، تست و CI سبز، ممیزی مستقل، و readiness مستند. تا آن زمان پروژه پژوهشی/Shadow باقی می‌ماند.

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import json
 from app.research.engines import ENGINES
@@ -9,10 +10,11 @@ FAMILIES=tuple(ENGINES)
 def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
     """Turn measured outcomes into isolated research plans; never mutate production methods."""
     now=now or datetime.now(timezone.utc)
+    local=now.astimezone(ZoneInfo("Europe/Berlin"))
     rows=signal_store.list(limit=500)
     experiments=experiment_store.list(limit=500) if experiment_store else []
     target=Path(output_dir); target.mkdir(parents=True,exist_ok=True)
-    daily_path=target/f'autonomous-review-{now.date().isoformat()}.json'
+    daily_path=target/f'autonomous-review-{local.date().isoformat()}.json'
     if daily_path.exists():
         return json.loads(daily_path.read_text(encoding="utf-8"))
     proposals=[]; family_reviews={}
@@ -41,7 +43,7 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
         family_reviews[family]={"signals":len(items),"resolved":resolved,"take_profit":tp,
             "stop_loss":sl,"descriptive_tp_share":(tp/resolved if resolved else None),
             "action":action,"proposal_id":proposal["experiment_id"]}
-    report={"created_at":now.isoformat(),"timezone":"UTC","mode":"AUTONOMOUS_RESEARCH_PLANNING_ONLY",
+    report={"created_at":now.isoformat(),"timezone":"Europe/Berlin","local_date":local.date().isoformat(),"mode":"AUTONOMOUS_RESEARCH_PLANNING_ONLY",
         "families":family_reviews,"proposals_created":len(proposals),
         "guardrails":["No production strategy or source code was modified.",
           "No method was promoted or deployed.",

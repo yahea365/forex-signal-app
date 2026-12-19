@@ -208,8 +208,7 @@ def compare_aligned_research_families(
             excluded[family] = "fewer than 8 aligned OOS bars or invalid timestamps"
             continue
         if any(timestamps[i] >= timestamps[i + 1] for i in range(len(timestamps) - 1)):
-            excluded[family] = "timestamps must be strictly increasing"
-            continue
+            raise ValueError(f"{family} timestamps must be strictly increasing")
         if any(not isfinite(value) or value <= -1 for value in returns):
             excluded[family] = "non-finite return or return <= -100%"
             continue

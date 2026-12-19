@@ -129,7 +129,7 @@ def test_external_specialist_inputs_are_not_claimed_verified():
         {"EURUSD": candles_for()},
         specialist_inputs={"EURUSD": {
             "macro": {
-                "source": "example-feed", "source_timestamp": "2026-12-19T10:00:00Z",
+                "source": "example-feed", "source_timestamp": "2026-12-01T08:15:00Z",
                 "policy_rate_differential": 1.0, "yield_differential": 0.5,
                 "next_central_bank_event": "2026-12-20T10:00:00Z",
             }
@@ -201,3 +201,21 @@ def test_central_brain_rejects_non_finite_ohlc_and_timestamps():
 def test_central_brain_rejects_out_of_range_unix_timestamp():
     with pytest.raises(ValueError,match="supported datetime range"):
         market_session(1e100)
+
+
+
+def test_future_dated_external_macro_evidence_is_rejected_against_market_snapshot():
+    result = run_central_brain(
+        {"EURUSD": candles_for()},
+        specialist_inputs={"EURUSD": {
+            "macro": {
+                "source": "future-feed", "source_timestamp": "2026-12-19T10:00:00Z",
+                "policy_rate_differential": 1.0, "yield_differential": 0.5,
+                "next_central_bank_event": "2026-12-20T10:00:00Z",
+            }
+        }},
+    )
+    macro = result["specialist_reports"]["EURUSD"][1]
+    assert macro["status"] == "EVIDENCE_PENDING"
+    assert macro["directional_view"] == "UNKNOWN"
+    assert "lookahead" in macro["reason"].lower()

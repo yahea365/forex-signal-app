@@ -40,7 +40,8 @@ def verify_invention_identity(specification: dict[str, Any]) -> None:
 def compile_invention(specification: dict[str, Any], *,
                       parameter_values: dict[str, int] | None = None,
                       costs_bps: dict[str, float] | None = None,
-                      train_fraction: float = 0.7) -> dict[str, Any]:
+                      train_fraction: float = 0.7,
+                      folds: int = 3) -> dict[str, Any]:
     """Compile only a registered, explicit binding; never parse free-form expressions."""
     verify_invention_identity(specification)
     if specification.get("grammar_version") != GRAMMAR_VERSION:
@@ -83,6 +84,7 @@ def compile_invention(specification: dict[str, Any], *,
         "threshold_bps": binding["threshold_bps"],
         "hold_bars": binding["hold_bars"],
         "train_fraction": train_fraction,
+        "folds": folds,
         "costs_bps": costs_bps or {},
     }
     return validate_program(program)

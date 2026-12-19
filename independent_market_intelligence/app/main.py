@@ -22,6 +22,7 @@ from app.research.session_tool_audit import audit_session_tools
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
+from app.research.trade_execution_ledger import TradeExecutionLedger
 from app.research.phase_timing_store import PhaseTimingStore
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -36,6 +37,7 @@ EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlite3"))
 FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
+EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -559,3 +561,21 @@ def verify_external_evidence(body:dict, authorization:str|None=Header(default=No
                                      allowed_provider_ids=allowed)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/execution-ledger")
+def append_execution_ledger(body:dict, authorization:str|None=Header(default=None)):
+    """Append caller-supplied closed fills with computed net returns; no fill authentication."""
+    authorize(authorization)
+    try:
+        return EXECUTION_LEDGER.add_many(body.get("records"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/execution-ledger")
+def read_execution_ledger(limit:int=Query(default=50000,ge=1,le=50000),
+                          authorization:str|None=Header(default=None)):
+    """Audit closed fills by family/pair/session using computed all-in net returns."""
+    authorize(authorization)
+    return EXECUTION_LEDGER.audit(limit)

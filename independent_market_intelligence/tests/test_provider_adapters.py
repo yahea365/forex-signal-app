@@ -351,3 +351,67 @@ def test_ons_feed_rejects_timezone_naive_pubdate_and_unknown_title_family():
         feeds={"ONS_RELEASES":{"url":"https://www.ons.gov.uk/releasecalendar?rss","currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
         http_get=lambda *a,**k:xml,clock=lambda:now)
     assert provider.fetch_releases(now-timedelta(days=2),now+timedelta(days=1))==[]
+
+
+def test_ons_official_rss_classifies_each_item_by_title_and_preserves_gbp_provenance():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<?xml version="1.0"?><rss><channel>
+      <item><title>Consumer price inflation, UK: November 2026</title>
+        <link>https://www.ons.gov.uk/releases/consumerpriceinflationuknovember2026</link>
+        <guid>ons-cpi-2026-11</guid><pubDate>Wed, 16 Dec 2026 07:00:00 +0000</pubDate>
+      </item>
+      <item><title>Labour market overview, UK: December 2026</title>
+        <link>https://www.ons.gov.uk/releases/labourmarketoverviewukdecember2026</link>
+        <guid>ons-labour-2026-12</guid><pubDate>Tue, 15 Dec 2026 07:00:00 +0000</pubDate>
+      </item>
+      <item><title>Producer price inflation, UK: November 2026</title>
+        <guid>ons-ppi-2026-11</guid><pubDate>Wed, 16 Dec 2026 07:00:00 +0000</pubDate>
+      </item>
+      <item><title>Retail sales, Great Britain: November 2026</title>
+        <guid>ons-retail-2026-11</guid><pubDate>Fri, 18 Dec 2026 07:00:00 +0000</pubDate>
+      </item>
+      <item><title>Deaths registered monthly in England and Wales: November 2026</title>
+        <guid>ons-other-2026-11</guid><pubDate>Thu, 17 Dec 2026 09:30:00 +0000</pubDate>
+      </item>
+    </channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ONS_RELEASES":{
+            "url":"https://www.ons.gov.uk/releasecalendar?rss",
+            "currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    rows=provider.fetch_releases(now-timedelta(days=5),now)
+    assert [row["event_family"] for row in rows] == [
+        "EMPLOYMENT","CPI","PPI","RETAIL_SALES"]
+    assert all(row["currency"]=="GBP" and row["country"]=="GB" for row in rows)
+    assert all(row["provider_id"]=="OFFICIAL_RELEASE_FEED:ONS_RELEASES" for row in rows)
+    cpi=next(row for row in rows if row["event_family"]=="CPI")
+    assert cpi["actual_published_at"]=="2026-12-16T07:00:00+00:00"
+    assert cpi["publication_time_provenance"]["source_field"]=="pubdate"
+    assert cpi["publication_time_provenance"]["source_item_url"].startswith("https://www.ons.gov.uk/")
+
+
+def test_ons_feed_does_not_assign_a_generic_family_to_unknown_releases():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<rss><channel><item>
+      <title>Deaths registered monthly in England and Wales</title>
+      <guid>ons-unknown-1</guid><pubDate>Fri, 18 Dec 2026 07:00:00 +0000</pubDate>
+    </item></channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ONS_RELEASES":{
+            "url":"https://www.ons.gov.uk/releasecalendar?rss",
+            "currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    assert provider.fetch_releases(now-timedelta(days=2),now)==[]
+
+
+def test_ons_feed_rejects_timezone_naive_pubdate():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<rss><channel><item><title>Consumer price inflation, UK</title>
+      <guid>ons-naive-1</guid><pubDate>Wed, 16 Dec 2026 07:00:00</pubDate>
+    </item></channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"ONS_RELEASES":{
+            "url":"https://www.ons.gov.uk/releasecalendar?rss",
+            "currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    assert provider.fetch_releases(now-timedelta(days=5),now)==[]

@@ -10,6 +10,7 @@ from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
 from app.research.market_specialists import build_six_specialist_reports
+from app.research.invention_lab import invent_hypotheses
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -312,12 +313,17 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
     selected.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
     # No family is disabled because another family underperforms; empty means no candidate passed its floor.
     family_counts = {family: sum(1 for x in selected if x["family"] == family) for family in FAMILIES}
+    cross_pair = _cross_pair_context(contexts, features_by_symbol)
+    hypotheses = invent_hypotheses(contexts, features_by_symbol, cross_pair)
     return {
         "brain": "IMI_CENTRAL_MARKET_INTELLIGENCE",
         "mode": "SHADOW_RESEARCH",
         "trading": "DISABLED",
         "contexts": {k: asdict(v) for k, v in contexts.items()},
-        "cross_pair_context": _cross_pair_context(contexts, features_by_symbol),
+        "cross_pair_context": cross_pair,
+        "research_invention_lab": {"status": "HYPOTHESIS_GENERATION_ONLY",
+            "proposal_count": len(hypotheses), "proposals": hypotheses,
+            "policy": "No generated hypothesis can alter a live strategy or enter execution."},
         "specialist_reports": specialist_reports,
         "specialist_policy": "Six market-domain specialists report independently; unavailable macro/news/liquidity data abstains and is never fabricated.",
         "behavioral_profiles": {k: {"behavior": v.behavior, "market_stress": v.market_stress,

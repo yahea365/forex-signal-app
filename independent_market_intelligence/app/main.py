@@ -16,6 +16,7 @@ from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
+from app.research.directional_audit import summarize_directional_outcomes
 from app.research.phase_timing_store import PhaseTimingStore
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -208,6 +209,19 @@ def read_forecast_ledger(limit:int=Query(default=1000,ge=1,le=10000),
             "outcomes":outcomes,
             "error_hypotheses":propose_research_from_path_errors(outcomes),
             "mode":"DELAYED_PATH_RESEARCH_ONLY","promotion":"DISABLED"}
+
+@app.get("/api/research/forecast-ledger/directional-audit")
+def read_forecast_directional_audit(
+        min_sample:int=Query(default=100,ge=30,le=10000),
+        limit:int=Query(default=10000,ge=1,le=10000),
+        authorization:str|None=Header(default=None)):
+    """Audit closed forecast direction labels with uncertainty; not trade win-rate."""
+    authorize(authorization)
+    try:
+        outcomes=FORECAST_LEDGER.list_outcomes(limit)
+        return summarize_directional_outcomes(outcomes,min_sample)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 

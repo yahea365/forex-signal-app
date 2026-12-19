@@ -1,5 +1,5 @@
 import hmac, os, json, hashlib
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from uuid import uuid4
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -12,7 +12,7 @@ from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
-from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNewsProvider, FREDMacroRatesProvider, BrokerQuoteHttpProvider, ProviderNotConfigured, ProviderRequestError)
+from app.data.providers.adapters import (TwelveDataFxProvider, FinnhubCalendarNewsProvider, OfficialReleaseFeedProvider, FREDMacroRatesProvider, BrokerQuoteHttpProvider, ProviderNotConfigured, ProviderRequestError)
 from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
@@ -45,6 +45,7 @@ from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
 from app.research.event_observation_ledger import EventObservationLedger
 from app.research.publication_evidence import has_source_attested_publication
+from app.research.publication_matching import attach_official_release_evidence
 from app.research.trade_execution_ledger import TradeExecutionLedger
 from app.research.preregistration import PreregistrationRegistry
 from app.research.phase_timing_store import PhaseTimingStore
@@ -73,6 +74,7 @@ PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 EVENT_OBSERVATIONS=EventObservationLedger(str(DATA_DIR/"event_observations.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
+OFFICIAL_RELEASES=OfficialReleaseFeedProvider()
 FRED_MACRO=FREDMacroRatesProvider()
 BROKER_QUOTES=BrokerQuoteHttpProvider()
 DIRECTOR=ResearchDirector()
@@ -1309,6 +1311,7 @@ def data_provider_status(authorization:str|None=Header(default=None)):
     return {
         "market_data":TWELVE_DATA.status(),
         "economic_calendar_and_news":FINNHUB.status(),
+        "official_release_feeds":OFFICIAL_RELEASES.status(),
         "macro_rates":FRED_MACRO.status(),
         "microstructure_quote":BROKER_QUOTES.status(),
         "live_data_ready":False,

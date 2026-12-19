@@ -303,6 +303,7 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
     try:
         compiled_program=compile_invention(
             item["specification"],
+            invention_id=invention_id,
             parameter_values=body.parameter_values,
             costs_bps=body.costs_bps,
             train_fraction=body.train_fraction,

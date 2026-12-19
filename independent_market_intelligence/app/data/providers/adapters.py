@@ -237,6 +237,11 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
             try:
                 event_time = _parse_provider_time(str(row["time"]))
             except ValueError:
+                # Finnhub returns calendar wall times in UTC when the offset is omitted.
+                try:
+                    event_time = datetime.strptime(str(row["time"]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+                except ValueError:
+                    continue
                 continue
             if event_time < start_utc or event_time > end_utc:
                 continue
@@ -435,7 +440,8 @@ class BrokerQuoteHttpProvider(MicrostructureProvider):
         symbol = str(symbol).strip().upper()
         if symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
             raise ValueError("unsupported microstructure symbol")
-        url = f"{self.endpoint}?{urlencode({'symbol': symbol})}"
+        separator = "&" if "?" in self.endpoint else "?"
+        url = self.endpoint + separator + urlencode({"symbol": symbol})
         payload = self.http_get(url, headers={"Authorization": f"Bearer {self.token}"},
                                 timeout=self.timeout_seconds)
         if not isinstance(payload, dict):

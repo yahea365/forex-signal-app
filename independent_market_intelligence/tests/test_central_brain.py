@@ -54,6 +54,11 @@ def test_central_brain_keeps_four_families_independent_and_no_forced_signals():
     assert result["cross_pair_context"]["consensus"] == "USD_WEAK"
     assert result["cross_pair_context"]["agreement_ratio"] == 1.0
     assert set(result["future_path_scenarios"]) == {"EURUSD", "GBPUSD", "USDJPY"}
+    invention = result["research_invention_lab"]
+    assert invention["status"] == "HYPOTHESIS_GENERATION_ONLY"
+    assert invention["proposal_count"] == len(invention["proposals"])
+    assert all(x["maturity"] == "HYPOTHESIS_ONLY" for x in invention["proposals"])
+    assert all(x["operational_eligibility"] == "NOT_ELIGIBLE" for x in invention["proposals"])
 
 
 def test_central_brain_rejects_bad_or_insufficient_data():
@@ -133,3 +138,18 @@ def test_external_specialist_inputs_are_not_claimed_verified():
     macro = result["specialist_reports"]["EURUSD"][1]
     assert macro["status"] == "INPUTS_PRESENT_UNVERIFIED"
     assert macro["directional_view"] == "UNKNOWN"
+
+
+
+def test_invention_lab_produces_falsifiable_hypotheses_not_strategies():
+    from app.research.invention_lab import invent_hypotheses
+
+    context, features = analyze_context("EURUSD", candles_for())
+    proposals = invent_hypotheses(
+        {"EURUSD": context}, {"EURUSD": features},
+        {"consensus": "MIXED_OR_INSUFFICIENT", "available_symbols": ["EURUSD"]},
+    )
+    assert all(item["maturity"] == "HYPOTHESIS_ONLY" for item in proposals)
+    assert all(item["operational_eligibility"] == "NOT_ELIGIBLE" for item in proposals)
+    assert all(len(item["required_gates"]) == 5 for item in proposals)
+    assert len({item["hypothesis_id"] for item in proposals}) == len(proposals)

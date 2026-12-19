@@ -1,4 +1,5 @@
 import hmac, os, json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
@@ -29,8 +30,15 @@ def authorize(authorization: str | None):
     if not API_TOKEN or not hmac.compare_digest(supplied,API_TOKEN):
         raise HTTPException(status_code=401,detail="Unauthorized")
 
+@asynccontextmanager
+async def lifespan(app):
+    start_daily_audit(STORE,EXPERIMENTS)
+    yield
+    stop_scheduler()
+
 app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
-    description="Independent shadow research. No broker connection and no trade execution.")
+    description="Independent shadow research. No broker connection and no trade execution.",
+    lifespan=lifespan)
 
 class SignalInput(BaseModel):
     family:str
@@ -62,14 +70,6 @@ class EvaluationInput(BaseModel):
     swap_bps:float=Field(ge=0,le=100)
     folds:int=Field(default=3,ge=2,le=8)
     min_oos_trades:int=Field(default=30,ge=1,le=10000)
-
-@app.on_event("startup")
-def startup():
-    start_daily_audit(STORE,EXPERIMENTS)
-
-@app.on_event("shutdown")
-def shutdown():
-    stop_scheduler()
 
 @app.get("/health")
 def health():

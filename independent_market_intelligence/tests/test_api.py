@@ -12,3 +12,30 @@ def test_wait_signal_api():
         "direction":"WAIT","data_status":"NO_DATA"})
     assert r.status_code==200
     assert r.json()["status"]=="WAIT"
+
+
+def test_performance_memory_api_groups_without_promoting():
+    client=TestClient(app)
+    response=client.post("/api/research/performance-memory",json={
+        "min_sample":30,
+        "observations":[
+            {"family":"SCALP","symbol":"EURUSD","session":"LONDON",
+             "accepted":True,"outcome":"WIN","net_return_bps":8.0},
+            {"family":"SWING","symbol":"EURUSD","session":"LONDON",
+             "accepted":True,"outcome":"LOSS","net_return_bps":-6.0},
+        ],
+    })
+    assert response.status_code==200
+    body=response.json()
+    assert body["group_count"]==2
+    assert all(group["promotion"]=="DISABLED" for group in body["groups"])
+    assert all(group["threshold_change"]==0.0 for group in body["groups"])
+
+
+def test_performance_memory_api_rejects_invalid_records():
+    client=TestClient(app)
+    response=client.post("/api/research/performance-memory",json={
+        "observations":[{"family":"SCALP","symbol":"AUDUSD","session":"LONDON",
+                         "accepted":True,"outcome":"WIN","net_return_bps":5.0}],
+    })
+    assert response.status_code==422

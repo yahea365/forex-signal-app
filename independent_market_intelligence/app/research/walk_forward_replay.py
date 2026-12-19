@@ -7,6 +7,8 @@ promote tools, or execute trades.
 from __future__ import annotations
 
 from collections import defaultdict
+from hashlib import sha256
+import json
 from datetime import datetime
 from math import isfinite
 
@@ -42,6 +44,20 @@ def _validate_spec(spec, name):
         raise ValueError(f"{name}.tool_id is required")
     if not isinstance(spec.get("required_features"), list) or not spec["required_features"]:
         raise ValueError(f"{name}.required_features is required")
+    fingerprint_payload = {
+        "dsl_version": spec.get("dsl_version"),
+        "family": spec.get("family"),
+        "session": spec.get("session"),
+        "market_regime": spec.get("market_regime"),
+        "tool_name": spec.get("tool_name"),
+        "required_features": spec.get("required_features"),
+        "buy_rules": spec.get("buy_rules"),
+        "sell_rules": spec.get("sell_rules"),
+    }
+    canonical = json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":"))
+    expected_id = "IMI-" + sha256(canonical.encode()).hexdigest()[:16].upper()
+    if spec.get("tool_id") != expected_id:
+        raise ValueError(f"{name} tool_id does not match its frozen DSL fingerprint")
 
 
 def _calibrated_probability(direction, history, global_history):

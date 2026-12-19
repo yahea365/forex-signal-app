@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.research.publication_evidence import publication_attestation_error
+
 
 RELEVANT_IMPACTS = {"HIGH", "MEDIUM"}
 
@@ -115,6 +117,12 @@ def derive_event_state(
         published_at = None
         published_value = row.get("actual_published_at")
         if published_value not in (None, ""):
+            provenance_error = publication_attestation_error(
+                row, str(row.get("retrieved_at") or retrieved_at.isoformat())
+            )
+            if provenance_error:
+                uncertain.append(f"RECORD_{index}_{provenance_error}")
+                continue
             try:
                 published_at = _parse_aware(published_value, f"calendar_records[{index}].actual_published_at")
             except ValueError:

@@ -27,6 +27,8 @@ def test_central_brain_api_is_shadow_only_and_returns_all_families():
     assert response.status_code == 200
     payload = response.json()
     assert payload["trading"] == "DISABLED"
+    assert payload["adaptive_memory_context"]["mode"] == "ADAPTIVE_DIRECTIONAL_MEMORY_SHADOW_ONLY"
+    assert payload["adaptive_memory_policy"].startswith("READ_ONLY_CONTEXT")
     assert len(payload["family_assessments"]) == 4
     assert payload["promotion"] == "DISABLED"
     assert len(payload["specialist_reports"]["EURUSD"]) == 6

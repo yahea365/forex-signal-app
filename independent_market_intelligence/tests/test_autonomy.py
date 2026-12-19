@@ -16,7 +16,7 @@ def test_nightly_autonomy_creates_only_isolated_plans(tmp_path):
     report=run_autonomous_review(SampleSignals(),EmptyExperiments(),tmp_path,now)
     assert report["proposals_created"]==4
     assert report["families"]["SCALP"]["action"]=="INVESTIGATE_WEAKNESS"
-    assert all("No production strategy" in x for x in report["guardrails"])
+    assert "No production strategy or source code was modified." in report["guardrails"]
     again=run_autonomous_review(SampleSignals(),EmptyExperiments(),tmp_path,now)
     assert again["proposals_created"]==4
     assert len(list((tmp_path/"proposals").glob("*.json")))==4

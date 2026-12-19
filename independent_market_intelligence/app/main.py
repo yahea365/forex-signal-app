@@ -22,6 +22,7 @@ from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
 from app.research.evaluator_feedback import EvaluatorFeedbackStore
 from app.research.research_need_store import ResearchNeedStore
+from app.research.bounded_research_orchestrator import run_bounded_research_cycle
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -313,6 +314,37 @@ def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header
                 "automatic_need_detection":need_report,
                 "need_event_storage":need_storage,
                 "persistence":"APPEND_ONLY_SQLITE","promotion":"DISABLED"}
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+
+@app.post("/api/research/autonomous-cycle")
+def run_bounded_autonomous_research_cycle(body:dict,
+        authorization:str|None=Header(default=None)):
+    """Run one bounded detector-inventor cycle from persisted outcomes; no auto-evaluation."""
+    authorize(authorization)
+    try:
+        if not isinstance(body,dict):
+            raise ValueError("request body must be an object")
+        diagnostics=body.get("diagnostics",[])
+        available_features=body.get("available_features",[])
+        if not isinstance(diagnostics,list) or len(diagnostics)>10000:
+            raise ValueError("diagnostics must be a list of at most 10000 records")
+        observations=PERFORMANCE_MEMORY.list(50000)
+        cycle=run_bounded_research_cycle(
+            observations=observations,
+            diagnostics=diagnostics,
+            available_features=available_features,
+            min_sample=body.get("min_sample",100),
+            max_needs=body.get("max_needs",20),
+            max_candidates_per_need=body.get("max_candidates_per_need",2),
+            blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+        )
+        cycle["need_event_storage"]=RESEARCH_NEEDS.add_report(cycle["need_report"])
+        cycle["observation_source"]="PERSISTED_APPEND_ONLY_PERFORMANCE_MEMORY"
+        cycle["diagnostic_source"]="CALLER_SUPPLIED_EXPLICIT_METRICS_NOT_INDEPENDENTLY_AUTHENTICATED"
+        return cycle
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

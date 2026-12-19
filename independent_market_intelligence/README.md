@@ -54,7 +54,7 @@ The stored-snapshot walk-forward API requires all four cost components in basis 
 Five gates are fail-closed: mathematical validity, statistical screen, data sufficiency, temporal/OOS evidence and net economic validity. A positive experiment is still marked pending independent review; there is no automated promotion or live method replacement.
 
 ## Snapshot integrity and provenance
-Snapshot IDs are immutable: resubmitting identical content is idempotent, while reusing an ID for different content returns a conflict. The checksum covers the normalized provenance and full candle payload. Snapshot storage does not prove that a provider is authentic or licensed; independent source verification, licensing and freshness checks remain a separate required step. A stored snapshot is evidence material, not proof of market-data quality.
+The walk-forward evaluator also rejects a snapshot whose declared source timestamp precedes its latest candle, preventing future-dated market rows from silently entering an earlier research snapshot. Snapshot IDs are immutable: resubmitting identical content is idempotent, while reusing an ID for different content returns a conflict. The checksum covers the normalized provenance and full candle payload. Snapshot storage does not prove that a provider is authentic or licensed; independent source verification, licensing and freshness checks remain a separate required step. A stored snapshot is evidence material, not proof of market-data quality.
 
 ## Security and operational boundaries
 - Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`.

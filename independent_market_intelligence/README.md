@@ -440,3 +440,20 @@ The reversal template's bearish rejection condition requires a negative signed w
 - Candidate/champion pairs are matched only when evaluation case, OOS fold, immutable snapshot ID and preregistration ID all agree. Mismatched provenance is excluded and counted.
 - This batch correction cannot account for hypotheses that were planned but never supplied to the batch. Confirmatory inference must use a complete, immutable preregistered hypothesis family; the existing `/api/research/preregistration/correction/{correction_family_id}` audit includes registered-but-unrun protocols in its Holm family.
 - All adaptive results remain review-only. A statistically screened challenger is not automatically selected, promoted, switched into a specialist, or allowed to issue signals or trades.
+
+
+## Event-triggered two-machine research loop (bounded, research-only)
+
+The detector, inventor and independent-evaluator feedback path are now connected as a finite event-driven workflow:
+
+- POST /api/research/performance-memory appends closed outcomes, then automatically runs the deterministic Need Detector against the persisted ledger and records resulting need events.
+- POST /api/research/need-detector runs a context-isolated diagnostic scan; GET /api/research/needs reads the append-only need-event history.
+- POST /api/research/autonomous-cycle runs one bounded detector-to-inventor cycle. Per invocation it is capped at 20 needs and 2 candidates per need (40 proposals maximum). It does not recursively schedule itself.
+- The inventor reuses tool_invention.py and its allow-listed declarative DSL. It does not emit arbitrary Python, shell, SQL or network code. Missing required features block a proposal.
+- POST /api/research/evaluator-feedback accepts one immutable evaluator verdict tied to a completed, frozen tool-comparison record and matching candidate/snapshot IDs. GET /api/research/evaluator-feedback reads the append-only feedback ledger.
+- Accepted feedback requires the actual frozen comparison's TQI status to be QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW; this only queues an independent Shadow review.
+- REVISE feedback can be routed through POST /api/research/evaluator-feedback/{feedback_id}/revision-proposals. A child hypothesis is emitted only when typed allow-listed requirements are present and a new DSL fingerprint can be created. Missing evidence blocks revision.
+- REJECT feedback blocks exact previously rejected tool fingerprints from reinvention. It does not imply that every near-duplicate formulation has been scientifically ruled out.
+- INSUFFICIENT_EVIDENCE records the named evidence gaps and does not relax sample or validation gates.
+
+The workflow is event-triggered by outcome ingestion and explicit API calls; it is NOT yet a continuous market-feed polling service or a permanently running cloud agent. Caller-supplied diagnostic metrics, feature-availability declarations and reviewer independence remain caller-attested unless separately authenticated. The system does not autonomously evaluate new candidates, auto-select tools, promote methods, deliver signals or execute trades. Every child version requires a fresh preregistration and untouched chronological OOS evaluation.

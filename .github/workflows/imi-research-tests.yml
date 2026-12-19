@@ -24,4 +24,17 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt
+      - run: python -m pip check
+      - run: python -m compileall -q app
       - run: pytest -q
+      - name: Package isolated research application
+        run: |
+          zip -r imi-research-bundle.zip app requirements.txt README.md \
+            -x "*/__pycache__/*" "*.pyc" "data/*" ".env"
+      - name: Upload research bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-market-intelligence-research
+          path: independent_market_intelligence/imi-research-bundle.zip
+          if-no-files-found: error
+          retention-days: 14

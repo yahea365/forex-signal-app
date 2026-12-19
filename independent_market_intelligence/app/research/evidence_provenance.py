@@ -60,7 +60,7 @@ def verify_evidence_batch(
         license_state = str(record.get("license_status") or "UNKNOWN").strip().upper()
         license_reference = str(record.get("license_reference") or "").strip()
         if evidence_type not in ALLOWED_TYPES:
-            reasons.append("evidence_type must be MARKET_DATA, ECONOMIC_EVENT, NEWS or MICROSTRUCTURE")
+            reasons.append("evidence_type must be MARKET_DATA, ECONOMIC_EVENT, NEWS, MICROSTRUCTURE or MACRO_RATES")
         for field, value in (("provider_id", provider_id), ("provider_version", provider_version),
                              ("revision_id", revision_id)):
             if not value:

@@ -397,7 +397,7 @@ A score of 75 or higher with every hard gate passed means only `QUALIFIED_FOR_IN
 
 ### Frozen-tool prequential walk-forward replay
 
-- `POST /api/research/tool-replay/walk-forward` takes two frozen allow-listed DSL specs (candidate and incumbent), a preregistration ID, a data snapshot ID, and chronological OOS feature/outcome rows.
+- `POST /api/research/tool-replay/walk-forward` takes two frozen allow-listed DSL specs (candidate and incumbent), whose IDs are recomputed from their canonical rule graphs to reject post-registration edits, a preregistration ID, a data snapshot ID, and chronological OOS feature/outcome rows.
 - At each row, the replay evaluates both DSL tools on that row's feature snapshot **before reading the realized return**. BUY/SELL/WAIT are research-only conditions. Gross returns are derived from the signed realized underlying return and each tool's direction; spread, commission, slippage and swap are then deducted by the evidence evaluator.
 - Probability estimates are prequential: for each tool, the estimate of an up move is based only on previously resolved outcomes associated with that tool's same direction, with a neutral smoothed prior. The current row's outcome is added to calibration history only after both forecasts have been emitted. The first ten probability examples are returned as an audit trace.
 - Every row must be explicitly OOS, have a unique event ID, non-overlapping timezone-aware issue/resolution timestamps, chronological contiguous fold IDs, all required finite features, a non-zero realized return and all four non-negative cost fields. The evidence evaluator additionally requires at least 100 rows, two folds and both tools to trade in each fold.

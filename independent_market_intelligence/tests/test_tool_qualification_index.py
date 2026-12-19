@@ -2,10 +2,10 @@ import pytest
 from app.research.tool_qualification_index import calculate_tool_qualification_index
 
 def good():
-    return {"oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.19,
-      "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":4.0,
-      "calibration_error":0.06,"max_drawdown_pct":8.0,
-      "fold_net_improvements_bps":[1.2,2.1,0.8],
+    return {"oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.03,
+      "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":40.0,
+      "calibration_error":0.01,"max_drawdown_pct":1.0,
+      "fold_net_improvements_bps":[5.2,7.1,4.8],
       "all_trading_costs_included":True,"leakage_and_overlap_checked":True,
       "preregistration_id":"PR-1","data_snapshot_id":"SNAP-1"}
 

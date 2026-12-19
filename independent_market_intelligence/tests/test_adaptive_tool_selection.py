@@ -50,3 +50,17 @@ def test_nonfinite_return_and_invalid_threshold_are_rejected_or_ignored():
     assert result["ignored_records"]["incomplete"]==1
     with pytest.raises(ValueError):
         recommend_session_tool_challengers([],min_improvement_bps=float("inf"))
+
+
+def test_challenger_comparisons_are_separated_by_market_session():
+    rows=[]
+    for i in range(120):
+        fold=f"F{i//40}"
+        rows.extend([row("BASE","CHAMPION",f"L{i}",1,fold),row("NEW","CHALLENGER",f"L{i}",2,fold)])
+        asia_base=row("BASE","CHAMPION",f"A{i}",1,fold); asia_new=row("NEW","CHALLENGER",f"A{i}",2,fold)
+        asia_base["session"]="ASIA"; asia_new["session"]="ASIA"
+        rows.extend([asia_base,asia_new])
+    result=recommend_session_tool_challengers(rows)
+    assert result["context_count"]==2
+    assert {item["context"]["session"] for item in result["contexts"]}=={"ASIA","LONDON"}
+    assert all(item["operational_switch_authorized"] is False for item in result["contexts"])

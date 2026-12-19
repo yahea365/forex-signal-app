@@ -13,7 +13,7 @@ def snapshot(n=420):
         candles.append({"timestamp":f"{i:06d}","open":op,"high":max(op,close)*1.0002,
                         "low":min(op,close)*0.9998,"close":close})
         price=close
-    return {"symbol":"EURUSD","source":"synthetic-test-fixture","source_timestamp":"2026-12-19T10:00:00Z",
+    return {"symbol":"EURUSD","timeframe":"M5","source":"synthetic-test-fixture","source_timestamp":"2026-12-19T10:00:00Z",
             "snapshot_id":"fixture-001","candles":candles}
 
 def test_walk_forward_runs_multiple_out_of_sample_folds():

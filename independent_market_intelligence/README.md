@@ -118,3 +118,22 @@ Every proposal includes a trigger hypothesis, invalidation hypothesis and a vali
 - Each proposal includes trigger and invalidation conditions, counter-hypotheses, required tests, five scientific gates, and explicit non-operational status.
 - Behavior-conditioned future-path scenarios include continuation, failed-break/sweep-reclaim proxy, compression release and reversal-after-exhaustion. These are conditional path geometries, not market-maker intention claims or calibrated probability forecasts.
 - The invention module does not execute generated code, alter live thresholds, promote strategies, or execute trades. Proposed ideas must pass chronological walk-forward, untouched OOS, multiple-testing correction, temporal stability and net-cost gates before any operational review.
+
+
+## Forecast path outcome ledger (research-only)
+
+The `app/research/forecast_outcome_ledger.py` module records immutable, timestamped
+forecast snapshots (symbol, family, session, anchor, horizon, data provenance,
+behavior context and scenario labels) and evaluates the realized OHLC path only
+after the requested horizon has completed. Evaluation checks timezone-aware issue
+time, strict chronological ordering and that all outcome bars are later than the
+forecast. SQLite inserts are idempotent.
+
+It reports terminal movement, a simple UP/DOWN/FLAT path label and maximum
+favorable/adverse price excursions. It deliberately does **not** invent scenario
+probabilities, Brier/log scores, market-maker intent, or net trading edge when
+calibrated probabilities, order flow, executable prices and transaction costs
+are unavailable. Forecast outcomes are research labels, not win-rate claims.
+No automatic model change, threshold adjustment or operational promotion occurs.
+Use `ForecastOutcomeLedger.add_forecast` at issue time and
+`close_forecast` only after future horizon bars are complete.

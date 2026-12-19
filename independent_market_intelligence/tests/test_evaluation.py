@@ -29,6 +29,9 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     assert result["block_bootstrap"]["method"]=="circular_moving_block_bootstrap"
     assert result["block_bootstrap"]["family_hypothesis_count"]==4
     assert result["block_bootstrap"]["correction"].startswith("Holm")
+    assert result["markov_regime_research"]["status"]=="RESEARCH_ONLY"
+    assert result["markov_regime_research"]["fit_scope"].startswith("training data only")
+    assert len(result["markov_regime_research"]["folds"])>=2
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
 
 def test_explicit_cost_components_are_recorded():

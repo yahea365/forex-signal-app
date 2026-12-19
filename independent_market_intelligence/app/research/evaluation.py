@@ -9,6 +9,7 @@ from app.research.bootstrap import moving_block_bootstrap_mean
 from app.research.multiple_testing import adjust_pvalues
 from app.research.regimes import fit_gaussian_hmm
 from app.research.volatility import fit_garch11, fit_local_level_kalman
+from app.research.spectral import signal_processing_diagnostics
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -160,10 +161,15 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
             state_space=fit_local_level_kalman(training_returns)
         except ValueError as exc:
             state_space={"status":"UNAVAILABLE","reason":str(exc)}
+        try:
+            spectral=signal_processing_diagnostics(training_returns[-2048:])
+        except ValueError as exc:
+            spectral={"status":"UNAVAILABLE","reason":str(exc)}
         regime_diagnostics.append({"fold":fold,"training_end_index_exclusive":train_end,
                                    "training_observations_available":len(training_returns_all),
                                    "fit_window_observations":len(training_returns),
-                                   "model":regime,"garch":garch,"state_space":state_space})
+                                   "model":regime,"garch":garch,"state_space":state_space,
+                                   "signal_processing":spectral})
         ranked=[]
         for params in grid:
             train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps,hold)

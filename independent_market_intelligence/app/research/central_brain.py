@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from statistics import median
 from typing import Any
 from zoneinfo import ZoneInfo
+from app.research.market_specialists import build_six_specialist_reports
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -267,7 +268,7 @@ def _cross_pair_context(contexts: dict[str, MarketContext], features_by_symbol: 
     }
 
 
-def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12) -> dict:
+def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12,\n                     specialist_inputs: dict[str, dict] | None = None) -> dict:
     """Analyze up to three FX pairs; preserve family independence and candidate volume."""
     if not isinstance(snapshots, dict) or not snapshots:
         raise ValueError("snapshots must map symbols to candle arrays")
@@ -276,13 +277,20 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
     unknown = set(s.upper() for s in snapshots) - set(SUPPORTED_SYMBOLS)
     if unknown:
         raise ValueError("unsupported symbols: " + ", ".join(sorted(unknown)))
-    contexts, features_by_symbol, assessments, paths = {}, {}, [], {}
+    contexts, features_by_symbol, assessments, paths, specialist_reports = {}, {}, [], {}, {}
     for symbol, candles in snapshots.items():
         key = symbol.upper()
         context, features = analyze_context(key, candles)
         contexts[key] = context
         features_by_symbol[key] = features
         paths[key] = forecast_path(context, features)
+        supplied = (specialist_inputs or {}).get(key, {})
+        specialist_reports[key] = build_six_specialist_reports(
+            context, features,
+            macro_context=supplied.get("macro"),
+            news_context=supplied.get("news"),
+            microstructure_context=supplied.get("microstructure"),
+        )
         for family in FAMILIES:
             item = _family_assessment(family, context, features)
             assessments.append({"symbol": key, **asdict(item)})
@@ -310,6 +318,8 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         "trading": "DISABLED",
         "contexts": {k: asdict(v) for k, v in contexts.items()},
         "cross_pair_context": _cross_pair_context(contexts, features_by_symbol),
+        "specialist_reports": specialist_reports,
+        "specialist_policy": "Six market-domain specialists report independently; unavailable macro/news/liquidity data abstains and is never fabricated.",
         "behavioral_profiles": {k: {"behavior": v.behavior, "market_stress": v.market_stress,
             "volatility_ratio_pct": v.volatility_pct, "trend_strength": v.trend_strength,
             "directional_efficiency": v.directional_efficiency,

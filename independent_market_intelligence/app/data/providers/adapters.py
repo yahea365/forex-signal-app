@@ -242,7 +242,6 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
                     event_time = datetime.strptime(str(row["time"]), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
                 except ValueError:
                     continue
-                continue
             if event_time < start_utc or event_time > end_utc:
                 continue
             actual = row.get("actual")

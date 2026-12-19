@@ -1,0 +1,82 @@
+import pytest
+
+from app.research.adaptive_memory import summarize_adaptive_memory
+
+
+def outcome(**overrides):
+    row = {
+        "family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+        "timeframe": "M5", "horizon_bars": 3,
+        "market_regime_at_issue": "TRENDING",
+        "market_behavior_at_issue": "DIRECTIONAL_IMPULSE",
+        "expected_path_direction": "UP", "realized_path_direction": "UP",
+        "terminal_move_bps": 12.0,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_context_dimensions_are_kept_separate():
+    report = summarize_adaptive_memory([
+        outcome(),
+        outcome(market_regime_at_issue="RANGING",
+                market_behavior_at_issue="CHOPPY_ROTATION",
+                realized_path_direction="DOWN"),
+        outcome(family="SWING"),
+        outcome(symbol="GBPUSD"),
+        outcome(session="ASIA"),
+        outcome(timeframe="H1"),
+        outcome(horizon_bars=12),
+    ], min_sample=30)
+    assert report["group_count"] == 7
+    scopes = [g["scope"] for g in report["groups"]]
+    assert len({tuple(sorted(scope.items())) for scope in scopes}) == 7
+
+
+def test_missing_historical_context_is_unknown_not_inferred():
+    old = outcome()
+    old.pop("market_regime_at_issue")
+    old.pop("market_behavior_at_issue")
+    old.pop("timeframe")
+    report = summarize_adaptive_memory([old])
+    scope = report["groups"][0]["scope"]
+    assert scope["market_regime_at_issue"] == "UNKNOWN"
+    assert scope["market_behavior_at_issue"] == "UNKNOWN"
+    assert scope["timeframe"] == "UNKNOWN"
+
+
+def test_directional_hit_rate_has_uncertainty_and_no_trade_win_rate_claim():
+    rows = [outcome() for _ in range(24)] + [
+        outcome(realized_path_direction="DOWN") for _ in range(6)
+    ]
+    report = summarize_adaptive_memory(rows, min_sample=30)
+    group = report["groups"][0]
+    assert group["directional_hit_rate_descriptive"] == 0.8
+    assert group["wilson_95_interval"][0] < 0.8 < group["wilson_95_interval"][1]
+    assert group["sample_sufficient_for_review"] is True
+    assert group["promotion"] == "DISABLED"
+    assert "not executable-trade win rate" in report["interpretation"]
+
+
+def test_forecasts_without_issue_time_direction_are_not_scored():
+    report = summarize_adaptive_memory([outcome(expected_path_direction=None)])
+    assert report["group_count"] == 0
+    assert report["scored_directional_forecasts"] == 0
+    assert report["ignored_without_issue_time_direction"] == 1
+
+
+@pytest.mark.parametrize("bad", [
+    outcome(family="UNKNOWN"), outcome(symbol="AUDUSD"),
+    outcome(session="TOKYO"), outcome(horizon_bars=0),
+    outcome(expected_path_direction="SIDEWAYS"),
+])
+def test_invalid_context_or_labels_are_rejected(bad):
+    with pytest.raises(ValueError):
+        summarize_adaptive_memory([bad])
+
+
+def test_small_samples_are_descriptive_and_never_promoted():
+    group = summarize_adaptive_memory([outcome()])["groups"][0]
+    assert group["review_status"] == "DESCRIPTIVE_ONLY_INSUFFICIENT_SAMPLE"
+    assert group["policy_update"] == "DISABLED"
+    assert group["promotion"] == "DISABLED"

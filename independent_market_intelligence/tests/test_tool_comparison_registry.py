@@ -87,6 +87,8 @@ def test_comparison_registry_rejects_modified_snapshot_and_spec(tmp_path):
     registry = ToolComparisonRegistry(str(tmp_path / "comparisons.sqlite3"))
     record = {
         "snapshot_id": snapshot["snapshot_id"],
+        "source_license_review_status": "APPROVED_BY_OPERATOR",
+        "source_license_reference": "Vendor terms reviewed by operator",
         "candidate_spec": candidate,
         "incumbent_spec": incumbent,
         "oos_start_index": 60,

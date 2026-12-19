@@ -26,6 +26,9 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     assert result["evidence"]["data_sufficiency"] is False
     assert result["economic_costs_complete"] is False
     assert result["evidence"]["net_economic_validity"] is False
+    assert result["block_bootstrap"]["method"]=="circular_moving_block_bootstrap"
+    assert result["block_bootstrap"]["family_hypothesis_count"]==4
+    assert result["block_bootstrap"]["correction"].startswith("Holm")
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
 
 def test_explicit_cost_components_are_recorded():

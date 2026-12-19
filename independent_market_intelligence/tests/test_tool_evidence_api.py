@@ -65,3 +65,36 @@ def test_ledger_selector_uses_exact_segment_and_fail_closed(tmp_path, monkeypatc
         "family": "SWING", "session": "LONDON", "regime": "TRENDING"
     })
     assert empty.json()["selected_tool"] == "BASELINE_ONLY"
+
+
+def test_oos_attribution_api_returns_segments_but_never_promotion():
+    client = TestClient(app)
+    body = {
+        "family": "SCALP", "tool": "indicator-a",
+        "observations": [
+            {"timestamp": "2026-01-05T08:00:00Z", "net_return": 0.001},
+            {"timestamp": "2026-01-05T14:00:00Z", "net_return": -0.0002},
+        ],
+        "regime_by_timestamp": {
+            "2026-01-05T08:00:00Z": "TRENDING",
+            "2026-01-05T14:00:00Z": "RANGING",
+        },
+        "costs_included": True, "temporal_holdout_passed": True,
+        "multiple_testing_adjusted": True, "independent_review_passed": True,
+        "provenance_verified": True,
+    }
+    result = client.post("/api/research/tools/attribute-oos", json=body)
+    assert result.status_code == 200
+    assert len(result.json()["segments"]) == 2
+    assert result.json()["raw_oos_observations_persisted"] is False
+    assert result.json()["promotion"] == "FORBIDDEN"
+    assert result.json()["confidence_bound_status"].startswith("NOT_COMPUTED")
+
+
+def test_oos_attribution_api_rejects_bad_timestamp():
+    client = TestClient(app)
+    result = client.post("/api/research/tools/attribute-oos", json={
+        "family": "SCALP", "tool": "indicator-a",
+        "observations": [{"timestamp": "not-a-time", "net_return": 0.1}],
+    })
+    assert result.status_code == 422

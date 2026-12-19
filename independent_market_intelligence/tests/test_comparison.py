@@ -47,6 +47,8 @@ def test_comparison_reproducibility_metadata_and_invalid_inputs():
     with pytest.raises(ValueError):
         compare_research_families(samples,{"SCALP":1,"SWING":3},n_resamples=199,seed=1.5)
     result=compare_research_families(
-        {"SCALP":"0.001,0.002","SWING":[0.0002]*20},
-        {"SCALP":1,"SWING":3},n_resamples=199)
+        {"SCALP":"0.001,0.002","SWING":[0.0002]*20,
+         "MULTI_DAY":[0.0003]*20},
+        {"SCALP":1,"SWING":3,"MULTI_DAY":12},n_resamples=199)
     assert result["excluded_families"]["SCALP"].startswith("returns must be a list")
+    assert result["eligible_family_count"]==2

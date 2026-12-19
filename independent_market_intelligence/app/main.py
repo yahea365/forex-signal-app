@@ -842,21 +842,27 @@ def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(defaul
     try:
         if body.timestamp_semantics is not None and body.timestamp_semantics not in {"BAR_OPEN","BAR_CLOSE"}:
             raise ValueError("timestamp_semantics must be BAR_OPEN or BAR_CLOSE")
-        stored=SNAPSHOTS.save(body.model_dump(exclude={"timestamp_semantics","dxy_snapshot_id"}))
-        response={**stored,"research_cycle":{"status":"NOT_TRIGGERED",
-            "reason":"EXPLICIT_TIMESTAMP_SEMANTICS_REQUIRED"}}
-        if body.timestamp_semantics is None:
-            return response
         symbol=body.symbol.strip().upper()
-        if symbol in {"DXY","USDX"}:
-            response["research_cycle"]={"status":"NOT_TRIGGERED",
-                "reason":"DXY_SNAPSHOT_IS_AUXILIARY_CONTEXT_NOT_A_TRADED_PAIR"}
-            return response
         dxy_snapshot=None
         if body.dxy_snapshot_id:
             dxy_snapshot=SNAPSHOTS.get(body.dxy_snapshot_id)
             if dxy_snapshot is None:
                 raise ValueError("dxy_snapshot_id does not identify a stored snapshot")
+            if str(dxy_snapshot.get("symbol","")).upper() not in {"DXY","USDX"}:
+                raise ValueError("dxy_snapshot_id must identify a DXY/USDX snapshot")
+            if str(dxy_snapshot.get("timeframe","")).upper()!=body.timeframe.strip().upper():
+                raise ValueError("DXY snapshot timeframe must match the new market snapshot")
+        if body.timestamp_semantics=="BAR_OPEN" and body.timeframe.strip().upper() not in {"M1","M5","M15","M30","H1","H4","D1"}:
+            raise ValueError("BAR_OPEN timestamps require a supported timeframe")
+        stored=SNAPSHOTS.save(body.model_dump(exclude={"timestamp_semantics","dxy_snapshot_id"}))
+        response={**stored,"research_cycle":{"status":"NOT_TRIGGERED",
+            "reason":"EXPLICIT_TIMESTAMP_SEMANTICS_REQUIRED"}}
+        if body.timestamp_semantics is None:
+            return response
+        if symbol in {"DXY","USDX"}:
+            response["research_cycle"]={"status":"NOT_TRIGGERED",
+                "reason":"DXY_SNAPSHOT_IS_AUXILIARY_CONTEXT_NOT_A_TRADED_PAIR"}
+            return response
         snapshot=SNAPSHOTS.get(body.snapshot_id)
         cycle=run_snapshot_research_cycle(
             snapshot=snapshot,
@@ -880,6 +886,7 @@ def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(defaul
         raise HTTPException(status_code=409,detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
 
 @app.get("/api/research/snapshots")
 def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),

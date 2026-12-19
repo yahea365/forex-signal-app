@@ -268,7 +268,7 @@ class FinnhubCalendarNewsProvider(EconomicCalendarProvider, NewsProvider):
                 "provider_id": self.PROVIDER_ID,
                 "provider_version": "v1",
                 "revision_id": str(row.get("id") or row.get("time")),
-                "observed_at": _utc_iso(event_time),
+                "observed_at": retrieved,
                 "scheduled_at": _utc_iso(event_time),
                 "retrieved_at": retrieved,
                 "actual_published_at": None,

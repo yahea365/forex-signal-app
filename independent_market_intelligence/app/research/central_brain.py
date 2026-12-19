@@ -1,0 +1,251 @@
+"""Central market-intelligence brain: adaptive context, family independence and path scenarios.
+
+Research-only: scores are evidence scores, never calibrated probabilities. No execution.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from statistics import median
+from typing import Any
+from zoneinfo import ZoneInfo
+
+FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
+SESSION_ZONES = {
+    "ASIA": ("Asia/Tokyo", 9, 18),
+    "LONDON": ("Europe/London", 8, 17),
+    "NEW_YORK": ("America/New_York", 8, 17),
+}
+
+
+@dataclass(frozen=True)
+class MarketContext:
+    symbol: str
+    session: str
+    regime: str
+    volatility_pct: float
+    trend_strength: float
+    directional_efficiency: float
+    atr_fraction: float
+    observations: int
+
+
+@dataclass(frozen=True)
+class FamilyAssessment:
+    family: str
+    direction: str
+    evidence_score: float
+    threshold: float
+    disposition: str
+    reasons: tuple[str, ...]
+
+
+def _timestamp(value: Any) -> datetime:
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), timezone.utc)
+    if not isinstance(value, str):
+        raise ValueError("candle timestamp must be ISO-8601 or Unix seconds")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("candle timestamp must include timezone")
+    return parsed
+
+
+def market_session(timestamp: Any) -> str:
+    """DST-aware session label; overlap is reported explicitly."""
+    instant = _timestamp(timestamp)
+    active = []
+    for name, (zone_name, start, end) in SESSION_ZONES.items():
+        local = instant.astimezone(ZoneInfo(zone_name))
+        if start <= local.hour < end:
+            active.append(name)
+    if "LONDON" in active and "NEW_YORK" in active:
+        return "LONDON_NEW_YORK_OVERLAP"
+    if active:
+        return active[0]
+    return "ROLLOVER_OR_QUIET"
+
+
+def _validated_closes(candles: list[dict]) -> tuple[list[float], list[float], list[float], list[float]]:
+    if len(candles) < 60:
+        raise ValueError("at least 60 candles are required for central-brain context")
+    opens, highs, lows, closes = [], [], [], []
+    previous = None
+    for i, candle in enumerate(candles):
+        values = [candle.get(k) for k in ("open", "high", "low", "close")]
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0 for v in values):
+            raise ValueError(f"invalid OHLC values at candle {i}")
+        o, h, l, c = map(float, values)
+        if h < max(o, c, l) or l > min(o, c, h):
+            raise ValueError(f"invalid OHLC range at candle {i}")
+        ts = _timestamp(candle.get("timestamp"))
+        if previous is not None and ts <= previous:
+            raise ValueError("candle timestamps must be strictly increasing")
+        previous = ts
+        opens.append(o); highs.append(h); lows.append(l); closes.append(c)
+    return opens, highs, lows, closes
+
+
+def _atr(highs: list[float], lows: list[float], closes: list[float], period: int = 14) -> float:
+    tr = []
+    for i in range(1, len(closes)):
+        tr.append(max(highs[i] - lows[i], abs(highs[i] - closes[i-1]), abs(lows[i] - closes[i-1])))
+    return sum(tr[-period:]) / min(period, len(tr))
+
+
+def analyze_context(symbol: str, candles: list[dict]) -> tuple[MarketContext, dict]:
+    symbol = symbol.upper()
+    if symbol not in SUPPORTED_SYMBOLS:
+        raise ValueError(f"unsupported symbol: {symbol}")
+    opens, highs, lows, closes = _validated_closes(candles)
+    atr = _atr(highs, lows, closes)
+    atr_fraction = atr / closes[-1]
+    returns = [abs(closes[i] / closes[i-1] - 1) for i in range(1, len(closes))]
+    recent_vol = median(returns[-14:])
+    baseline_vol = median(returns[-50:-14])
+    vol_pct = 100.0 if baseline_vol == 0 and recent_vol > 0 else (
+        min(100.0, max(0.0, 100.0 * recent_vol / baseline_vol)) if baseline_vol else 0.0
+    )
+    drift = closes[-1] / closes[-21] - 1
+    path = sum(abs(closes[i] / closes[i-1] - 1) for i in range(len(closes)-20, len(closes)))
+    efficiency = min(1.0, abs(drift) / path) if path else 0.0
+    trend_strength = min(1.0, abs(drift) / max(atr_fraction * 4, 1e-12))
+    if vol_pct >= 160:
+        regime = "HIGH_VOLATILITY"
+    elif vol_pct <= 55:
+        regime = "LOW_VOLATILITY"
+    elif efficiency >= 0.55 and trend_strength >= 0.35:
+        regime = "TRENDING"
+    elif efficiency <= 0.22:
+        regime = "RANGING"
+    else:
+        regime = "TRANSITIONAL"
+    ctx = MarketContext(symbol, market_session(candles[-1]["timestamp"]), regime,
+                        round(vol_pct, 3), round(trend_strength, 4),
+                        round(efficiency, 4), round(atr_fraction, 8), len(candles))
+    features = {"closes": closes, "atr": atr, "drift_5": closes[-1]/closes[-6]-1,
+                "drift_20": drift, "efficiency": efficiency, "trend_strength": trend_strength}
+    return ctx, features
+
+
+def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAssessment:
+    d5, d20 = f["drift_5"], f["drift_20"]
+    reasons = [f"regime={context.regime}", f"session={context.session}"]
+    direction = "WAIT"
+    score = 0.0
+    if family == "SCALP":
+        if d5 > 0 and d20 > 0: direction = "BUY"
+        elif d5 < 0 and d20 < 0: direction = "SELL"
+        score = 35 + min(35, abs(d5) / max(context.atr_fraction, 1e-12) * 12)
+        if context.regime == "HIGH_VOLATILITY": score -= 12
+    elif family == "SWING":
+        if d20 > 0 and f["efficiency"] >= 0.18: direction = "BUY"
+        elif d20 < 0 and f["efficiency"] >= 0.18: direction = "SELL"
+        score = 38 + 32 * f["trend_strength"] + 15 * f["efficiency"]
+    elif family == "MULTI_DAY":
+        if d20 > 0 and f["efficiency"] >= 0.25: direction = "BUY"
+        elif d20 < 0 and f["efficiency"] >= 0.25: direction = "SELL"
+        score = 35 + 35 * f["trend_strength"] + 20 * f["efficiency"]
+        if context.regime == "RANGING": score -= 10
+    else:
+        # A reversal candidate requires a sign change between the recent and prior impulse.
+        prior = f["closes"][-6] / f["closes"][-11] - 1
+        if prior < 0 < d5: direction = "BUY"
+        elif prior > 0 > d5: direction = "SELL"
+        score = 40 + 25 * min(1.0, abs(prior-d5) / max(context.atr_fraction, 1e-12))
+        if context.regime == "TRENDING": score -= 8
+    if direction == "WAIT":
+        reasons.append("directional structure is not sufficiently aligned")
+    else:
+        reasons.append("directional evidence found; score is not a calibrated probability")
+    threshold = 55.0
+    if context.session == "ROLLOVER_OR_QUIET":
+        threshold += 8
+    if context.regime == "HIGH_VOLATILITY":
+        threshold += 8
+    if context.regime == "TRANSITIONAL":
+        threshold += 3
+    if family == "SCALP" and context.session == "LONDON_NEW_YORK_OVERLAP":
+        threshold -= 3
+    score = round(max(0.0, min(100.0, score)), 2)
+    disposition = "RESEARCH_CANDIDATE" if direction != "WAIT" and score >= threshold else "WATCHLIST"
+    return FamilyAssessment(family, direction, score, threshold, disposition, tuple(reasons))
+
+
+def forecast_path(context: MarketContext, features: dict, steps: int = 3) -> dict:
+    """Three bounded scenarios, explicitly not a point-price guarantee."""
+    if not 1 <= steps <= 8:
+        raise ValueError("steps must be between 1 and 8")
+    last = features["closes"][-1]
+    atr = features["atr"]
+    drift = features["drift_5"]
+    # Bound extrapolation so a single shock cannot create an unbounded forecast.
+    impulse = max(-0.35, min(0.35, drift / max(context.atr_fraction, 1e-12))) * 0.18
+    base = []
+    for i in range(1, steps + 1):
+        base.append(round(last + (impulse * atr * i), 8))
+    return {
+        "method": "ATR_BOUNDED_SCENARIO_PATH",
+        "status": "RESEARCH_ONLY_UNVALIDATED",
+        "reference_price": last,
+        "horizon_steps": steps,
+        "central_path": base,
+        "upside_scenario": [round(last + atr * 0.6 * i, 8) for i in range(1, steps + 1)],
+        "downside_scenario": [round(last - atr * 0.6 * i, 8) for i in range(1, steps + 1)],
+        "invalidation_band": [round(last - atr * 1.5, 8), round(last + atr * 1.5, 8)],
+        "warning": "Scenario geometry only; calibrate against historical, out-of-sample path error before operational use.",
+    }
+
+
+def _cross_pair_context(contexts: dict[str, MarketContext]) -> dict:
+    # EURUSD/GBPUSD share USD quotation; USDJPY has USD as base. This is context, not a veto.
+    usd_votes = []
+    for symbol, ctx in contexts.items():
+        if ctx.trend_strength < 0.15:
+            continue
+        # Drift sign is not stored in MarketContext; only report available pair coverage here.
+        usd_votes.append(symbol)
+    return {"available_symbols": sorted(contexts), "shared_usd_context_symbols": usd_votes,
+            "policy": "CONTEXT_ONLY_NO_HARD_VETO"}
+
+
+def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12) -> dict:
+    """Analyze up to three FX pairs; preserve family independence and candidate volume."""
+    if not isinstance(snapshots, dict) or not snapshots:
+        raise ValueError("snapshots must map symbols to candle arrays")
+    if not 1 <= max_candidates <= 12:
+        raise ValueError("max_candidates must be between 1 and 12")
+    unknown = set(s.upper() for s in snapshots) - set(SUPPORTED_SYMBOLS)
+    if unknown:
+        raise ValueError("unsupported symbols: " + ", ".join(sorted(unknown)))
+    contexts, features_by_symbol, assessments, paths = {}, {}, [], {}
+    for symbol, candles in snapshots.items():
+        key = symbol.upper()
+        context, features = analyze_context(key, candles)
+        contexts[key] = context
+        features_by_symbol[key] = features
+        paths[key] = forecast_path(context, features)
+        for family in FAMILIES:
+            item = _family_assessment(family, context, features)
+            assessments.append({"symbol": key, **asdict(item)})
+    candidates = [x for x in assessments if x["disposition"] == "RESEARCH_CANDIDATE"]
+    candidates.sort(key=lambda x: (x["evidence_score"] - x["threshold"], x["evidence_score"]), reverse=True)
+    selected = candidates[:max_candidates]
+    # Do not suppress a whole family because another family is weak.
+    family_counts = {family: sum(1 for x in selected if x["family"] == family) for family in FAMILIES}
+    return {
+        "brain": "IMI_CENTRAL_MARKET_INTELLIGENCE",
+        "mode": "SHADOW_RESEARCH",
+        "trading": "DISABLED",
+        "contexts": {k: asdict(v) for k, v in contexts.items()},
+        "cross_pair_context": _cross_pair_context(contexts),
+        "family_assessments": assessments,
+        "selected_research_candidates": selected,
+        "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),
+                             "policy": "QUALITY_FLOOR_THEN_RANK; NEVER_FORCE_A_SIGNAL"},
+        "family_counts": family_counts,
+        "future_path_scenarios": paths,
+        "confidence_semantics": "Evidence score 0-100; not probability and not calibrated confidence.",
+        "promotion": "DISABLED",
+    }

@@ -137,7 +137,7 @@ def test_atr_normalized_path_metrics_only_when_issue_atr_is_supplied():
     outcome = evaluate_completed_path(forecast(anchor_atr=0.001), bars(3))
     assert outcome["terminal_move_atr"] is not None
     assert outcome["max_favorable_excursion_atr"] > 0
-    assert outcome["max_adverse_excursion_atr"] < 0
+    assert outcome["max_adverse_excursion_atr"] > 0  # Rising fixture stays above anchor.
     without_atr = evaluate_completed_path(forecast(), bars(3))
     assert without_atr["terminal_move_atr"] is None
     assert without_atr["max_favorable_excursion_atr"] is None

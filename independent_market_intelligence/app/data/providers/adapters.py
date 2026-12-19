@@ -343,7 +343,7 @@ class FREDMacroRatesProvider(MacroRatesProvider):
         start_utc, end_utc = _aware_range(start, end, 3660, "macro observation")
         retrieved = _utc_iso(self.clock())
         result = []
-        for raw_currency in currencies:
+        for raw_currency in dict.fromkeys(str(item).strip().upper() for item in currencies):
             currency = str(raw_currency).strip().upper()
             config = self.series_map.get(currency)
             if not isinstance(config, dict):
@@ -375,6 +375,8 @@ class FREDMacroRatesProvider(MacroRatesProvider):
                     if not (value == value and abs(value) != float("inf")):
                         raise ValueError("non-finite value")
                     observed = datetime.strptime(str(row["date"]), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                    if observed < start_utc or observed > end_utc:
+                        continue
                 except (TypeError, ValueError, KeyError) as exc:
                     raise ProviderRequestError(f"invalid FRED observation for {currency}") from exc
                 result.append({

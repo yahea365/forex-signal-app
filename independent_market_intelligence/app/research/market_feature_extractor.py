@@ -52,6 +52,11 @@ def _validate_candles(candles, name, minimum=30):
             raise ValueError(f"{name}[{i}] has invalid high")
         if values["low"] > min(values["open"], values["close"], values["high"]):
             raise ValueError(f"{name}[{i}] has invalid low")
+        if "spread_bps" in candle:
+            spread = candle["spread_bps"]
+            if isinstance(spread, bool) or not isinstance(spread, (int, float)) or not isfinite(float(spread)) or spread < 0:
+                raise ValueError(f"{name}[{i}] has invalid spread_bps")
+            values["spread_bps"] = float(spread)
         result.append((ts, values))
     return result
 

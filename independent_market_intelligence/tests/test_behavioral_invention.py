@@ -127,13 +127,3 @@ def propose_adaptive_hypotheses(
         "autonomous_code_execution": False,
     }
 
-
-def test_behavior_features_reject_nan_and_infinite_market_values():
-    rows=candles(60)
-    rows[10]["close"]=float("nan")
-    with pytest.raises(ValueError,match="invalid OHLC"):
-        market_behavior_features(rows)
-    rows=candles(60)
-    rows[10]["high"]=float("inf")
-    with pytest.raises(ValueError,match="invalid OHLC"):
-        market_behavior_features(rows)

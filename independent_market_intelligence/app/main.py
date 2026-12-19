@@ -423,6 +423,23 @@ def record_independent_evaluator_feedback(body:dict,authorization:str|None=Heade
     """Persist immutable independent-evaluator feedback; reviewer identity remains attested."""
     authorize(authorization)
     try:
+        if not isinstance(body,dict):
+            raise ValueError("feedback record must be an object")
+        evaluation_id=body.get("evaluation_id")
+        frozen=TOOL_COMPARISONS.get(evaluation_id) if isinstance(evaluation_id,str) else None
+        if not frozen or frozen[1] is None:
+            raise ValueError("feedback must reference a completed immutable tool comparison")
+        protocol,evaluation=frozen
+        candidate_id=protocol.get("candidate_spec",{}).get("tool_id")
+        if candidate_id != body.get("tool_id") or protocol.get("snapshot_id") != body.get("snapshot_id"):
+            raise ValueError("feedback tool_id and snapshot_id must match the frozen evaluation")
+        actual_tqi_status=evaluation.get("status")
+        if str(body.get("verdict") or "").upper()=="ACCEPT_FOR_SHADOW_REVIEW":
+            if actual_tqi_status != "QUALIFIED_FOR_INDEPENDENT_SHADOW_REVIEW":
+                raise ValueError("the frozen evaluation has not qualified for independent shadow review")
+            body={**body,"tqi_status":actual_tqi_status}
+        elif body.get("tqi_status") and body.get("tqi_status") != actual_tqi_status:
+            raise ValueError("caller TQI status does not match the immutable evaluation")
         return EVALUATOR_FEEDBACK.add(body)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

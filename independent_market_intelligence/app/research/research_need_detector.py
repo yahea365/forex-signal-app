@@ -130,10 +130,10 @@ def detect_research_needs(
             }
             need["need_id"] = _identity({"type": need["need_type"], **context_key})
             needs.append(need)
-            # Do not let a small sample generate performance-driven inventions.
-            continue
+            # Explicit diagnostic evidence is still examined below; only performance
+            # triggers derived from accepted trades are blocked by this sample gate.
 
-        if rejected_tp >= 5 and rejected_tp > rejected_sl:
+        if accepted_n >= min_sample and rejected_tp >= 5 and rejected_tp > rejected_sl:
             need = {
                 **common, "need_type": "MISSED_OPPORTUNITY",
                 "severity": "HIGH" if rejected_tp >= 20 else "MEDIUM",
@@ -146,7 +146,7 @@ def detect_research_needs(
             need["need_id"] = _identity({"type": need["need_type"], **context_key})
             needs.append(need)
 
-        if mean_net is not None and mean_net < 0:
+        if accepted_n >= min_sample and mean_net is not None and mean_net < 0:
             need = {
                 **common, "need_type": "NEGATIVE_NET_ECONOMICS",
                 "severity": "HIGH", "status": "RESEARCH_NEEDED",
@@ -161,8 +161,11 @@ def detect_research_needs(
         for metric in diag:
             brier = metric.get("brier_score")
             if brier is not None:
-                if not _finite_number(brier) or not 0 <= float(brier) <= 1:
-                    raise ValueError("diagnostic brier_score must be finite and between 0 and 1")
+                brier_sample = metric.get("brier_sample_size")
+                if (not _finite_number(brier) or not 0 <= float(brier) <= 1
+                    or isinstance(brier_sample, bool) or not isinstance(brier_sample, int)
+                    or brier_sample < 100):
+                    raise ValueError("brier_score requires a finite score and brier_sample_size >= 100")
                 if float(brier) > 0.25:
                     need = {
                         **common, "need_type": "CALIBRATION_WEAKNESS",
@@ -172,7 +175,7 @@ def detect_research_needs(
                         "required_features": ["MOMENTUM_Z", "ATR_PCT", "EMA_ALIGNMENT"],
                         "inventor_action": "PROPOSE_BOUNDED_HYPOTHESES_ONLY",
                         "reason": "An explicitly supplied Brier score exceeds the detector's review threshold.",
-                        "diagnostic_evidence": {"brier_score": float(brier)},
+                        "diagnostic_evidence": {"brier_score": float(brier), "brier_sample_size": brier_sample},
                     }
                     need["need_id"] = _identity({"type": need["need_type"], **context_key})
                     needs.append(need)
@@ -184,7 +187,7 @@ def detect_research_needs(
                     or isinstance(false_total, bool) or not isinstance(false_total, int)
                     or false_total < 1 or false_n > false_total):
                     raise ValueError("false-breakout counts must be valid non-negative integers with a positive denominator")
-                if false_n / false_total >= 0.30 and false_n >= 5:
+                if false_n >= 5 and false_total >= 20 and false_n / false_total >= 0.30:
                     need = {
                         **common, "need_type": "FALSE_BREAKOUTS",
                         "severity": "HIGH" if false_n / false_total >= 0.5 else "MEDIUM",
@@ -208,7 +211,7 @@ def detect_research_needs(
                     or not isinstance(reversal_total, int) or reversal_total < 1
                     or reversal_misses > reversal_total):
                     raise ValueError("reversal-miss counts must be valid non-negative integers with a positive denominator")
-                if reversal_misses >= 5 and reversal_misses / reversal_total >= 0.20:
+                if reversal_misses >= 5 and reversal_total >= 25 and reversal_misses / reversal_total >= 0.20:
                     need = {
                         **common, "need_type": "REVERSAL_DETECTION_GAP",
                         "severity": "HIGH" if reversal_misses / reversal_total >= 0.4 else "MEDIUM",
@@ -226,8 +229,11 @@ def detect_research_needs(
 
             drawdown = metric.get("drawdown_pct")
             if drawdown is not None:
-                if not _finite_number(drawdown) or not 0 <= float(drawdown) <= 100:
-                    raise ValueError("diagnostic drawdown_pct must be between 0 and 100")
+                drawdown_trades = metric.get("drawdown_trade_count")
+                if (not _finite_number(drawdown) or not 0 <= float(drawdown) <= 100
+                    or isinstance(drawdown_trades, bool) or not isinstance(drawdown_trades, int)
+                    or drawdown_trades < 30):
+                    raise ValueError("drawdown_pct requires drawdown_trade_count >= 30")
                 if float(drawdown) >= 15:
                     need = {
                         **common, "need_type": "DRAWDOWN_CONTROL",
@@ -237,7 +243,7 @@ def detect_research_needs(
                         "required_features": ["ATR_PCT", "SESSION_VOLATILITY_PERCENTILE", "EMA_ALIGNMENT"],
                         "inventor_action": "PROPOSE_BOUNDED_HYPOTHESES_ONLY",
                         "reason": "Explicit drawdown evidence meets the review trigger.",
-                        "diagnostic_evidence": {"drawdown_pct": float(drawdown)},
+                        "diagnostic_evidence": {"drawdown_pct": float(drawdown), "drawdown_trade_count": drawdown_trades},
                     }
                     need["need_id"] = _identity({"type": need["need_type"], **context_key})
                     needs.append(need)
@@ -245,10 +251,13 @@ def detect_research_needs(
             candidate_coverage = metric.get("candidate_coverage_pct")
             incumbent_coverage = metric.get("incumbent_coverage_pct")
             if candidate_coverage is not None or incumbent_coverage is not None:
+                coverage_sample = metric.get("coverage_sample_size")
                 if (not _finite_number(candidate_coverage) or not _finite_number(incumbent_coverage)
                     or not 0 <= float(candidate_coverage) <= 100
-                    or not 0 < float(incumbent_coverage) <= 100):
-                    raise ValueError("candidate_coverage_pct and incumbent_coverage_pct must be valid percentages and incumbent coverage must be positive")
+                    or not 0 < float(incumbent_coverage) <= 100
+                    or isinstance(coverage_sample, bool) or not isinstance(coverage_sample, int)
+                    or coverage_sample < 100):
+                    raise ValueError("coverage percentages require coverage_sample_size >= 100 and positive incumbent coverage")
                 retention = float(candidate_coverage) / float(incumbent_coverage)
                 if retention < 0.60:
                     need = {
@@ -263,6 +272,35 @@ def detect_research_needs(
                             "candidate_coverage_pct": float(candidate_coverage),
                             "incumbent_coverage_pct": float(incumbent_coverage),
                             "coverage_retention_ratio": round(retention, 4),
+                            "coverage_sample_size": coverage_sample,
+                        },
+                    }
+                    need["need_id"] = _identity({"type": need["need_type"], **context_key})
+                    needs.append(need)
+
+            forecast_misses = metric.get("directional_forecast_miss_count")
+            forecast_total = metric.get("directional_forecast_evaluation_count")
+            if forecast_misses is not None or forecast_total is not None:
+                if (isinstance(forecast_misses, bool) or not isinstance(forecast_misses, int)
+                    or forecast_misses < 0 or isinstance(forecast_total, bool)
+                    or not isinstance(forecast_total, int) or forecast_total < 1
+                    or forecast_misses > forecast_total):
+                    raise ValueError("directional forecast miss counts require valid integer numerator and denominator")
+                if forecast_misses >= 5 and forecast_total >= 25 and forecast_misses / forecast_total >= 0.20:
+                    reversal_family = family == "FUTURE_TURNING_POINT"
+                    need = {
+                        **common, "need_type": "DIRECTIONAL_FORECAST_ERROR",
+                        "severity": "HIGH" if forecast_misses / forecast_total >= 0.40 else "MEDIUM",
+                        "status": "RESEARCH_NEEDED",
+                        "research_question": "Which point-in-time market features explain repeated directional forecast misses in this isolated context?",
+                        "required_features": (["WICK_REJECTION", "MOMENTUM_Z", "RSI"] if reversal_family
+                                              else ["EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT"]),
+                        "inventor_action": "PROPOSE_BOUNDED_HYPOTHESES_ONLY",
+                        "reason": "Closed forecast path labels show a repeated directional error cluster; this is descriptive, not a trade win-rate claim.",
+                        "diagnostic_evidence": {
+                            "directional_forecast_miss_count": forecast_misses,
+                            "directional_forecast_evaluation_count": forecast_total,
+                            "directional_forecast_miss_rate": round(forecast_misses / forecast_total, 4),
                         },
                     }
                     need["need_id"] = _identity({"type": need["need_type"], **context_key})

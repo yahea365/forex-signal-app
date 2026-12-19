@@ -241,3 +241,14 @@ specialist's directional forecasts into another's. Records without an attributed
 specialist remain `UNKNOWN`; a specialist that abstains or supplies no directional
 forecast is not scored as a hit or miss. This attribution is only valid when the
 specialist actually emitted and registered its own directional view at issue time.
+
+
+### Independent specialist forecast intake and abstention memory
+
+- `POST /api/research/specialist-forecasts` accepts independently emitted specialist records. Each record must identify one registered specialist and provide `directional_view` as `BUY`, `SELL`, `NEUTRAL` or `UNKNOWN`.
+- BUY/SELL are frozen as issue-time UP/DOWN forecast labels. NEUTRAL/UNKNOWN are persisted as abstentions and are never scored as directional hits or misses.
+- Batch records are validated before persistence to prevent partial writes caused by an invalid record. Forecast IDs remain immutable and idempotent.
+- The ledger preserves specialist identity, directional view, abstention status, issue-time context and input provenance through delayed outcome evaluation.
+- `GET /api/research/adaptive-memory` reports specialist activity and descriptive abstention rates separately from directional hit rates, using the same isolated context dimensions.
+- The intake endpoint does not manufacture specialist predictions from shared central-brain output. A caller must submit the actual independently emitted view; one record is attributed to one originating specialist only.
+- These metrics describe forecast behavior, not trade profitability. They do not update weights, thresholds, models or operational selection. Promotion and execution remain disabled.

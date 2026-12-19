@@ -466,7 +466,10 @@ class BrokerQuoteHttpProvider(MicrostructureProvider):
             raise ProviderRequestError(str(exc)) from exc
         if ask < bid:
             raise ProviderRequestError("ask must be greater than or equal to bid")
-        now = self.clock().astimezone(timezone.utc)
+        clock_value = self.clock()
+        if not isinstance(clock_value, datetime) or clock_value.tzinfo is None or clock_value.utcoffset() is None:
+            raise ValueError("provider clock must return a timezone-aware datetime")
+        now = clock_value.astimezone(timezone.utc)
         age = (now-observed).total_seconds()
         if age < -2 or age > self.max_age_seconds:
             raise ProviderRequestError("broker quote is stale or future-dated")

@@ -415,3 +415,51 @@ def test_ons_feed_rejects_timezone_naive_pubdate():
             "currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
         http_get=lambda *a,**k:xml,clock=lambda:now)
     assert provider.fetch_releases(now-timedelta(days=5),now)==[]
+
+
+def test_bea_feed_classifies_only_gdp_releases_and_skips_unrelated_items():
+    from app.data.providers.adapters import OfficialReleaseFeedProvider
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    xml = """<rss><channel>
+      <item><title>Gross Domestic Product, Third Estimate, Third Quarter 2026</title>
+        <guid>bea-gdp-1</guid><pubDate>Fri, 18 Dec 2026 13:30:00 +0000</pubDate>
+      </item>
+      <item><title>Personal Income and Outlays, November 2026</title>
+        <guid>bea-pce-1</guid><pubDate>Fri, 18 Dec 2026 13:30:00 +0000</pubDate>
+      </item>
+    </channel></rss>"""
+    provider = OfficialReleaseFeedProvider(
+        feeds={"BEA_RELEASES": {
+            "url": "https://apps.bea.gov/rss/rss.xml",
+            "currency": "USD", "event_family": "CLASSIFY_FROM_TITLE",
+        }},
+        http_get=lambda *a, **k: xml, clock=lambda: now,
+    )
+    rows = provider.fetch_releases(now - timedelta(days=2), now)
+    assert len(rows) == 1
+    assert rows[0]["event_family"] == "BEA_RELEASE"
+    assert "Gross Domestic Product" in rows[0]["event_name"]
+
+
+def test_ecb_press_feed_does_not_treat_all_press_releases_as_monetary_policy():
+    from app.data.providers.adapters import OfficialReleaseFeedProvider
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+    xml = """<rss><channel>
+      <item><title>Monetary policy decisions</title>
+        <guid>ecb-mp-1</guid><pubDate>Fri, 18 Dec 2026 14:00:00 +0000</pubDate>
+      </item>
+      <item><title>ECB publishes supervisory statistics</title>
+        <guid>ecb-other-1</guid><pubDate>Fri, 18 Dec 2026 14:00:00 +0000</pubDate>
+      </item>
+    </channel></rss>"""
+    provider = OfficialReleaseFeedProvider(
+        feeds={"ECB_PRESS": {
+            "url": "https://www.ecb.europa.eu/rss/press.html",
+            "currency": "EUR", "event_family": "CLASSIFY_FROM_TITLE",
+        }},
+        http_get=lambda *a, **k: xml, clock=lambda: now,
+    )
+    rows = provider.fetch_releases(now - timedelta(days=2), now)
+    assert len(rows) == 1
+    assert rows[0]["event_family"] == "ECB_MONETARY"
+    assert rows[0]["event_name"] == "Monetary policy decisions"

@@ -22,6 +22,8 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     assert result["folds"]>=2
     assert result["oos_trades"]>0
     assert result["cost_bps_round_trip"]==2
+    assert result["test_data_blocked"] is True
+    assert result["evidence"]["data_sufficiency"] is False
     assert result["economic_costs_complete"] is False
     assert result["evidence"]["net_economic_validity"] is False
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}

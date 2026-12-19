@@ -29,7 +29,8 @@ class StudyRegistry:
 
     def preregister(self, *, study_name: str, hypothesis_count: int,
                     planned_looks: int, familywise_alpha: float=0.05,
-                    correction: str="holm") -> dict:
+                    correction: str="holm",
+                    hypothesis_ids: list[str] | None=None) -> dict:
         name=study_name.strip() if isinstance(study_name,str) else ""
         if not 3<=len(name)<=120:
             raise ValueError("study_name must contain 3 to 120 characters")
@@ -39,12 +40,19 @@ class StudyRegistry:
             raise ValueError("planned_looks must be between 1 and 100")
         if not isinstance(familywise_alpha,(int,float)) or not 0<familywise_alpha<1:
             raise ValueError("familywise_alpha must be in (0, 1)")
+        if hypothesis_ids is None:
+            hypothesis_ids=[f"HYPOTHESIS-{index+1:03d}" for index in range(hypothesis_count)]
+        if (len(hypothesis_ids)!=hypothesis_count or
+            any(not isinstance(item,str) or not item.strip() or len(item)>120 for item in hypothesis_ids) or
+            len(set(hypothesis_ids))!=len(hypothesis_ids)):
+            raise ValueError("hypothesis_ids must be unique non-empty labels matching hypothesis_count")
+        hypothesis_ids=[item.strip() for item in hypothesis_ids]
         correction=correction.lower()
         if correction not in {"holm","bonferroni"}:
             raise ValueError("correction must be holm or bonferroni")
         assumptions={"study_name":name,"hypothesis_count":hypothesis_count,
                      "planned_looks":planned_looks,"familywise_alpha":float(familywise_alpha),
-                     "correction":correction,
+                     "correction":correction,"hypothesis_ids":hypothesis_ids,
                      "look_alpha":float(familywise_alpha)/planned_looks}
         study_id=str(uuid4())
         created_at=datetime.now(timezone.utc).isoformat()
@@ -82,6 +90,12 @@ class StudyRegistry:
         assessment_id=str(uuid4())
         result={
             "assessment_id":assessment_id,"study_id":study_id,
+            "hypothesis_results":[
+                {"hypothesis_id":hypothesis_id,"raw_p_value":float(raw),
+                 "adjusted_p_value":float(corrected),"reject_null":bool(reject)}
+                for hypothesis_id,raw,corrected,reject in zip(
+                    assumptions["hypothesis_ids"],p_values,adjusted,decisions)
+            ],
             "look_number":look_number,"created_at":created_at,
             "raw_p_values":[float(value) for value in p_values],
             "adjusted_p_values":adjusted,"correction":assumptions["correction"],

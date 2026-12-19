@@ -85,3 +85,14 @@ def test_exact_rejected_fingerprints_are_not_reinvented():
     second = invent_from_need_report(need, features, blocked_tool_ids=rejected_ids)
     assert second["proposal_count"] == 0
     assert second["skipped_needs"][0]["reason"] == "NO_COMPATIBLE_ALLOWLISTED_TEMPLATE"
+
+
+def test_forecast_error_need_routes_to_reversal_hypothesis_templates():
+    need = report(
+        need_type="DIRECTIONAL_FORECAST_ERROR",
+        required=["WICK_REJECTION", "MOMENTUM_Z", "RSI"],
+        family="FUTURE_TURNING_POINT",
+    )
+    result = invent_from_need_report(need, ["WICK_REJECTION", "MOMENTUM_Z", "RSI"])
+    assert result["proposal_count"] == 1
+    assert result["proposals"][0]["tool_name"] == "FAILED_IMPULSE_REVERSAL"

@@ -101,7 +101,8 @@ def _drawdown(returns):
     return worst
 
 def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
-                          min_oos_trades:int=30,folds:int=3)->dict:
+                          min_oos_trades:int=30,folds:int=3,
+                          cost_components:dict[str,float]|None=None)->dict:
     family=family.upper()
     if family not in FAMILIES:raise ValueError("Unknown research family")
     if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>100:
@@ -111,7 +112,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     if not all(snapshot.get(k) for k in ("symbol","source","source_timestamp","snapshot_id")):
         raise ValueError("Snapshot provenance is incomplete")
     try:
-        datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
+        parsed_time=datetime.fromisoformat(str(snapshot["source_timestamp"]).replace("Z","+00:00"))
+        if parsed_time.tzinfo is None:raise ValueError("timezone offset is required")
     except ValueError as exc:
         raise ValueError("source_timestamp must be ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; selected=[]
@@ -143,12 +145,16 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     baseline_net=sum(baseline)
     hac_t=_hac_tstat(all_oos)
     statistical_screen=(len(all_oos)>=50 and hac_t is not None and hac_t>=2.8)
+    required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
+    costs_complete=(cost_components is not None and all(
+        key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
+        for key in required_costs))
     evidence={
       "mathematical_validity":True,
       "statistical_validity":statistical_screen,
       "data_sufficiency":len(candles)>=120 and enough,
       "temporal_oos":len(selected)>=2 and enough,
-      "net_economic_validity":positive and net>baseline_net
+      "net_economic_validity":costs_complete and positive and net>baseline_net
     }
     reasons=[k for k,v in evidence.items() if not v]
     result=EvaluationResult(family,snapshot["symbol"],n,len(selected),selected,len(all_oos),
@@ -159,5 +165,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":hac_t,
                 "cost_bps_round_trip":cost_bps,
+                "cost_components_bps":cost_components,
+                "economic_costs_complete":costs_complete,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
     return out

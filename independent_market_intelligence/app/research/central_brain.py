@@ -402,6 +402,7 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
                              "policy": "QUALITY_FLOOR_THEN_RANK; NEVER_FORCE_A_SIGNAL"},
         "family_counts": family_counts,
         "future_path_scenarios": paths,
+        "behavior_conditioned_future_paths": {k: behavioral_path_projection(v, features_by_symbol[k]) for k, v in contexts.items()},
         "confidence_semantics": "Evidence score 0-100; not probability and not calibrated confidence.",
         "promotion": "DISABLED",
     }

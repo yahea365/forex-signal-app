@@ -1,0 +1,39 @@
+from datetime import datetime, timedelta, timezone
+
+from fastapi.testclient import TestClient
+from app.main import app
+
+
+def market_rows():
+    start = datetime(2026, 12, 19, 8, tzinfo=timezone.utc)
+    rows = []
+    price = 1.08
+    for i in range(80):
+        close = price * (1 + 0.0001 * i)
+        open_ = price * (1 + 0.0001 * max(0, i - 1))
+        rows.append({
+            "timestamp": (start + timedelta(minutes=5*i)).isoformat(),
+            "open": open_, "high": max(open_, close)*1.0002,
+            "low": min(open_, close)*0.9998, "close": close,
+        })
+    return rows
+
+
+def test_central_brain_api_is_shadow_only_and_returns_all_families():
+    client = TestClient(app)
+    response = client.post("/api/research/central-brain", json={
+        "snapshots": {"EURUSD": market_rows()}, "max_candidates": 4
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["trading"] == "DISABLED"
+    assert len(payload["family_assessments"]) == 4
+    assert payload["promotion"] == "DISABLED"
+
+
+def test_central_brain_api_rejects_bad_symbol():
+    client = TestClient(app)
+    response = client.post("/api/research/central-brain", json={
+        "snapshots": {"AUDUSD": market_rows()}
+    })
+    assert response.status_code == 422

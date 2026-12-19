@@ -15,7 +15,7 @@ def test_nightly_autonomy_creates_only_isolated_plans(tmp_path):
     now=datetime(2026,12,19,21,30,tzinfo=timezone.utc)
     report=run_autonomous_review(SampleSignals(),EmptyExperiments(),tmp_path,now)
     assert report["proposals_created"]==4
-    assert report["families"]["SCALP"]["action"]=="ROBUSTNESS_RESEARCH"
+    assert report["families"]["SCALP"]["action"]=="INVESTIGATE_WEAKNESS"
     assert all("No production strategy" in x for x in report["guardrails"])
     again=run_autonomous_review(SampleSignals(),EmptyExperiments(),tmp_path,now)
     assert again["proposals_created"]==4

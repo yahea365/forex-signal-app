@@ -93,3 +93,20 @@ def test_source_timestamp_cannot_precede_latest_market_candle():
     data["source_timestamp"]="2025-12-31T23:59:00Z"
     with pytest.raises(ValueError,match="cannot precede"):
         evaluate_walk_forward(data,"SCALP")
+
+
+def test_aligned_oos_return_stream_covers_every_test_bar_and_is_opt_in():
+    data=snapshot()
+    normal=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3)
+    detailed=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3,
+                                   include_return_samples=True)
+    assert "oos_aligned_returns" not in normal
+    aligned=detailed["oos_aligned_returns"]
+    assert len(aligned)==252
+    timestamps=[row[0] for row in aligned]
+    returns=[row[1] for row in aligned]
+    assert timestamps==sorted(timestamps)
+    assert len(set(timestamps))==len(timestamps)
+    assert all(math.isfinite(value) for value in returns)
+    assert any(value==0.0 for value in returns)
+    assert detailed["oos_trades"]==len(detailed["oos_return_samples"])

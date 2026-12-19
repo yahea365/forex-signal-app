@@ -2,8 +2,8 @@
 
 This is a standalone research application in its own directory and branch. It does not change ELIA QUANT, ELIA98, or Railway.
 
-## View the four-family signal dashboard
-Run from this directory with Python 3.11+:
+## Run locally
+Python 3.11+ is required.
 
 ```bash
 python -m venv .venv
@@ -12,28 +12,23 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Open **http://127.0.0.1:8000/** on your phone or computer. The dashboard displays:
-- SCALP
-- SWING
-- MULTI_DAY
-- FUTURE_TURNING_POINT
+Open `http://127.0.0.1:8000/`. The dashboard displays SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT. API documentation is at `/docs`.
 
-Each card shows symbol, direction, reference price, entry range, stop, targets, estimated probability, data validity, timestamp, status and rationale. The page refreshes automatically every 60 seconds. Filter by family or status. API documentation is at `/docs`.
-
-## Signal data contract
-`POST /api/signals` stores a research signal. A directional BUY/SELL output is rejected unless `data_status=VALID`. Missing or unverified market data must be represented as WAIT; no synthetic quotes are generated. Signal history is stored in a local SQLite database. Status updates are available through `PATCH /api/signals/{id}/status` for later outcome review.
-
-Example WAIT payload:
-```json
-{"family":"SCALP","symbol":"EURUSD","direction":"WAIT","data_status":"NO_DATA","rationale":"No validated market snapshot"}
-```
+## Research architecture
+- Four separate research heuristics live in `app/research/engines.py`.
+- `MarketDataProvider` is an explicit interface. The default provider is disabled and returns no snapshot.
+- `ResearchDirector` runs all four families in shadow mode. Missing/invalid data produces WAIT/NO_DATA or WAIT/INVALID; it never invents prices.
+- Five fail-closed acceptance gates cover mathematical, statistical, data-sufficiency, temporal/OOS and net-economic validity. A missing evidence record blocks promotion.
+- Daily audit reports summarize stored outcomes and limitations. Enable the scheduler with `IMI_ENABLE_SCHEDULER=true`; it writes one JSON report per local date at 22:30 Europe/Berlin under `data/audits/`.
+- API: `POST /api/research/run` runs a shadow cycle; `GET /api/audit/latest` builds and returns the latest audit; `GET /api/signals` lists stored records.
 
 ## Security and research boundaries
 - Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; authenticated API calls use `Authorization: Bearer <token>`.
 - No broker connection, order endpoint, or live execution exists.
-- No live data provider is configured. Provider integration requires separate source/licensing review.
-- A probability is a model estimate, not a guarantee or validated win rate.
-- Research outputs are not production-approved trading instructions.
+- No live market-data provider is configured. Provider integration requires independent source, licensing, quality and credential review.
+- The four included methods are baseline research heuristics, not validated profitable strategies. They are not approved for directional signal promotion.
+- The current audit is a transparent operational summary, not an autonomous optimizer. Automated model/code generation and method replacement are not yet implemented. They require a sandbox, reproducible datasets, experiment tracking, resource limits, adversarial review and rollback before being enabled.
+- No win-rate, accuracy, or profitability claim is made without complete, cost-adjusted out-of-sample evidence.
 
-## Current implementation status
-The four-family signal store, dashboard, API, and initial tests are committed. No market feed is active; no strategy performance is validated. Run `pytest` from this directory before deployment.
+## Tests
+Run `pytest -q` from this directory. GitHub Actions is configured to run the tests when this project path changes.

@@ -448,6 +448,7 @@ The detector, inventor and independent-evaluator feedback path are now connected
 
 - POST /api/research/performance-memory appends closed outcomes, then automatically runs the deterministic Need Detector against the persisted ledger and records resulting need events.
 - POST /api/research/need-detector runs a context-isolated diagnostic scan; GET /api/research/needs reads the append-only need-event history.
+- POST /api/research/central-brain/issue also submits each current family/pair/session/regime/timeframe decision context to the Need Detector, so new market-analysis cycles can surface contexts that lack sufficient historical outcomes.
 - POST /api/research/autonomous-cycle runs one bounded detector-to-inventor cycle. Per invocation it is capped at 20 needs and 2 candidates per need (40 proposals maximum). It does not recursively schedule itself.
 - The inventor reuses tool_invention.py and its allow-listed declarative DSL. It does not emit arbitrary Python, shell, SQL or network code. Missing required features block a proposal.
 - POST /api/research/evaluator-feedback accepts one immutable evaluator verdict tied to a completed, frozen tool-comparison record and matching candidate/snapshot IDs. GET /api/research/evaluator-feedback reads the append-only feedback ledger.

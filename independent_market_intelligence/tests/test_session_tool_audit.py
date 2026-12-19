@@ -32,7 +32,7 @@ def test_tool_audit_requires_minimum_sample_and_positive_net_expectancy():
     tool=result["groups"][0]["tools"][0]
     assert tool["sample_sufficient"] is False
     assert tool["shadow_review_eligible"] is False
-    assert result["top_shadow_review_candidate"] is None
+    assert result["groups"][0]["top_shadow_review_candidate"] is None
 
 
 def test_tool_audit_rejects_missing_closed_trade_provenance_fields():

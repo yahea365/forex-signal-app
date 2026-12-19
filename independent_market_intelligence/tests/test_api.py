@@ -117,7 +117,7 @@ def test_specialist_forecast_batch_validation_prevents_partial_writes():
 def test_session_tool_audit_endpoint_is_read_only():
     client=TestClient(app)
     response=client.get("/api/research/session-tool-audit?min_sample=30")
-    assert response.status_code==200
+    assert response.status_code==200, response.json()
     body=response.json()
     assert body["mode"]=="SESSION_CONDITIONED_TOOL_SELF_AUDIT"
     assert body["switch_authorized"] is False

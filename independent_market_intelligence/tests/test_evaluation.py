@@ -52,3 +52,25 @@ def test_experiment_registry_persists(tmp_path):
     item={"family":"SCALP","symbol":"EURUSD","snapshot_id":"snap","status":"REJECTED_OR_INSUFFICIENT"}
     saved=registry.save(item)
     assert registry.list()[0]["experiment_id"]==saved["experiment_id"]
+
+def test_walk_forward_rejects_non_finite_and_boolean_ohlc():
+    data=snapshot()
+    data["candles"][10]["close"]=float("nan")
+    with pytest.raises(ValueError):
+        evaluate_walk_forward(data,"SCALP")
+    data=snapshot()
+    data["candles"][10]["open"]=True
+    with pytest.raises(ValueError):
+        evaluate_walk_forward(data,"SCALP")
+
+
+def test_walk_forward_rejects_cost_component_sum_mismatch_and_infinity():
+    costs={"spread_bps":1.0,"commission_bps":0.5,"slippage_bps":1.0,"swap_bps":0.5}
+    with pytest.raises(ValueError,match="must equal the sum"):
+        evaluate_walk_forward(snapshot(),"SWING",cost_bps=2.0,
+            min_oos_trades=1,folds=3,cost_components=costs)
+    bad=dict(costs)
+    bad["swap_bps"]=float("inf")
+    with pytest.raises(ValueError,match="finite"):
+        evaluate_walk_forward(snapshot(),"SWING",cost_bps=3.0,
+            min_oos_trades=1,folds=3,cost_components=bad)

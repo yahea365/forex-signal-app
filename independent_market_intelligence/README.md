@@ -345,3 +345,12 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - OOS metrics include net win rate, net expectancy, total net return, declared costs, passive long baseline, HAC t-statistic and approximate uncorrected p-value. The statistical result is a screening statistic, not a proof of edge.
 - `GET /api/research/preregistration/correction/{correction_family_id}` applies Holm-Bonferroni to completed preregistered hypotheses in that family. Approximate normal p-values and small-sample limitations are explicitly disclosed.
 - A successful screen remains pending independent review. There is no model promotion, threshold update, live signal delivery or trade execution.
+
+
+### Additional macro and microstructure adapters
+
+- FRED macro observations use `FRED_API_KEY` and an explicit `IMI_MACRO_SERIES_MAP` JSON map. The code does not assume which series represents a currency's policy rate; each series ID, metric and unit must be verified and entered by the operator. Observation dates are not mislabeled as release timestamps.
+- `GET /api/data/macro-rates?currencies=USD,EUR,GBP&start=...&end=...` returns only explicitly mapped series. Unmapped currencies are reported, not inferred.
+- Broker/venue quotes use `IMI_BROKER_QUOTE_URL` and `IMI_BROKER_QUOTE_TOKEN`. The endpoint must return bid, ask and a timezone-aware timestamp; optional order-flow imbalance is accepted only when within [-1,1]. Stale, future-dated, inverted or malformed quotes are rejected.
+- `GET /api/data/microstructure/{symbol}` computes spread from the supplied bid/ask. It does not derive order-book depth, liquidity or institutional flow from candles.
+- `.env.example` documents variable names only; never commit real API keys. Provider configuration is not the same as a successful connection, vendor authentication, license clearance or research approval.

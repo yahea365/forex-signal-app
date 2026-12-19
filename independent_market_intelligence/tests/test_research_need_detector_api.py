@@ -145,6 +145,7 @@ def test_bounded_autonomous_cycle_api_respects_budget_and_never_evaluates(monkey
     assert body["budgets"]["max_needs"] == 20
     assert body["budgets"]["max_candidates_per_need"] == 2
     assert body["budgets"]["actual_proposals"] <= 40
+    assert body["hypothesis_event_storage"]["received"] == body["budgets"]["actual_proposals"]
     assert body["evaluation"] == "NOT_RUN"
     assert body["automatic_promotion"] == "DISABLED"
 

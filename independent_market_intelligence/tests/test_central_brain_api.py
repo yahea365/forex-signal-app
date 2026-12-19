@@ -121,6 +121,12 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     assert len(issued)==4
     assert {row["family"] for row in issued}=={
         "SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"}
+    by_family={row["family"]:row for row in issued}
+    assert by_family["SCALP"]["horizon_bars"]==3
+    assert by_family["SWING"]["horizon_bars"]==48
+    assert by_family["MULTI_DAY"]["horizon_bars"]==576
+    assert by_family["FUTURE_TURNING_POINT"]["horizon_bars"]==12
+    assert body["issued_forecasts"]["horizon_policy"]=="FAMILY_DURATION_TARGETS_NORMALIZED_TO_INPUT_TIMEFRAME"
     assert all(row["decision_owner"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
     assert all(row["specialist_id"]=="IMI_FINAL_EVIDENCE_ARBITER" for row in issued)
     assert all(row["specialist_abstained"] is (row["expected_path_direction"] is None)
@@ -128,8 +134,8 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
     future_start=datetime.now(timezone.utc)+timedelta(minutes=5)
     future=[]
     price=1.09
-    for i in range(12):
-        next_price=price*(1+0.0001*(i+1))
+    for i in range(576):
+        next_price=price*(1+0.000001*(i+1))
         future.append({
             "timestamp":(future_start+timedelta(minutes=5*i)).isoformat(),
             "open":price,"high":next_price*1.0001,

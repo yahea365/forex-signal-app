@@ -77,6 +77,7 @@ def replay_tool_specs(payload: dict) -> dict:
     }
     global_histories = {"candidate": [0, 0], "incumbent": [0, 0]}
     evidence_rows = []
+    probability_trace = []
     previous_end = None
     fold_order = []
     for index, obs in enumerate(observations):
@@ -123,6 +124,15 @@ def replay_tool_specs(payload: dict) -> dict:
         incumbent_gross = realized if directions["incumbent"] == "BUY" else (
             -realized if directions["incumbent"] == "SELL" else 0.0
         )
+        if index < 10:
+            probability_trace.append({
+                "event_id": obs.get("event_id"),
+                "candidate_direction": directions["candidate"],
+                "candidate_probability_up": probabilities["candidate"],
+                "incumbent_direction": directions["incumbent"],
+                "incumbent_probability_up": probabilities["incumbent"],
+                "calibration_uses_current_label": False,
+            })
         evidence_rows.append({
             "event_id": obs.get("event_id"),
             "is_oos": True,
@@ -164,5 +174,6 @@ def replay_tool_specs(payload: dict) -> dict:
         "execution": "DISABLED",
         "automatic_promotion": "DISABLED",
         "live_data_access": "NONE",
+        "prequential_probability_examples": probability_trace,
     }
     return result

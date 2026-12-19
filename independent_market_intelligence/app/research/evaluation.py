@@ -129,8 +129,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     except ValueError as exc:
         raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
-    candidate_oos={params:[] for params in grid}
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
+    candidate_oos={params:[] for params in grid}
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
     for fold in range(folds):

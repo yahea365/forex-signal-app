@@ -24,6 +24,7 @@ from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
 from app.research.trade_execution_ledger import TradeExecutionLedger
+from app.research.preregistration import PreregistrationRegistry
 from app.research.phase_timing_store import PhaseTimingStore
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -39,6 +40,7 @@ SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 PERFORMANCE_MEMORY=PerformanceMemoryStore(str(DATA_DIR/"performance_memory.sqlite3"))
 FORECAST_LEDGER=ForecastOutcomeLedger(str(DATA_DIR/"forecast_outcomes.sqlite3"))
 EXECUTION_LEDGER=TradeExecutionLedger(str(DATA_DIR/"execution_trades.sqlite3"))
+PREREGISTRATIONS=PreregistrationRegistry(str(DATA_DIR/"preregistered_protocols.sqlite3"))
 PHASE_TIMING=PhaseTimingStore(str(DATA_DIR/"phase_timing.sqlite3"))
 TWELVE_DATA=TwelveDataFxProvider()
 FINNHUB=FinnhubCalendarNewsProvider()
@@ -101,6 +103,9 @@ class PerformanceMemoryInput(BaseModel):
     min_sample:int=Field(default=100,ge=30,le=10000)
 
 class ForecastSnapshotInput(BaseModel):
+    record:dict
+
+class PreregistrationInput(BaseModel):
     record:dict
 
 class SpecialistForecastBatchInput(BaseModel):
@@ -694,3 +699,56 @@ def fetch_forex_news(category:str=Query(default="forex",pattern="^(forex|general
         raise HTTPException(status_code=502,detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/preregistration")
+def register_research_protocol(body:PreregistrationInput,
+                               authorization:str|None=Header(default=None)):
+    """Freeze a hypothesis, parameter grid, cost model and final holdout before evaluation."""
+    authorize(authorization)
+    try:
+        snapshot_id=str(body.record.get("snapshot_id") or "")
+        snapshot=SNAPSHOTS.get(snapshot_id)
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="Immutable source snapshot not found")
+        return PREREGISTRATIONS.register(body.record,snapshot)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/preregistration/{protocol_id}/run")
+def run_preregistered_protocol(protocol_id:str,
+                               authorization:str|None=Header(default=None)):
+    """Evaluate the locked final holdout once; parameter selection uses development bars only."""
+    authorize(authorization)
+    found=PREREGISTRATIONS.get(protocol_id)
+    if found is None:
+        raise HTTPException(status_code=404,detail="Preregistered protocol not found")
+    protocol,_=found
+    snapshot=SNAPSHOTS.get(protocol["snapshot_id"])
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Preregistered immutable snapshot not found")
+    try:
+        return PREREGISTRATIONS.evaluate_once(protocol_id,snapshot)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/preregistration")
+def list_preregistered_protocols(limit:int=Query(default=100,ge=1,le=5000),
+                                 authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {
+        "items":PREREGISTRATIONS.list(limit),
+        "mode":"IMMUTABLE_PREREGISTRATION_AND_ONE_SHOT_FINAL_HOLDOUT",
+        "promotion":"DISABLED",
+    }
+
+
+@app.get("/api/research/preregistration/correction/{correction_family_id}")
+def audit_preregistered_multiple_tests(correction_family_id:str,
+                                       authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return PREREGISTRATIONS.holm_audit(correction_family_id)

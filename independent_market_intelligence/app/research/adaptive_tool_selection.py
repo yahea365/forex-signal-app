@@ -69,7 +69,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
             reports.append({"context":dict(zip(FIELDS,context)),"status":"BLOCKED_AMBIGUOUS_OR_MISSING_CHAMPION","champion_count":len(champions),"challengers":[],"operational_switch_authorized":False})
             continue
         champion=records[("CHAMPION",champions[0])]
-        candidates=[]; pvalues={}
+        candidates=[]
         for tool in challengers:
             challenger=records[("CHALLENGER",tool)]
             common=set(champion)&set(challenger)
@@ -90,8 +90,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
             else:
                 z=(positive-non_tied/2-0.5)/sqrt(non_tied/4)
                 p=1-NormalDist().cdf(z)
-            pvalues[tool]=p
-            family_test_key="|".join(context)+"::"+tool
+            family_test_key=tuple(context)+(tool,)
             global_pvalues[family_test_key]=p
             candidate_mean=mean([challenger[k]["net"] for k in matched]) if matched else None
             incumbent_mean=mean([champion[k]["net"] for k in matched]) if matched else None
@@ -105,7 +104,7 @@ def recommend_session_tool_challengers(observations:list[dict[str,Any]],
                 "minimum_improvement_met":delta is not None and delta>=min_improvement_bps,
                 "operational_switch_authorized":False})
         for item in candidates:
-            item["_holm_family_test_key"]="|".join(context)+"::"+item["tool_id"]
+            item["_holm_family_test_key"]=tuple(context)+(item["tool_id"],)
         reports.append({"context":dict(zip(FIELDS,context)),"status":"CHALLENGERS_EVALUATED",
             "champion_tool_id":champions[0],"challengers":candidates,
             "review_candidate":None,

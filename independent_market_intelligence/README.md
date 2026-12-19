@@ -201,6 +201,7 @@ session. It reports scored sample count, directional hits/misses, descriptive
 hit-rate, Wilson 95% uncertainty interval and recurring error categories.
 Groups below the configured minimum sample (default 100, never below 30) remain
 descriptive only; larger groups are eligible only for shadow research review.
+The report is exposed at `GET /api/research/forecast-ledger/directional-audit`.
 
 This is directional agreement with a future OHLC path label, **not trade win
 rate, calibrated probability or net profitability**. It does not include entry,

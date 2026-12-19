@@ -26,7 +26,7 @@ def test_generated_bounded_baseline_compiles_to_versioned_sandbox_program():
 def test_free_form_hypothesis_remains_non_compilable():
     spec=generate_inventions("SCALP",limit=1)[0]
     assert "sandbox_binding" not in spec or spec["sandbox_binding"] is None
-    with pytest.raises(ValueError,match="no approved sandbox binding"):
+    with pytest.raises(ValueError,match="specification-only"):
         compile_invention(spec)
 
 

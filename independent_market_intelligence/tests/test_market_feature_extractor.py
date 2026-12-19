@@ -67,3 +67,14 @@ def test_rejects_bad_ohlc_and_naive_timestamps():
     candles[0]["timestamp"] = "2026-01-15T00:00:00"
     with pytest.raises(ValueError, match="timezone-aware"):
         build_feature_timeline(candles)
+
+
+def test_weekends_are_not_mislabeled_as_active_sessions():
+    assert market_session("2026-01-17T10:00:00+00:00") == "ROLLOVER_OR_QUIET"
+
+
+def test_rejects_malformed_explicit_spread_values():
+    candles = _candles()
+    candles[-1]["spread_bps"] = float("nan")
+    with pytest.raises(ValueError, match="invalid spread_bps"):
+        build_feature_timeline(candles)

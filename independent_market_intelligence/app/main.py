@@ -1,4 +1,4 @@
-import hmac, os, json
+import hmac, os, json, hashlib
 from datetime import datetime, timezone
 from uuid import uuid4
 from contextlib import asynccontextmanager
@@ -278,6 +278,9 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                 })
                 direction=decision["direction"] if decision["research_verdict"]=="RESEARCH_CANDIDATE" else "WAIT"
                 expected={"BUY":"UP","SELL":"DOWN"}.get(direction)
+                decision_fingerprint=hashlib.sha256(
+                    json.dumps(decision,sort_keys=True,separators=(",",":"),allow_nan=False).encode("utf-8")
+                ).hexdigest()
                 records.append({
                     "forecast_id":str(uuid4()),
                     "issued_at":now.isoformat(),
@@ -300,6 +303,7 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                         "data_source":meta["data_source"].strip(),
                         "data_version":meta["data_version"].strip(),
                         "decision_engine":"IMI_FINAL_EVIDENCE_ARBITER",
+                        "decision_fingerprint":decision_fingerprint,
                         "research_verdict":decision["research_verdict"],
                         "evidence_score":decision["evidence_score"],
                         "quality_floor":decision["quality_floor"],
@@ -308,6 +312,22 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                     "market_behavior_at_issue":context["behavior"],
                     "notes":"; ".join(decision["reasons"]),
                 })
+        # Repeated issue requests for the same immutable snapshot and identical
+        # final decision must not inflate the self-audit sample with duplicates.
+        existing_by_decision={}
+        for prior in FORECAST_LEDGER.list_forecasts(10000):
+            provenance=prior.get("input_provenance",{})
+            key=(provenance.get("snapshot_id"),prior.get("symbol"),prior.get("family"),
+                 provenance.get("decision_fingerprint"))
+            if all(key):
+                existing_by_decision[key]=prior
+        idempotent_records=[]
+        for record in records:
+            provenance=record["input_provenance"]
+            key=(provenance.get("snapshot_id"),record.get("symbol"),record.get("family"),
+                 provenance.get("decision_fingerprint"))
+            idempotent_records.append(existing_by_decision.get(key,record))
+        records=idempotent_records
         stored=FORECAST_LEDGER.add_forecasts(records)
         need_report=detect_research_needs(
             PERFORMANCE_MEMORY.list(50000), diagnostics=need_diagnostics, min_sample=100)

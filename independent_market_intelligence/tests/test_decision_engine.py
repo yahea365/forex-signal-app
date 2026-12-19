@@ -77,3 +77,15 @@ def test_missing_external_evidence_is_disclosed_not_fabricated():
     assert first["external_evidence"]["NEWS_AND_EVENTS"]["status"]=="EVIDENCE_PENDING"
     assert first["external_evidence"]["NEWS_AND_EVENTS"]["counts_as_directional_confirmation"] is False
     assert first["audit"]["missing_external_data_policy"]=="DISCLOSE_AND_ABSTAIN; NO_FABRICATION"
+
+
+def test_final_arbiter_rejects_non_finite_and_boolean_evidence_scores():
+    from app.research.decision_engine import arbitrate_family
+    context={"session":"LONDON","regime":"TRENDING","behavior":"DIRECTIONAL_IMPULSE"}
+    reports=specialist_reports()
+    base=assessments()[0]
+    for value in (float("nan"),float("inf"),True):
+        with pytest.raises(ValueError):
+            arbitrate_family({**base,"evidence_score":value},context,reports)
+    with pytest.raises(ValueError):
+        arbitrate_family({**base,"threshold":False},context,reports)

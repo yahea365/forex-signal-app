@@ -75,11 +75,18 @@ def test_ledger_idempotency_and_unknown_forecast_guard(tmp_path):
     store = ForecastOutcomeLedger(str(tmp_path / "ledger.sqlite"))
     assert store.add_forecast(forecast())["inserted"]
     assert store.add_forecast(forecast())["duplicate_ignored"]
+    with pytest.raises(ValueError, match="different immutable content"):
+        store.add_forecast(forecast(anchor_price=1.101))
     with pytest.raises(ValueError, match="unknown forecast"):
         store.close_forecast("missing", bars())
     result = store.close_forecast("f-001", bars())
     assert result["inserted"]
-    assert store.close_forecast("f-001", bars())["duplicate_ignored"]
+    repeated = store.close_forecast("f-001", bars())
+    assert repeated["duplicate_ignored"]
+    assert repeated["already_closed"]
+    changed = bars()
+    changed[-1]["close"] = 1.0900
+    assert store.close_forecast("f-001", changed)["outcome"] == result["outcome"]
     assert len(store.list_forecasts()) == 1
     assert len(store.list_outcomes()) == 1
 

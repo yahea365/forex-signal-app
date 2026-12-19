@@ -116,3 +116,25 @@ def test_family_timeframe_endpoint_rejects_missing_family_metadata():
         "snapshot_metadata": {},
     })
     assert response.status_code == 422
+
+
+def test_family_timeframe_endpoint_rejects_non_aligned_dxy_timestamps():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    dxy = rows_for(5)
+    dxy[-1]["timestamp"] = (datetime.fromisoformat(dxy[-1]["timestamp"]) +
+                            timedelta(minutes=5)).isoformat()
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {"SCALP": {"EURUSD": meta(scalp, "M5", "pair-m5")}},
+        "dxy_snapshots": {"SCALP": {
+            "candles": dxy,
+            "metadata": {
+                "symbol": "DXY", "data_source": "test-dxy", "data_version": "v1",
+                "timeframe": "M5", "source_timestamp": dxy[-1]["timestamp"],
+                "snapshot_id": "misaligned-dxy",
+            },
+        }},
+    })
+    assert response.status_code == 422
+    assert "DXY timestamps must exactly match pair candles" in response.json()["detail"]

@@ -60,7 +60,7 @@ def normalize_trade(record, now=None):
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     if closed <= opened:
         raise ValueError("closed_at must be later than opened_at")
-    if closed > now_utc.replace(microsecond=0).timestamp() and (closed - now_utc).total_seconds() > 60:
+    if (closed - now_utc).total_seconds() > 60:
         raise ValueError("closed_at cannot be future-dated")
     entry = _positive_number(item["entry_price"], "entry_price")
     exit_price = _positive_number(item["exit_price"], "exit_price")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+import math
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
@@ -32,8 +33,14 @@ def select_research_tools(
             reasons.append("insufficient_effective_oos_sample")
         if clusters < min_date_clusters:
             reasons.append("insufficient_independent_date_clusters")
-        if item.get("net_expectancy_lcb_bps") is None or float(item["net_expectancy_lcb_bps"]) <= 0:
+        try:
+            lcb = float(item.get("net_expectancy_lcb_bps"))
+        except (TypeError, ValueError):
+            lcb = float("nan")
+        if not math.isfinite(lcb) or lcb <= 0:
             reasons.append("non_positive_or_missing_lower_confidence_bound")
+        if not item.get("tool"):
+            reasons.append("missing_tool_identifier")
         if item.get("all_costs_included") is not True:
             reasons.append("all_transaction_costs_not_verified")
         if item.get("temporal_holdout_passed") is not True:

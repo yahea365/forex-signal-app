@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 from typing import Any
 from app.research.experiment_lab import propose_experiment
 from app.research.engines import ENGINES
+from app.research.invention_registry import InventionRegistry
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
@@ -124,9 +126,11 @@ def evaluate_invention_readiness(specification: dict[str, Any],
         failed.append("minimum_effective_oos_sample")
     if independent_dates < 10:
         failed.append("minimum_independent_date_clusters")
-    if not isinstance(actual_win, (int, float)) or not isinstance(target_win, (int, float)) or not (0 <= actual_win <= 1 and 0 < target_win <= 1 and actual_win >= target_win):
+    if (not isinstance(actual_win, (int, float)) or not math.isfinite(actual_win)
+            or not isinstance(target_win, (int, float)) or not math.isfinite(target_win)
+            or not (0 <= actual_win <= 1 and 0 < target_win <= 1 and actual_win >= target_win)):
         failed.append("pre_registered_win_rate_target_not_met")
-    if not isinstance(lcb, (int, float)) or lcb <= 0:
+    if not isinstance(lcb, (int, float)) or not math.isfinite(lcb) or lcb <= 0:
         failed.append("positive_net_expectancy_lower_bound_not_demonstrated")
     status = "READY_FOR_SANDBOX_EXPERIMENT" if not failed and not missing_artifacts else "BLOCKED_INSUFFICIENT_EVIDENCE"
     result = {
@@ -206,6 +210,8 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
     experiments = experiment_store.list(limit=500) if experiment_store else []
     proposals = []
     family_reviews = {}
+    autonomy_cycles = []
+    invention_ledger = InventionRegistry(str(target / "inventions.sqlite3"))
     for family in ENGINES:
         items = [row for row in rows if row.get("family") == family]
         tp = sum(1 for row in items if row.get("status") == "HIT_TP")
@@ -220,6 +226,13 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
             weakness = "reassess stability, costs, session segmentation and untouched holdout performance"
         proposal = propose_experiment(family, weakness, str(target / "proposals"))
         proposals.append(proposal)
+        cycle = build_autonomous_research_cycle(
+            family=family, session="UNKNOWN", regime="UNKNOWN",
+            observed={"outcomes": {"resolved": resolved, "losses": sl}, "effective_n": 0},
+            available_tools=[],
+        )
+        invention_ledger.add_many(cycle["inventions"])
+        autonomy_cycles.append(cycle)
         family_reviews[family] = {
             "signals": len(items), "take_profits": tp, "stop_losses": sl,
             "resolved": resolved,
@@ -234,6 +247,8 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
         "mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY",
         "family_reviews": family_reviews,
         "proposals": proposals,
+        "autonomous_research_cycles": autonomy_cycles,
+        "inventions_persisted": sum(x["inventions_generated"] for x in autonomy_cycles),
         "promotion": "DISABLED",
         "limitations": [
             "Win rate is descriptive and not a calibrated forecast.",

@@ -62,6 +62,10 @@ def test_adaptive_tool_selection_is_segmented_and_fail_closed():
     assert result["eligible_tools"] == ["tool_a"]
     empty = select_research_tools("SCALP", "LONDON", "TRENDING", [])
     assert empty["selected_tool"] == "BASELINE_ONLY"
+    nan_result = select_research_tools("SCALP", "LONDON", "TRENDING", [
+        {**base, "tool": "nan_tool", "net_expectancy_lcb_bps": float("nan")}
+    ])
+    assert nan_result["selected_tool"] == "BASELINE_ONLY"
 
 
 def test_diagnostic_rejects_unknown_context_and_bad_win_rate():
@@ -75,3 +79,33 @@ def test_diagnostic_rejects_unknown_context_and_bad_win_rate():
         assert False
     except ValueError:
         pass
+
+
+
+def test_nightly_autonomous_review_runs_diagnostic_inventor_and_evaluator(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [
+                {"family": "SCALP", "status": "HIT_SL"},
+                {"family": "SCALP", "status": "HIT_TP"},
+            ]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+    )
+    assert report["mode"] == "AUTONOMOUS_RESEARCH_REVIEW_ONLY"
+    assert report["inventions_persisted"] == 32
+    assert len(report["autonomous_research_cycles"]) == 4
+    assert all(
+        item["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
+        for cycle in report["autonomous_research_cycles"]
+        for item in cycle["invention_evaluations"]
+    )

@@ -1,0 +1,52 @@
+import pytest
+from app.research.adaptive_tool_selection import recommend_session_tool_challengers
+
+def row(tool,role,case,net,fold):
+    return {"family":"SCALP","symbol":"EURUSD","session":"LONDON",
+      "market_regime_at_issue":"TRENDING","timeframe":"M5","tool_id":tool,
+      "tool_role":role,"evaluation_case_id":case,"net_return_bps":net,
+      "oos_fold_id":fold,"is_oos":True,"preregistration_id":"PR-1",
+      "data_snapshot_id":"SNAP-1","closed_at":"2026-12-19T10:00:00+00:00"}
+
+def test_matched_oos_challenger_can_only_be_nominated_for_review():
+    rows=[]
+    for i in range(150):
+        fold=f"F{i//50}"
+        rows.extend([row("BASE","CHAMPION",f"C{i}",1,fold),row("NEW","CHALLENGER",f"C{i}",3,fold)])
+    result=recommend_session_tool_challengers(rows)
+    candidate=result["contexts"][0]["challengers"][0]
+    assert candidate["matched_oos_cases"]==150
+    assert candidate["shadow_review_eligible"] is True
+    assert result["contexts"][0]["review_candidate"]=="NEW"
+    assert result["operational_switch_authorized"] is False
+
+def test_non_oos_and_missing_provenance_cannot_qualify():
+    item=row("NEW","CHALLENGER","C1",10,"F1"); item["is_oos"]=False
+    result=recommend_session_tool_challengers([item],min_sample=30)
+    assert result["ignored_records"]["not_oos"]==1
+    assert result["contexts"]==[]
+
+def test_every_temporal_fold_must_show_positive_improvement():
+    rows=[]
+    for i in range(150):
+        fold=f"F{i//50}"; delta=2 if i<100 else -1
+        rows.extend([row("BASE","CHAMPION",f"C{i}",1,fold),row("NEW","CHALLENGER",f"C{i}",1+delta,fold)])
+    result=recommend_session_tool_challengers(rows)
+    candidate=result["contexts"][0]["challengers"][0]
+    assert candidate["temporal_consistency"] is False
+    assert candidate["shadow_review_eligible"] is False
+
+def test_duplicate_case_tool_is_ignored():
+    rows=[row("BASE","CHAMPION","C1",1,"F1"),row("BASE","CHAMPION","C1",1,"F1"),row("NEW","CHALLENGER","C1",2,"F1")]
+    result=recommend_session_tool_challengers(rows,min_sample=30)
+    assert result["ignored_records"]["duplicate_case_tool"]==1
+
+def test_missing_champion_blocks_selection():
+    result=recommend_session_tool_challengers([row("NEW","CHALLENGER","C1",2,"F1")],min_sample=30)
+    assert result["contexts"][0]["status"]=="BLOCKED_AMBIGUOUS_OR_MISSING_CHAMPION"
+
+def test_nonfinite_return_and_invalid_threshold_are_rejected_or_ignored():
+    result=recommend_session_tool_challengers([row("BASE","CHAMPION","C1",float("nan"),"F1")],min_sample=30)
+    assert result["ignored_records"]["incomplete"]==1
+    with pytest.raises(ValueError):
+        recommend_session_tool_challengers([],min_improvement_bps=float("inf"))

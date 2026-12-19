@@ -19,7 +19,10 @@ Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory 
 - Default market-data provider is disabled. Missing data returns WAIT/NO_DATA; no prices are fabricated.
 - Six deterministic specialist review roles are implemented as rule-based checks, not six external AI models.
 - `POST /api/research/run`: runs the four-family shadow cycle.
-- `POST /api/research/evaluate`: runs four cost-aware walk-forward experiments on a supplied, provenance-complete historical snapshot; persists results in SQLite.
+- `POST /api/research/snapshots`: validates and stores an immutable historical market snapshot in SQLite, with a SHA-256 checksum, provenance metadata, strict OHLC/timestamp checks, a 20 MiB payload cap and an idempotent snapshot ID.
+- `GET /api/research/snapshots` and `GET /api/research/snapshots/{snapshot_id}`: list or retrieve stored snapshots; retrieval re-verifies the checksum.
+- `POST /api/research/snapshots/{snapshot_id}/evaluate`: runs all four cost-aware walk-forward experiments against the stored, checksum-verified snapshot; persists results in SQLite.
+- `POST /api/research/evaluate`: compatibility endpoint for direct, supplied historical snapshots; persists results in SQLite.
 - `GET /api/research/experiments`: lists saved experiments.
 - `GET /api/audit/latest`: reports signal outcomes and experiment status.
 - The 22:30 Berlin job also runs an autonomous review planner. It creates one isolated research proposal per family based on observed TP/SL outcomes or missing evidence, and deduplicates the daily report. It never changes or deploys a strategy.
@@ -28,9 +31,12 @@ Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory 
 - Synthetic/test/demo source labels are explicitly blocked from passing the data-sufficiency gate. Synthetic data is used only in unit tests.
 
 ## Transaction costs and evidence
-The walk-forward API requires all four cost components in basis points: `spread_bps`, `commission_bps`, `slippage_bps`, and `swap_bps`. These are summed and charged per round-trip research trade. If the supplied cost model does not reflect the intended instrument, broker, direction and holding period, the economic result is not meaningful.
+The stored-snapshot walk-forward API requires all four cost components in basis points: `spread_bps`, `commission_bps`, `slippage_bps`, and `swap_bps`. These are summed and charged per round-trip research trade. If the supplied cost model does not reflect the intended instrument, broker, direction and holding period, the economic result is not meaningful.
 
 Five gates are fail-closed: mathematical validity, statistical screen, data sufficiency, temporal/OOS evidence and net economic validity. A positive experiment is still marked pending independent review; there is no automated promotion or live method replacement.
+
+## Snapshot integrity and provenance
+Snapshot IDs are immutable: resubmitting identical content is idempotent, while reusing an ID for different content returns a conflict. The checksum covers the normalized provenance and full candle payload. Snapshot storage does not prove that a provider is authentic or licensed; independent source verification, licensing and freshness checks remain a separate required step. A stored snapshot is evidence material, not proof of market-data quality.
 
 ## Security and operational boundaries
 - Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`.

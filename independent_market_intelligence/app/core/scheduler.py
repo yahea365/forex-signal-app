@@ -6,7 +6,7 @@ from pathlib import Path
 
 _scheduler=None
 
-def start_daily_audit(signal_store):
+def start_daily_audit(signal_store, experiment_store=None):
     global _scheduler
     if os.getenv("IMI_ENABLE_SCHEDULER","false").lower() not in {"1","true","yes"}:
         return None
@@ -14,7 +14,8 @@ def start_daily_audit(signal_store):
         return _scheduler
     output=Path(__file__).resolve().parents[2]/"data"/"audits"
     _scheduler=BackgroundScheduler(timezone="Europe/Berlin")
-    _scheduler.add_job(lambda: build_daily_audit(signal_store,output_dir=output),
+    _scheduler.add_job(lambda: build_daily_audit(signal_store,output_dir=output,
+        experiment_store=experiment_store),
         CronTrigger(hour=22,minute=30,timezone="Europe/Berlin"),
         id="imi-daily-audit",replace_existing=True,coalesce=True,
         max_instances=1,misfire_grace_time=3600)

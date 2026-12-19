@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from app.research.market_specialists import build_six_specialist_reports
 from app.research.invention_lab import invent_hypotheses
 from app.research.behavioral_invention import market_behavior_features, propose_adaptive_hypotheses
+from app.research.decision_engine import arbitrate_all_families
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SUPPORTED_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
@@ -405,6 +406,11 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
     }
     cross_pair = _cross_pair_context(contexts, features_by_symbol)
     hypotheses = invent_hypotheses(contexts, features_by_symbol, cross_pair)
+    final_decisions = arbitrate_all_families(
+        assessments,
+        {key: asdict(value) for key, value in contexts.items()},
+        specialist_reports,
+    )
     return {
         "brain": "IMI_CENTRAL_MARKET_INTELLIGENCE",
         "mode": "SHADOW_RESEARCH",
@@ -425,6 +431,7 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
             "wick_rejection_ratio": round(features_by_symbol[k]["wick_rejection"], 4)}
             for k, v in contexts.items()},
         "family_assessments": assessments,
+        "final_decision_engine": final_decisions,
         "selected_research_candidates": selected,
         "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),
                              "policy": "QUALITY_FLOOR_THEN_RANK; NEVER_FORCE_A_SIGNAL"},

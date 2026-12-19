@@ -218,6 +218,61 @@ def _family_assessment(family: str, context: MarketContext, f: dict) -> FamilyAs
     return FamilyAssessment(family, direction, score, threshold, disposition, tuple(reasons))
 
 
+def behavioral_path_projection(context: MarketContext, features: dict, horizon_bars: int = 12) -> dict:
+    """Research-only forward path alternatives from observable behavior proxies.
+
+    Outputs conditional scenario branches and invalidation markers, not an asserted
+    market-maker intention, future price certainty, or calibrated probabilities.
+    """
+    if not 1 <= horizon_bars <= 48:
+        raise ValueError("horizon_bars must be between 1 and 48")
+    closes, highs, lows = features["closes"], features["highs"], features["lows"]
+    last, atr = closes[-1], features["atr"]
+    recent_high, recent_low = max(highs[-12:]), min(lows[-12:])
+    prior_high, prior_low = max(highs[-36:-12]), min(lows[-36:-12])
+    compression = context.behavior == "RANGE_COMPRESSION"
+    rejection = context.behavior in ("EXPANSION_WITH_REJECTION", "WICK_REJECTION")
+    impulse = context.behavior == "DIRECTIONAL_IMPULSE"
+    drift = features["drift_5"]
+    trend_dir = 1 if drift > 0 else -1 if drift < 0 else 0
+    scenarios = [
+        {"name": "CONTINUATION", "condition": "Trend structure persists and pullback remains inside ATR-scaled invalidation.",
+         "path": [round(last + trend_dir * min(0.35, abs(drift) / max(context.atr_fraction, 1e-12)) * atr * 0.12 * i, 8)
+                  for i in range(1, horizon_bars + 1)],
+         "invalidated_by": "Close beyond opposing structure or directional efficiency collapses."},
+        {"name": "FAILED_BREAKOUT_OR_SWEEP_RECLAIM", "condition": "Recent range extreme is breached but price closes back inside; OHLC proxy only.",
+         "path": [round(last - trend_dir * atr * 0.08 * i, 8) for i in range(1, horizon_bars + 1)],
+         "invalidated_by": "Price accepts beyond the breached extreme; requires tick/order-flow validation."},
+        {"name": "COMPRESSION_RELEASE", "condition": "Range compression resolves with close confirmation and volatility expansion.",
+         "path": [round(last + sign * atr * 0.10 * i, 8) for sign in (-1, 1) for i in range(1, horizon_bars + 1)],
+         "invalidated_by": "Breakout closes back into compression range or spread/cost budget is exceeded."},
+        {"name": "REVERSAL_AFTER_EXHAUSTION", "condition": "Expansion/rejection proxy plus momentum deceleration; not proof of market-maker intent.",
+         "path": [round(last - trend_dir * atr * 0.10 * i, 8) for i in range(1, horizon_bars + 1)],
+         "invalidated_by": "New directional impulse accepts beyond rejection extreme."},
+    ]
+    available = []
+    if impulse or context.trend_strength >= 0.35:
+        available.append("CONTINUATION")
+    if rejection:
+        available.append("FAILED_BREAKOUT_OR_SWEEP_RECLAIM")
+        available.append("REVERSAL_AFTER_EXHAUSTION")
+    if compression:
+        available.append("COMPRESSION_RELEASE")
+    return {
+        "status": "BEHAVIOR_CONDITIONED_SCENARIO_RESEARCH_ONLY",
+        "reference_price": last,
+        "horizon_bars": horizon_bars,
+        "recent_range": [recent_low, recent_high],
+        "prior_range": [prior_low, prior_high],
+        "observed_behavior": context.behavior,
+        "candidate_scenarios": [x for x in scenarios if x["name"] in available],
+        "not_claimed": ["market-maker identity or intent", "order-book liquidity without order-book data",
+                        "directional probability", "validated future path"],
+        "validation_needed": ["historical event labeling", "causal leakage audit", "walk-forward path error",
+                              "scenario calibration", "net economic value after execution costs"],
+    }
+
+
 def forecast_path(context: MarketContext, features: dict, steps: int = 3) -> dict:
     """Three bounded scenarios, explicitly not a point-price guarantee."""
     if not 1 <= steps <= 8:

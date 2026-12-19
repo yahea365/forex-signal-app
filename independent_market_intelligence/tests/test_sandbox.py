@@ -93,16 +93,17 @@ def test_range_breakout_operator_is_supported():
 def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from app import main
+    from app.research.invention import generate_inventions
+
+    specification=next(
+        item for item in generate_inventions("SCALP",limit=32)
+        if item["name"]=="bounded_momentum_baseline"
+    )
+    invention_id=specification["invention_id"]
 
     class FakeInventions:
         def list(self, limit=500):
-            return [{"invention_id":"c"*64,"specification":{
-                "name":"test hypothesis",
-                "execution_status":"SANDBOX_COMPILABLE_RESEARCH_ONLY",
-                "family":"SCALP",
-                "parameter_space":{"short_window":[3,5,8]},
-                "sandbox_binding":{"operator":"momentum_threshold",
-                    "window_parameter":"short_window","threshold_bps":5.0,"hold_bars":1}}}]
+            return [{"invention_id":invention_id,"specification":specification}]
 
     class FakeSnapshots:
         def get(self, snapshot_id):
@@ -125,7 +126,7 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
     client=TestClient(main.app)
-    response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
+    response=client.post("/api/research/inventions/"+invention_id+"/sandbox",json={
         "snapshot_id":"snap-api","parameter_values":{"short_window":5},
         "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}})
     assert response.status_code==200

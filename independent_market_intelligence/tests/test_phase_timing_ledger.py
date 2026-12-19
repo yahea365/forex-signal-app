@@ -88,3 +88,13 @@ def test_rejects_bad_ohlc_and_nonchronological_bars():
     unordered[2]["timestamp"] = unordered[1]["timestamp"]
     with pytest.raises(ValueError, match="chronological"):
         evaluate_phase_timing(forecast(), unordered)
+
+
+def test_same_bar_later_touch_does_not_erase_known_first_touch():
+    out = evaluate_phase_timing(forecast(), bars([
+        (1.1005, 1.1022), (1.0975, 1.1025), (1.0990, 1.1010)
+    ]))
+    assert out["first_touch_sequence"] == "TARGET_FIRST"
+    assert out["target_first_touch_bar"] == 1
+    assert out["invalidation_first_touch_bar"] == 2
+    assert out["same_bar_intrabar_order"] is None

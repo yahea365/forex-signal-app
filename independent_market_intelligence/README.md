@@ -137,3 +137,16 @@ are unavailable. Forecast outcomes are research labels, not win-rate claims.
 No automatic model change, threshold adjustment or operational promotion occurs.
 Use `ForecastOutcomeLedger.add_forecast` at issue time and
 `close_forecast` only after future horizon bars are complete.
+
+
+### Error-driven hypothesis generation (not automatic adaptation)
+
+Forecast snapshots may optionally include an explicit expected path direction
+(`UP`, `DOWN`, or `FLAT`). When the completed horizon is evaluated, the ledger
+records a directional hit/miss and a transparent error category. The read endpoint
+then groups repeated errors strictly by family, symbol and session and emits
+research leads (e.g. possible regime-transition lag, false-break confirmation
+timing, or volatility-normalized path labels). A pattern count is only a
+descriptive trigger; it is not a significance test, causal claim, or evidence of
+profitability. Each proposal is `HYPOTHESIS_ONLY_NOT_VALIDATED`, requires chronological
+holdout, walk-forward OOS and the five gates, and cannot alter any operational model.

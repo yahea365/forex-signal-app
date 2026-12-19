@@ -16,6 +16,20 @@ def _percentile(values: list[float], probability: float) -> float:
     return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction
 
 
+def _prefix_sums(values: list[float]) -> list[float]:
+    prefix=[0.0]
+    for value in values:
+        prefix.append(prefix[-1]+value)
+    return prefix
+
+
+def _circular_block_sum(prefix: list[float], start: int, length: int, n: int) -> float:
+    end=start+length
+    if end<=n:
+        return prefix[end]-prefix[start]
+    return (prefix[n]-prefix[start])+prefix[end-n]
+
+
 def moving_block_bootstrap_mean(
     values: Iterable[float],
     *,
@@ -48,21 +62,28 @@ def moving_block_bootstrap_mean(
     rng = random.Random(seed)
     observed = mean(sample)
     centered = [value - observed for value in sample]
+    raw_prefix = _prefix_sums(sample)
+    null_prefix = _prefix_sums(centered)
     bootstrap_means: list[float] = []
     null_means: list[float] = []
     blocks_needed = ceil(n / length)
 
+    # Prefix sums make each circular block O(1), avoiding O(n * resamples)
+    # element copying for long OOS histories.
     for _ in range(n_resamples):
-        raw_draw: list[float] = []
-        null_draw: list[float] = []
+        raw_total = 0.0
+        null_total = 0.0
+        remaining = n
         for _block in range(blocks_needed):
+            if remaining <= 0:
+                break
+            take = min(length, remaining)
             start = rng.randrange(n)
-            for offset in range(length):
-                index = (start + offset) % n
-                raw_draw.append(sample[index])
-                null_draw.append(centered[index])
-        bootstrap_means.append(mean(raw_draw[:n]))
-        null_means.append(mean(null_draw[:n]))
+            raw_total += _circular_block_sum(raw_prefix, start, take, n)
+            null_total += _circular_block_sum(null_prefix, start, take, n)
+            remaining -= take
+        bootstrap_means.append(raw_total / n)
+        null_means.append(null_total / n)
 
     tail_count = sum(value >= observed for value in null_means)
     p_value = (tail_count + 1) / (n_resamples + 1)

@@ -50,6 +50,7 @@ class SignalInput(BaseModel):
 
 class EvaluationInput(BaseModel):
     symbol:str
+    timeframe:str
     source:str
     source_timestamp:str
     snapshot_id:str

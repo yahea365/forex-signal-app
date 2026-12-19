@@ -8,7 +8,11 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 from typing import Any
+from app.research.experiment_lab import propose_experiment
+from app.research.engines import ENGINES
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
@@ -183,3 +187,59 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
             "INDEPENDENT_REVIEW_REQUIRED_BEFORE_ANY_PROMOTION",
         ],
     }
+
+
+def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
+    """Daily outcome diagnosis and isolated research proposal generation.
+
+    Retains the scheduler contract; proposals are not strategy updates.
+    """
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo("Europe/Berlin"))
+    target = Path(output_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    daily_path = target / ("autonomous-review-" + local.date().isoformat() + ".json")
+    if daily_path.exists():
+        return json.loads(daily_path.read_text(encoding="utf-8"))
+
+    rows = signal_store.list(limit=500)
+    experiments = experiment_store.list(limit=500) if experiment_store else []
+    proposals = []
+    family_reviews = {}
+    for family in ENGINES:
+        items = [row for row in rows if row.get("family") == family]
+        tp = sum(1 for row in items if row.get("status") == "HIT_TP")
+        sl = sum(1 for row in items if row.get("status") == "HIT_SL")
+        resolved = tp + sl
+        prior = [item for item in experiments if item.get("family") == family]
+        if sl:
+            weakness = str(sl) + " stop-loss outcomes among " + str(resolved) + " resolved signals"
+        elif resolved < 30:
+            weakness = "insufficient resolved outcomes for a reliable family/session/regime assessment"
+        else:
+            weakness = "reassess stability, costs, session segmentation and untouched holdout performance"
+        proposal = propose_experiment(family, weakness, str(target / "proposals"))
+        proposals.append(proposal)
+        family_reviews[family] = {
+            "signals": len(items), "take_profits": tp, "stop_losses": sl,
+            "resolved": resolved,
+            "descriptive_win_rate": tp / resolved if resolved else None,
+            "prior_experiments": len(prior),
+            "research_action": proposal["experiment_id"],
+        }
+    report = {
+        "audit_date": local.date().isoformat(),
+        "generated_at": now.isoformat(),
+        "timezone": "Europe/Berlin",
+        "mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY",
+        "family_reviews": family_reviews,
+        "proposals": proposals,
+        "promotion": "DISABLED",
+        "limitations": [
+            "Win rate is descriptive and not a calibrated forecast.",
+            "No live market data or external specialist feeds are assumed.",
+            "The review creates research proposals only; it does not change any engine.",
+        ],
+    }
+    daily_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report

@@ -104,6 +104,7 @@ class StudyPreRegistrationInput(BaseModel):
     planned_looks:int=Field(ge=1,le=100)
     familywise_alpha:float=Field(default=0.05,gt=0,lt=1)
     correction:Literal["holm","bonferroni"]="holm"
+    hypothesis_ids:list[str]|None=Field(default=None,max_length=256)
 
 class StudyAssessmentInput(BaseModel):
     look_number:int=Field(ge=1,le=100)

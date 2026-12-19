@@ -30,8 +30,12 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     assert result["block_bootstrap"]["family_hypothesis_count"]==4
     assert result["block_bootstrap"]["correction"].startswith("Holm")
     assert result["markov_regime_research"]["status"]=="RESEARCH_ONLY"
-    assert result["markov_regime_research"]["fit_scope"].startswith("training data only")
+    assert result["markov_regime_research"]["fit_scope"].startswith("latest contiguous training window")
     assert len(result["markov_regime_research"]["folds"])>=2
+    for fold in result["markov_regime_research"]["folds"]:
+        assert fold["fit_window_observations"]<=10000
+        assert fold["garch"]["status"]=="RESEARCH_ONLY"
+        assert fold["state_space"]["status"]=="RESEARCH_ONLY"
     assert result["status"] in {"RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW","REJECTED_OR_INSUFFICIENT"}
 
 def test_explicit_cost_components_are_recorded():

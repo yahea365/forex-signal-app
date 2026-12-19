@@ -434,6 +434,8 @@ The reversal template's bearish rejection condition requires a negative signed w
 
 ### Adaptive challenger multiplicity control
 
+- `POST /api/research/session-tool-challengers` accepts the closed OOS observation batch plus optional `min_sample`, `min_folds` and `min_improvement_bps`. It returns per-context challenger evidence and a single batch-wide Holm adjustment; malformed, unmatched or insufficient evidence cannot authorize a switch.
+
 - Challenger selection applies one Holm-Bonferroni correction across every observed `(family, symbol, session, regime, timeframe, tool)` comparison in the same analysis batch. The correction is not reset when the report changes session or market regime.
 - Candidate/champion pairs are matched only when evaluation case, OOS fold, immutable snapshot ID and preregistration ID all agree. Mismatched provenance is excluded and counted.
 - This batch correction cannot account for hypotheses that were planned but never supplied to the batch. Confirmatory inference must use a complete, immutable preregistered hypothesis family; the existing `/api/research/preregistration/correction/{correction_family_id}` audit includes registered-but-unrun protocols in its Holm family.

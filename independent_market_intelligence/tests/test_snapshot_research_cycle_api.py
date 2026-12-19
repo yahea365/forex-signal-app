@@ -82,3 +82,62 @@ def test_snapshot_driven_api_returns_404_for_unknown_snapshot(monkeypatch):
                            json={"snapshot_id": "NOT-FOUND",
                                  "timestamp_semantics": "BAR_CLOSE"})
     assert response.status_code == 404
+
+
+def test_snapshot_ingestion_triggers_cycle_only_with_explicit_timestamp_semantics(monkeypatch):
+    from app.main import PERFORMANCE_MEMORY, SNAPSHOTS, TOOL_HYPOTHESES, RESEARCH_NEEDS
+
+    pair = stored_snapshot("INGEST-SNAP")
+    observations = [{
+        "family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
+        "market_regime_at_issue": "TRENDING", "timeframe": "M5",
+        "accepted": True, "outcome": "WIN", "net_return_bps": 2.0,
+    } for _ in range(100)]
+    monkeypatch.setattr(SNAPSHOTS, "save", lambda payload: {
+        "snapshot_id": payload["snapshot_id"], "checksum_sha256": pair["checksum_sha256"],
+        "status": "STORED",
+    })
+    monkeypatch.setattr(SNAPSHOTS, "get", lambda snapshot_id: pair if snapshot_id == "INGEST-SNAP" else None)
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: observations)
+    monkeypatch.setattr(TOOL_HYPOTHESES, "add_many",
+                        lambda proposals: {"received": len(proposals), "inserted": len(proposals)})
+    monkeypatch.setattr(RESEARCH_NEEDS, "add_report",
+                        lambda report: {"received": len(report["needs"]), "inserted": len(report["needs"])})
+
+    client = TestClient(app)
+    payload = {
+        "snapshot_id": "INGEST-SNAP", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "fixture", "source_timestamp": pair["source_timestamp"],
+        "candles": pair["candles"],
+    }
+    saved_only = client.post("/api/research/snapshots", json=payload)
+    assert saved_only.status_code == 200
+    assert saved_only.json()["research_cycle"]["status"] == "NOT_TRIGGERED"
+
+    triggered = client.post("/api/research/snapshots",
+                            json={**payload, "timestamp_semantics": "BAR_CLOSE"})
+    assert triggered.status_code == 200
+    assert triggered.json()["research_cycle"]["status"] == "TRIGGERED"
+    assert triggered.json()["research_cycle"]["cycle"]["available_features_source"] == (
+        "DERIVED_FROM_CHECKSUM_VERIFIED_STORED_SNAPSHOT"
+    )
+
+
+def test_dxy_snapshot_ingestion_is_auxiliary_and_does_not_start_pair_invention(monkeypatch):
+    from app.main import SNAPSHOTS
+    dxy = stored_snapshot("DXY-INGEST", "DXY")
+    monkeypatch.setattr(SNAPSHOTS, "save", lambda payload: {
+        "snapshot_id": payload["snapshot_id"], "checksum_sha256": dxy["checksum_sha256"],
+        "status": "STORED",
+    })
+    client = TestClient(app)
+    response = client.post("/api/research/snapshots", json={
+        "snapshot_id": "DXY-INGEST", "symbol": "DXY", "timeframe": "M5",
+        "source": "fixture", "source_timestamp": dxy["source_timestamp"],
+        "candles": dxy["candles"], "timestamp_semantics": "BAR_CLOSE",
+    })
+    assert response.status_code == 200
+    assert response.json()["research_cycle"]["status"] == "NOT_TRIGGERED"
+    assert response.json()["research_cycle"]["reason"] == (
+        "DXY_SNAPSHOT_IS_AUXILIARY_CONTEXT_NOT_A_TRADED_PAIR"
+    )

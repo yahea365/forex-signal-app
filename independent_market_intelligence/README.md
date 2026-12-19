@@ -503,3 +503,8 @@ A candidate that passes the frozen TQI gate and is accepted by evaluator feedbac
 
 
 - A second-stage REVISE verdict can be routed through POST /api/research/shadow-review-results/{review_id}/revision-proposals. It requires typed allow-listed feature requirements and a fresh stored development snapshot different from the frozen OOS snapshot. Symbol, timeframe and session must match the reviewed context. The new child remains a hypothesis and requires a new preregistration plus untouched OOS evidence.
+
+
+### Live provider ingestion handoff
+
+The actual Twelve Data endpoint GET /api/data/market-snapshot/{symbol}/{timeframe} now shares the same snapshot-triggered research path. It always stores the provider snapshot; research runs only when the caller explicitly supplies timestamp_semantics=BAR_OPEN or BAR_CLOSE. This avoids silently assuming whether the provider timestamp labels a bar open or close. An optional stored DXY/USDX snapshot is accepted only with the same timeframe. Provider authentication and licensing remain unverified, the fetched feed is not automatically considered research-eligible, and missing spread remains unavailable.

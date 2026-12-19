@@ -56,3 +56,22 @@ def test_compiler_rejects_expression_binding_semantic_mismatch_even_with_valid_i
     spec["invention_id"]=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     with pytest.raises(ValueError,match="does not semantically match"):
         compile_invention(spec)
+
+
+def test_compiler_rejects_re_signed_noncanonical_parameter_space_and_status():
+    spec=next(x for x in generate_inventions("SCALP",limit=32)
+              if x["name"]=="bounded_momentum_baseline")
+    altered={**spec,"parameter_space":{**spec["parameter_space"],
+                                      "short_window":[3,5,8,13]}}
+    canonical=json.dumps({k:v for k,v in altered.items() if k!="invention_id"},
+                         sort_keys=True,separators=(",",":"),ensure_ascii=False)
+    altered["invention_id"]=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    with pytest.raises(ValueError,match="canonical family grammar"):
+        compile_invention(altered)
+
+    non_executable={**spec,"execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE"}
+    canonical=json.dumps({k:v for k,v in non_executable.items() if k!="invention_id"},
+                         sort_keys=True,separators=(",",":"),ensure_ascii=False)
+    non_executable["invention_id"]=hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    with pytest.raises(ValueError,match="specification-only"):
+        compile_invention(non_executable)

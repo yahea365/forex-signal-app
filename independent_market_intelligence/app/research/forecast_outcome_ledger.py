@@ -236,13 +236,18 @@ class ForecastOutcomeLedger:
                     db.execute("INSERT INTO forecast_snapshots VALUES(?,?,?)",
                                (forecast_id, snap["issued_at"], encoded))
                     inserted_ids.add(forecast_id)
+            reported_ids = set()
             for snap in snapshots:
+                forecast_id = snap["forecast_id"]
+                first_occurrence = forecast_id not in reported_ids
+                inserted = forecast_id in inserted_ids and first_occurrence
                 results.append({
-                    "forecast_id": snap["forecast_id"],
-                    "inserted": snap["forecast_id"] in inserted_ids,
-                    "duplicate_ignored": snap["forecast_id"] not in inserted_ids,
-                    "immutable_match": snap["forecast_id"] not in inserted_ids,
+                    "forecast_id": forecast_id,
+                    "inserted": inserted,
+                    "duplicate_ignored": not inserted,
+                    "immutable_match": not inserted,
                 })
+                reported_ids.add(forecast_id)
         return results
 
     def close_forecast(self, forecast_id: str, future_candles: list[dict]) -> dict:

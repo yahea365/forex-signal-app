@@ -11,6 +11,7 @@ from app.research.regimes import fit_gaussian_hmm
 from app.research.volatility import fit_garch11, fit_local_level_kalman
 from app.research.spectral import signal_processing_diagnostics
 from app.research.supervised import evaluate_supervised_models
+from app.research.changepoint import bayesian_online_changepoint
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -170,11 +171,17 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
             supervised=evaluate_supervised_models(training_returns,horizon=3,lookback=12)
         except ValueError as exc:
             supervised={"status":"UNAVAILABLE","reason":str(exc)}
+        try:
+            changepoint=bayesian_online_changepoint(
+                training_returns,expected_run_length=200,max_run_length=300)
+        except ValueError as exc:
+            changepoint={"status":"UNAVAILABLE","reason":str(exc)}
         regime_diagnostics.append({"fold":fold,"training_end_index_exclusive":train_end,
                                    "training_observations_available":len(training_returns_all),
                                    "fit_window_observations":len(training_returns),
                                    "model":regime,"garch":garch,"state_space":state_space,
-                                   "signal_processing":spectral,"supervised_models":supervised})
+                                   "signal_processing":spectral,"supervised_models":supervised,
+                                   "bayesian_changepoint":changepoint})
         ranked=[]
         for params in grid:
             train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps,hold)

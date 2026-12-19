@@ -19,6 +19,7 @@ from app.research.autonomy import build_autonomous_research_cycle, evaluate_inve
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
 from app.research.sandbox import execute_sandbox
+from app.research.invention_compiler import compile_invention
 from app.data.contracts import MarketSnapshot
 from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
@@ -125,7 +126,9 @@ class InventionReadinessInput(BaseModel):
 
 class SandboxExecutionInput(BaseModel):
     snapshot_id:str=Field(min_length=1,max_length=128)
-    program:dict=Field(default_factory=dict)
+    parameters:dict=Field(default_factory=dict)
+    costs_bps:dict[str,float]=Field(default_factory=dict)
+    train_fraction:float=Field(default=0.7,ge=0.5,le=0.9)
 
 class InventionGenerationInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=None
@@ -287,7 +290,7 @@ def evaluate_invention_api(invention_id:str,body:InventionReadinessInput,
 @app.post("/api/research/inventions/{invention_id}/sandbox")
 def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
                                  authorization:str|None=Header(default=None)):
-    """Run a bounded allow-listed DSL program against a checksum-verified snapshot."""
+    """Compile and run only a hash-verified, explicitly bound research hypothesis."""
     authorize(authorization)
     item=next((x for x in INVENTIONS.list(limit=500)
                if x["invention_id"]==invention_id),None)
@@ -297,33 +300,33 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
     if snapshot is None:
         raise HTTPException(status_code=404,detail="Snapshot not found")
     try:
-        result=execute_sandbox(snapshot,body.program,invention_id)
+        specification=item["specification"]
+        program=compile_invention(
+            specification, invention_id, parameters=body.parameters,
+            costs_bps=body.costs_bps, train_fraction=body.train_fraction,
+        )
+        result=execute_sandbox(snapshot,program,invention_id)
         raw_trades=result.pop("trades")
         assessment={
-            **result,
-            "assessment_id":uuid.uuid4().hex,
-            "raw_trade_records_persisted":False,
-            "ledger_status":"APPENDED",
+            **result, "assessment_id":uuid.uuid4().hex,
+            "raw_trade_records_persisted":False, "ledger_status":"APPENDED",
         }
         ledger=INVENTION_ASSESSMENTS.record(
             invention_id,
-            {
-                "snapshot_id":snapshot["snapshot_id"],
-                "snapshot_checksum_sha256":snapshot["checksum_sha256"],
-                "program_sha256":result["program_sha256"],
-                "program":body.program,
-            },
+            {"snapshot_id":snapshot["snapshot_id"],
+             "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+             "program_sha256":result["program_sha256"],
+             "compiled_program":program},
             assessment,
         )
         return {
-            **result,
-            "trades":raw_trades,
+            **result, "compiled_program":program, "trades":raw_trades,
             "ledger":{"assessment_id":ledger["assessment_id"],
                       "evidence_sha256":ledger["evidence_sha256"],
                       "assessed_at":ledger["assessed_at"]},
-            "invention_name":item["specification"].get("name"),
-            "invention_expression_status":item["specification"].get("execution_status"),
-            "relationship_note":"The supplied sandbox program is a separately declared restricted experiment; it does not compile or claim to execute the free-form invention expression.",
+            "invention_name":specification.get("name"),
+            "invention_expression_status":specification.get("execution_status"),
+            "relationship_note":"The compiler verifies the immutable invention hash and uses only its explicit allow-listed sandbox binding. It does not parse or execute free-form expression text.",
         }
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))

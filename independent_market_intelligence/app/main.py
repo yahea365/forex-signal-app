@@ -9,6 +9,7 @@ from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
+from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -20,6 +21,7 @@ DATA_DIR.mkdir(parents=True,exist_ok=True)
 DB_PATH=DATA_DIR/"signals.sqlite3"
 STORE=SignalStore(str(DB_PATH))
 EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
+SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -56,6 +58,22 @@ class SignalInput(BaseModel):
     source:str|None=None
     source_timestamp:str|None=None
     snapshot_id:str|None=None
+
+class SnapshotInput(BaseModel):
+    symbol:str
+    timeframe:str
+    source:str
+    source_timestamp:str
+    snapshot_id:str
+    candles:list[dict]=Field(min_length=120,max_length=200000)
+
+class StoredEvaluationInput(BaseModel):
+    spread_bps:float=Field(ge=0,le=100)
+    commission_bps:float=Field(ge=0,le=100)
+    slippage_bps:float=Field(ge=0,le=100)
+    swap_bps:float=Field(ge=0,le=100)
+    folds:int=Field(default=3,ge=2,le=8)
+    min_oos_trades:int=Field(default=30,ge=1,le=10000)
 
 class EvaluationInput(BaseModel):
     symbol:str
@@ -96,6 +114,47 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
+
+@app.post("/api/research/snapshots")
+def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:return SNAPSHOTS.save(body.model_dump())
+    except SnapshotConflict as exc:raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/snapshots")
+def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SNAPSHOTS.list(limit)}
+
+@app.get("/api/research/snapshots/{snapshot_id}")
+def get_market_snapshot(snapshot_id:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=SNAPSHOTS.get(snapshot_id)
+    if item is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    return item
+
+@app.post("/api/research/snapshots/{snapshot_id}/evaluate")
+def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
+                             authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    results=[]
+    history=EXPERIMENTS.list(limit=500)
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            result=evaluate_walk_forward(snapshot,family,cost_bps=sum(costs.values()),
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates)
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    return {"mode":"stored_snapshot_walk_forward_research","snapshot_id":snapshot_id,
+            "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED","results":results}
 
 @app.post("/api/research/evaluate")
 def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):

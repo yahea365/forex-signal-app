@@ -16,6 +16,11 @@ SYMBOLS = {"EURUSD", "GBPUSD", "USDJPY"}
 SESSIONS = {"ASIA", "LONDON", "NEW_YORK", "LONDON_NEW_YORK_OVERLAP", "ROLLOVER_OR_QUIET"}
 SCENARIOS = {"CONTINUATION", "FAILED_BREAKOUT_OR_SWEEP_RECLAIM",
              "COMPRESSION_RELEASE", "REVERSAL_AFTER_EXHAUSTION"}
+SPECIALIST_IDS = {
+    "PRICE_STRUCTURE", "MACROECONOMICS", "NEWS_AND_EVENTS",
+    "LIQUIDITY_MICROSTRUCTURE", "QUANTITATIVE_STATISTICS",
+    "ADAPTIVE_MARKET_BEHAVIOR",
+}
 
 
 def _timestamp(value: Any) -> datetime:
@@ -78,6 +83,7 @@ def create_forecast_snapshot(record: dict) -> dict:
         "symbol": symbol, "family": family, "session": session,
         "anchor_price": float(price), "horizon_bars": horizon,
         "timeframe": str(record.get("timeframe") or "UNKNOWN").strip().upper() or "UNKNOWN",
+        "specialist_id": str(record.get("specialist_id") or "UNKNOWN").strip().upper() or "UNKNOWN",
         "anchor_atr": (float(record["anchor_atr"]) if record.get("anchor_atr") is not None else None),
         "data_source": str(record["data_source"]),
         "data_version": str(record["data_version"]),
@@ -94,6 +100,8 @@ def create_forecast_snapshot(record: dict) -> dict:
     }
     if normalized["anchor_atr"] is not None and (isinstance(record.get("anchor_atr"), bool) or not isinstance(record.get("anchor_atr"), (int, float)) or record["anchor_atr"] <= 0):
         raise ValueError("anchor_atr must be positive when supplied")
+    if normalized["specialist_id"] != "UNKNOWN" and normalized["specialist_id"] not in SPECIALIST_IDS:
+        raise ValueError("specialist_id must identify one of the six registered market specialists")
     if normalized["expected_path_direction"] not in {None, "UP", "DOWN", "FLAT"}:
         raise ValueError("expected_path_direction must be UP, DOWN, FLAT or omitted")
     if not normalized["forecast_id"].strip():
@@ -127,7 +135,7 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
     result = {
         "forecast_id": snap["forecast_id"], "symbol": snap["symbol"],
         "family": snap["family"], "session": snap["session"],
-        "timeframe": snap["timeframe"],
+        "timeframe": snap["timeframe"], "specialist_id": snap["specialist_id"],
         "market_regime_at_issue": snap["market_regime_at_issue"],
         "market_behavior_at_issue": snap["market_behavior_at_issue"],
         "issued_at": snap["issued_at"], "evaluated_through": timestamps[-1].isoformat(),

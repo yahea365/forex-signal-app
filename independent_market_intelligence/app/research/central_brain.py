@@ -411,6 +411,50 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
         {key: asdict(value) for key, value in contexts.items()},
         specialist_reports,
     )
+    # The final arbiter, not the preliminary family screen, owns the candidate list.
+    pre_arbiter_selected = selected
+    final_candidates = [
+        item for item in final_decisions["decisions"]
+        if item["research_verdict"] == "RESEARCH_CANDIDATE"
+    ]
+    final_candidates.sort(key=lambda item: (
+        item["evidence_margin"], item["evidence_score"]
+    ), reverse=True)
+    final_selected = []
+    for family in FAMILIES:
+        family_best = next((item for item in final_candidates
+                            if item["family"] == family), None)
+        if family_best is not None and len(final_selected) < max_candidates:
+            final_selected.append(family_best)
+    final_selected_ids = {(item["symbol"], item["family"]) for item in final_selected}
+    for item in final_candidates:
+        identity = (item["symbol"], item["family"])
+        if identity not in final_selected_ids and len(final_selected) < max_candidates:
+            final_selected.append(item)
+            final_selected_ids.add(identity)
+    final_selected.sort(key=lambda item: (
+        item["evidence_margin"], item["evidence_score"]
+    ), reverse=True)
+    final_family_counts = {
+        family: sum(1 for item in final_selected if item["family"] == family)
+        for family in FAMILIES
+    }
+    candidate_supply["passed_final_arbiter_before_budget"] = len(final_candidates)
+    candidate_supply["selected_after_budget"] = len(final_selected)
+    candidate_supply["not_selected_due_to_budget"] = max(
+        0, len(final_candidates) - len(final_selected)
+    )
+    for key, row in candidate_supply["by_symbol_family"].items():
+        symbol, family = key.split(":", 1)
+        row["passed_final_arbiter"] = any(
+            item["symbol"] == symbol and item["family"] == family
+            for item in final_candidates
+        )
+        row["selected"] = (symbol, family) in final_selected_ids
+    final_decisions["selected_symbol_families"] = [
+        {"symbol": item["symbol"], "family": item["family"]}
+        for item in final_selected
+    ]
     return {
         "brain": "IMI_CENTRAL_MARKET_INTELLIGENCE",
         "mode": "SHADOW_RESEARCH",
@@ -432,11 +476,12 @@ def run_central_brain(snapshots: dict[str, list[dict]], max_candidates: int = 12
             for k, v in contexts.items()},
         "family_assessments": assessments,
         "final_decision_engine": final_decisions,
-        "selected_research_candidates": selected,
-        "candidate_budget": {"requested_maximum": max_candidates, "selected": len(selected),
-                             "policy": "QUALITY_FLOOR_THEN_RANK; NEVER_FORCE_A_SIGNAL"},
+        "pre_arbiter_research_candidates": pre_arbiter_selected,
+        "selected_research_candidates": final_selected,
+        "candidate_budget": {"requested_maximum": max_candidates, "selected": len(final_selected),
+                             "policy": "FINAL_ARBITER_THEN_QUALITY_RANK; NEVER_FORCE_A_SIGNAL"},
         "candidate_supply_quality_monitor": candidate_supply,
-        "family_counts": family_counts,
+        "family_counts": final_family_counts,
         "future_path_scenarios": paths,
         "behavior_conditioned_future_paths": {k: behavioral_path_projection(v, features_by_symbol[k]) for k, v in contexts.items()},
         "confidence_semantics": "Evidence score 0-100; not probability and not calibrated confidence.",

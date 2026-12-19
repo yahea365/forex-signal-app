@@ -169,3 +169,65 @@ def test_event_state_is_derived_and_attached_to_the_exact_family_snapshot():
     assert report["news_tool_policy"] == "CALENDAR_CONTEXT_ONLY"
     assert report["normal_market_tool_policy"] == "CONTEXT_ONLY"
     assert report["weighted_surprise_proxy"] == 0.0
+
+
+def test_news_specialist_receives_only_confirmed_post_release_events():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    as_of = datetime.fromisoformat(scalp[-1]["timestamp"])
+    retrieved = (as_of - timedelta(minutes=1)).isoformat()
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {"SCALP": {"EURUSD": meta(scalp, "M5", "post-release-scalp")}},
+        "specialist_inputs": {"SCALP": {"EURUSD": {"news": {
+            "calendar_source": "FINNHUB",
+            "calendar_retrieved_at": retrieved,
+            "calendar_records": [{
+                "evidence_id": "CAL-POST", "provider_id": "FINNHUB",
+                "currency": "USD", "impact": "HIGH",
+                "event_name": "Employment report",
+                "scheduled_at": (as_of - timedelta(minutes=5)).isoformat(),
+                "actual_published_at": (as_of - timedelta(minutes=3)).isoformat(),
+                "actual": 100, "estimate": 95,
+            }],
+        }}}},
+    })
+    assert response.status_code == 200, response.json()
+    result = response.json()["family_results"]["SCALP"]
+    state = result["event_state_by_symbol"]["EURUSD"]
+    report = result["specialist_reports"]["EURUSD"][2]
+    assert state["state"] == "POST_RELEASE"
+    assert report["news_tool_policy"] == "RELEASE_RESEARCH_ONLY"
+    assert report["directional_view"] == "SELL"
+    assert report["weighted_surprise_proxy"] == -2.0
+
+
+def test_normal_market_state_does_not_inject_old_news_into_news_specialist():
+    client = TestClient(app)
+    scalp = rows_for(5)
+    as_of = datetime.fromisoformat(scalp[-1]["timestamp"])
+    retrieved = (as_of - timedelta(minutes=1)).isoformat()
+    response = client.post("/api/research/central-brain/family-timeframes", json={
+        "family_snapshots": {"SCALP": {"EURUSD": scalp}},
+        "snapshot_metadata": {"SCALP": {"EURUSD": meta(scalp, "M5", "normal-market-scalp")}},
+        "specialist_inputs": {"SCALP": {"EURUSD": {"news": {
+            "calendar_source": "FINNHUB",
+            "calendar_retrieved_at": retrieved,
+            "calendar_records": [{
+                "evidence_id": "CAL-OLD", "provider_id": "FINNHUB",
+                "currency": "USD", "impact": "HIGH",
+                "event_name": "Old employment report",
+                "scheduled_at": (as_of - timedelta(hours=2)).isoformat(),
+                "actual_published_at": (as_of - timedelta(hours=2)).isoformat(),
+                "actual": 100, "estimate": 95,
+            }],
+        }}}},
+    })
+    assert response.status_code == 200, response.json()
+    result = response.json()["family_results"]["SCALP"]
+    state = result["event_state_by_symbol"]["EURUSD"]
+    report = result["specialist_reports"]["EURUSD"][2]
+    assert state["state"] == "NORMAL"
+    assert report["news_tool_policy"] == "BLOCKED"
+    assert report["normal_market_tool_policy"] == "ALLOWED"
+    assert report["directional_view"] == "UNKNOWN"

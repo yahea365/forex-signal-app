@@ -82,3 +82,11 @@ def test_ecb_calendar_event_matches_eur_official_feed():
     assert matched["publication_source_id"] == "OFFICIAL_RELEASE_FEED:ECB_PRESS"
     assert matched["actual_published_at"] == "2026-12-19T10:00:10+00:00"
     assert publication_attestation_error(matched) is None
+
+
+def test_uk_retail_sales_calendar_matches_only_uk_retail_sales_release():
+    calendar=[{"event_name":"Retail Sales", "currency":"GBP", "scheduled_at":"2026-12-18T07:00:00+00:00", "retrieved_at":"2026-12-18T08:00:00+00:00"}]
+    releases=[{"event_family":"RETAIL_SALES", "currency":"GBP", "actual_published_at":"2026-12-18T07:00:00+00:00", "provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES", "evidence_id":"ons-retail-1", "retrieved_at":"2026-12-18T08:01:00+00:00", "publication_time_provenance":{"provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES"}}]
+    result=attach_official_release_evidence(calendar,releases)
+    assert result[0]["actual_published_at"]=="2026-12-18T07:00:00+00:00"
+    assert result[0]["publication_source_id"]=="OFFICIAL_RELEASE_FEED:ONS_RELEASES"

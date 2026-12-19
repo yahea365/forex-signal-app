@@ -59,6 +59,8 @@ def _validate_candles(candles, name, minimum=30):
 def market_session(timestamp: str) -> str:
     """Classify a candle close using DST-aware local London/New York/Tokyo clocks."""
     dt = _timestamp(timestamp, "timestamp")
+    if dt.weekday() >= 5:
+        return "ROLLOVER_OR_QUIET"
     london = dt.astimezone(ZoneInfo("Europe/London"))
     new_york = dt.astimezone(ZoneInfo("America/New_York"))
     tokyo = dt.astimezone(ZoneInfo("Asia/Tokyo"))
@@ -190,8 +192,9 @@ def build_feature_timeline(candles: list[dict], dxy_candles: list[dict] | None =
         spread = spread_map.get(ts)
         if spread is None and "spread_bps" in candle:
             raw = candle["spread_bps"]
-            if isinstance(raw, (int, float)) and not isinstance(raw, bool) and isfinite(float(raw)) and raw >= 0:
-                spread = float(raw)
+            if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not isfinite(float(raw)) or raw < 0:
+                raise ValueError(f"invalid spread_bps at candle {i}")
+            spread = float(raw)
         features = {
             "EMA_ALIGNMENT": ema_alignment,
             "MOMENTUM_Z": momentum_z,

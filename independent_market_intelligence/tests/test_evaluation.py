@@ -110,3 +110,36 @@ def test_aligned_oos_return_stream_covers_every_test_bar_and_is_opt_in():
     assert all(math.isfinite(value) for value in returns)
     assert any(value==0.0 for value in returns)
     assert detailed["oos_trades"]==len(detailed["oos_return_samples"])
+
+
+def test_data_sufficiency_requires_allowlisted_source_license_and_dataset(monkeypatch):
+    data=snapshot()
+    data["source"]="vendor-feed"
+    data["source_license_ref"]="contract-2026-001"
+    data["provider_dataset_id"]="eurusd-m5-history-v3"
+    monkeypatch.delenv("IMI_APPROVED_DATA_SOURCES",raising=False)
+    blocked=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3,
+        cost_components={"spread_bps":1,"commission_bps":0.2,"slippage_bps":0.5,"swap_bps":0.1})
+    assert blocked["test_data_blocked"] is True
+    assert blocked["evidence"]["data_sufficiency"] is False
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES","vendor-feed")
+    approved=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3,
+        cost_components={"spread_bps":1,"commission_bps":0.2,"slippage_bps":0.5,"swap_bps":0.1})
+    assert approved["test_data_blocked"] is False
+    assert approved["evidence"]["data_sufficiency"] is True
+
+
+@pytest.mark.parametrize("bad_value",[float("nan"),float("inf"),True])
+def test_direct_evaluator_rejects_nonfinite_or_boolean_ohlc(bad_value):
+    data=snapshot()
+    data["candles"][10]["close"]=bad_value
+    with pytest.raises(ValueError,match="finite positive"):
+        evaluate_walk_forward(data,"SCALP")
+
+
+@pytest.mark.parametrize("bad_timestamp",[float("nan"),float("inf"),True])
+def test_direct_evaluator_rejects_invalid_numeric_timestamps(bad_timestamp):
+    data=snapshot()
+    data["candles"][10]["timestamp"]=bad_timestamp
+    with pytest.raises(ValueError,match="timestamp"):
+        evaluate_walk_forward(data,"SCALP")

@@ -7,6 +7,7 @@ from statistics import median
 from typing import Any
 
 from app.research.publication_evidence import publication_attestation_error
+from app.research.clustered_inference import cluster_bootstrap_mean
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -245,6 +246,20 @@ def study_event_reactions(
                     for row in rows]
         measured = [item for item in measured if item["status"] == "MEASURED"]
         moves = [item["absolute_move_bps"] for item in measured]
+        measured_rows = [
+            (row, next(item for item in row["horizons"] if item["horizon_bars"] == horizon))
+            for row in rows
+            if next(item for item in row["horizons"] if item["horizon_bars"] == horizon)["status"] == "MEASURED"
+        ]
+        def clustered_interval(value_key: str) -> dict:
+            observations = []
+            for event_row, horizon_row in measured_rows:
+                published_at = _timestamp(event_row["actual_published_at"])
+                observations.append({
+                    "cluster_id": published_at.date().isoformat(),
+                    "value": horizon_row[value_key],
+                })
+            return cluster_bootstrap_mean(observations)
         summaries.append({
             "horizon_bars": horizon, "sample_size": len(measured),
             "median_absolute_move_bps": round(median(moves), 6) if moves else None,
@@ -253,6 +268,11 @@ def study_event_reactions(
                 round(sum(item["movement_exceeds_cost"] for item in measured) / len(measured), 6)
                 if measured else None
             ),
+            "cluster_bootstrap_95pct_ci": {
+                "signed_move_bps": clustered_interval("signed_move_bps"),
+                "absolute_move_bps": clustered_interval("absolute_move_bps"),
+                "absolute_move_after_cost_bps": clustered_interval("absolute_move_after_cost_bps"),
+            },
             "cost_bps": round(total_cost_bps, 6),
         })
     _mark_overlapping_windows(rows, max(horizons))
@@ -285,7 +305,8 @@ def study_event_reactions(
             "DESCRIPTIVE_ASSOCIATION_ONLY_NOT_CAUSAL_ATTRIBUTION",
             "ABSOLUTE_MOVE_AFTER_COST_IS_NOT_DIRECTIONAL_STRATEGY_PNL",
             "NO_INTERPOLATION_OR_SYNTHETIC_CANDLES",
-            "NO_CONFIDENCE_OR_SIGNIFICANCE_CLAIM",
+            "CLUSTER_BOOTSTRAP_INTERVALS_REQUIRE_AT_LEAST_TEN_DISTINCT_UTC_DATES",
+            "CLUSTER_BOOTSTRAP_INTERVALS_ARE_DESCRIPTIVE_AND_NOT_MULTIPLICITY_ADJUSTED",
             "EVENT_OVERLAP_AND_OTHER_SIMULTANEOUS_NEWS_MAY_CONFOUND_RESULTS",
             "COSTS_ARE_CALLER_SUPPLIED_AND_MAY_VARY_BY_HORIZON",
             "GROUPED_EVENT_COUNTS_ARE_NOT_INDEPENDENT_SAMPLE_COUNTS",

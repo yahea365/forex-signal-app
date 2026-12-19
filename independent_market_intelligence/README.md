@@ -164,3 +164,15 @@ holdout, walk-forward OOS and the five gates, and cannot alter any operational m
 - Forecast IDs are idempotent for identical payloads and reject conflicting reuse. Outcomes are persisted once per forecast; repeat evaluation returns the saved result rather than silently recalculating it.
 - SQLite storage is isolated at `data/phase_timing.sqlite3`. This ledger is descriptive only: probabilities, model updates, strategy promotion and trading remain disabled.
 - Tests cover immutable/idempotent forecast registration, persistent one-time evaluation, unknown IDs and incomplete horizons.
+
+
+### Expected target-arrival timing error (research-only)
+
+Forecasts may optionally freeze `expected_target_touch_bar` (1-based within
+`horizon_bars`) and `timing_tolerance_bars` at issue time. Completed path
+evaluation reports actual-minus-expected timing error in bars and labels
+`EARLY`, `ON_TIME_WITHIN_TOLERANCE`, or `LATE`. A target not touched within the
+completed horizon is marked `NOT_EVALUABLE_TARGET_NOT_TOUCHED`, not assigned a
+made-up error. Timing estimates are optional and must be recorded before future
+bars are observed; no retrospective forecast edits, calibration claims, or
+operational updates are enabled.

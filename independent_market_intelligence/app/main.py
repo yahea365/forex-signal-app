@@ -1393,7 +1393,7 @@ def fetch_economic_calendar(start:str,end:str,
     end_dt=_parse_aware_query_time(end,"end")
     try:
         records=FINNHUB.economic_calendar(start_dt,end_dt)
-        observed_at=(records[0].get("retrieved_at") if records
+        observed_at=(records[0].get("retrieved_at") if records and records[0].get("retrieved_at")
                      else datetime.now(timezone.utc).isoformat())
         ledger_write=EVENT_OBSERVATIONS.record_batch(
             FINNHUB.PROVIDER_ID,records,observed_at
@@ -1403,8 +1403,8 @@ def fetch_economic_calendar(start:str,end:str,
             "records":records,
             "ledger_write":ledger_write,
             "ledger_audit":EVENT_OBSERVATIONS.audit(),
-            "scheduled_context_count":sum(row["event_state"]=="SCHEDULED_TIME_ONLY" for row in records),
-            "released_count":sum(row.get("actual_published_at") is not None for row in records),
+            "scheduled_context_count":sum(row.get("actual_published_at") in (None, "") for row in records),
+            "released_count":sum(row.get("actual_published_at") not in (None, "") for row in records),
             "impact_policy":"PROVIDER_VALUE_OR_UNKNOWN; NO_IMPACT_GUESSING",
             "timestamp_policy":"SCHEDULED_TIME_IS_NOT_ACTUAL_PUBLICATION_TIME",
             "license_status":"UNKNOWN_PENDING_REVIEW",

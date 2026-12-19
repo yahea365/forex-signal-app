@@ -123,6 +123,12 @@ def run_snapshot_research_cycle(
             context_timeframe = str(context.get("timeframe") or "UNKNOWN").upper()
             if context_timeframe not in {"UNKNOWN", str(snapshot["timeframe"]).upper()}:
                 continue
+            # A need discovered in one trading session must not be re-invented
+            # using feature evidence from another session. Keep it pending until
+            # a matching session snapshot arrives.
+            context_session = str(context.get("session") or "UNKNOWN").upper()
+            if context_session not in {"UNKNOWN", str(latest["session"]).upper()}:
+                continue
             need_id = item.get("need_id")
             if not isinstance(need_id, str) or not need_id or need_id in seen_need_ids:
                 continue

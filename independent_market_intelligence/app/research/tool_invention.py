@@ -73,6 +73,48 @@ def invent_tool_candidates(family:str,session:str,regime:str,
             [_condition("EMA_ALIGNMENT","lte",-0.2),_condition("MOMENTUM_Z","lte",-0.3),
              _condition("DXY_RETURN_Z","gte",0.0)],
             "Tests DXY as a supporting context variable, not a hard veto or standalone directional signal.")
+    if family in {"SCALP","SWING"}:
+        add("COMPRESSION_RELEASE_CONFIRMATION",
+            {"RANGE_COMPRESSION","MOMENTUM_Z","ATR_PCT","SPREAD_BPS"},
+            [_condition("RANGE_COMPRESSION","lte",0.35),
+             _condition("MOMENTUM_Z","gte",0.5),
+             _condition("ATR_PCT","gte",0.0001),
+             _condition("ATR_PCT","lte",0.03),
+             _condition("SPREAD_BPS","lte",2.5)],
+            [_condition("RANGE_COMPRESSION","lte",0.35),
+             _condition("MOMENTUM_Z","lte",-0.5),
+             _condition("ATR_PCT","gte",0.0001),
+             _condition("ATR_PCT","lte",0.03),
+             _condition("SPREAD_BPS","lte",2.5)],
+            "Tests whether normalized momentum after measured range compression adds information about directional release; the thresholds are hypotheses, not validated cutoffs.")
+        add("VOLATILITY_EXPANSION_MOMENTUM",
+            {"ATR_PCT","SESSION_VOLATILITY_PERCENTILE","MOMENTUM_Z","SPREAD_BPS"},
+            [_condition("SESSION_VOLATILITY_PERCENTILE","gte",0.60),
+             _condition("SESSION_VOLATILITY_PERCENTILE","lte",0.98),
+             _condition("ATR_PCT","gte",0.0001),
+             _condition("ATR_PCT","lte",0.03),
+             _condition("MOMENTUM_Z","gte",0.8),
+             _condition("SPREAD_BPS","lte",2.5)],
+            [_condition("SESSION_VOLATILITY_PERCENTILE","gte",0.60),
+             _condition("SESSION_VOLATILITY_PERCENTILE","lte",0.98),
+             _condition("ATR_PCT","gte",0.0001),
+             _condition("ATR_PCT","lte",0.03),
+             _condition("MOMENTUM_Z","lte",-0.8),
+             _condition("SPREAD_BPS","lte",2.5)],
+            "Tests whether session-relative volatility expansion and stronger momentum distinguish continuation from noisy high-volatility conditions.")
+    if family in {"SCALP","SWING","FUTURE_TURNING_POINT"}:
+        add("RANGE_EXTREME_REJECTION",
+            {"RSI","WICK_REJECTION","RANGE_COMPRESSION","SPREAD_BPS"},
+            [_condition("RSI","lte",30),
+             _condition("WICK_REJECTION","gte",0.65),
+             _condition("RANGE_COMPRESSION","lte",0.55),
+             _condition("SPREAD_BPS","lte",2.5)],
+            [_condition("RSI","gte",70),
+             _condition("WICK_REJECTION","lte",-0.65),
+             _condition("RANGE_COMPRESSION","lte",0.55),
+             _condition("SPREAD_BPS","lte",2.5)],
+            "Tests a bounded extreme-plus-rejection setup using signed OHLC wick proxies; it does not prove a liquidity sweep or market-maker intent.")
+
     if not templates:
         return []
     output=[]

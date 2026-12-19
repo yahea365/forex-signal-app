@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from datetime import datetime
 from typing import Any
 
 DSL_VERSION = "imi-sandbox-dsl-v1"
@@ -55,6 +56,23 @@ def validate_program(program: dict[str, Any]) -> dict[str, Any]:
         "threshold_bps": threshold, "hold_bars": hold,
         "train_fraction": train_fraction, "costs_bps": normalized_costs,
     }
+
+
+
+def _verify_snapshot_checksum(snapshot: dict[str, Any]) -> None:
+    required = ("snapshot_id", "symbol", "timeframe", "source", "source_timestamp",
+                "source_license_ref", "provider_dataset_id", "candles", "checksum_sha256")
+    if any(key not in snapshot for key in required):
+        raise ValueError("complete stored snapshot provenance and checksum are required")
+    normalized = {key: snapshot[key] for key in required if key != "checksum_sha256"}
+    try:
+        canonical = json.dumps(normalized, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("snapshot is not canonical finite JSON") from exc
+    actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if not isinstance(snapshot["checksum_sha256"], str) or actual != snapshot["checksum_sha256"]:
+        raise ValueError("stored snapshot checksum does not match its contents")
 
 
 def _validate_candles(candles: list[dict[str, Any]]) -> list[dict[str, float]]:
@@ -110,10 +128,7 @@ def execute_sandbox(snapshot: dict[str, Any], program: dict[str, Any],
         raise ValueError("a registered invention SHA-256 id is required")
     normalized = validate_program(program)
     candles = _validate_candles(snapshot.get("candles"))
-    if not snapshot.get("snapshot_id") or not snapshot.get("checksum_sha256"):
-        raise ValueError("checksum-verified stored snapshot is required")
-    if not snapshot.get("source") or not snapshot.get("source_license_ref") or not snapshot.get("provider_dataset_id"):
-        raise ValueError("snapshot provenance is incomplete")
+    _verify_snapshot_checksum(snapshot)
     n = len(candles)
     first_oos = max(normalized["window"] + 1, int(n * normalized["train_fraction"]))
     last_entry = n - normalized["hold_bars"]

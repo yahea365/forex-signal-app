@@ -79,9 +79,10 @@ def test_currency_and_source_are_scoped():
     assert result["normal_market_tool_policy"] == "BLOCKED"
 
 
-def test_invalid_naive_timestamp_and_window_are_rejected():
-    with pytest.raises(ValueError):
-        derive([event(scheduled_at="2026-12-19T10:00:00")])
+def test_invalid_naive_timestamp_fails_closed_and_invalid_window_is_rejected():
+    result = derive([event(scheduled_at="2026-12-19T10:00:00")])
+    assert result["state"] == "UNKNOWN"
+    assert result["normal_market_tool_policy"] == "BLOCKED"
     with pytest.raises(ValueError):
         derive([], pre_event_window_seconds=-1)
 

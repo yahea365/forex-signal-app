@@ -264,6 +264,9 @@ class PreregistrationRegistry:
                 config_sha256 TEXT NOT NULL, protocol_json TEXT NOT NULL,
                 result_json TEXT)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_protocol_registered ON preregistered_protocols(registered_at)")
+            db.execute("""CREATE TABLE IF NOT EXISTS correction_families(
+                correction_family_id TEXT PRIMARY KEY, sealed_at TEXT NOT NULL,
+                hypothesis_count INTEGER NOT NULL, manifest_sha256 TEXT NOT NULL)""")
 
     def register(self,record,snapshot):
         protocol=normalize_protocol(record,snapshot)
@@ -271,6 +274,7 @@ class PreregistrationRegistry:
             import uuid
             protocol["protocol_id"]=str(uuid.uuid4())
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT config_sha256,registered_at,protocol_json FROM preregistered_protocols WHERE protocol_id=?",
                            (protocol["protocol_id"],)).fetchone()
             if row:
@@ -282,6 +286,10 @@ class PreregistrationRegistry:
                     raise ValueError("protocol_id already exists with different frozen configuration")
                 return {"protocol_id":protocol["protocol_id"],"config_sha256":digest,
                         "registered_at":row[1],"status":"ALREADY_PREREGISTERED"}
+            sealed=db.execute("SELECT 1 FROM correction_families WHERE correction_family_id=?",
+                              (protocol["correction_family_id"],)).fetchone()
+            if sealed:
+                raise ValueError("correction family is sealed; no additional hypotheses may be registered")
             db.execute("INSERT INTO preregistered_protocols VALUES(?,?,?,?,NULL)",
                        (protocol["protocol_id"],protocol["registered_at"],digest,config))
         return {"protocol_id":protocol["protocol_id"],"config_sha256":digest,
@@ -320,6 +328,38 @@ class PreregistrationRegistry:
         return [{"protocol":json.loads(row[0]),"result":json.loads(row[1]) if row[1] else None}
                 for row in rows]
 
+    def seal_correction_family(self,correction_family_id):
+        family=str(correction_family_id or "").strip()
+        if not family or len(family)>120:
+            raise ValueError("correction_family_id must contain 1 to 120 characters")
+        with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            rows=db.execute(
+                "SELECT protocol_id,config_sha256 FROM preregistered_protocols WHERE json_extract(protocol_json,'$.correction_family_id')=? ORDER BY protocol_id",
+                (family,),
+            ).fetchall()
+            if not rows:
+                raise ValueError("cannot seal an empty correction family")
+            manifest=[{"protocol_id":row[0],"config_sha256":row[1]} for row in rows]
+            canonical=json.dumps(manifest,sort_keys=True,separators=(",",":"))
+            digest=hashlib.sha256(canonical.encode()).hexdigest()
+            existing=db.execute(
+                "SELECT sealed_at,hypothesis_count,manifest_sha256 FROM correction_families WHERE correction_family_id=?",
+                (family,),
+            ).fetchone()
+            if existing:
+                if existing[1]!=len(manifest) or existing[2]!=digest:
+                    raise ValueError("sealed correction family manifest integrity mismatch")
+                return {"correction_family_id":family,"status":"ALREADY_SEALED",
+                        "sealed_at":existing[0],"hypothesis_count":existing[1],
+                        "manifest_sha256":existing[2]}
+            sealed_at=datetime.now(timezone.utc).isoformat()
+            db.execute("INSERT INTO correction_families VALUES(?,?,?,?)",
+                       (family,sealed_at,len(manifest),digest))
+        return {"correction_family_id":family,"status":"SEALED",
+                "sealed_at":sealed_at,"hypothesis_count":len(manifest),
+                "manifest_sha256":digest,"registration":"CLOSED"}
+
     def holm_audit(self,correction_family_id):
         # Multiple-testing correction must include the complete registered family;
         # do not silently truncate at the public listing endpoint's page-size limit.
@@ -331,11 +371,19 @@ class PreregistrationRegistry:
             if protocol.get("correction_family_id")==correction_family_id:
                 registered.append({"protocol":protocol,
                     "result":json.loads(result_json) if result_json else None})
+        with sqlite3.connect(self.path) as db:
+            sealed_row=db.execute(
+                "SELECT sealed_at,hypothesis_count,manifest_sha256 FROM correction_families WHERE correction_family_id=?",
+                (correction_family_id,),
+            ).fetchone()
+        family_sealed=sealed_row is not None
+        if sealed_row and sealed_row[1]!=len(registered):
+            raise ValueError("sealed correction family hypothesis count mismatch")
         if not registered:
             return {"correction_family_id":correction_family_id,"registered_hypotheses":0,
                     "completed_hypotheses":0,"pending_hypotheses":0,
                     "method":"HOLM_BONFERRONI","alpha":0.05,"results":[],
-                    "promotion":"DISABLED"}
+                    "promotion":"DISABLED","family_status":"EMPTY_NOT_SEALED"}
         hypotheses=[]
         for item in registered:
             result=item["result"]
@@ -356,7 +404,7 @@ class PreregistrationRegistry:
             adjusted.append({
                 **row,
                 "holm_adjusted_p_value":running,
-                "reject_null_at_0_05":running<=0.05 and row["status"]=="COMPLETED",
+                "reject_null_at_0_05":family_sealed and running<=0.05 and row["status"]=="COMPLETED",
                 "interpretation":"SCREEN_ONLY_APPROXIMATE_NORMAL_P_VALUE_FROM_HAC_T_STATISTIC",
             })
         return {"correction_family_id":correction_family_id,
@@ -364,4 +412,8 @@ class PreregistrationRegistry:
                 "completed_hypotheses":sum(row["status"]=="COMPLETED" for row in ordered),
                 "pending_hypotheses":sum(row["status"]!="COMPLETED" for row in ordered),
                 "method":"HOLM_BONFERRONI","alpha":0.05,"results":adjusted,
-                "promotion":"DISABLED","note":"All preregistered hypotheses, including unrun tests, remain in the correction family. Approximate p-values; small-sample and non-normality limitations remain."}
+                "family_status":"SEALED" if family_sealed else "OPEN_NOT_FINAL",
+                "sealed_at":sealed_row[0] if sealed_row else None,
+                "manifest_sha256":sealed_row[2] if sealed_row else None,
+                "final_rejections_authorized":family_sealed,
+                "promotion":"DISABLED","note":"All registered hypotheses, including unrun tests, remain in the correction family. No final rejection is reported until the family is sealed. Approximate p-values; small-sample and non-normality limitations remain."}

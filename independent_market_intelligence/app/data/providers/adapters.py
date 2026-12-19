@@ -9,6 +9,7 @@ from typing import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
 
 from app.data.contracts import MarketSnapshot
 from app.data.providers.base import MarketDataProvider, EconomicCalendarProvider, NewsProvider, MacroRatesProvider, MicrostructureProvider
@@ -520,3 +521,228 @@ def _finite_quote_number(value, name):
     if not (number>0 and number<float("inf")):
         raise ValueError(f"{name} must be finite and positive")
     return number
+
+
+class OfficialReleaseFeedProvider:
+    """Read official agency RSS/Atom publication timestamps without inferring release times.
+
+    Feed timestamps are source-reported publication metadata, not cryptographic proof.
+    Only official BLS, Federal Reserve Board, and BEA HTTPS hosts are accepted.
+    """
+    PROVIDER_PREFIX = "OFFICIAL_RELEASE_FEED"
+    ALLOWED_HOSTS = ("bls.gov", "federalreserve.gov", "bea.gov")
+
+    DEFAULT_FEEDS = {
+        "BLS_CPI": {
+            "url": "https://www.bls.gov/feed/cpi.rss",
+            "currency": "USD", "event_family": "CPI",
+        },
+        "BLS_EMPLOYMENT": {
+            "url": "https://www.bls.gov/feed/empsit.rss",
+            "currency": "USD", "event_family": "EMPLOYMENT",
+        },
+        "BLS_PPI": {
+            "url": "https://www.bls.gov/feed/ppi.rss",
+            "currency": "USD", "event_family": "PPI",
+        },
+        "FED_MONETARY": {
+            "url": "https://www.federalreserve.gov/feeds/press_monetary.xml",
+            "currency": "USD", "event_family": "FED_MONETARY",
+        },
+        "BEA_RELEASES": {
+            "url": "https://apps.bea.gov/rss/rss.xml",
+            "currency": "USD", "event_family": "BEA_RELEASE",
+        },
+    }
+
+    def __init__(self, feeds: dict | None = None,
+                 http_get: Callable | None = None,
+                 timeout_seconds: int = 12,
+                 clock: Callable = lambda: datetime.now(timezone.utc)):
+        self.feeds = feeds if feeds is not None else self.DEFAULT_FEEDS
+        self.http_get = http_get or self._default_text_get
+        self.timeout_seconds = timeout_seconds
+        self.clock = clock
+        if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 60:
+            raise ValueError("timeout_seconds must be between 1 and 60")
+        if not isinstance(self.feeds, dict):
+            raise ValueError("feeds must be a mapping")
+
+    @classmethod
+    def _validate_feed_url(cls, value: str) -> str:
+        parsed = urlparse(str(value or "").strip())
+        host = (parsed.hostname or "").lower()
+        allowed = any(host == domain or host.endswith("." + domain)
+                      for domain in cls.ALLOWED_HOSTS)
+        if parsed.scheme != "https" or not allowed or parsed.username or parsed.password:
+            raise ValueError("official release feed must use an allowlisted HTTPS agency host")
+        return parsed.geturl()
+
+    @staticmethod
+    def _default_text_get(url: str, headers: dict | None = None, timeout: int = 12) -> str:
+        request = Request(url, headers={
+            "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml",
+            "User-Agent": "IndependentMarketIntelligence/0.1 (+official-release-feed-reader)",
+            **(headers or {}),
+        })
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise ProviderRequestError(f"official feed returned HTTP {response.status}")
+                raw = response.read(2_000_001)
+        except HTTPError as exc:
+            raise ProviderRequestError(f"official feed returned HTTP {exc.code}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ProviderRequestError("official release feed request failed or timed out") from exc
+        if len(raw) > 2_000_000:
+            raise ProviderRequestError("official release feed exceeded the 2 MB safety limit")
+        try:
+            return raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise ProviderRequestError("official release feed is not valid UTF-8") from exc
+
+    @staticmethod
+    def _local_name(tag: str) -> str:
+        return str(tag).rsplit("}", 1)[-1].split(":")[-1].lower()
+
+    @classmethod
+    def _child_text(cls, node, names: set[str]) -> str:
+        for child in list(node):
+            if cls._local_name(child.tag) in names and child.text:
+                return child.text.strip()
+        return ""
+
+    @staticmethod
+    def _publication_time(value: str) -> datetime:
+        from email.utils import parsedate_to_datetime
+        raw = str(value or "").strip()
+        if not raw:
+            raise ValueError("feed item has no publication timestamp")
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                parsed = parsedate_to_datetime(raw)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("feed publication timestamp is invalid") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("feed publication timestamp has no timezone")
+        return parsed.astimezone(timezone.utc)
+
+    def status(self) -> dict:
+        return {
+            "provider_id": self.PROVIDER_PREFIX,
+            "configured_feeds": sorted(self.feeds),
+            "connection_test": "NOT_PERFORMED",
+            "timestamp_semantics": "OFFICIAL_FEED_PUBLISHED_OR_PUBDATE_ONLY",
+            "cryptographic_authentication": "NOT_PERFORMED",
+            "license_verification": "NOT_PERFORMED",
+        }
+
+    def fetch_releases(self, start: datetime, end: datetime) -> list[dict]:
+        start_utc, end_utc = _aware_range(start, end, 366, "official release")
+        results = []
+        for feed_id, config in sorted(self.feeds.items()):
+            if not isinstance(config, dict):
+                raise ValueError(f"feed {feed_id} configuration must be an object")
+            feed_url = self._validate_feed_url(config.get("url", ""))
+            currency = str(config.get("currency") or "").strip().upper()
+            family = str(config.get("event_family") or "").strip().upper()
+            if len(currency) != 3 or not currency.isalpha() or not family:
+                raise ValueError(f"feed {feed_id} requires currency and event_family")
+            provider_id = f"{self.PROVIDER_PREFIX}:{str(feed_id).strip().upper()}"
+            try:
+                retrieved_at = _utc_iso(self.clock())
+            except (TypeError, AttributeError) as exc:
+                raise ValueError("official feed clock must return a timezone-aware datetime") from exc
+            xml_text = self.http_get(feed_url, timeout=self.timeout_seconds)
+            if isinstance(xml_text, bytes):
+                try:
+                    xml_text = xml_text.decode("utf-8-sig")
+                except UnicodeDecodeError as exc:
+                    raise ProviderRequestError("official release feed is not valid UTF-8") from exc
+            if not isinstance(xml_text, str) or len(xml_text.encode("utf-8")) > 2_000_000:
+                raise ProviderRequestError("official release feed response is invalid or too large")
+            if "<!DOCTYPE" in xml_text.upper() or "<!ENTITY" in xml_text.upper():
+                raise ProviderRequestError("DTD and entity declarations are forbidden in release feeds")
+            try:
+                root = ET.fromstring(xml_text)
+            except ET.ParseError as exc:
+                raise ProviderRequestError("official release feed contains invalid XML") from exc
+            items = [node for node in root.iter()
+                     if self._local_name(node.tag) in {"item", "entry"}]
+            if len(items) > 1000:
+                raise ProviderRequestError("official release feed exceeded the 1000-item safety limit")
+            for item in items:
+                title = self._child_text(item, {"title"})
+                link = ""
+                for child in list(item):
+                    if self._local_name(child.tag) == "link":
+                        link = str(child.attrib.get("href") or child.text or "").strip()
+                        if link:
+                            break
+                guid = self._child_text(item, {"guid", "id"})
+                published_field = ""
+                published_raw = ""
+                for child in list(item):
+                    name = self._local_name(child.tag)
+                    if name in {"pubdate", "published"} and child.text:
+                        published_field, published_raw = name, child.text.strip()
+                        break
+                if not title or not published_raw:
+                    continue
+                try:
+                    published_at = self._publication_time(published_raw)
+                except ValueError:
+                    continue
+                if published_at < start_utc or published_at > end_utc:
+                    continue
+                identity = guid or link or f"{title}|{published_at.isoformat()}"
+                digest = hashlib.sha256(
+                    f"{provider_id}|{identity}".encode("utf-8")
+                ).hexdigest()
+                safe_link = ""
+                if link:
+                    try:
+                        safe_link = self._validate_feed_url(link)
+                    except ValueError:
+                        safe_link = ""
+                evidence_id = f"official-release-{digest[:32]}"
+                results.append({
+                    "evidence_id": evidence_id,
+                    "event_id": evidence_id,
+                    "revision_id": hashlib.sha256(
+                        f"{identity}|{published_at.isoformat()}".encode("utf-8")
+                    ).hexdigest()[:24],
+                    "provider_id": provider_id,
+                    "source": provider_id,
+                    "evidence_type": "OFFICIAL_AGENCY_RELEASE",
+                    "event_name": title,
+                    "event_family": family,
+                    "currency": currency,
+                    "country": "US" if currency == "USD" else "UNKNOWN",
+                    "impact": "UNKNOWN",
+                    "scheduled_at": None,
+                    "actual_published_at": _utc_iso(published_at),
+                    "observed_at": retrieved_at,
+                    "retrieved_at": retrieved_at,
+                    "publication_source_id": provider_id,
+                    "publication_evidence_id": evidence_id,
+                    "publication_time_provenance": {
+                        "provider_id": provider_id,
+                        "evidence_id": evidence_id,
+                        "source_url": feed_url,
+                        "source_field": published_field,
+                        "captured_at": retrieved_at,
+                        "source_item_url": safe_link or None,
+                        "timestamp_semantics": "OFFICIAL_AGENCY_FEED_REPORTED_PUBLICATION_TIME",
+                    },
+                    "timestamp_semantics": "OFFICIAL_FEED_PUBLICATION_TIMESTAMP",
+                    "event_state": "SOURCE_ATTESTED_PUBLICATION",
+                    "license_status": "UNKNOWN",
+                    "license_reference": "",
+                    "source_item_url": safe_link or None,
+                })
+        return sorted(results, key=lambda row: (
+            row["actual_published_at"], row["provider_id"], row["evidence_id"]
+        ))

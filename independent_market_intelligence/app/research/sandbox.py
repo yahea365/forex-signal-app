@@ -145,7 +145,7 @@ def _direction(candles: list[dict[str, float]], index: int, program: dict[str, A
 
 def execute_sandbox(snapshot: dict[str, Any], program: dict[str, Any],
                     invention_id: str) -> dict[str, Any]:
-    """Run a bounded, single-pass chronological holdout; no code eval or persistence."""
+    """Run bounded purged chronological folds; no code eval or live-signal persistence."""
     if not isinstance(invention_id, str) or len(invention_id) != 64:
         raise ValueError("a registered invention SHA-256 id is required")
     normalized = validate_program(program)

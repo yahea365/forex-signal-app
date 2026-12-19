@@ -122,6 +122,7 @@ def dependence_diagnostics(
         "cluster_design_effect": cluster_deff,
         "combined_design_effect": combined_deff,
         "cluster_count": cluster_count,
+        "cluster_inference_available": cluster_count >= 10,
         "estimated_cluster_icc": icc,
         "hac_max_lag": lag,
         "autocorrelation": acf,

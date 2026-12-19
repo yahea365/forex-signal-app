@@ -57,3 +57,28 @@ def test_unknown_event_name_is_not_fuzzy_matched():
     result = attach_official_release_evidence([calendar_event("Price data update")],
                                                [official_release()])
     assert result[0].get("actual_published_at") is None
+
+
+def test_ecb_calendar_event_matches_eur_official_feed():
+    event = {
+        "provider_id": "FINNHUB", "evidence_id": "ecb-cal-1",
+        "event_name": "ECB Interest Rate Decision", "currency": "EUR",
+        "scheduled_at": "2026-12-19T10:00:00Z",
+        "retrieved_at": "2026-12-19T10:05:00Z",
+    }
+    release = {
+        "provider_id": "OFFICIAL_RELEASE_FEED:ECB_PRESS",
+        "evidence_id": "ecb-release-1", "event_family": "ECB_MONETARY",
+        "currency": "EUR", "actual_published_at": "2026-12-19T10:00:10Z",
+        "retrieved_at": "2026-12-19T10:06:00Z",
+        "publication_time_provenance": {
+            "provider_id": "OFFICIAL_RELEASE_FEED:ECB_PRESS",
+            "evidence_id": "ecb-release-1",
+            "source_url": "https://www.ecb.europa.eu/rss/press.html",
+            "source_field": "pubdate", "captured_at": "2026-12-19T10:06:00Z",
+        },
+    }
+    matched = attach_official_release_evidence([event], [release])[0]
+    assert matched["publication_source_id"] == "OFFICIAL_RELEASE_FEED:ECB_PRESS"
+    assert matched["actual_published_at"] == "2026-12-19T10:00:10+00:00"
+    assert publication_attestation_error(matched) is None

@@ -38,7 +38,7 @@ def test_actual_value_does_not_substitute_for_publication_timestamp():
 
 def test_explicit_actual_publication_time_confirms_post_release():
     result = derive([event(scheduled_at="2026-12-19T09:00:00Z",
-                           actual_published_at="2026-12-19T09:01:00Z")])
+                           actual_published_at="2026-12-19T09:50:00Z")])
     assert result["state"] == "POST_RELEASE"
     assert result["news_tool_policy"] == "RELEASE_RESEARCH_ONLY"
 

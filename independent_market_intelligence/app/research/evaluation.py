@@ -135,7 +135,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     gross=sum(all_oos)+(len(all_oos)*cost_bps/10000)
     net=sum(all_oos); cost=len(all_oos)*cost_bps/10000
     wins=[x for x in all_oos if x>0]; losses=[x for x in all_oos if x<0]
-    pf=(sum(wins)/abs(sum(losses))) if losses and sum(losses)!=0 else (None if not wins else float("inf"))
+    pf=(sum(wins)/abs(sum(losses))) if losses and sum(losses)!=0 else None
     sd=pstdev(all_oos) if len(all_oos)>1 else 0
     sharpe=(mean(all_oos)/sd*sqrt(len(all_oos))) if sd>0 else None
     enough=len(all_oos)>=min_oos_trades

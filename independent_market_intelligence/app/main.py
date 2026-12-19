@@ -17,6 +17,7 @@ from app.research.optimizer import next_parameter_generation
 from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
+from app.research.forecast_horizons import build_family_horizons
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
 from app.research.research_need_detector import detect_research_needs
 from app.research.need_driven_inventor import invent_from_need_report
@@ -242,7 +243,7 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
         metadata_by_symbol={str(key).upper():value for key,value in body.snapshot_metadata.items()}
         if set(metadata_by_symbol) != {str(key).upper() for key in body.snapshots}:
             raise ValueError("snapshot_metadata must be supplied for every and only supplied symbol")
-        horizons={"SCALP":1,"SWING":3,"MULTI_DAY":12,"FUTURE_TURNING_POINT":3}
+        horizons_by_symbol={}
         records=[]
         need_diagnostics=[]
         for raw_symbol,candles in body.snapshots.items():
@@ -266,6 +267,8 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
             if age < -60 or age > body.max_source_age_seconds:
                 raise ValueError(f"{symbol} snapshot is stale or future-dated for signal issuance")
             context=analysis["contexts"][symbol]
+            horizon_plan=build_family_horizons(meta["timeframe"])
+            horizons_by_symbol[symbol]=horizon_plan
             for decision in analysis["final_decision_engine"]["decisions"]:
                 if decision["symbol"] != symbol:
                     continue
@@ -288,7 +291,7 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                     "family":decision["family"],
                     "session":context["session"],
                     "anchor_price":float(candles[-1]["close"]),
-                    "horizon_bars":horizons[decision["family"]],
+                    "horizon_bars":horizon_plan[decision["family"]]["horizon_bars"],
                     "timeframe":meta["timeframe"].strip().upper(),
                     "specialist_id":"IMI_FINAL_EVIDENCE_ARBITER",
                     "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
@@ -307,6 +310,9 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                         "research_verdict":decision["research_verdict"],
                         "evidence_score":decision["evidence_score"],
                         "quality_floor":decision["quality_floor"],
+                        "horizon_target_seconds":horizon_plan[decision["family"]]["target_seconds"],
+                        "effective_horizon_seconds":horizon_plan[decision["family"]]["effective_horizon_seconds"],
+                        "horizon_resolution_limited":horizon_plan[decision["family"]]["resolution_limited"],
                     },
                     "market_regime_at_issue":context["regime"],
                     "market_behavior_at_issue":context["behavior"],
@@ -345,7 +351,12 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                 "inserted":sum(item["inserted"] for item in stored),
                 "records":stored,
                 "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
-                "horizons_in_bars":horizons,
+                "horizons_in_bars":{
+                    symbol:{family:spec["horizon_bars"] for family,spec in plan.items()}
+                    for symbol,plan in horizons_by_symbol.items()
+                },
+                "horizon_plan_by_symbol":horizons_by_symbol,
+                "horizon_policy":"FAMILY_DURATION_TARGETS_NORMALIZED_TO_INPUT_TIMEFRAME",
                 "automatic_outcome_evaluation":"DISABLED_UNTIL_FUTURE_BARS_ARRIVE",
             },
             "self_audit":"ENABLED_AFTER_OUTCOME_CLOSE",

@@ -107,3 +107,53 @@ def test_event_reaction_rejects_non_integer_horizon_without_internal_error():
             candles(), [attested_event()], "EURUSD", [1, [2]],
             costs(), "test costs",
         )
+
+
+def test_event_reaction_reports_pre_event_drift_and_grouped_summaries():
+    result = study_event_reactions(
+        candles(), [attested_event()], "EURUSD", [1, 2],
+        costs(), "test costs", pre_event_lookback_bars=1,
+    )
+    event = result["events"][0]
+    assert event["pre_event_drift"]["status"] == "MEASURED"
+    assert event["pre_event_drift"]["lookback_bars"] == 1
+    assert result["pre_event_policy"] == "LAST_CLOSE_N_BARS_BEFORE_BASELINE"
+    grouped = result["grouped_summaries"]
+    assert any(item["event_family"] == "CPI" and item["currency"] == "USD"
+               and item["horizon_bars"] == 1 and item["sample_size"] == 1
+               for item in grouped)
+
+
+def test_overlapping_release_windows_are_flagged_as_dependent_and_duplicates_deduplicated():
+    first = attested_event()
+    second = attested_event(published="2026-12-19T10:03:00+00:00")
+    second["evidence_id"] = "event-cpi-002"
+    second["publication_evidence_id"] = "event-cpi-002"
+    second["publication_time_provenance"]["evidence_id"] = "event-cpi-002"
+    second["event_name"] = "Consumer Price Index revision"
+    result = study_event_reactions(
+        candles(), [first, second, first], "EURUSD", [1, 2],
+        costs(), "test costs",
+    )
+    assert result["event_count_measured"] == 2
+    assert result["events"][0]["overlapping_event_count"] == 1
+    assert result["events"][1]["overlapping_event_count"] == 1
+    assert result["overlap_diagnostics"]["events_with_overlapping_windows"] == 2
+    assert result["events"][0]["independent_observation"] is False
+    assert result["grouped_summaries"][0]["independence_warning"] == "EVENTS_MAY_BE_CLUSTERED_OR_CONFOUNDED"
+
+
+def test_pre_event_window_is_explicitly_missing_when_history_is_too_short():
+    result = study_event_reactions(
+        candles(), [attested_event()], "EURUSD", [1],
+        costs(), "test costs", pre_event_lookback_bars=3,
+    )
+    assert result["events"][0]["pre_event_drift"]["status"] == "INSUFFICIENT_PRE_EVENT_BARS"
+
+
+def test_pre_event_lookback_must_be_bounded_integer():
+    with pytest.raises(ValueError, match="pre_event_lookback_bars"):
+        study_event_reactions(
+            candles(), [attested_event()], "EURUSD", [1],
+            costs(), "test costs", pre_event_lookback_bars=True,
+        )

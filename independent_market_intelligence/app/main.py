@@ -23,6 +23,7 @@ from app.research.need_driven_inventor import invent_from_need_report
 from app.research.evaluator_feedback import EvaluatorFeedbackStore
 from app.research.research_need_store import ResearchNeedStore
 from app.research.bounded_research_orchestrator import run_bounded_research_cycle
+from app.research.forecast_error_diagnostics import build_forecast_error_diagnostics
 from app.research.adaptive_memory import summarize_adaptive_memory
 from app.research.session_tool_audit import audit_session_tools
 from app.research.adaptive_tool_selection import recommend_session_tool_challengers
@@ -674,7 +675,27 @@ def close_forecast_path(body:ForecastOutcomeInput,authorization:str|None=Header(
     """Close/evaluate a forecast only after its full future OHLC horizon is available."""
     authorize(authorization)
     try:
-        return FORECAST_LEDGER.close_forecast(body.forecast_id,body.future_candles)
+        closed=FORECAST_LEDGER.close_forecast(body.forecast_id,body.future_candles)
+        outcomes=FORECAST_LEDGER.list_outcomes(10000)
+        forecast_diagnostics=build_forecast_error_diagnostics(outcomes)
+        need_report=detect_research_needs(
+            PERFORMANCE_MEMORY.list(50000),
+            diagnostics=forecast_diagnostics["diagnostics"],
+            min_sample=100,
+        )
+        need_storage=RESEARCH_NEEDS.add_report(need_report)
+        return {
+            **closed,
+            "research_need_monitor":{
+                "trigger":"CLOSED_FORECAST_PATH_OUTCOME",
+                "forecast_diagnostics":forecast_diagnostics,
+                "need_report":need_report,
+                "event_storage":need_storage,
+                "inventor":"NOT_RUN_UNTIL_REQUIRED_FEATURES_ARE_AVAILABLE",
+                "automatic_promotion":"DISABLED",
+                "trading_win_rate":"NOT_INFERRED",
+            },
+        }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

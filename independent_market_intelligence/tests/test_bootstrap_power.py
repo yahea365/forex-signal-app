@@ -66,12 +66,16 @@ def test_bootstrap_plan_cannot_be_assessed_as_normal_power_and_nonfinite_is_422(
     from app.main import app
 
     client = TestClient(app)
-    bad = client.post("/api/research/power/bootstrap-plan", json={
-        "pilot_returns_bps": [float("nan")] * 25,
-        "minimum_detectable_effect_bps": 1.0,
-        "n_resamples": 499,
-        "max_sample_size": 20,
-    })
+    bad_payload = (
+        '{"pilot_returns_bps":[' + ",".join(["NaN"] * 25) +
+        '],"minimum_detectable_effect_bps":1.0,"n_resamples":499,'
+        '"max_sample_size":20}'
+    )
+    bad = client.post(
+        "/api/research/power/bootstrap-plan",
+        content=bad_payload,
+        headers={"content-type": "application/json"},
+    )
     assert bad.status_code == 422
 
     pilot = [math.sin(index * 0.73) * 0.4 for index in range(40)]

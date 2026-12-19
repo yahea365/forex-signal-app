@@ -35,11 +35,12 @@ def test_tool_audit_requires_minimum_sample_and_positive_net_expectancy():
     assert result["groups"][0]["top_shadow_review_candidate"] is None
 
 
-def test_tool_audit_rejects_missing_closed_trade_provenance_fields():
+def test_tool_audit_excludes_incomplete_closed_trade_records():
     bad=row("MOMENTUM")
     del bad["closed_at"]
-    with pytest.raises(ValueError,match="closed_at"):
-        audit_session_tools([bad])
+    result=audit_session_tools([bad])
+    assert result["group_count"]==0
+    assert result["ignored_incomplete_tool_records"]==1
 
 
 def test_tool_audit_uses_multiple_comparison_adjustment():

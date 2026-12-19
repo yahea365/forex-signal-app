@@ -71,10 +71,11 @@ def test_probability_uses_only_previously_resolved_observations():
     payload = _payload(100)
     result = replay_tool_specs(payload)
     # First BUY probability uses a neutral prior; second uses only the first resolved label.
-    # The replay does not expose row probabilities in its compact TQI result, so verify
-    # the explicit prequential methodology contract is present.
+    examples = result["replay"]["prequential_probability_examples"]
+    assert examples[0]["candidate_probability_up"] == pytest.approx(0.5)
+    assert examples[1]["candidate_probability_up"] == pytest.approx(2 / 3)
+    assert examples[0]["calibration_uses_current_label"] is False
     assert "prior-only empirical" in result["replay"]["probability_calibration"]
-    assert result["replay"]["forecast_timing"].startswith("features and predictions")
 
 
 def test_replay_rejects_non_oos_and_overlapping_cases():
@@ -98,5 +99,5 @@ def test_replay_rejects_missing_costs_and_unknown_feature_fail_closed():
     # Extra unknown feature keys are ignored by the bounded DSL; required features
     # remain allow-listed and must be present/finite.
     payload["observations"][0]["features"]["MOMENTUM_Z"] = float("nan")
-    with pytest.raises(ValueError, match="each fold"):
+    with pytest.raises(ValueError, match="candidate and incumbent"):
         replay_tool_specs(payload)

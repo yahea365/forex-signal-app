@@ -139,3 +139,16 @@ def test_uk_release_does_not_match_wrong_family_or_currency():
     }
     result = attach_official_release_evidence([calendar], [wrong])[0]
     assert result.get("actual_published_at") is None
+
+
+def test_ons_cpi_and_labour_market_titles_map_to_calendar_families():
+    calendar=[
+        {"event_name":"Consumer price inflation, UK", "currency":"GBP", "scheduled_at":"2026-12-16T07:00:00+00:00"},
+        {"event_name":"Labour market overview, UK", "currency":"GBP", "scheduled_at":"2026-12-15T07:00:00+00:00"},
+    ]
+    releases=[
+        {"event_family":"CPI", "currency":"GBP", "actual_published_at":"2026-12-16T07:00:00+00:00", "provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES", "evidence_id":"ons-cpi-1", "retrieved_at":"2026-12-16T08:00:00+00:00", "publication_time_provenance":{"provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES"}},
+        {"event_family":"EMPLOYMENT", "currency":"GBP", "actual_published_at":"2026-12-15T07:00:00+00:00", "provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES", "evidence_id":"ons-labour-1", "retrieved_at":"2026-12-15T08:00:00+00:00", "publication_time_provenance":{"provider_id":"OFFICIAL_RELEASE_FEED:ONS_RELEASES"}},
+    ]
+    result=attach_official_release_evidence(calendar,releases)
+    assert [row.get("publication_evidence_id") for row in result]==["ons-cpi-1","ons-labour-1"]

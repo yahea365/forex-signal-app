@@ -204,6 +204,47 @@ class ForecastOutcomeLedger:
         return {"forecast_id": snap["forecast_id"], "inserted": True,
                 "duplicate_ignored": False, "immutable_match": False}
 
+    def add_forecasts(self, records: list[dict]) -> list[dict]:
+        """Validate and persist a specialist batch atomically, including ID conflicts."""
+        if not isinstance(records, list) or not records:
+            raise ValueError("records must be a non-empty list")
+        snapshots = [create_forecast_snapshot(record) for record in records]
+        encoded_by_id: dict[str, str] = {}
+        for snap in snapshots:
+            encoded = json.dumps(snap, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            prior = encoded_by_id.get(snap["forecast_id"])
+            if prior is not None and prior != encoded:
+                raise ValueError("forecast_id is repeated in batch with different immutable content")
+            encoded_by_id[snap["forecast_id"]] = encoded
+        results = []
+        with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing_rows = {
+                row[0]: row[1] for row in db.execute(
+                    "SELECT forecast_id, record_json FROM forecast_snapshots WHERE forecast_id IN (%s)"
+                    % ",".join("?" for _ in encoded_by_id),
+                    tuple(encoded_by_id),
+                ).fetchall()
+            }
+            for forecast_id, encoded in encoded_by_id.items():
+                if forecast_id in existing_rows and existing_rows[forecast_id] != encoded:
+                    raise ValueError("forecast_id already exists with different immutable content")
+            inserted_ids = set()
+            for forecast_id, encoded in encoded_by_id.items():
+                if forecast_id not in existing_rows:
+                    snap = next(item for item in snapshots if item["forecast_id"] == forecast_id)
+                    db.execute("INSERT INTO forecast_snapshots VALUES(?,?,?)",
+                               (forecast_id, snap["issued_at"], encoded))
+                    inserted_ids.add(forecast_id)
+            for snap in snapshots:
+                results.append({
+                    "forecast_id": snap["forecast_id"],
+                    "inserted": snap["forecast_id"] in inserted_ids,
+                    "duplicate_ignored": snap["forecast_id"] not in inserted_ids,
+                    "immutable_match": snap["forecast_id"] not in inserted_ids,
+                })
+        return results
+
     def close_forecast(self, forecast_id: str, future_candles: list[dict]) -> dict:
         with sqlite3.connect(self.path) as db:
             row = db.execute("SELECT record_json FROM forecast_snapshots WHERE forecast_id=?",

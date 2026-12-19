@@ -86,6 +86,15 @@ def _signal(closes,index,fast,slow,family):
         return 1 if f>s and momentum>0 else (-1 if f<s and momentum<0 else 0)
     return 1 if closes[index]>f>s else (-1 if closes[index]<f<s else 0)
 
+def _timestamp_epoch(value):
+    if isinstance(value, (int, float)):
+        return float(value)
+    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("timestamp must be timezone-aware")
+    return parsed.timestamp()
+
+
 def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
     closes=[float(c["close"]) for c in candles]
     outcomes=[]
@@ -98,9 +107,9 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
         gross=direction*(exit_price/entry-1)
         ts=candles[i+1]["timestamp"]
         # Date clusters are a conservative calendar-session grouping for FX.
-        cluster=(datetime.fromtimestamp(float(ts),timezone.utc).date().isoformat()
-                 if isinstance(ts,(int,float)) else str(ts)[:10])
-        outcomes.append((gross-(cost_bps/10000.0),cluster))
+        epoch = _timestamp_epoch(ts)
+        cluster=datetime.fromtimestamp(epoch,timezone.utc).date().isoformat()
+        outcomes.append((gross-(cost_bps/10000.0),cluster,epoch))
     return outcomes
 
 def _returns(candles,family,params,start,end,cost_bps,hold_bars):
@@ -138,6 +147,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     if parsed.timestamp()<last_candle_timestamp:
         raise ValueError("source_timestamp cannot precede the latest candle timestamp")
     n=len(candles); block=max(20,n//(folds+2)); all_oos=[]; oos_clusters=[]; selected=[]
+    aligned_oos_returns={}
     hold=HOLD_BARS[family]; grid=parameter_candidates or PARAMETER_GRID[family]
     if not grid or len(grid)>64 or any(not isinstance(p,tuple) or len(p)!=2 or p[0]<2 or p[0]>=p[1] or p[1]>150 for p in grid):
         raise ValueError("Parameter candidate set is invalid or exceeds 64 candidates")
@@ -195,8 +205,17 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         best=max(ranked,key=lambda x:x[0])[1]
         selected.append({"fast":best[0],"slow":best[1]})
         observations=_return_observations(candles,family,best,test_start,test_end,cost_bps,hold)
-        all_oos.extend(value for value,_ in observations)
-        oos_clusters.extend(cluster for _,cluster in observations)
+        fold_aligned={_timestamp_epoch(candles[i]["timestamp"]):0.0
+                      for i in range(test_start,test_end)}
+        for value,cluster,epoch in observations:
+            all_oos.append(value)
+            oos_clusters.append(cluster)
+            if epoch not in fold_aligned:
+                raise ValueError("OOS trade timestamp is outside its common test fold")
+            fold_aligned[epoch] += value
+        if set(aligned_oos_returns).intersection(fold_aligned):
+            raise ValueError("walk-forward OOS folds contain overlapping timestamps")
+        aligned_oos_returns.update(fold_aligned)
         # Test every pre-declared candidate on the same untouched fold. Holm
         # correction below controls family-wise error across this search grid.
         for candidate in grid:
@@ -300,4 +319,6 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
     if include_return_samples:
         out["oos_return_samples"]=list(all_oos)
+        out["oos_aligned_returns"]=[[timestamp, aligned_oos_returns[timestamp]]
+                                    for timestamp in sorted(aligned_oos_returns)]
     return out

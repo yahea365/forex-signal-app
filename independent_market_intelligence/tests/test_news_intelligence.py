@@ -39,9 +39,10 @@ def test_release_window_only_uses_high_impact_events():
 
 
 def test_news_timestamp_requires_timezone_and_bad_window_rejected():
-    with pytest.raises(ValueError):
-        validate_news_feed([{**EVENT, "timestamp": "2026-01-05T13:30:00"}],
-                           "2026-01-05T14:00:00Z", True,
-                           "provider-x", "dataset-1", "licence-ref")
+    result = validate_news_feed([{**EVENT, "timestamp": "2026-01-05T13:30:00"}],
+                                "2026-01-05T14:00:00Z", True,
+                                "provider-x", "dataset-1", "licence-ref")
+    assert result["feed_status"] == "INCOMPLETE_OR_INVALID"
+    assert "event_0_invalid_timestamp" in result["errors"]
     with pytest.raises(ValueError):
         high_impact_release_window([EVENT], "2026-01-05T14:00:00Z", -1, 2)

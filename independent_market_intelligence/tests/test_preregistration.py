@@ -89,12 +89,28 @@ def test_evaluation_rejects_changed_snapshot_checksum(tmp_path):
         store.evaluate_once("protocol-001",changed)
 
 
-def test_holm_correction_is_reported_across_registered_hypotheses(tmp_path):
+def test_holm_correction_includes_registered_but_unrun_hypotheses(tmp_path):
     snap=make_snapshot()
     store=PreregistrationRegistry(str(tmp_path/"protocol.sqlite3"))
     store.register(protocol(snap),snap)
+    second=protocol(snap,protocol_id="protocol-002",
+        hypothesis="A second preregistered momentum hypothesis with a distinct frozen candidate grid.",
+        parameter_candidates=[{"fast":5,"slow":15}])
+    store.register(second,snap)
     store.evaluate_once("protocol-001",snap)
     report=store.holm_audit("EURUSD-M5-SCALP-SET-1")
     assert report["method"]=="HOLM_BONFERRONI"
+    assert report["registered_hypotheses"]==2
     assert report["completed_hypotheses"]==1
+    assert report["pending_hypotheses"]==1
+    assert any(row["status"]=="REGISTERED_NOT_RUN" for row in report["results"])
     assert report["promotion"]=="DISABLED"
+
+
+def test_development_partition_must_support_candidate_selection():
+    snap=make_snapshot(n=300)
+    record=protocol(snap,family="MULTI_DAY",holdout_fraction=0.4,
+        parameter_candidates=[{"fast":10,"slow":30}])
+    normalized=normalize_protocol(record,snap)
+    with pytest.raises(ValueError,match="development partition"):
+        evaluate_protocol(normalized,snap)

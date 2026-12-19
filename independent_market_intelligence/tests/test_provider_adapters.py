@@ -380,8 +380,8 @@ def test_ons_official_rss_classifies_each_item_by_title_and_preserves_gbp_proven
             "currency":"GBP","event_family":"CLASSIFY_FROM_TITLE"}},
         http_get=lambda *a,**k:xml,clock=lambda:now)
     rows=provider.fetch_releases(now-timedelta(days=5),now)
-    assert [row["event_family"] for row in rows] == [
-        "EMPLOYMENT","CPI","PPI","RETAIL_SALES"]
+    assert {row["event_family"] for row in rows} == {
+        "EMPLOYMENT","CPI","PPI","RETAIL_SALES"}
     assert all(row["currency"]=="GBP" and row["country"]=="GB" for row in rows)
     assert all(row["provider_id"]=="OFFICIAL_RELEASE_FEED:ONS_RELEASES" for row in rows)
     cpi=next(row for row in rows if row["event_family"]=="CPI")

@@ -72,7 +72,8 @@ def test_contexts_are_never_pooled_across_families_or_sessions():
 
 def test_need_ids_are_deterministic_and_diagnostic_duplicates_are_collapsed():
     rows = [observation() for _ in range(100)]
-    diag = [diagnostic(brier_score=0.32), diagnostic(brier_score=0.34)]
+    diag = [diagnostic(brier_score=0.32, brier_sample_size=100),
+            diagnostic(brier_score=0.34, brier_sample_size=100)]
     first = detect_research_needs(rows, diag)
     second = detect_research_needs(rows, diag)
     assert [n["need_id"] for n in first["needs"]] == [n["need_id"] for n in second["needs"]]

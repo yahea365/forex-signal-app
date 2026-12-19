@@ -58,6 +58,8 @@ def test_comparison_registry_freezes_specs_and_evaluates_once(tmp_path):
     registry = ToolComparisonRegistry(str(tmp_path / "comparisons.sqlite3"))
     registration = registry.register({
         "snapshot_id": snapshot["snapshot_id"],
+        "source_license_review_status": "APPROVED_BY_OPERATOR",
+        "source_license_reference": "Vendor terms reviewed by operator",
         "candidate_spec": candidate,
         "incumbent_spec": incumbent,
         "oos_start_index": 60,
@@ -106,6 +108,23 @@ def test_comparison_registry_blocks_synthetic_sources(tmp_path):
     candidate, incumbent = _frozen_specs()
     registry = ToolComparisonRegistry(str(tmp_path / "comparisons.sqlite3"))
     with pytest.raises(ValueError, match="synthetic"):
+        registry.register({
+            "snapshot_id": snapshot["snapshot_id"],
+            "source_license_review_status": "APPROVED_BY_OPERATOR",
+            "source_license_reference": "Vendor terms reviewed by operator",
+            "candidate_spec": candidate, "incumbent_spec": incumbent,
+            "oos_start_index": 60, "horizon_bars": 1,
+            "timestamp_semantics": "BAR_CLOSE",
+            "commission_bps": 0.1, "slippage_bps": 0.1, "swap_bps": 0.0,
+            "oos_attestation": "I attest that this locked final segment was not used during candidate development.",
+        }, snapshot)
+
+
+def test_comparison_registry_blocks_unreviewed_source_license(tmp_path):
+    snapshot = _market_snapshot(tmp_path)
+    candidate, incumbent = _frozen_specs()
+    registry = ToolComparisonRegistry(str(tmp_path / "comparisons.sqlite3"))
+    with pytest.raises(ValueError, match="APPROVED_BY_OPERATOR"):
         registry.register({
             "snapshot_id": snapshot["snapshot_id"],
             "candidate_spec": candidate, "incumbent_spec": incumbent,

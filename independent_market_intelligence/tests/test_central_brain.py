@@ -113,6 +113,10 @@ def test_six_market_specialists_are_independent_and_missing_feeds_abstain():
     assert reports[4]["status"] == "AVAILABLE"
     assert reports[5]["specialist"] == "ADAPTIVE_MARKET_BEHAVIOR"
     assert reports[5]["status"] == "AVAILABLE"
+    assert reports[5]["market_pressure_state"] in {
+        "PANIC_OR_SHOCK_PROXY", "FAILED_CHASE_OR_SWEEP_PROXY",
+        "TREND_FOLLOWING_PRESSURE", "COMPRESSION_AND_WAIT", "INDECISION_OR_ROTATION"
+    }
 
 
 def test_external_specialist_inputs_are_not_claimed_verified():

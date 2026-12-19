@@ -70,3 +70,18 @@ def test_evaluator_revision_creates_new_child_fingerprint_not_same_parent():
     assert all(item["version_lineage"]["version"] == 2 for item in result["proposals"])
     assert all(item["version_lineage"]["source_evaluator_feedback_id"] == "FB-REV-1"
                for item in result["proposals"])
+
+
+def test_exact_rejected_fingerprints_are_not_reinvented():
+    need = report(
+        need_type="NEGATIVE_NET_ECONOMICS",
+        required=["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS"],
+        family="SCALP",
+    )
+    features = ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS",
+                "EMA_ALIGNMENT", "ATR_PCT", "WICK_REJECTION", "RSI"]
+    first = invent_from_need_report(need, features)
+    rejected_ids = {item["tool_id"] for item in first["proposals"]}
+    second = invent_from_need_report(need, features, blocked_tool_ids=rejected_ids)
+    assert second["proposal_count"] == 0
+    assert second["skipped_needs"][0]["reason"] == "NO_COMPATIBLE_ALLOWLISTED_TEMPLATE"

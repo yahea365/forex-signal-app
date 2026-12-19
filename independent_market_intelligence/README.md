@@ -252,3 +252,17 @@ specialist actually emitted and registered its own directional view at issue tim
 - `GET /api/research/adaptive-memory` reports specialist activity and descriptive abstention rates separately from directional hit rates, using the same isolated context dimensions.
 - The intake endpoint does not manufacture specialist predictions from shared central-brain output. A caller must submit the actual independently emitted view; one record is attributed to one originating specialist only.
 - These metrics describe forecast behavior, not trade profitability. They do not update weights, thresholds, models or operational selection. Promotion and execution remain disabled.
+
+
+## Final evidence arbiter and four-family decision audit
+
+`app/research/decision_engine.py` is the single final research decision owner for the four independent families. The central-brain response exposes one auditable disposition for every supplied symbol × family pair under `final_decision_engine`.
+
+- Each family retains its own direction, evidence score, quality floor and disposition. A weak or conflicting family does not veto another family.
+- The price-structure and quantitative specialist views are both derived from the same OHLC snapshot. The arbiter checks their consistency but deliberately does not count them as two independent votes.
+- Adaptive behavior is context, not a directional vote. Missing macro, news and microstructure inputs remain explicit abstentions; unverified external inputs are never promoted to trusted directional confirmation.
+- Outcomes are `RESEARCH_CANDIDATE`, `WATCHLIST`, `CONFLICT` or `WAIT`. A candidate is still a research hypothesis, not a validated trading signal.
+- Every decision records evidence margin, context, specialist status, reasons, source-correlation policy and audit metadata. Evidence scores are not probabilities.
+- Live signal delivery, broker routing, trade execution and automatic promotion remain disabled. No market-data provider or verified live event/news pipeline has been configured.
+
+The arbiter is a transparent deterministic baseline. It is not yet a trained AI model, and the specialist reports are not six autonomous external agents. Tool/model switching and session-specific strategy adaptation must be learned from immutable outcomes, tested on chronological untouched data, corrected for multiple comparisons, and approved before any operational change.

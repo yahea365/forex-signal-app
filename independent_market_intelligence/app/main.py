@@ -20,6 +20,7 @@ from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
 from app.research.tool_evidence_registry import ToolEvidenceRegistry
 from app.research.segmented_performance import summarize_segmented_oos
+from app.research.news_intelligence import validate_news_feed, high_impact_release_window
 from app.research.sandbox import execute_sandbox
 from app.research.compiler import compile_invention
 from app.data.contracts import MarketSnapshot
@@ -360,6 +361,22 @@ def list_invention_evaluations(invention_id:str,
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
 
 
+class NewsFeedValidationInput(BaseModel):
+    events:list[dict]=Field(default_factory=list,max_length=5000)
+    snapshot_timestamp:str=Field(min_length=1,max_length=64)
+    feed_complete:bool=False
+    provider_id:str|None=None
+    dataset_id:str|None=None
+    licence_reference:str|None=None
+
+
+class NewsWindowInput(BaseModel):
+    events:list[dict]=Field(default_factory=list,max_length=5000)
+    now_timestamp:str=Field(min_length=1,max_length=64)
+    pre_minutes:int=Field(default=30,ge=0,le=1440)
+    post_minutes:int=Field(default=30,ge=0,le=1440)
+
+
 class SegmentedAttributionInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     tool:str=Field(min_length=1,max_length=128)
@@ -374,6 +391,29 @@ class SegmentedAttributionInput(BaseModel):
 
 class ToolEvidenceInput(BaseModel):
     evidence:dict=Field(default_factory=dict)
+
+
+@app.post("/api/research/news/validate")
+def validate_news_context(body:NewsFeedValidationInput,
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return validate_news_feed(body.events,body.snapshot_timestamp,
+                                  body.feed_complete,body.provider_id,
+                                  body.dataset_id,body.licence_reference)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/news/high-impact-window")
+def evaluate_news_window(body:NewsWindowInput,
+                         authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return high_impact_release_window(body.events,body.now_timestamp,
+                                          body.pre_minutes,body.post_minutes)
+    except (ValueError,TypeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/tools/attribute-oos")

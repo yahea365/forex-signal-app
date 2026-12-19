@@ -164,3 +164,20 @@ def test_vigilance_scheduler_refuses_to_start_without_operator_license_attestati
         "IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_REFERENCE": "some-reference",
     }
     assert start_research_vigilance(*args, environ=config) is None
+
+
+def test_vigilance_status_api_reports_disabled_configuration_without_secrets(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    import app.main as main_module
+
+    monkeypatch.setattr(main_module, "VIGILANCE_HANDLE", None)
+    client = TestClient(app)
+    response = client.get("/api/research/vigilance/status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["enabled"] is False
+    assert body["status"] == "DISABLED_OR_NOT_CONFIGURED"
+    assert "TWELVEDATA_API_KEY" in body["required_configuration"]
+    assert "secret" not in str(body).lower()
+    assert body["trade_execution"] == "DISABLED"

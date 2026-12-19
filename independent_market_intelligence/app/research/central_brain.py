@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from statistics import median
+from math import isfinite
 from typing import Any
 from zoneinfo import ZoneInfo
 from app.research.market_specialists import build_six_specialist_reports
@@ -48,12 +49,14 @@ class FamilyAssessment:
 
 
 def _timestamp(value: Any) -> datetime:
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not isfinite(float(value)):
+            raise ValueError("candle timestamp must be finite")
         return datetime.fromtimestamp(float(value), timezone.utc)
     if not isinstance(value, str):
         raise ValueError("candle timestamp must be ISO-8601 or Unix seconds")
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("candle timestamp must include timezone")
     return parsed
 
@@ -80,7 +83,7 @@ def _validated_closes(candles: list[dict]) -> tuple[list[float], list[float], li
     previous = None
     for i, candle in enumerate(candles):
         values = [candle.get(k) for k in ("open", "high", "low", "close")]
-        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0 for v in values):
+        if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not isfinite(float(v)) or v <= 0 for v in values):
             raise ValueError(f"invalid OHLC values at candle {i}")
         o, h, l, c = map(float, values)
         if h < max(o, c, l) or l > min(o, c, h):

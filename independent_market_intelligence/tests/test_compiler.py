@@ -45,7 +45,7 @@ def test_compiler_rejects_parameter_space_expansion_and_binding_tampering():
     expanded=copy.deepcopy(spec)
     expanded["parameter_space"]["short_window"].append(999)
     resign(expanded)
-    with pytest.raises(ValueError,match="outside the preregistered"):
+    with pytest.raises(ValueError,match="canonical family grammar"):
         compile_invention(expanded,parameter_values={"short_window":999})
 
     altered=copy.deepcopy(spec)

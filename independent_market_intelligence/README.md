@@ -59,6 +59,30 @@ All work is on `independent-market-intelligence/autonomy-six-specialists-v1` in 
 - The six-reviewer API is an evidence gate, not a substitute for independent scientific review or formal statistical validation.
 
 
+### Family-specific timeframe snapshots (shadow research)
+
+- `POST /api/research/central-brain/family-timeframes` accepts `family_snapshots` keyed by family, then symbol, plus a matching `snapshot_metadata` object with the same family/symbol keys.
+- Each supplied family/symbol must include at least 60 chronologically ordered candles and explicit `data_source`, `data_version`, `timeframe`, `source_timestamp` and `snapshot_id` metadata. The source timestamp must match that snapshot's latest candle within one second.
+- Each family is analyzed only from its own candle snapshot. Macro/news/microstructure `specialist_inputs` are also nested by family and symbol; external evidence from another family is not reused.
+- The family horizon is normalized against that family's timeframe. Missing families are omitted rather than filled from another timeframe. This endpoint is an analysis-only shadow path; it does not persist forecasts, deliver signals, promote methods or execute trades.
+- Example request shape:
+
+```json
+{
+  "family_snapshots": {
+    "SCALP": {"EURUSD": [{"timestamp": "2026-12-19T10:00:00Z", "open": 1.08, "high": 1.081, "low": 1.079, "close": 1.0805}]},
+    "MULTI_DAY": {"EURUSD": [{"timestamp": "2026-12-19T10:00:00Z", "open": 1.08, "high": 1.081, "low": 1.079, "close": 1.0805}]}
+  },
+  "snapshot_metadata": {
+    "SCALP": {"EURUSD": {"data_source": "provider", "data_version": "v1", "timeframe": "M5", "source_timestamp": "2026-12-19T10:00:00Z", "snapshot_id": "scalp-snapshot-id"}},
+    "MULTI_DAY": {"EURUSD": {"data_source": "provider", "data_version": "v1", "timeframe": "H1", "source_timestamp": "2026-12-19T10:00:00Z", "snapshot_id": "multi-day-snapshot-id"}}
+  }
+}
+```
+
+The example is a schema illustration only; production requests must provide complete real candle histories and independently reviewed source provenance. The timestamp check does not authenticate a provider or prove licensing.
+
+
 ## Adaptive central brain (research milestone)
 
 The isolated `app/research/central_brain.py` module adds a first, transparent central-arbitration layer:

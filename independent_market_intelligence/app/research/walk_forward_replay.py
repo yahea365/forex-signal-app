@@ -117,8 +117,6 @@ def replay_tool_specs(payload: dict) -> dict:
         if not isinstance(features, dict):
             raise ValueError(f"observations[{index}].features must be an object")
         realized = _number(obs.get("realized_return_bps"), f"observations[{index}].realized_return_bps")
-        if realized == 0:
-            raise ValueError("realized_return_bps cannot be zero; define a consistent outcome threshold upstream")
         outcome = 1 if realized > 0 else 0
         directions = {}
         probabilities = {}

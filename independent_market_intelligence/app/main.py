@@ -154,7 +154,13 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
     """Adaptive multi-pair, four-family shadow analysis with future-path scenarios."""
     authorize(authorization)
     try:
-        return run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
+        result=run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
+        # Read-only historical memory is exposed to the central brain for review;
+        # it never changes candidate scores, thresholds, or selection.
+        result["adaptive_memory_context"]=summarize_adaptive_memory(
+            FORECAST_LEDGER.list_outcomes(10000),min_sample=30)
+        result["adaptive_memory_policy"]="READ_ONLY_CONTEXT; NO_AUTOMATIC_DECISION_OR_POLICY_UPDATE"
+        return result
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

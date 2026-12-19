@@ -324,3 +324,14 @@ When caller-supplied macro/news/microstructure records are present, the correspo
 - TP/SL exits must include compatible frozen target/stop levels. Outcomes are derived from net return, not from a caller's WIN/LOSS label.
 - `GET /api/research/execution-ledger` reports net win rate and net expectancy separately by family, pair and session. Groups below 100 closed fills remain descriptive only.
 - The ledger does not connect to a broker, authenticate venue/fill IDs, verify costs, or prove that supplied fills are real. No signal delivery, execution, policy update or promotion is enabled.
+
+
+### Provider adapters and live-data boundaries
+
+- Twelve Data FX candle adapter: `TWELVEDATA_API_KEY`; supports EURUSD, GBPUSD, USDJPY and M1/M5/M15/M30/H1/H4/D1. It requests UTC candles, rejects malformed, non-monotonic, future-dated and stale snapshots, and persists accepted snapshots immutably. Freshness limits vary by timeframe.
+- Finnhub calendar/news adapter: `FINNHUB_API_KEY`; exposes scheduled and released calendar context separately from published news. Missing impact remains UNKNOWN; no impact class or sentiment is invented.
+- API routes: `GET /api/data/providers`, `GET /api/data/market-snapshot/{symbol}/{timeframe}`, `GET /api/data/economic-calendar?start=...&end=...`, and `GET /api/data/news`.
+- Credentials are read from environment variables and are never returned by status endpoints. Provider status is configuration-only until a real request succeeds; this code does not independently verify vendor identity, data licensing, or contractual rights.
+- Macro rates/yields and broker microstructure/order-flow have explicit provider interfaces but remain NOT_CONFIGURED. OHLC candles are not used to fabricate spread, depth, imbalance, or institutional flow.
+- External calendar/news records remain context/provenance-only. Scheduled events are not released evidence, and no external record is injected into specialist decisions until source authentication, license review, normalization, and independent validation are completed.
+- The Twelve Data API's intraday timestamps are requested with `timezone=UTC`; when its response omits an offset, the adapter interprets that provider-defined timestamp as UTC, not the machine's local timezone.

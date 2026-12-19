@@ -1,4 +1,6 @@
 import hmac, os, json
+from datetime import datetime, timezone
+from uuid import uuid4
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -83,6 +85,10 @@ class CentralBrainInput(BaseModel):
     snapshots:dict[str,list[dict]]
     max_candidates:int=Field(default=12,ge=1,le=12)
     specialist_inputs:dict[str,dict]=Field(default_factory=dict)
+
+class CentralBrainIssueInput(CentralBrainInput):
+    snapshot_metadata:dict[str,dict]
+    max_source_age_seconds:int=Field(default=900,ge=1,le=86400)
 
 class PerformanceMemoryInput(BaseModel):
     observations:list[dict]=Field(default_factory=list,max_length=50000)
@@ -170,6 +176,93 @@ def run_central_market_brain(body:CentralBrainInput,authorization:str|None=Heade
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+@app.post("/api/research/central-brain/issue")
+def issue_final_brain_decisions(body:CentralBrainIssueInput,
+                                authorization:str|None=Header(default=None)):
+    """Run the final arbiter and freeze all four family decisions for delayed self-audit."""
+    authorize(authorization)
+    try:
+        analysis=run_central_brain(body.snapshots,body.max_candidates,body.specialist_inputs)
+        now=datetime.now(timezone.utc)
+        metadata_by_symbol={str(key).upper():value for key,value in body.snapshot_metadata.items()}
+        if set(metadata_by_symbol) != {str(key).upper() for key in body.snapshots}:
+            raise ValueError("snapshot_metadata must be supplied for every and only supplied symbol")
+        horizons={"SCALP":1,"SWING":3,"MULTI_DAY":12,"FUTURE_TURNING_POINT":3}
+        records=[]
+        for raw_symbol,candles in body.snapshots.items():
+            symbol=str(raw_symbol).upper()
+            meta=metadata_by_symbol[symbol]
+            required=("data_source","data_version","timeframe","source_timestamp","snapshot_id")
+            if any(not isinstance(meta.get(key),str) or not meta[key].strip() for key in required):
+                raise ValueError(f"{symbol} requires data_source, data_version, timeframe, source_timestamp and snapshot_id")
+            source_time=datetime.fromisoformat(meta["source_timestamp"].replace("Z","+00:00"))
+            if source_time.tzinfo is None or source_time.utcoffset() is None:
+                raise ValueError(f"{symbol} source_timestamp must be timezone-aware")
+            last_ts=candles[-1].get("timestamp")
+            candle_time=(datetime.fromtimestamp(float(last_ts),timezone.utc)
+                         if isinstance(last_ts,(int,float)) and not isinstance(last_ts,bool)
+                         else datetime.fromisoformat(str(last_ts).replace("Z","+00:00")))
+            if candle_time.tzinfo is None or candle_time.utcoffset() is None:
+                raise ValueError(f"{symbol} latest candle timestamp must be timezone-aware")
+            if abs((source_time-candle_time).total_seconds()) > 1:
+                raise ValueError(f"{symbol} source_timestamp must match the latest candle timestamp")
+            age=(now-source_time).total_seconds()
+            if age < -60 or age > body.max_source_age_seconds:
+                raise ValueError(f"{symbol} snapshot is stale or future-dated for signal issuance")
+            context=analysis["contexts"][symbol]
+            for decision in analysis["final_decision_engine"]["decisions"]:
+                if decision["symbol"] != symbol:
+                    continue
+                direction=decision["direction"] if decision["research_verdict"]=="RESEARCH_CANDIDATE" else "WAIT"
+                expected={"BUY":"UP","SELL":"DOWN"}.get(direction)
+                records.append({
+                    "forecast_id":str(uuid4()),
+                    "issued_at":now.isoformat(),
+                    "symbol":symbol,
+                    "family":decision["family"],
+                    "session":context["session"],
+                    "anchor_price":float(candles[-1]["close"]),
+                    "horizon_bars":horizons[decision["family"]],
+                    "timeframe":meta["timeframe"].strip().upper(),
+                    "specialist_id":"UNKNOWN",
+                    "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
+                    "specialist_directional_view":"UNKNOWN",
+                    "specialist_abstained":False,
+                    "expected_path_direction":expected,
+                    "data_source":meta["data_source"].strip(),
+                    "data_version":meta["data_version"].strip(),
+                    "input_provenance":{
+                        "snapshot_id":meta["snapshot_id"].strip(),
+                        "source_timestamp":source_time.isoformat(),
+                        "data_source":meta["data_source"].strip(),
+                        "data_version":meta["data_version"].strip(),
+                        "decision_engine":"IMI_FINAL_EVIDENCE_ARBITER",
+                        "research_verdict":decision["research_verdict"],
+                        "evidence_score":decision["evidence_score"],
+                        "quality_floor":decision["quality_floor"],
+                    },
+                    "market_regime_at_issue":context["regime"],
+                    "market_behavior_at_issue":context["behavior"],
+                    "notes":"; ".join(decision["reasons"]),
+                })
+        stored=FORECAST_LEDGER.add_forecasts(records)
+        return {
+            "analysis":analysis,
+            "issued_forecasts":{"submitted":len(stored),
+                "inserted":sum(item["inserted"] for item in stored),
+                "records":stored,
+                "decision_owner":"IMI_FINAL_EVIDENCE_ARBITER",
+                "horizons_in_bars":horizons,
+                "automatic_outcome_evaluation":"DISABLED_UNTIL_FUTURE_BARS_ARRIVE",
+            },
+            "self_audit":"ENABLED_AFTER_OUTCOME_CLOSE",
+            "signal_delivery":"DISABLED",
+            "trade_execution":"DISABLED",
+        }
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 
 @app.post("/api/research/performance-memory")
 def performance_memory(body:PerformanceMemoryInput,authorization:str|None=Header(default=None)):

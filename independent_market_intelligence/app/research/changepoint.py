@@ -60,14 +60,17 @@ def bayesian_online_changepoint(
 
     for value in values:
         log_growth=[]
-        log_change=[]
-        predictive=[]
+        prior_log_predictive=_predictive_logpdf(value,prior)
+        log_change=[
+            log(max(probability,1e-300))+log(hazard)+prior_log_predictive
+            for probability in run_probabilities
+        ]
         for probability,state in zip(run_probabilities,states):
             log_pred=_predictive_logpdf(value,state)
-            predictive.append(log_pred)
             base=log(max(probability,1e-300))+log_pred
             log_growth.append(base+log(1.0-hazard))
-            log_change.append(base+log(hazard))
+        # A change resets the run length, so its predictive density must use
+        # the prior, not the existing run-length-specific posterior states.
         change_log=_logsumexp(log_change)
         next_log=[change_log]+log_growth[:max_run_length]
         normalizer=_logsumexp(next_log)

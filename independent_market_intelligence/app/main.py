@@ -24,6 +24,7 @@ from app.research.tool_invention import invent_tool_candidates, evaluate_tool_sp
 from app.research.tool_qualification_index import calculate_tool_qualification_index
 from app.research.tool_evidence_evaluator import evaluate_tool_evidence
 from app.research.walk_forward_replay import replay_tool_specs
+from app.research.market_feature_extractor import build_feature_timeline
 from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.research.directional_audit import summarize_directional_outcomes
 from app.research.evidence_provenance import verify_evidence_batch
@@ -839,6 +840,51 @@ def evaluate_research_tool_hypothesis(body:dict,authorization:str|None=Header(de
     authorize(authorization)
     try:
         return evaluate_tool_spec(body.get("spec"),body.get("features"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/features/timeline")
+def build_research_feature_timeline(body:dict,authorization:str|None=Header(default=None)):
+    """Build point-in-time research features from immutable stored market snapshots."""
+    authorize(authorization)
+    snapshot_id=body.get("snapshot_id")
+    if not isinstance(snapshot_id,str) or not snapshot_id.strip():
+        raise HTTPException(status_code=422,detail="snapshot_id is required")
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="market snapshot not found")
+    dxy_snapshot=None
+    dxy_id=body.get("dxy_snapshot_id")
+    if dxy_id:
+        dxy_snapshot=SNAPSHOTS.get(str(dxy_id))
+        if dxy_snapshot is None:
+            raise HTTPException(status_code=404,detail="DXY snapshot not found")
+        if str(dxy_snapshot.get("symbol","")).upper() not in {"DXY","USDX"}:
+            raise HTTPException(status_code=422,detail="dxy_snapshot_id must identify a DXY/USDX snapshot")
+    spreads=body.get("spread_by_timestamp")
+    spread_meta=None
+    if spreads is not None:
+        if not isinstance(spreads,dict):
+            raise HTTPException(status_code=422,detail="spread_by_timestamp must be an object")
+        spread_source=body.get("spread_source")
+        spread_snapshot_id=body.get("spread_snapshot_id")
+        if not isinstance(spread_source,str) or not spread_source.strip() or not isinstance(spread_snapshot_id,str) or not spread_snapshot_id.strip():
+            raise HTTPException(status_code=422,detail="spread_source and spread_snapshot_id are required with spread data")
+        spread_meta={"source":spread_source.strip(),"snapshot_id":spread_snapshot_id.strip(),
+                     "verification":"CALLER_SUPPLIED_PROVENANCE_NOT_INDEPENDENTLY_AUTHENTICATED"}
+    try:
+        timeline=build_feature_timeline(snapshot["candles"],
+            dxy_candles=dxy_snapshot["candles"] if dxy_snapshot else None,
+            spread_by_timestamp=spreads)
+        return {
+            "snapshot_id":snapshot_id,"symbol":snapshot["symbol"],"timeframe":snapshot["timeframe"],
+            "source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
+            "dxy_snapshot_id":dxy_id,"spread_metadata":spread_meta,
+            "feature_count":len(timeline),"timeline":timeline,
+            "policy":{"point_in_time_only":True,"missing_external_data":"NONE_NOT_SYNTHESIZED",
+                      "operational_signal_generation":"DISABLED","trade_execution":"DISABLED"},
+        }
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

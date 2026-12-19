@@ -156,10 +156,12 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     costs_complete=(cost_components is not None and all(
         key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
         for key in required_costs))
+    source_label=str(snapshot["source"]).strip().lower()
+    test_data_blocked=(source_label.startswith(("synthetic","test-","fixture","demo")) or "synthetic" in source_label)
     evidence={
       "mathematical_validity":True,
       "statistical_validity":statistical_screen,
-      "data_sufficiency":len(candles)>=120 and enough,
+      "data_sufficiency":len(candles)>=120 and enough and not test_data_blocked,
       "temporal_oos":len(selected)>=2 and enough,
       "net_economic_validity":costs_complete and positive and net>baseline_net
     }
@@ -173,5 +175,6 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":hac_t,
                 "cost_bps_round_trip":cost_bps,"cost_components_bps":cost_components,
                 "economic_costs_complete":costs_complete,
+                "test_data_blocked":test_data_blocked,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
     return out

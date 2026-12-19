@@ -83,7 +83,14 @@ class PerformanceMemoryInput(BaseModel):
     observations:list[dict]=Field(default_factory=list,max_length=50000)
     min_sample:int=Field(default=100,ge=30,le=10000)
 
-class ForecastSnapshotInput(BaseModel):\n    record:dict\n\nclass ForecastOutcomeInput(BaseModel):\n    forecast_id:str\n    future_candles:list[dict]=Field(min_length=1,max_length=10000)\n\nclass StoredEvaluationInput(BaseModel):
+class ForecastSnapshotInput(BaseModel):
+    record:dict
+
+class ForecastOutcomeInput(BaseModel):
+    forecast_id:str
+    future_candles:list[dict]=Field(min_length=1,max_length=10000)
+
+class StoredEvaluationInput(BaseModel):
     spread_bps:float=Field(ge=0,le=100)
     commission_bps:float=Field(ge=0,le=100)
     slippage_bps:float=Field(ge=0,le=100)

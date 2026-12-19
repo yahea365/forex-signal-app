@@ -168,3 +168,17 @@ def test_specialist_batch_insert_is_atomic_on_immutable_id_conflict(tmp_path):
         store.add_forecasts(batch)
     ids={row["forecast_id"] for row in store.list_forecasts()}
     assert ids=={"already-there"}
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), float("-inf")])
+def test_rejects_non_finite_future_ohlc_values(bad_value):
+    bad = bars()
+    bad[0]["close"] = bad_value
+    with pytest.raises(ValueError, match="invalid close"):
+        evaluate_completed_path(forecast(), bad)
+
+
+@pytest.mark.parametrize("bad_threshold", [float("nan"), float("inf"), float("-inf")])
+def test_rejects_non_finite_flat_threshold(bad_threshold):
+    with pytest.raises(ValueError, match="flat_threshold_bps"):
+        evaluate_completed_path(forecast(), bars(), flat_threshold_bps=bad_threshold)

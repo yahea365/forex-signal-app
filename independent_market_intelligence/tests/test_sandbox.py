@@ -33,7 +33,7 @@ def program(**updates):
     return result
 
 
-def test_sandbox_executes_allowlisted_program_on_untouched_chronological_holdout():
+def test_sandbox_executes_allowlisted_program_on_purged_chronological_folds():
     result=execute_sandbox(snapshot(),program(), "b"*64)
     assert result["status"]=="SANDBOX_EXECUTED_RESEARCH_ONLY"
     assert result["trade_count"] > 0

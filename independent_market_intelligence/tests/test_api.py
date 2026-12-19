@@ -175,7 +175,7 @@ def test_tool_invention_evaluation_api_never_creates_operational_signal():
 def test_tool_qualification_index_api_returns_one_score_and_gates():
     client=TestClient(app)
     response=client.post("/api/research/tool-qualification-index",json={
-        "oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.19,
+        "oos_sample_size":180,"candidate_oos_trade_count":150,"incumbent_oos_trade_count":150,"baseline_brier":0.24,"candidate_brier":0.19,
         "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":4.0,
         "calibration_error":0.06,"max_drawdown_pct":8.0,
         "fold_net_improvements_bps":[1.2,2.1,0.8],
@@ -192,7 +192,7 @@ def test_tool_qualification_index_api_returns_one_score_and_gates():
 def test_tool_qualification_index_api_blocks_missing_economic_evidence():
     client=TestClient(app)
     response=client.post("/api/research/tool-qualification-index",json={
-        "oos_sample_size":180,"baseline_brier":0.24,"candidate_brier":0.19,
+        "oos_sample_size":180,"candidate_oos_trade_count":150,"incumbent_oos_trade_count":150,"baseline_brier":0.24,"candidate_brier":0.19,
         "baseline_net_expectancy_bps":1.0,"candidate_net_expectancy_bps":4.0,
         "calibration_error":0.06,"max_drawdown_pct":8.0,
         "fold_net_improvements_bps":[1.2,2.1,0.8],

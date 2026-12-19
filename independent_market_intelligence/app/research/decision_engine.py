@@ -51,6 +51,19 @@ def arbitrate_family(
     price = specialists.get("PRICE_STRUCTURE", {})
     quant = specialists.get("QUANTITATIVE_STATISTICS", {})
     adaptive = specialists.get("ADAPTIVE_MARKET_BEHAVIOR", {})
+    dxy = specialists.get("DXY_CONTEXT", {})
+    dxy_context = {
+        "status": str(dxy.get("status") or "EVIDENCE_PENDING").upper(),
+        "usd_direction": str(dxy.get("usd_direction") or "UNKNOWN").upper(),
+        "pair_context_direction": str(dxy.get("pair_context_direction") or "UNKNOWN").upper(),
+        "snapshot_id": dxy.get("snapshot_id"),
+        "timeframe": dxy.get("timeframe"),
+        "as_of_timestamp": dxy.get("as_of_timestamp"),
+        "timestamp_alignment": dxy.get("timestamp_alignment", "NOT_PROVIDED"),
+        "used_as_directional_vote": False,
+        "hard_veto": False,
+        "policy": "CONTEXT_ONLY_NO_HARD_VETO",
+    }
     price_view = str(price.get("directional_view") or "UNKNOWN").upper()
     quant_view = str(quant.get("directional_view") or "UNKNOWN").upper()
     if price_view not in {"BUY", "SELL", "NEUTRAL", "UNKNOWN"}:
@@ -140,6 +153,7 @@ def arbitrate_family(
             "used_as_directional_vote": False,
         },
         "external_evidence": external,
+        "dxy_context": dxy_context,
         "market_context": context_quality,
         "reasons": reasons,
         "audit": {

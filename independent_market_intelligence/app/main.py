@@ -15,7 +15,7 @@ from app.research.specialists import review_research_case
 from app.research.central_brain import run_central_brain
 from app.research.central_brain import behavioral_path_projection
 from app.research.performance_memory import PerformanceMemoryStore, summarize_performance
-from app.research.forecast_outcome_ledger import ForecastOutcomeLedger
+from app.research.forecast_outcome_ledger import ForecastOutcomeLedger, propose_research_from_path_errors
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 
@@ -194,8 +194,10 @@ def close_forecast_path(body:ForecastOutcomeInput,authorization:str|None=Header(
 def read_forecast_ledger(limit:int=Query(default=1000,ge=1,le=10000),
                           authorization:str|None=Header(default=None)):
     authorize(authorization)
+    outcomes=FORECAST_LEDGER.list_outcomes(limit)
     return {"forecasts":FORECAST_LEDGER.list_forecasts(limit),
-            "outcomes":FORECAST_LEDGER.list_outcomes(limit),
+            "outcomes":outcomes,
+            "error_hypotheses":propose_research_from_path_errors(outcomes),
             "mode":"DELAYED_PATH_RESEARCH_ONLY","promotion":"DISABLED"}
 
 @app.post("/api/research/specialists/review")

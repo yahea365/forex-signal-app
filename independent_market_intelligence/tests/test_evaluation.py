@@ -77,3 +77,12 @@ def test_invalid_or_duplicate_candidate_grids_fail_closed():
         evaluate_walk_forward(data,"SCALP",parameter_candidates=[[3,6],[4,8]])
     with pytest.raises(ValueError):
         evaluate_walk_forward(data,"SCALP",parameter_candidates=[(3,6),(3,6)])
+
+
+def test_oos_return_samples_are_opt_in_and_match_trade_count():
+    data=snapshot()
+    normal=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3)
+    detailed=evaluate_walk_forward(data,"SCALP",min_oos_trades=1,folds=3,
+                                   include_return_samples=True)
+    assert "oos_return_samples" not in normal
+    assert len(detailed["oos_return_samples"])==detailed["oos_trades"]

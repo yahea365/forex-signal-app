@@ -155,8 +155,14 @@ def build_feature_timeline(candles: list[dict], dxy_candles: list[dict] | None =
 
     timeline = []
     atr_history = []
+    ema12_value = closes[0]
+    ema26_value = closes[0]
+    alpha12 = 2.0 / 13.0
+    alpha26 = 2.0 / 27.0
     for i, (ts, candle) in enumerate(rows):
-        prefix_closes = closes[:i + 1]
+        if i:
+            ema12_value = alpha12 * closes[i] + (1.0 - alpha12) * ema12_value
+            ema26_value = alpha26 * closes[i] + (1.0 - alpha26) * ema26_value
         atr_values = ranges[max(0, i - 13):i + 1]
         atr = sum(atr_values) / len(atr_values)
         atr_pct = atr / candle["close"]
@@ -165,7 +171,7 @@ def build_feature_timeline(candles: list[dict], dxy_candles: list[dict] | None =
         momentum_z = None
         rsi = None
         if i >= 25:
-            ema_alignment = (_ema(prefix_closes, 12) - _ema(prefix_closes, 26)) / max(atr, 1e-15)
+            ema_alignment = (ema12_value - ema26_value) / max(atr, 1e-15)
         if i >= 25:
             rolling_returns = [
                 (closes[k] / closes[k - 5]) - 1.0
@@ -174,7 +180,7 @@ def build_feature_timeline(candles: list[dict], dxy_candles: list[dict] | None =
             current_return = rolling_returns[-1]
             momentum_z = _zscore(current_return, rolling_returns[:-1])
         if i >= 14:
-            rsi = _rsi(prefix_closes, 14)
+            rsi = _rsi(closes[i - 14:i + 1], 14)
 
         candle_range = candle["high"] - candle["low"]
         if candle_range > 0:

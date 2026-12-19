@@ -111,6 +111,8 @@ def test_final_brain_issue_persists_all_four_family_decisions_for_self_audit():
             "forecast_id":forecast["forecast_id"],"future_candles":future,
         })
         assert closed.status_code==200, closed.json()
+        assert closed.json()["research_need_monitor"]["trigger"]=="CLOSED_FORECAST_PATH_OUTCOME"
+        assert closed.json()["research_need_monitor"]["trading_win_rate"]=="NOT_INFERRED"
     audit=client.get("/api/research/final-decision-audit?min_sample=30")
     assert audit.status_code==200
     assert audit.json()["scope"]=="IMI_FINAL_EVIDENCE_ARBITER_ONLY"

@@ -96,8 +96,18 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
             data["snapshot_id"]=snapshot_id
             return data
 
+    class FakeAssessmentLedger:
+        def __init__(self):
+            self.recorded=None
+        def record(self, invention_id, evidence, assessment):
+            self.recorded=(invention_id,evidence,assessment)
+            return {"assessment_id":assessment["assessment_id"],
+                    "evidence_sha256":"f"*64,"assessed_at":"2026-12-19T00:00:00+00:00"}
+
+    ledger=FakeAssessmentLedger()
     monkeypatch.setattr(main,"INVENTIONS",FakeInventions())
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
+    monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
     client=TestClient(main.app)
     response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
         "snapshot_id":"snap-api","program":program()})
@@ -105,6 +115,9 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     payload=response.json()
     assert payload["promotion"]=="FORBIDDEN"
     assert payload["relationship_note"].startswith("The supplied sandbox program")
+    assert payload["ledger"]["assessment_id"]
+    assert ledger.recorded[2]["raw_trade_records_persisted"] is False
+    assert "trades" not in ledger.recorded[2]
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
         "snapshot_id":"snap-api","program":program()})
     assert missing.status_code==404

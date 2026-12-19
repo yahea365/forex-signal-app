@@ -94,3 +94,38 @@ def test_behavioral_profile_reports_momentum_range_and_wick_metrics():
     assert 0 <= profile["wick_rejection_ratio"] <= 1
     assert profile["range_expansion_ratio"] >= 0
     assert isinstance(profile["momentum_shift"], float)
+
+
+
+def test_six_market_specialists_are_independent_and_missing_feeds_abstain():
+    result = run_central_brain({"EURUSD": candles_for()})
+    reports = result["specialist_reports"]["EURUSD"]
+    assert len(reports) == 6
+    assert reports[0]["specialist"] == "PRICE_STRUCTURE"
+    assert reports[0]["status"] == "AVAILABLE"
+    assert reports[1]["specialist"] == "MACROECONOMICS"
+    assert reports[1]["status"] == "EVIDENCE_PENDING"
+    assert reports[2]["specialist"] == "NEWS_AND_EVENTS"
+    assert reports[2]["status"] == "EVIDENCE_PENDING"
+    assert reports[3]["specialist"] == "LIQUIDITY_MICROSTRUCTURE"
+    assert reports[3]["status"] == "EVIDENCE_PENDING"
+    assert reports[4]["specialist"] == "QUANTITATIVE_STATISTICS"
+    assert reports[4]["status"] == "AVAILABLE"
+    assert reports[5]["specialist"] == "ADAPTIVE_MARKET_BEHAVIOR"
+    assert reports[5]["status"] == "AVAILABLE"
+
+
+def test_external_specialist_inputs_are_not_claimed_verified():
+    result = run_central_brain(
+        {"EURUSD": candles_for()},
+        specialist_inputs={"EURUSD": {
+            "macro": {
+                "source": "example-feed", "source_timestamp": "2026-12-19T10:00:00Z",
+                "policy_rate_differential": 1.0, "yield_differential": 0.5,
+                "next_central_bank_event": "2026-12-20T10:00:00Z",
+            }
+        }},
+    )
+    macro = result["specialist_reports"]["EURUSD"][1]
+    assert macro["status"] == "INPUTS_PRESENT_UNVERIFIED"
+    assert macro["directional_view"] == "UNKNOWN"

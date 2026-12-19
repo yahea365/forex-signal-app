@@ -242,3 +242,56 @@ def test_twelvedata_validates_explicit_freshness_and_timeout_bounds():
         TwelveDataFxProvider(api_key="x",max_age_seconds=0)
     with pytest.raises(ValueError,match="timeout_seconds"):
         TwelveDataFxProvider(api_key="x",timeout_seconds=0)
+
+
+from app.data.providers.adapters import OfficialReleaseFeedProvider
+
+
+def test_official_release_feed_reads_rss_pubdate_as_source_attested_time():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    xml="""<?xml version="1.0"?><rss><channel><item>
+      <title>Consumer Price Index - November 2026</title>
+      <link>https://www.bls.gov/news.release/cpi.htm</link>
+      <guid>cpi-2026-11</guid><pubDate>Sat, 19 Dec 2026 10:00:00 GMT</pubDate>
+    </item></channel></rss>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"BLS_CPI":{"url":"https://www.bls.gov/feed/cpi.rss","currency":"USD","event_family":"CPI"}},
+        http_get=lambda *a,**k:xml,clock=lambda:now)
+    rows=provider.fetch_releases(now-timedelta(hours=1),now+timedelta(hours=1))
+    assert len(rows)==1
+    row=rows[0]
+    assert row["actual_published_at"]=="2026-12-19T10:00:00+00:00"
+    assert row["scheduled_at"] is None
+    assert row["event_family"]=="CPI"
+    assert row["impact"]=="UNKNOWN"
+    assert row["publication_time_provenance"]["source_field"]=="pubdate"
+    assert row["publication_time_provenance"]["captured_at"]==now.isoformat()
+
+
+def test_official_release_feed_accepts_atom_published_but_never_updated_only():
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    atom="""<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+      <title>FOMC statement</title><id>tag:fed.example,2026:fomc</id>
+      <published>2026-12-19T10:00:00-05:00</published>
+      <updated>2026-12-19T15:04:00Z</updated>
+      <link href="https://www.federalreserve.gov/newsevents/pressreleases/monetary20261219a.htm"/>
+    </entry><entry><title>Updated-only item</title>
+      <updated>2026-12-19T15:04:00Z</updated></entry></feed>"""
+    provider=OfficialReleaseFeedProvider(
+        feeds={"FED":{"url":"https://www.federalreserve.gov/feeds/press_monetary.xml","currency":"USD","event_family":"FED_MONETARY"}},
+        http_get=lambda *a,**k:atom,clock=lambda:now)
+    rows=provider.fetch_releases(now-timedelta(hours=1),now+timedelta(hours=1))
+    assert len(rows)==1
+    assert rows[0]["actual_published_at"]=="2026-12-19T15:00:00+00:00"
+    assert rows[0]["publication_time_provenance"]["source_field"]=="published"
+
+
+def test_official_release_feed_rejects_non_agency_urls_and_dtd():
+    with pytest.raises(ValueError,match="allowlisted HTTPS"):
+        OfficialReleaseFeedProvider(feeds={"BAD":{"url":"https://evilbls.gov/feed.xml","currency":"USD","event_family":"CPI"}})
+    now=datetime(2026,12,19,10,5,tzinfo=timezone.utc)
+    provider=OfficialReleaseFeedProvider(
+        feeds={"BLS":{"url":"https://www.bls.gov/feed/cpi.rss","currency":"USD","event_family":"CPI"}},
+        http_get=lambda *a,**k:'<!DOCTYPE rss [<!ENTITY x "x">]><rss/>',clock=lambda:now)
+    with pytest.raises(ProviderRequestError,match="DTD"):
+        provider.fetch_releases(now-timedelta(hours=1),now+timedelta(hours=1))

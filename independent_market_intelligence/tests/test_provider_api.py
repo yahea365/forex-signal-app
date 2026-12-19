@@ -57,7 +57,12 @@ def test_calendar_route_keeps_scheduled_context_and_does_not_invent_impact(monke
             return [
                 {"evidence_id":"release","provider_id":"TEST_CALENDAR",
                  "event_state":"RELEASED","impact":"HIGH",
-                 "scheduled_at":now.isoformat(),"actual_published_at":now.isoformat()},
+                 "scheduled_at":now.isoformat(),"actual_published_at":now.isoformat(),
+                 "retrieved_at":now.isoformat(),
+                 "publication_time_provenance":{
+                     "provider_id":"TEST_CALENDAR","evidence_id":"release",
+                     "source_url":"https://example.com/release",
+                     "source_field":"published_at","captured_at":now.isoformat()}},
                 {"evidence_id":"future","provider_id":"TEST_CALENDAR",
                  "event_state":"SCHEDULED","impact":"UNKNOWN",
                  "scheduled_at":(now+timedelta(hours=1)).isoformat()},

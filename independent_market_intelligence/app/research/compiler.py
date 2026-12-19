@@ -47,7 +47,7 @@ def compile_invention(specification: dict[str, Any], *,
     if specification.get("grammar_version") != GRAMMAR_VERSION:
         raise ValueError("invention grammar version is not supported")
     if specification.get("execution_status") != "SANDBOX_COMPILABLE_RESEARCH_ONLY":
-        raise ValueError("invention is specification-only and cannot be compiled")
+        raise ValueError("invention is specification-only and has no approved sandbox binding")
     binding = specification.get("sandbox_binding")
     if not isinstance(binding, dict):
         raise ValueError("this invention has no approved sandbox binding; expression remains specification-only")

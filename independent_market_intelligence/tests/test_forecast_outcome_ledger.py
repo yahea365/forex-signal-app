@@ -155,3 +155,16 @@ def test_rejects_nonpositive_or_boolean_anchor_atr():
 def test_rejects_unregistered_specialist_identity():
     with pytest.raises(ValueError, match="six registered market specialists"):
         create_forecast_snapshot(forecast(specialist_id="MADE_UP_SPECIALIST"))
+
+
+def test_specialist_batch_insert_is_atomic_on_immutable_id_conflict(tmp_path):
+    store=ForecastOutcomeLedger(str(tmp_path / "ledger.sqlite"))
+    store.add_forecast(forecast(forecast_id="already-there"))
+    batch=[
+        forecast(forecast_id="new-before-conflict"),
+        forecast(forecast_id="already-there",anchor_price=1.101),
+    ]
+    with pytest.raises(ValueError,match="different immutable content"):
+        store.add_forecasts(batch)
+    ids={row["forecast_id"] for row in store.list_forecasts()}
+    assert ids=={"already-there"}

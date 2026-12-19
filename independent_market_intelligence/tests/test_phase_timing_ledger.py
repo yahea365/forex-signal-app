@@ -98,3 +98,23 @@ def test_same_bar_later_touch_does_not_erase_known_first_touch():
     assert out["target_first_touch_bar"] == 1
     assert out["invalidation_first_touch_bar"] == 2
     assert out["same_bar_intrabar_order"] is None
+
+
+def test_downward_forecast_target_and_invalidation_geometry():
+    row = forecast(expected_path_direction="DOWN", target_price=1.0980,
+                  invalidation_price=1.1020)
+    validate_phase_levels(row)
+    out = evaluate_phase_timing(row, bars([
+        (1.1000, 1.1005), (1.0975, 1.0990), (1.1000, 1.1005)
+    ]))
+    assert out["first_touch_sequence"] == "TARGET_TOUCHED_NO_INVALIDATION"
+    assert out["target_first_touch_bar"] == 2
+
+
+def test_one_explicit_level_is_supported_and_extra_bars_are_outside_horizon():
+    row = forecast(invalidation_price=None)
+    candles = bars([(1.0990, 1.1005), (1.1005, 1.1022), (1.0975, 1.1030)])
+    out = evaluate_phase_timing(row, candles)
+    assert out["target_first_touch_bar"] == 2
+    assert out["invalidation_first_touch_bar"] is None
+    assert out["evaluated_through"] == candles[2]["timestamp"]

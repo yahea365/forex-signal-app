@@ -61,6 +61,8 @@ def test_sandbox_rejects_unsupported_or_unsafe_programs(bad):
 def test_sandbox_rejects_missing_provenance_and_bad_ohlc():
     data=snapshot()
     data["source_license_ref"]=""
+    normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+    data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
     with pytest.raises(ValueError,match="provenance"):
         execute_sandbox(data,program(),"b"*64)
     data=snapshot()
@@ -77,7 +79,7 @@ def test_sandbox_rejects_non_monotonic_time_and_missing_checksum():
     with pytest.raises(ValueError,match="strictly increasing"):
         execute_sandbox(data,program(),"b"*64)
     data=snapshot(); data["checksum_sha256"]=""
-    with pytest.raises(ValueError,match="checksum-verified"):
+    with pytest.raises(ValueError,match="provenance and checksum"):
         execute_sandbox(data,program(),"b"*64)
 
 
@@ -140,6 +142,7 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
 
 def test_sandbox_rejects_snapshot_content_checksum_mismatch():
     data=snapshot()
-    data["candles"][100]["close"] *= 1.01
+    for key in ("open","high","low","close"):
+        data["candles"][100][key] *= 1.01
     with pytest.raises(ValueError,match="checksum does not match"):
         execute_sandbox(data,program(),"b"*64)

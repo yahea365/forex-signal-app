@@ -18,6 +18,7 @@ def invent_from_need_report(
     need_report: dict,
     available_features: list[str],
     max_candidates_per_need: int = 4,
+    blocked_tool_ids: set[str] | None = None,
 ) -> dict:
     if not isinstance(need_report, dict) or need_report.get("mode") != "DETERMINISTIC_RESEARCH_NEED_DETECTION":
         raise ValueError("a valid deterministic research need report is required")
@@ -32,6 +33,10 @@ def invent_from_need_report(
         raise ValueError("unsupported available features: " + ", ".join(sorted(unknown)))
     if isinstance(max_candidates_per_need, bool) or not isinstance(max_candidates_per_need, int) or not 1 <= max_candidates_per_need <= 8:
         raise ValueError("max_candidates_per_need must be between 1 and 8")
+    if blocked_tool_ids is None:
+        blocked_tool_ids = set()
+    if not isinstance(blocked_tool_ids, set) or any(not isinstance(item, str) for item in blocked_tool_ids):
+        raise ValueError("blocked_tool_ids must be a set of tool ID strings")
 
     proposals = []
     skipped = []
@@ -71,7 +76,8 @@ def invent_from_need_report(
         )
         relevant = [candidate for candidate in candidates
                     if required_features.intersection(candidate["required_features"])
-                    and candidate["tool_id"] != str(need.get("parent_tool_id") or "")]
+                    and candidate["tool_id"] != str(need.get("parent_tool_id") or "")
+                    and candidate["tool_id"] not in blocked_tool_ids]
         if not relevant:
             skipped.append({"need_id": need.get("need_id"),
                             "reason": "NO_COMPATIBLE_ALLOWLISTED_TEMPLATE"})

@@ -153,3 +153,30 @@ def test_invention_lab_produces_falsifiable_hypotheses_not_strategies():
     assert all(item["operational_eligibility"] == "NOT_ELIGIBLE" for item in proposals)
     assert all(len(item["required_gates"]) == 5 for item in proposals)
     assert len({item["hypothesis_id"] for item in proposals}) == len(proposals)
+
+
+def test_candidate_supply_monitor_tracks_volume_quality_and_budget_without_forcing():
+    result = run_central_brain({
+        "EURUSD": candles_for("EURUSD"),
+        "GBPUSD": candles_for("GBPUSD", slope=0.0001),
+        "USDJPY": candles_for("USDJPY", slope=-0.0001),
+    }, max_candidates=4)
+    monitor = result["candidate_supply_quality_monitor"]
+    assert monitor["assessed_combinations"] == 12
+    assert monitor["passed_quality_floor_before_budget"] >= monitor["selected_after_budget"]
+    assert monitor["selected_after_budget"] == 4
+    assert monitor["not_selected_due_to_budget"] == (
+        monitor["passed_quality_floor_before_budget"] - 4
+    )
+    assert len(monitor["by_symbol_family"]) == 12
+    assert monitor["volume_policy"] == "REPORT_REAL_OPPORTUNITIES; NEVER_LOWER_QUALITY_FLOOR_OR_FORCE_SIGNAL"
+    assert all("session" in row and "evidence_margin" in row
+               for row in monitor["by_symbol_family"].values())
+
+
+def test_supply_monitor_reports_zero_when_no_family_passes_floor():
+    result = run_central_brain({"EURUSD": candles_for(slope=0.0)})
+    monitor = result["candidate_supply_quality_monitor"]
+    assert monitor["passed_quality_floor_before_budget"] == 0
+    assert monitor["selected_after_budget"] == 0
+    assert all(not row["passed_floor"] for row in monitor["by_symbol_family"].values())

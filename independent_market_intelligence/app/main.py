@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward
+from app.research.dependence import power_analysis, dependence_diagnostics
+from app.research.power_registry import PowerRegistry
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.research.optimizer import next_parameter_generation
@@ -22,6 +24,7 @@ DB_PATH=DATA_DIR/"signals.sqlite3"
 STORE=SignalStore(str(DB_PATH))
 EXPERIMENTS=ExperimentRegistry(str(DATA_DIR/"experiments.sqlite3"))
 SNAPSHOTS=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3"))
+POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","development")
@@ -75,6 +78,22 @@ class StoredEvaluationInput(BaseModel):
     folds:int=Field(default=3,ge=2,le=8)
     min_oos_trades:int=Field(default=30,ge=1,le=10000)
 
+
+class PowerPreRegistrationInput(BaseModel):
+    standard_deviation_bps:float=Field(gt=0,le=10000)
+    minimum_detectable_effect_bps:float=Field(gt=0,le=10000)
+    alpha:float=Field(default=0.05,gt=0,lt=1)
+    target_power:float=Field(default=0.80,gt=0.5,lt=1)
+    temporal_design_effect:float=Field(default=1.0,ge=1,le=100)
+    cluster_design_effect:float=Field(default=1.0,ge=1,le=100)
+    cluster_size:float=Field(default=1.0,ge=1,le=100000)
+    intracluster_correlation:float=Field(default=0.0,ge=0,le=1)
+
+class PowerAssessmentInput(BaseModel):
+    observed_n:int=Field(ge=0,le=200000)
+    observed_returns_bps:list[float]|None=Field(default=None,max_length=200000)
+    cluster_ids:list[str]|None=Field(default=None,max_length=200000)
+
 class EvaluationInput(BaseModel):
     symbol:str
     timeframe:str
@@ -109,6 +128,61 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     try:return STORE.add(body.model_dump())
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/power/preregister")
+def preregister_power(body:PowerPreRegistrationInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    assumptions=body.model_dump()
+    try:
+        plan=power_analysis(observed_n=0,**assumptions)
+        return POWER.preregister(assumptions,plan)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/power/preregistrations")
+def list_power_preregistrations(limit:int=Query(default=100,ge=1,le=500),
+                                authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":POWER.list(limit)}
+
+@app.post("/api/research/power/{analysis_id}/assess")
+def assess_preregistered_power(analysis_id:str,body:PowerAssessmentInput,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    registered=POWER.get(analysis_id)
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Power preregistration not found")
+    assumptions=registered["assumptions"]
+    temporal_deff=assumptions["temporal_design_effect"]
+    cluster_deff=assumptions["cluster_design_effect"]
+    diagnostics=None
+    if body.observed_returns_bps is not None:
+        if len(body.observed_returns_bps)!=body.observed_n or len(body.observed_returns_bps)<2:
+            raise HTTPException(status_code=422,detail="observed_returns_bps must match observed_n and contain at least two values")
+        if body.cluster_ids is not None and len(body.cluster_ids)!=body.observed_n:
+            raise HTTPException(status_code=422,detail="cluster_ids length must equal observed_n")
+        try:
+            diagnostics=dependence_diagnostics(body.observed_returns_bps,body.cluster_ids)
+        except ValueError as exc:
+            raise HTTPException(status_code=422,detail=str(exc))
+        temporal_deff=max(temporal_deff,diagnostics["temporal_design_effect"])
+        cluster_deff=max(cluster_deff,diagnostics["cluster_design_effect"])
+    try:
+        result=power_analysis(
+            observed_n=body.observed_n,
+            standard_deviation_bps=assumptions["standard_deviation_bps"],
+            minimum_detectable_effect_bps=assumptions["minimum_detectable_effect_bps"],
+            alpha=assumptions["alpha"],target_power=assumptions["target_power"],
+            temporal_design_effect=temporal_deff,cluster_design_effect=cluster_deff,
+            cluster_size=assumptions["cluster_size"],
+            intracluster_correlation=assumptions["intracluster_correlation"])
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    result.update({"analysis_id":analysis_id,"preregistered_at":registered["created_at"],
+                   "observed_dependence":diagnostics,
+                   "assessment_note":"Assumptions are immutable; this assessment does not authorize method promotion."})
+    return POWER.record_assessment(analysis_id,result)
 
 @app.post("/api/research/run")
 def run_research(authorization:str|None=Header(default=None)):

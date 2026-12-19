@@ -10,7 +10,7 @@ def forecast(**overrides):
     record = {
         "forecast_id": "f-001", "issued_at": "2026-12-19T08:00:00+00:00",
         "symbol": "EURUSD", "family": "SWING", "session": "LONDON",
-        "anchor_price": 1.1000, "horizon_bars": 3, "timeframe": "M5",
+        "anchor_price": 1.1000, "horizon_bars": 3, "timeframe": "M5", "specialist_id": "PRICE_STRUCTURE",
         "data_source": "vendor-feed", "data_version": "v1",
         "scenarios": ["CONTINUATION"],
     }
@@ -49,6 +49,7 @@ def test_evaluation_waits_until_full_horizon_and_only_uses_future_bars():
     outcome = evaluate_completed_path(forecast(), bars(3))
     assert outcome["realized_path_direction"] == "UP"
     assert outcome["timeframe"] == "M5"
+    assert outcome["specialist_id"] == "PRICE_STRUCTURE"
     assert outcome["terminal_move_bps"] > 0
     assert outcome["brier_score"] is None
     assert outcome["operational_update"] == "DISABLED"
@@ -149,3 +150,8 @@ def test_rejects_nonpositive_or_boolean_anchor_atr():
         create_forecast_snapshot(forecast(anchor_atr=0))
     with pytest.raises(ValueError, match="anchor_atr must be positive"):
         create_forecast_snapshot(forecast(anchor_atr=True))
+
+
+def test_rejects_unregistered_specialist_identity():
+    with pytest.raises(ValueError, match="six registered market specialists"):
+        create_forecast_snapshot(forecast(specialist_id="MADE_UP_SPECIALIST"))

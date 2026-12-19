@@ -224,6 +224,7 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
             raise ValueError("snapshot_metadata must be supplied for every and only supplied symbol")
         horizons={"SCALP":1,"SWING":3,"MULTI_DAY":12,"FUTURE_TURNING_POINT":3}
         records=[]
+        need_diagnostics=[]
         for raw_symbol,candles in body.snapshots.items():
             symbol=str(raw_symbol).upper()
             meta=metadata_by_symbol[symbol]
@@ -248,6 +249,13 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
             for decision in analysis["final_decision_engine"]["decisions"]:
                 if decision["symbol"] != symbol:
                     continue
+                need_diagnostics.append({
+                    "family":decision["family"],
+                    "symbol":symbol,
+                    "session":context["session"],
+                    "market_regime_at_issue":context["regime"],
+                    "timeframe":meta["timeframe"].strip().upper(),
+                })
                 direction=decision["direction"] if decision["research_verdict"]=="RESEARCH_CANDIDATE" else "WAIT"
                 expected={"BUY":"UP","SELL":"DOWN"}.get(direction)
                 records.append({
@@ -281,8 +289,18 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
                     "notes":"; ".join(decision["reasons"]),
                 })
         stored=FORECAST_LEDGER.add_forecasts(records)
+        need_report=detect_research_needs(
+            PERFORMANCE_MEMORY.list(50000), diagnostics=need_diagnostics, min_sample=100)
+        need_storage=RESEARCH_NEEDS.add_report(need_report)
         return {
             "analysis":analysis,
+            "research_need_monitor":{
+                "trigger":"MARKET_CONTEXT_FORECAST_ISSUANCE",
+                "report":need_report,
+                "event_storage":need_storage,
+                "inventor":"NOT_RUN_UNTIL_REQUIRED_FEATURES_ARE_AVAILABLE",
+                "automatic_promotion":"DISABLED",
+            },
             "issued_forecasts":{"submitted":len(stored),
                 "inserted":sum(item["inserted"] for item in stored),
                 "records":stored,

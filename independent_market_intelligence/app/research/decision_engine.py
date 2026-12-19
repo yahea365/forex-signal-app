@@ -62,6 +62,20 @@ def arbitrate_family(
     # OHLC snapshot. They are checked for consistency, not counted as two votes.
     technical_conflict = price_view in {"BUY", "SELL"} and quant_view in {"BUY", "SELL"} and price_view != quant_view
     technical_direction = price_view if price_view in {"BUY", "SELL"} and price_view == quant_view else "UNKNOWN"
+    reversal_evidence = assessment.get("reversal_evidence") if family == "FUTURE_TURNING_POINT" else None
+    reversal_valid = False
+    if isinstance(reversal_evidence, dict):
+        values = [reversal_evidence.get(key) for key in
+                  ("prior_impulse", "recent_impulse", "momentum_shift", "wick_rejection_ratio")]
+        numeric = all(not isinstance(value, bool) and isinstance(value, (int, float))
+                      and isfinite(float(value)) for value in values)
+        if numeric:
+            prior, recent, shift, rejection = map(float, values)
+            reversal_valid = (
+                rejection >= 0.45 and prior * recent < 0
+                and shift * prior <= 0
+                and reversal_evidence.get("turn_confirmed") is True
+            )
     reasons = [
         "Family engine assessment is the primary family-specific hypothesis.",
         "Price and quantitative specialist views share OHLC provenance and are not double-counted.",
@@ -75,9 +89,12 @@ def arbitrate_family(
     elif technical_direction == "UNKNOWN":
         verdict = "WATCHLIST"
         reasons.append("Independent technical consistency check is incomplete.")
-    elif technical_direction != direction:
+    elif family == "FUTURE_TURNING_POINT" and not reversal_valid:
+        verdict = "WATCHLIST"
+        reasons.append("Reversal requires explicit opposite-impulse, momentum-turn and rejection evidence.")
+    elif family != "FUTURE_TURNING_POINT" and technical_direction != direction:
         verdict = "CONFLICT"
-        reasons.append("Family-specific direction conflicts with the consistent technical specialist view.")
+        reasons.append("Continuation-family direction conflicts with the consistent technical specialist view.")
     elif assessment.get("disposition") != "RESEARCH_CANDIDATE" or score < threshold:
         verdict = "WATCHLIST"
         reasons.append("Family-specific evidence did not pass its own quality floor.")
@@ -113,7 +130,9 @@ def arbitrate_family(
             "shared_provenance": "SAME_OHLC_SNAPSHOT",
             "conflict": technical_conflict,
             "consistent_direction": technical_direction,
+            "directional_match_required": family != "FUTURE_TURNING_POINT",
         },
+        "reversal_evidence": reversal_evidence,
         "adaptive_context": {
             "regime": adaptive.get("regime", context.get("regime", "UNKNOWN")),
             "behavior": adaptive.get("behavior", context.get("behavior", "UNKNOWN")),

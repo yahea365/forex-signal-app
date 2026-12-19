@@ -1,4 +1,5 @@
 import math
+from datetime import datetime, timezone, timedelta
 import pytest
 from app.research.evaluation import evaluate_walk_forward
 from app.research.registry import ExperimentRegistry
@@ -10,7 +11,7 @@ def snapshot(n=420):
         op=price
         change=0.00015 + 0.0005*math.sin(i/8)
         close=op*(1+change)
-        candles.append({"timestamp":f"{i:06d}","open":op,"high":max(op,close)*1.0002,
+        candles.append({"timestamp":(datetime(2026,1,1,tzinfo=timezone.utc)+timedelta(minutes=i)).isoformat(),"open":op,"high":max(op,close)*1.0002,
                         "low":min(op,close)*0.9998,"close":close})
         price=close
     return {"symbol":"EURUSD","timeframe":"M5","source":"synthetic-test-fixture","source_timestamp":"2026-12-19T10:00:00Z",

@@ -110,3 +110,24 @@ def test_performance_memory_write_triggers_bounded_event_driven_need_scan(monkey
     assert any(n["need_type"] == "NEGATIVE_NET_ECONOMICS"
                for n in body["automatic_need_detection"]["needs"])
     assert captured["report"]["mode"] == "DETERMINISTIC_RESEARCH_NEED_DETECTION"
+
+
+def test_bounded_autonomous_cycle_api_respects_budget_and_never_evaluates(monkeypatch):
+    from app.main import PERFORMANCE_MEMORY
+    rows = [observation(i) for i in range(100)]
+    rows += [{**observation(), "accepted": False, "outcome": "REJECTED_TP",
+              "net_return_bps": 0.0} for _ in range(6)]
+    monkeypatch.setattr(PERFORMANCE_MEMORY, "list", lambda limit: rows)
+    client = TestClient(app)
+    response = client.post("/api/research/autonomous-cycle", json={
+        "available_features": ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE",
+                               "SPREAD_BPS", "EMA_ALIGNMENT", "ATR_PCT", "RANGE_COMPRESSION"],
+    })
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mode"] == "BOUNDED_EVENT_TRIGGERED_RESEARCH_CYCLE"
+    assert body["budgets"]["max_needs"] == 20
+    assert body["budgets"]["max_candidates_per_need"] == 2
+    assert body["budgets"]["actual_proposals"] <= 40
+    assert body["evaluation"] == "NOT_RUN"
+    assert body["automatic_promotion"] is False

@@ -44,7 +44,7 @@ def test_explicit_diagnostics_detect_false_breakouts_and_reversal_misses():
     rows = [observation() for _ in range(100)]
     result = detect_research_needs(rows, [
         diagnostic(false_breakout_count=12, breakout_evaluation_count=30),
-        diagnostic(reversal_miss_count=8, reversal_evaluation_count=20),
+        diagnostic(reversal_miss_count=8, reversal_evaluation_count=30),
     ])
     kinds = {n["need_type"] for n in result["needs"]}
     assert "FALSE_BREAKOUTS" in kinds
@@ -54,7 +54,7 @@ def test_explicit_diagnostics_detect_false_breakouts_and_reversal_misses():
 def test_brier_drawdown_and_missing_features_require_explicit_evidence():
     rows = [observation() for _ in range(100)]
     result = detect_research_needs(rows, [
-        diagnostic(brier_score=0.31, drawdown_pct=21, missing_features=["DXY_RETURN_Z"])
+        diagnostic(brier_score=0.31, brier_sample_size=100, drawdown_pct=21, drawdown_trade_count=30, missing_features=["DXY_RETURN_Z"])
     ])
     kinds = {n["need_type"] for n in result["needs"]}
     assert {"CALIBRATION_WEAKNESS", "DRAWDOWN_CONTROL", "DATA_FEATURE_GAP"} <= kinds
@@ -107,7 +107,7 @@ def test_empty_evidence_is_not_interpreted_as_good_performance():
 def test_coverage_loss_relative_to_incumbent_is_flagged_not_silently_accepted():
     rows = [observation() for _ in range(100)]
     result = detect_research_needs(rows, [
-        diagnostic(candidate_coverage_pct=25, incumbent_coverage_pct=80)
+        diagnostic(candidate_coverage_pct=25, incumbent_coverage_pct=80, coverage_sample_size=100)
     ])
     need = next(n for n in result["needs"] if n["need_type"] == "OVER_FILTERING_COVERAGE_LOSS")
     assert need["diagnostic_evidence"]["coverage_retention_ratio"] == 0.3125
@@ -122,3 +122,24 @@ def test_coverage_retention_requires_comparable_incumbent_denominator():
         detect_research_needs(rows, [
             diagnostic(candidate_coverage_pct=20, incumbent_coverage_pct=0)
         ])
+
+
+def test_forecast_path_miss_cluster_can_trigger_without_trade_sample():
+    result = detect_research_needs([], [
+        diagnostic.__wrapped__(directional_forecast_miss_count=8,
+                               directional_forecast_evaluation_count=30)
+    ] if hasattr(diagnostic, "__wrapped__") else [{
+        "family": "FUTURE_TURNING_POINT", "symbol": "EURUSD", "session": "LONDON",
+        "market_regime_at_issue": "REVERSAL", "timeframe": "M5",
+        "directional_forecast_miss_count": 8,
+        "directional_forecast_evaluation_count": 30,
+    }])
+    kinds = {n["need_type"] for n in result["needs"]}
+    assert "EVIDENCE_GAP" in kinds
+    assert "DIRECTIONAL_FORECAST_ERROR" in kinds
+
+
+def test_calibration_metric_requires_adequate_sample():
+    rows = [observation() for _ in range(100)]
+    with pytest.raises(ValueError, match="brier_sample_size"):
+        detect_research_needs(rows, [diagnostic(brier_score=0.32, brier_sample_size=20)])

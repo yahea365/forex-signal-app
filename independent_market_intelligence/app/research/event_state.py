@@ -131,7 +131,7 @@ def derive_event_state(
             item_state = "RELEASE_WINDOW"
         elif 0 < seconds_to_schedule <= pre_window:
             item_state = "PRE_EVENT"
-        elif seconds_to_schedule < -release_window:
+        elif -post_window <= seconds_to_schedule < -release_window:
             item_state = "RELEASE_TIME_UNVERIFIED"
 
         candidates.append({

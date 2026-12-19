@@ -3,6 +3,26 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
+
+from datetime import datetime, timedelta, timezone
+
+
+def revision_snapshot():
+    start = datetime(2026, 1, 5, 8, 0, tzinfo=timezone.utc)
+    candles = []
+    for i in range(130):
+        close = 1.10 + i * 0.0001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * i)).isoformat(),
+            "open": close - 0.00005, "high": close + 0.0001,
+            "low": close - 0.0001, "close": close, "spread_bps": 1.0,
+        })
+    return {
+        "snapshot_id": "REVISION-SNAPSHOT", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "UNIT_TEST_FIXTURE", "source_timestamp": candles[-1]["timestamp"],
+        "checksum_sha256": "c" * 64, "candles": candles,
+    }
+
 def observation(index=0):
     return {
         "family": "SCALP", "symbol": "EURUSD", "session": "LONDON",
@@ -65,7 +85,9 @@ def test_need_driven_inventor_api_generates_hypothesis_only(monkeypatch):
 
 
 def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint(monkeypatch):
-    from app.main import TOOL_COMPARISONS
+    from app.main import TOOL_COMPARISONS, SNAPSHOTS
+    snap = revision_snapshot()
+    monkeypatch.setattr(SNAPSHOTS, "get", lambda snapshot_id: snap if snapshot_id == "REVISION-SNAPSHOT" else None)
     monkeypatch.setattr(TOOL_COMPARISONS, "get", lambda comparison_id: (
         {"candidate_spec": {"tool_id": "IMI-PARENT-TOOL"}, "snapshot_id": "SNAP-API-1"},
         {"status": "NOT_QUALIFIED"},
@@ -75,14 +97,14 @@ def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint(m
     assert recorded.status_code == 200
     assert recorded.json()["status"] == "RECORDED_IMMUTABLY"
     revised = client.post("/api/research/evaluator-feedback/API-FB-1/revision-proposals",
-                          json={"available_features": [
-                              "MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS",
-                              "EMA_ALIGNMENT", "ATR_PCT", "WICK_REJECTION", "RSI",
-                          ]})
+                          json={"snapshot_id": "REVISION-SNAPSHOT",
+                                "timestamp_semantics": "BAR_CLOSE"})
     assert revised.status_code == 200
     body = revised.json()
     assert body["status"] == "REVISION_HYPOTHESES_PROPOSED"
     assert body["fresh_preregistration_required"] is True
+    assert body["caller_supplied_feature_list_used"] is False
+    assert body["feature_evidence"]["snapshot_id"] == "REVISION-SNAPSHOT"
     assert body["hypothesis_event_storage"]["inserted"] == body["invention"]["proposal_count"]
     assert all(x["version_lineage"]["version"] == 2 for x in body["invention"]["proposals"])
 

@@ -1223,9 +1223,12 @@ def data_provider_status(authorization:str|None=Header(default=None)):
 
 
 @app.get("/api/data/market-snapshot/{symbol}/{timeframe}")
-def fetch_market_snapshot(symbol:str,timeframe:str,outputsize:int=Query(default=5000,ge=120,le=5000),
+def fetch_market_snapshot(symbol:str,timeframe:str,
+                           outputsize:int=Query(default=5000,ge=120,le=5000),
+                           timestamp_semantics:str|None=Query(default=None,pattern="^(BAR_OPEN|BAR_CLOSE)$"),
+                           dxy_snapshot_id:str|None=Query(default=None),
                            authorization:str|None=Header(default=None)):
-    """Fetch actual Twelve Data candles and persist their immutable source snapshot."""
+    """Fetch actual Twelve Data candles, persist them and optionally trigger bounded research."""
     authorize(authorization)
     try:
         snapshot=TWELVE_DATA.latest(symbol,timeframe,outputsize)
@@ -1235,6 +1238,35 @@ def fetch_market_snapshot(symbol:str,timeframe:str,outputsize:int=Query(default=
             "source_timestamp":snapshot.source_timestamp,
             "candles":[dict(row) for row in snapshot.candles],
         })
+        research_cycle={"status":"NOT_TRIGGERED",
+            "reason":"EXPLICIT_TIMESTAMP_SEMANTICS_REQUIRED"}
+        if dxy_snapshot_id:
+            dxy_snapshot=SNAPSHOTS.get(dxy_snapshot_id)
+            if dxy_snapshot is None:
+                raise ValueError("dxy_snapshot_id does not identify a stored DXY snapshot")
+            if str(dxy_snapshot.get("symbol","")).upper() not in {"DXY","USDX"}:
+                raise ValueError("dxy_snapshot_id must identify DXY or USDX")
+            if str(dxy_snapshot.get("timeframe","")).upper()!=str(snapshot.timeframe).upper():
+                raise ValueError("DXY snapshot timeframe must match the fetched pair")
+        else:
+            dxy_snapshot=None
+        if timestamp_semantics is not None:
+            cycle=run_snapshot_research_cycle(
+                snapshot=SNAPSHOTS.get(snapshot.snapshot_id),
+                observations=PERFORMANCE_MEMORY.list(50000),
+                timestamp_semantics=timestamp_semantics,
+                prior_needs=RESEARCH_NEEDS.list(10000),
+                dxy_snapshot=dxy_snapshot,
+                min_sample=100,max_needs=20,max_candidates_per_need=2,
+                blocked_tool_ids=EVALUATOR_FEEDBACK.rejected_tool_ids(),
+            )
+            cycle["need_event_storage"]=RESEARCH_NEEDS.add_report(cycle["need_report"])
+            cycle["hypothesis_event_storage"]=TOOL_HYPOTHESES.add_many(cycle["invention"]["proposals"])
+            cycle["evaluation"]="NOT_RUN"
+            cycle["promotion"]="DISABLED"
+            cycle["signal_delivery"]="DISABLED"
+            cycle["trade_execution"]="DISABLED"
+            research_cycle={"status":"TRIGGERED","cycle":cycle}
         return {
             "provider_id":TWELVE_DATA.PROVIDER_ID,
             "snapshot":saved,
@@ -1245,6 +1277,7 @@ def fetch_market_snapshot(symbol:str,timeframe:str,outputsize:int=Query(default=
             "provider_authentication":"API_KEY_USED_NOT_INDEPENDENTLY_VERIFIED",
             "license_verification":"NOT_PERFORMED",
             "research_eligibility":"DISABLED_PENDING_SOURCE_AND_LICENSE_REVIEW",
+            "research_cycle":research_cycle,
         }
     except ProviderNotConfigured as exc:
         raise HTTPException(status_code=503,detail=str(exc))

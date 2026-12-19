@@ -263,7 +263,8 @@ def issue_final_brain_decisions(body:CentralBrainIssueInput,
         records=[]
         need_diagnostics=[]
         for raw_symbol,candles in body.snapshots.items():
-            symbol=str(raw_symbol).upper()            meta=metadata_by_symbol[symbol]
+            symbol=str(raw_symbol).upper()
+            meta=metadata_by_symbol[symbol]
             required=("data_source","data_version","timeframe","source_timestamp","snapshot_id")
             if any(not isinstance(meta.get(key),str) or not meta[key].strip() for key in required):
                 raise ValueError(f"{symbol} requires data_source, data_version, timeframe, source_timestamp and snapshot_id")

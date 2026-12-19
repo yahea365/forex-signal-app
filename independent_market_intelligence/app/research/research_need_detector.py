@@ -242,6 +242,32 @@ def detect_research_needs(
                     need["need_id"] = _identity({"type": need["need_type"], **context_key})
                     needs.append(need)
 
+            candidate_coverage = metric.get("candidate_coverage_pct")
+            incumbent_coverage = metric.get("incumbent_coverage_pct")
+            if candidate_coverage is not None or incumbent_coverage is not None:
+                if (not _finite_number(candidate_coverage) or not _finite_number(incumbent_coverage)
+                    or not 0 <= float(candidate_coverage) <= 100
+                    or not 0 < float(incumbent_coverage) <= 100):
+                    raise ValueError("candidate_coverage_pct and incumbent_coverage_pct must be valid percentages and incumbent coverage must be positive")
+                retention = float(candidate_coverage) / float(incumbent_coverage)
+                if retention < 0.60:
+                    need = {
+                        **common, "need_type": "OVER_FILTERING_COVERAGE_LOSS",
+                        "severity": "HIGH" if retention < 0.40 else "MEDIUM",
+                        "status": "RESEARCH_NEEDED",
+                        "research_question": "Can the candidate recover opportunity coverage relative to the incumbent without sacrificing net expectancy or calibration?",
+                        "required_features": ["ATR_PCT", "SESSION_VOLATILITY_PERCENTILE", "SPREAD_BPS"],
+                        "inventor_action": "PROPOSE_BOUNDED_HYPOTHESES_ONLY",
+                        "reason": "Explicit candidate-to-incumbent opportunity coverage retention is below the review trigger.",
+                        "diagnostic_evidence": {
+                            "candidate_coverage_pct": float(candidate_coverage),
+                            "incumbent_coverage_pct": float(incumbent_coverage),
+                            "coverage_retention_ratio": round(retention, 4),
+                        },
+                    }
+                    need["need_id"] = _identity({"type": need["need_type"], **context_key})
+                    needs.append(need)
+
             missing = metric.get("missing_features")
             if missing is not None:
                 if not isinstance(missing, list):

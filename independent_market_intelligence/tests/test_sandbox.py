@@ -93,23 +93,23 @@ def test_range_breakout_operator_is_supported():
 def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
     from app import main
+    from app.research.invention import generate_inventions
+
+    spec=next(x for x in generate_inventions("SCALP",limit=32)
+              if x["name"]=="bounded_momentum_baseline")
 
     class FakeInventions:
         def list(self, limit=500):
-            return [{"invention_id":"c"*64,"specification":{
-                "name":"test hypothesis",
-                "execution_status":"SANDBOX_COMPILABLE_RESEARCH_ONLY",
-                "family":"SCALP",
-                "parameter_space":{"short_window":[3,5,8]},
-                "sandbox_binding":{"operator":"momentum_threshold",
-                    "window_parameter":"short_window","threshold_bps":5.0,"hold_bars":1}}}]
+            return [{"invention_id":spec["invention_id"],"specification":spec}]
 
     class FakeSnapshots:
         def get(self, snapshot_id):
             data=snapshot()
             data["snapshot_id"]=snapshot_id
             normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
-            data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+            data["checksum_sha256"]=hashlib.sha256(json.dumps(
+                normalized,sort_keys=True,separators=(",",":"),
+                ensure_ascii=False,allow_nan=False).encode()).hexdigest()
             return data
 
     class FakeAssessmentLedger:
@@ -125,10 +125,10 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
     client=TestClient(main.app)
-    response=client.post("/api/research/inventions/"+"c"*64+"/sandbox",json={
+    response=client.post("/api/research/inventions/"+spec["invention_id"]+"/sandbox",json={
         "snapshot_id":"snap-api","parameter_values":{"short_window":5},
         "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}})
-    assert response.status_code==200
+    assert response.status_code==200, response.text
     payload=response.json()
     assert payload["promotion"]=="FORBIDDEN"
     assert payload["relationship_note"].startswith("The compiler used only")
@@ -136,9 +136,8 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     assert ledger.recorded[2]["raw_trade_records_persisted"] is False
     assert "trades" not in ledger.recorded[2]
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
-        "snapshot_id":"snap-api"})
+        "snapshot_id":"snap-api","parameter_values":{"short_window":5}})
     assert missing.status_code==404
-
 
 def test_sandbox_rejects_snapshot_content_checksum_mismatch():
     data=snapshot()

@@ -1013,7 +1013,8 @@ def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
             if specialist not in registered:
                 raise ValueError("each record must identify one registered specialist")
             if view not in {"BUY","SELL","NEUTRAL","UNKNOWN"}:
-                raise ValueError("directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")            record["specialist_id"]=specialist
+                raise ValueError("directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")
+            record["specialist_id"]=specialist
             record["specialist_directional_view"]=view
             record["specialist_abstained"]=view in {"NEUTRAL","UNKNOWN"}
             record["expected_path_direction"]=("UP" if view=="BUY" else

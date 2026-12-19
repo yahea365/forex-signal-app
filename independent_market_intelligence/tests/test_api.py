@@ -33,6 +33,8 @@ def test_evaluate_api_returns_four_family_comparison_without_persisting_raw_samp
         return {"family":family,"symbol":snapshot["symbol"],
                 "oos_trades":len(samples_by_family[family]),
                 "oos_return_samples":list(samples_by_family[family]),
+                "oos_aligned_returns":[[i, samples_by_family[family][i]
+                    if i < len(samples_by_family[family]) else 0.0] for i in range(24)],
                 "status":"RESEARCH_ONLY"}
     monkeypatch.setattr(main,"EXPERIMENTS",FakeExperiments())
     monkeypatch.setattr(main,"next_parameter_generation",lambda family,history:((3,6),))
@@ -51,10 +53,13 @@ def test_evaluate_api_returns_four_family_comparison_without_persisting_raw_samp
     assert response.status_code==200,response.text
     result=response.json()
     assert result["family_comparison"]["status"]=="RESEARCH_ONLY"
+    assert result["family_comparison"]["method"]=="paired_common_timeline_circular_block_bootstrap"
+    assert result["family_comparison"]["aligned_oos_bar_count"]==24
     assert len(result["family_comparison"]["pairwise_comparisons"])==6
     assert len(result["results"])==4
     assert len(persisted)==4
-    assert all("oos_return_samples" not in item for item in persisted)
+    assert all("oos_return_samples" not in item and
+               "oos_aligned_returns" not in item for item in persisted)
 
 
 def test_walk_forward_can_assess_only_exact_preregistered_family_pairs(monkeypatch,tmp_path):

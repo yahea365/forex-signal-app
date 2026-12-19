@@ -125,10 +125,7 @@ def test_coverage_retention_requires_comparable_incumbent_denominator():
 
 
 def test_forecast_path_miss_cluster_can_trigger_without_trade_sample():
-    result = detect_research_needs([], [
-        diagnostic.__wrapped__(directional_forecast_miss_count=8,
-                               directional_forecast_evaluation_count=30)
-    ] if hasattr(diagnostic, "__wrapped__") else [{
+    result = detect_research_needs([], [{
         "family": "FUTURE_TURNING_POINT", "symbol": "EURUSD", "session": "LONDON",
         "market_regime_at_issue": "REVERSAL", "timeframe": "M5",
         "directional_forecast_miss_count": 8,

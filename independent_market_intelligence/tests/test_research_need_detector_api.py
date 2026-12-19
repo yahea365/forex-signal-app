@@ -59,7 +59,12 @@ def test_need_driven_inventor_api_generates_hypothesis_only(monkeypatch):
     assert body["trade_execution"] == "DISABLED"
 
 
-def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint():
+def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint(monkeypatch):
+    from app.main import TOOL_COMPARISONS
+    monkeypatch.setattr(TOOL_COMPARISONS, "get", lambda comparison_id: (
+        {"candidate_spec": {"tool_id": "IMI-PARENT-TOOL"}, "snapshot_id": "SNAP-API-1"},
+        {"status": "NOT_QUALIFIED"},
+    ))
     client = TestClient(app)
     recorded = client.post("/api/research/evaluator-feedback", json=feedback_payload())
     assert recorded.status_code == 200
@@ -76,7 +81,12 @@ def test_feedback_api_routes_revision_and_rejects_duplicate_parent_fingerprint()
     assert all(x["version_lineage"]["version"] == 2 for x in body["invention"]["proposals"])
 
 
-def test_rejected_feedback_cannot_be_routed_to_revision():
+def test_rejected_feedback_cannot_be_routed_to_revision(monkeypatch):
+    from app.main import TOOL_COMPARISONS
+    monkeypatch.setattr(TOOL_COMPARISONS, "get", lambda comparison_id: (
+        {"candidate_spec": {"tool_id": "IMI-PARENT-TOOL"}, "snapshot_id": "SNAP-API-1"},
+        {"status": "NOT_QUALIFIED"},
+    ))
     client = TestClient(app)
     payload = feedback_payload(verdict="REJECT", feedback_id="API-FB-REJECT")
     payload["required_features"] = []

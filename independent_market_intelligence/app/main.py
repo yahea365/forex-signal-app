@@ -1425,6 +1425,29 @@ def fetch_economic_calendar(start:str,end:str,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
+@app.get("/api/data/official-releases")
+def fetch_official_release_observations(start:str,end:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    start_dt=_parse_aware_query_time(start,"start")
+    end_dt=_parse_aware_query_time(end,"end")
+    try:
+        records=OFFICIAL_RELEASES.fetch_releases(start_dt,end_dt)
+        grouped={}
+        for row in records:
+            grouped.setdefault(row["provider_id"],[]).append(row)
+        writes=[]
+        for provider_id,items in sorted(grouped.items()):
+            writes.append(EVENT_OBSERVATIONS.record_batch(provider_id,items,max(x["retrieved_at"] for x in items)))
+        return {"records":records,"ledger_writes":writes,
+                "timestamp_semantics":"OFFICIAL_AGENCY_FEED_REPORTED_PUBLICATION_TIME",
+                "cryptographic_authentication":"NOT_PERFORMED",
+                "impact":"UNKNOWN_NOT_INFERRED","license_verification":"NOT_PERFORMED",
+                "specialist_injection":"DISABLED","operational_promotion":"DISABLED"}
+    except ProviderRequestError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 @app.get("/api/data/economic-calendar/observations")
 def list_economic_calendar_observations(as_of:str,
                                         provider_id:str|None=None,

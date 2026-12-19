@@ -8,6 +8,7 @@ from app.research.dependence import dependence_diagnostics
 from app.research.bootstrap import moving_block_bootstrap_mean
 from app.research.multiple_testing import adjust_pvalues
 from app.research.regimes import fit_gaussian_hmm
+from app.research.volatility import fit_garch11, fit_local_level_kalman
 
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 PARAMETER_GRID={
@@ -140,16 +141,29 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         if test_end-test_start<=hold+10:continue
         # Fit the hidden-state model on training returns only. Its posterior is
         # diagnostic context and never votes on or blocks the strategy result.
-        training_returns=[
+        training_returns_all=[
             log(float(candles[i]["close"])/float(candles[i-1]["close"]))
             for i in range(1,train_end)
         ]
+        # Bound the research fit window while preserving the latest contiguous
+        # training segment; no OOS observation is used by any fitted model.
+        training_returns=training_returns_all[-10000:]
         try:
             regime=fit_gaussian_hmm(training_returns,states=2)
         except ValueError as exc:
             regime={"status":"UNAVAILABLE","reason":str(exc)}
+        try:
+            garch=fit_garch11(training_returns)
+        except ValueError as exc:
+            garch={"status":"UNAVAILABLE","reason":str(exc)}
+        try:
+            state_space=fit_local_level_kalman(training_returns)
+        except ValueError as exc:
+            state_space={"status":"UNAVAILABLE","reason":str(exc)}
         regime_diagnostics.append({"fold":fold,"training_end_index_exclusive":train_end,
-                                   "model":regime})
+                                   "training_observations_available":len(training_returns_all),
+                                   "fit_window_observations":len(training_returns),
+                                   "model":regime,"garch":garch,"state_space":state_space})
         ranked=[]
         for params in grid:
             train=_returns(candles,family,params,max(params[1],0),train_end,cost_bps,hold)
@@ -246,7 +260,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
                 "dependence_diagnostics":dependence,
                 "markov_regime_research":{"status":"RESEARCH_ONLY","folds":regime_diagnostics,
-                    "fit_scope":"training data only; no OOS observations enter parameter fitting",
+                    "fit_scope":"latest contiguous training window only; no OOS observations enter parameter fitting",
+                    "maximum_fit_window_observations":10000,
                     "decision_role":"diagnostic only; not a signal vote or evidence-gate override"},
                 "block_bootstrap":{"method":"circular_moving_block_bootstrap","resamples":999,
                     "candidate_results":candidate_bootstrap,"selected_candidate_keys":selected_keys,

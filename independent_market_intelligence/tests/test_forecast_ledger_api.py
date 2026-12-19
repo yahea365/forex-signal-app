@@ -36,6 +36,8 @@ def test_forecast_ledger_api_records_and_closes_after_horizon():
     listing=client.get("/api/research/forecast-ledger")
     assert listing.status_code==200
     assert any(x["forecast_id"]==record["forecast_id"] for x in listing.json()["forecasts"])
+    assert "error_hypotheses" in listing.json()
+    assert listing.json()["error_hypotheses"]["policy"].startswith("No automatic")
 
 
 def test_forecast_ledger_api_rejects_bad_record():

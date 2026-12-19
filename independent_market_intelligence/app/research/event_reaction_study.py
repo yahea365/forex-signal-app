@@ -60,9 +60,9 @@ def study_event_reactions(
         raise ValueError("timestamp_semantics must be BAR_CLOSE; BAR_OPEN is not supported")
     if not isinstance(horizons_bars, list) or not horizons_bars or len(horizons_bars) > 12:
         raise ValueError("horizons_bars must contain 1 to 12 horizons")
-    horizons = sorted(set(horizons_bars))
-    if any(type(h) is not int or not 1 <= h <= 500 for h in horizons):
+    if any(type(h) is not int or not 1 <= h <= 500 for h in horizons_bars):
         raise ValueError("each horizon must be an integer from 1 to 500 bars")
+    horizons = sorted(set(horizons_bars))
     required_costs = ("spread", "commission", "slippage", "swap")
     if not isinstance(cost_components_bps, dict) or set(cost_components_bps) != set(required_costs):
         raise ValueError("cost_components_bps must contain exactly spread, commission, slippage and swap")

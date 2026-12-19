@@ -55,8 +55,12 @@ def test_calendar_route_keeps_scheduled_context_and_does_not_invent_impact(monke
         PROVIDER_ID="TEST_CALENDAR"
         def economic_calendar(self,start,end):
             return [
-                {"evidence_id":"release","event_state":"RELEASED","impact":"HIGH"},
-                {"evidence_id":"future","event_state":"SCHEDULED","impact":"UNKNOWN"},
+                {"evidence_id":"release","provider_id":"TEST_CALENDAR",
+                 "event_state":"RELEASED","impact":"HIGH",
+                 "scheduled_at":now.isoformat(),"actual_published_at":now.isoformat()},
+                {"evidence_id":"future","provider_id":"TEST_CALENDAR",
+                 "event_state":"SCHEDULED","impact":"UNKNOWN",
+                 "scheduled_at":(now+timedelta(hours=1)).isoformat()},
             ]
     monkeypatch.setattr(main,"FINNHUB",Provider())
     client=TestClient(main.app)

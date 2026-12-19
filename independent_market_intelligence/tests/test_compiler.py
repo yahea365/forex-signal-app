@@ -32,7 +32,7 @@ def test_compiler_rejects_parameter_space_expansion_and_binding_tampering():
     with pytest.raises(ValueError,match="outside the preregistered"):
         compile_invention(spec,parameter_values={"short_window":999})
     altered={**spec,"sandbox_binding":{**spec["sandbox_binding"],"operator":"python_exec"}}
-    with pytest.raises(ValueError,match="unknown or differs"):
+    with pytest.raises(ValueError,match="identity checksum mismatch"):
         compile_invention(altered)
 
 

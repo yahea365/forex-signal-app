@@ -30,6 +30,9 @@ class VigilanceStateStore:
                 completed_at TEXT NOT NULL, status TEXT NOT NULL,
                 result_json TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS vigilance_request_budget(
+                utc_day TEXT PRIMARY KEY, request_count INTEGER NOT NULL
+            )""")
 
     def get_snapshot_id(self, symbol: str, timeframe: str) -> str | None:
         with sqlite3.connect(self.path) as db:
@@ -50,6 +53,29 @@ class VigilanceStateStore:
                 cycle_id=excluded.cycle_id,status=excluded.status,last_error=excluded.last_error
             """, (symbol, timeframe, snapshot_id, datetime.now(timezone.utc).isoformat(),
                   cycle_id, status, error))
+
+    def reserve_provider_request(self, daily_budget: int) -> bool:
+        day = datetime.now(timezone.utc).date().isoformat()
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT OR IGNORE INTO vigilance_request_budget VALUES(?,0)", (day,))
+            row = db.execute(
+                "SELECT request_count FROM vigilance_request_budget WHERE utc_day=?", (day,)
+            ).fetchone()
+            if row[0] >= daily_budget:
+                return False
+            db.execute(
+                "UPDATE vigilance_request_budget SET request_count=request_count+1 WHERE utc_day=?",
+                (day,),
+            )
+            return True
+
+    def provider_requests_today(self) -> int:
+        day = datetime.now(timezone.utc).date().isoformat()
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT request_count FROM vigilance_request_budget WHERE utc_day=?", (day,)
+            ).fetchone()
+        return int(row[0]) if row else 0
 
     def record_run(self, run_id: str, started_at: str, result: dict) -> None:
         completed = datetime.now(timezone.utc).isoformat()
@@ -88,7 +114,7 @@ class ResearchVigilanceWorker:
                  *, symbols: list[str], timeframe: str, outputsize: int,
                  timestamp_semantics: str, source_license_review_status: str,
                  source_license_reference: str, max_needs: int = 20,
-                 max_candidates_per_need: int = 2):
+                 max_candidates_per_need: int = 2, max_provider_requests_per_day: int = 1000):
         if not isinstance(symbols, list) or not symbols or len(symbols) > 3:
             raise ValueError("symbols must contain 1 to 3 supported instruments")
         normalized = [str(x).strip().upper() for x in symbols]
@@ -109,6 +135,8 @@ class ResearchVigilanceWorker:
             raise ValueError("max_needs must be between 1 and 20")
         if type(max_candidates_per_need) is not int or not 1 <= max_candidates_per_need <= 2:
             raise ValueError("max_candidates_per_need must be between 1 and 2")
+        if type(max_provider_requests_per_day) is not int or not 1 <= max_provider_requests_per_day <= 10000:
+            raise ValueError("max_provider_requests_per_day must be between 1 and 10000")
         if not getattr(provider, "configured", False):
             raise ValueError("market data provider is not configured")
         self.provider = provider
@@ -126,6 +154,7 @@ class ResearchVigilanceWorker:
         self.source_license_reference = source_license_reference.strip()
         self.max_needs = max_needs
         self.max_candidates_per_need = max_candidates_per_need
+        self.max_provider_requests_per_day = max_provider_requests_per_day
         self._lock = Lock()
 
     def run_once(self) -> dict:
@@ -138,6 +167,10 @@ class ResearchVigilanceWorker:
         try:
             for symbol in self.symbols:
                 try:
+                    if not self.state_store.reserve_provider_request(self.max_provider_requests_per_day):
+                        items.append({"symbol": symbol, "status": "SKIPPED_DAILY_REQUEST_BUDGET",
+                                      "daily_budget": self.max_provider_requests_per_day})
+                        continue
                     market = self.provider.latest(symbol, self.timeframe, self.outputsize)
                     if market is None:
                         raise ValueError("provider returned no market snapshot")
@@ -198,7 +231,9 @@ class ResearchVigilanceWorker:
                 "completed_at": datetime.now(timezone.utc).isoformat(),
                 "status": status, "items": items,
                 "poll_budget": {"max_symbols_per_tick": len(self.symbols),
-                                "outputsize_per_symbol": self.outputsize},
+                                "outputsize_per_symbol": self.outputsize,
+                                "max_provider_requests_per_utc_day": self.max_provider_requests_per_day,
+                                "provider_requests_used_today": self.state_store.provider_requests_today()},
                 "timestamp_semantics": self.timestamp_semantics,
                 "source_license_review_status": self.source_license_review_status,
                 "source_license_review": "OPERATOR_ATTESTED_NOT_INDEPENDENTLY_VERIFIED",
@@ -245,6 +280,7 @@ def start_research_vigilance(provider, snapshot_store, performance_memory,
         timestamp_semantics=env.get("IMI_RESEARCH_VIGILANCE_TIMESTAMP_SEMANTICS", ""),
         source_license_review_status=env.get("IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_STATUS", ""),
         source_license_reference=env.get("IMI_RESEARCH_VIGILANCE_SOURCE_LICENSE_REFERENCE", ""),
+        max_provider_requests_per_day=int(env.get("IMI_RESEARCH_VIGILANCE_MAX_REQUESTS_PER_DAY", "1000")),
     )
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(worker.run_once, IntervalTrigger(seconds=interval),

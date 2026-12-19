@@ -39,3 +39,13 @@ def test_conflicting_directional_rules_do_not_emit_direction():
     result=evaluate_tool_spec(spec,{"MOMENTUM_Z":1.1,
         "SESSION_VOLATILITY_PERCENTILE":0.5,"SPREAD_BPS":1.0})
     assert result["direction"]=="WAIT"
+
+
+def test_failed_impulse_reversal_uses_opposite_signed_wicks_for_buy_and_sell():
+    specs=invent_tool_candidates("FUTURE_TURNING_POINT","LONDON","REVERSAL",
+        ["WICK_REJECTION","MOMENTUM_Z","RSI"])
+    spec=next(x for x in specs if x["tool_name"]=="FAILED_IMPULSE_REVERSAL")
+    buy=evaluate_tool_spec(spec,{"WICK_REJECTION":0.8,"MOMENTUM_Z":-0.5,"RSI":25})
+    sell=evaluate_tool_spec(spec,{"WICK_REJECTION":-0.8,"MOMENTUM_Z":0.5,"RSI":75})
+    assert buy["direction"]=="BUY"
+    assert sell["direction"]=="SELL"

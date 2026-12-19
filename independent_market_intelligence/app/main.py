@@ -243,7 +243,7 @@ def record_independent_specialist_forecasts(body:SpecialistForecastBatchInput,
                 "DOWN" if view=="SELL" else None)
             record.pop("directional_view",None)
             prepared.append(record)
-        results=[FORECAST_LEDGER.add_forecast(record) for record in prepared]
+        results=FORECAST_LEDGER.add_forecasts(prepared)
         return {"mode":"INDEPENDENT_SPECIALIST_FORECAST_LEDGER",
                 "submitted":len(results),"inserted":sum(x["inserted"] for x in results),
                 "records":results,

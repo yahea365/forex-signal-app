@@ -35,7 +35,6 @@ class EvaluatorFeedbackStore:
                 content_sha256 TEXT NOT NULL,
                 record_json TEXT NOT NULL
             )""")
-            db.execute("CREATE INDEX IF NOT EXISTS idx_feedback_tool ON evaluator_feedback(json_extract(record_json,'$.tool_id'))")
 
     @staticmethod
     def normalize(record: dict) -> dict:

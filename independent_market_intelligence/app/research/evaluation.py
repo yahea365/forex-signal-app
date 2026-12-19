@@ -77,6 +77,21 @@ def _score(values):
     if not values:return (float("-inf"),0.0)
     return (sum(values),sum(1 for x in values if x>0)/len(values))
 
+def _hac_tstat(values, max_lag=5):
+    """Newey-West style t statistic; descriptive screen, not a proof of alpha."""
+    n=len(values)
+    if n<2:return None
+    mu=mean(values)
+    centered=[x-mu for x in values]
+    gamma0=sum(x*x for x in centered)/n
+    long_run=gamma0
+    for lag in range(1,min(max_lag,n-1)+1):
+        covariance=sum(centered[i]*centered[i-lag] for i in range(lag,n))/n
+        weight=1-lag/(max_lag+1)
+        long_run+=2*weight*covariance
+    if long_run<=0:return None
+    return mu/sqrt(long_run/n)
+
 def _drawdown(returns):
     equity=peak=1.0; worst=0.0
     for value in returns:
@@ -120,9 +135,11 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     enough=len(all_oos)>=min_oos_trades
     positive=net>0
     baseline_net=sum(baseline)
+    hac_t=_hac_tstat(all_oos)
+    statistical_screen=(len(all_oos)>=50 and hac_t is not None and hac_t>=2.8)
     evidence={
       "mathematical_validity":True,
-      "statistical_validity":enough and sd>0,
+      "statistical_validity":statistical_screen,
       "data_sufficiency":len(candles)>=120 and enough,
       "temporal_oos":len(selected)>=2 and enough,
       "net_economic_validity":positive and net>baseline_net
@@ -134,6 +151,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
       "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW" if not reasons else "REJECTED_OR_INSUFFICIENT")
     out=asdict(result)
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
-                "snapshot_id":snapshot["snapshot_id"],"cost_bps_round_trip":cost_bps,
+                "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":hac_t,
+                "cost_bps_round_trip":cost_bps,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})
     return out

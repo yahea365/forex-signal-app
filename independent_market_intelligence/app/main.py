@@ -71,6 +71,8 @@ class SnapshotInput(BaseModel):
     timeframe:str
     source:str
     source_timestamp:str
+    source_license_ref:str|None=None
+    provider_dataset_id:str|None=None
     snapshot_id:str
     candles:list[dict]=Field(min_length=120,max_length=200000)
 
@@ -119,6 +121,8 @@ class EvaluationInput(BaseModel):
     timeframe:str
     source:str
     source_timestamp:str
+    source_license_ref:str|None=None
+    provider_dataset_id:str|None=None
     snapshot_id:str
     candles:list[dict]=Field(min_length=120,max_length=200000)
     spread_bps:float=Field(ge=0,le=100)

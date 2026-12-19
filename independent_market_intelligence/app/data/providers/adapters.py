@@ -553,11 +553,11 @@ class OfficialReleaseFeedProvider:
         },
         "BEA_RELEASES": {
             "url": "https://apps.bea.gov/rss/rss.xml",
-            "currency": "USD", "event_family": "BEA_RELEASE",
+            "currency": "USD", "event_family": "CLASSIFY_FROM_TITLE",
         },
         "ECB_PRESS": {
             "url": "https://www.ecb.europa.eu/rss/press.html",
-            "currency": "EUR", "event_family": "ECB_MONETARY",
+            "currency": "EUR", "event_family": "CLASSIFY_FROM_TITLE",
         },
         "ONS_RELEASES": {
             "url": "https://www.ons.gov.uk/releasecalendar?rss&highlight=true&limit=10&page=1&release-type=type-published&sort=date-newest",
@@ -662,6 +662,26 @@ class OfficialReleaseFeedProvider:
                 return family
         return None
 
+    @classmethod
+    def _classified_event_family(cls, feed_id: str, title: str) -> str | None:
+        feed = str(feed_id or "").strip().upper()
+        normalized = re.sub(r"[^A-Z0-9]+", " ", str(title or "").upper()).strip()
+        if feed == "ONS_RELEASES":
+            return cls._ons_event_family(title)
+        if feed == "BEA_RELEASES":
+            # The BEA feed contains many unrelated releases. Only GDP items
+            # can be considered for a GDP calendar-event join.
+            return "BEA_RELEASE" if re.search(
+                r"\\b(GDP|GROSS DOMESTIC PRODUCT)\\b", normalized
+            ) else None
+        if feed == "ECB_PRESS":
+            # Do not label every ECB press item as a monetary-policy event.
+            return "ECB_MONETARY" if re.search(
+                r"\\b(MONETARY POLICY|INTEREST RATE DECISION|INTEREST RATES|KEY ECB INTEREST RATES)\\b",
+                normalized,
+            ) else None
+        return None
+
     def status(self) -> dict:
         return {
             "provider_id": self.PROVIDER_PREFIX,
@@ -725,7 +745,7 @@ class OfficialReleaseFeedProvider:
                         break
                 if not title or not published_raw:
                     continue
-                item_family = self._ons_event_family(title) if family == "CLASSIFY_FROM_TITLE" and str(feed_id).upper() == "ONS_RELEASES" else family
+                item_family = self._classified_event_family(feed_id, title) if family == "CLASSIFY_FROM_TITLE" else family
                 if not item_family:
                     continue
                 try:

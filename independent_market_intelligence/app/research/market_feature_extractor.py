@@ -6,11 +6,13 @@ they are never synthesized from the traded pair's OHLC.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
 from statistics import median, pstdev
 from zoneinfo import ZoneInfo
 
+
+_TIMEFRAME_SECONDS = {"M1":60,"M5":300,"M15":900,"M30":1800,"H1":3600,"H4":14400,"D1":86400}
 
 _ALLOWED_FEATURES = {
     "EMA_ALIGNMENT", "MOMENTUM_Z", "ATR_PCT", "RSI", "RANGE_COMPRESSION",
@@ -116,13 +118,34 @@ def _zscore(value, history):
     return (value - sum(history) / len(history)) / deviation
 
 
+def _apply_timestamp_semantics(rows, timeframe, semantics, name):
+    if semantics not in {"BAR_OPEN", "BAR_CLOSE"}:
+        raise ValueError("timestamp_semantics must be BAR_OPEN or BAR_CLOSE")
+    if semantics == "BAR_CLOSE":
+        return rows
+    key = str(timeframe or "").upper()
+    if key not in _TIMEFRAME_SECONDS:
+        raise ValueError("BAR_OPEN timestamps require a supported timeframe")
+    duration = timedelta(seconds=_TIMEFRAME_SECONDS[key])
+    return [(ts + duration, candle) for ts, candle in rows]
+
+
 def build_feature_timeline(candles: list[dict], dxy_candles: list[dict] | None = None,
-                           spread_by_timestamp: dict | None = None) -> list[dict]:
-    """Return one point-in-time feature snapshot per candle; missing external data is None."""
-    rows = _validate_candles(candles, "candles", minimum=30)
+                           spread_by_timestamp: dict | None = None,
+                           timeframe: str | None = None,
+                           timestamp_semantics: str = "BAR_CLOSE") -> list[dict]:
+    """Return one point-in-time feature snapshot per candle; missing external data is None.
+
+    BAR_OPEN timestamps are shifted to their candle close using the declared timeframe.
+    """
+    rows = _apply_timestamp_semantics(
+        _validate_candles(candles, "candles", minimum=30), timeframe, timestamp_semantics, "candles"
+    )
     dxy_map = {}
     if dxy_candles is not None:
-        dxy_rows = _validate_candles(dxy_candles, "dxy_candles", minimum=30)
+        dxy_rows = _apply_timestamp_semantics(
+            _validate_candles(dxy_candles, "dxy_candles", minimum=30), timeframe, timestamp_semantics, "dxy_candles"
+        )
         dxy_map = {ts: candle["close"] for ts, candle in dxy_rows}
     spreads = spread_by_timestamp or {}
     if not isinstance(spreads, dict):

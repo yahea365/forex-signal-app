@@ -198,7 +198,10 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         for key in selected_keys
         if key in candidate_bootstrap and "confidence_interval" in candidate_bootstrap[key]
     ]
-    adjusted_p=max(selected_adjusted) if selected_adjusted else 1.0
+    selected_holm_p=max(selected_adjusted) if selected_adjusted else 1.0
+    # The API evaluates all four research families; Bonferroni across families
+    # composes with within-family Holm correction to control overall FWER.
+    adjusted_p=min(1.0,selected_holm_p*len(FAMILIES))
     conservative_ci_lower=min(selected_lower_bounds) if selected_lower_bounds else None
     bootstrap_screen=(bool(selected_keys) and len(selected_adjusted)==len(selected_keys)
                       and adjusted_p<=0.05 and conservative_ci_lower is not None
@@ -230,10 +233,12 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "dependence_diagnostics":dependence,
                 "block_bootstrap":{"method":"circular_moving_block_bootstrap","resamples":999,
                     "candidate_results":candidate_bootstrap,"selected_candidate_keys":selected_keys,
-                    "selected_candidates_holm_adjusted_p_value":adjusted_p,
+                    "selected_candidates_holm_adjusted_p_value":selected_holm_p,
+                    "four_family_bonferroni_adjusted_p_value":adjusted_p,
+                    "family_hypothesis_count":len(FAMILIES),
                     "conservative_selected_ci_lower":conservative_ci_lower,
                     "familywise_alpha":0.05,"screen_pass":bootstrap_screen,
-                    "correction":"Holm family-wise error rate across the declared parameter grid"},
+                    "correction":"Holm within parameter grid, then Bonferroni across all four research families"},
                 "cost_bps_round_trip":cost_bps,"cost_components_bps":cost_components,
                 "economic_costs_complete":costs_complete,"test_data_blocked":test_data_blocked,
                 "disclaimer":"Research-only walk-forward estimate; not a live forecast or profitability guarantee."})

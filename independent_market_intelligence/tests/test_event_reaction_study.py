@@ -99,3 +99,11 @@ def test_event_reaction_rejects_bar_open_semantics_and_naive_timestamps():
         study_event_reactions(
             broken, [attested_event()], "EURUSD", [1], costs(), "test costs",
         )
+
+
+def test_event_reaction_rejects_non_integer_horizon_without_internal_error():
+    with pytest.raises(ValueError, match="horizon"):
+        study_event_reactions(
+            candles(), [attested_event()], "EURUSD", [1, [2]],
+            costs(), "test costs",
+        )

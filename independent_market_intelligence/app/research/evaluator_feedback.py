@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 from uuid import uuid4
 
-from app.research.tool_invention import FEATURES
+from app.research.tool_invention import FEATURES, FAMILIES, SESSIONS
 
 VERDICTS = {
     "ACCEPT_FOR_SHADOW_REVIEW", "REVISE", "REJECT", "INSUFFICIENT_EVIDENCE",
@@ -54,6 +54,19 @@ class EvaluatorFeedbackStore:
         verdict = record["verdict"].strip().upper()
         if verdict not in VERDICTS:
             raise ValueError("unsupported evaluator verdict")
+        context = record.get("context")
+        if not isinstance(context, dict):
+            raise ValueError("evaluator feedback requires a context object")
+        family = str(context.get("family") or "").upper()
+        symbol = str(context.get("symbol") or "").upper()
+        session = str(context.get("session") or "").upper()
+        if family not in FAMILIES or symbol not in {"EURUSD", "GBPUSD", "USDJPY"} or session not in SESSIONS:
+            raise ValueError("feedback context has an unsupported family, symbol or session")
+        normalized_context = {
+            "family": family, "symbol": symbol, "session": session,
+            "market_regime": str(context.get("market_regime") or "UNKNOWN").upper(),
+            "timeframe": str(context.get("timeframe") or "UNKNOWN").upper(),
+        }
         features = record.get("required_features", [])
         missing = record.get("missing_evidence", [])
         if not isinstance(features, list) or len(features) > 9:
@@ -91,6 +104,7 @@ class EvaluatorFeedbackStore:
             "need_id": record["need_id"].strip(),
             "evaluation_id": record["evaluation_id"].strip(),
             "snapshot_id": record["snapshot_id"].strip(),
+            "context": normalized_context,
             "verdict": verdict,
             "rationale": rationale,
             "required_features": features,

@@ -1,0 +1,130 @@
+"""Uncertainty-aware, horizon-normalized comparison of research families."""
+from __future__ import annotations
+
+import random
+from math import ceil, isfinite, log1p
+from statistics import mean
+
+from app.research.multiple_testing import adjust_pvalues
+
+
+def _block_means(values: list[float], *, resamples: int, seed: int,
+                 block_length: int | None = None) -> list[float]:
+    n=len(values)
+    length=block_length or max(2,ceil(n**(1/3)))
+    if not 1<=length<=n:
+        raise ValueError("invalid bootstrap block length")
+    prefix=[0.0]
+    for value in values:
+        prefix.append(prefix[-1]+value)
+    rng=random.Random(seed)
+    draws=[]
+    for _ in range(resamples):
+        total=0.0; remaining=n
+        while remaining:
+            take=min(length,remaining)
+            start=rng.randrange(n); end=start+take
+            if end<=n:
+                total+=prefix[end]-prefix[start]
+            else:
+                total+=(prefix[n]-prefix[start])+prefix[end-n]
+            remaining-=take
+        draws.append(total/n)
+    return draws
+
+
+def _percentile(values: list[float], probability: float) -> float:
+    ordered=sorted(values)
+    position=(len(ordered)-1)*probability
+    lower=int(position); upper=min(lower+1,len(ordered)-1)
+    fraction=position-lower
+    return ordered[lower]*(1-fraction)+ordered[upper]*fraction
+
+
+def compare_research_families(
+    return_samples: dict[str,list[float]],
+    hold_bars: dict[str,int],
+    *,
+    n_resamples: int=499,
+    seed: int=20261219,
+) -> dict:
+    """Compare mean net log-return per bar with independent block bootstrap.
+
+    Different holding horizons make per-trade returns incomparable. This
+    normalizes each net trade to log-return per held input bar. It still does
+    not model portfolio capital usage or cross-family trade overlap.
+    """
+    if len(return_samples)<2:
+        raise ValueError("at least two research families are required")
+    if not isinstance(n_resamples,int) or not 199<=n_resamples<=5000:
+        raise ValueError("n_resamples must be between 199 and 5000")
+    families=sorted(return_samples)
+    normalized={}
+    summaries={}
+    distributions={}
+    for index,family in enumerate(families):
+        if family not in hold_bars or not isinstance(hold_bars[family],int) or hold_bars[family]<1:
+            raise ValueError(f"missing valid holding horizon for {family}")
+        raw=[float(value) for value in return_samples[family]]
+        if len(raw)<8 or any(not isfinite(value) or value<=-1 for value in raw):
+            raise ValueError(f"{family} requires at least 8 finite returns greater than -100%")
+        per_bar=[log1p(value)/hold_bars[family] for value in raw]
+        normalized[family]=per_bar
+        draws=_block_means(per_bar,resamples=n_resamples,seed=seed+index)
+        distributions[family]=draws
+        summaries[family]={
+            "oos_trades":len(raw),
+            "hold_bars":hold_bars[family],
+            "mean_net_log_return_per_bar":mean(per_bar),
+            "confidence_interval_95":[_percentile(draws,0.025),_percentile(draws,0.975)],
+            "bootstrap_standard_error":(
+                sum((value-mean(draws))**2 for value in draws)/len(draws)
+            )**0.5,
+        }
+
+    pairs=[]
+    raw_p=[]
+    for i,left in enumerate(families):
+        for right in families[i+1:]:
+            observed=summaries[left]["mean_net_log_return_per_bar"]-summaries[right]["mean_net_log_return_per_bar"]
+            null_differences=[
+                (a-summaries[left]["mean_net_log_return_per_bar"])-
+                (b-summaries[right]["mean_net_log_return_per_bar"])
+                for a,b in zip(distributions[left],distributions[right])
+            ]
+            raw_differences=[a-b for a,b in zip(distributions[left],distributions[right])]
+            p=(1+sum(abs(value)>=abs(observed) for value in null_differences))/(n_resamples+1)
+            raw_p.append(p)
+            pairs.append({"family_a":left,"family_b":right,
+                "observed_difference_per_bar":observed,
+                "difference_ci_95":[_percentile(raw_differences,0.025),
+                                    _percentile(raw_differences,0.975)],
+                "two_sided_bootstrap_p_value":p,
+                "probability_a_outperforms_b":sum(value>0 for value in raw_differences)/n_resamples})
+    adjusted=adjust_pvalues(raw_p,"holm")
+    for pair,p in zip(pairs,adjusted):
+        pair["holm_adjusted_p_value"]=p
+        pair["difference_significant_at_0_05"]=p<=0.05
+
+    top_counts={family:0 for family in families}
+    for draw_index in range(n_resamples):
+        winner=max(families,key=lambda family:distributions[family][draw_index])
+        top_counts[winner]+=1
+    return {
+        "method":"independent_circular_block_bootstrap_pairwise_family_comparison",
+        "metric":"net_log_return_per_held_input_bar",
+        "resamples":n_resamples,
+        "family_summaries":summaries,
+        "pairwise_comparisons":pairs,
+        "holm_familywise_control":"all six pairwise comparisons across four families",
+        "bootstrap_probability_of_highest_mean_per_bar":{
+            family:top_counts[family]/n_resamples for family in families
+        },
+        "status":"RESEARCH_ONLY",
+        "limitations":[
+            "different family trade streams are bootstrapped independently; cross-family overlap is not modeled",
+            "per-bar normalization does not model capital occupancy, leverage, turnover or portfolio interactions",
+            "block length is a deterministic heuristic and must be pre-registered for confirmatory inference",
+            "rank probabilities are uncertainty summaries, not evidence that a family is deployable",
+        ],
+    }

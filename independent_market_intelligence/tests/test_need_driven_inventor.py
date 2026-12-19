@@ -1,0 +1,53 @@
+import pytest
+
+from app.research.need_driven_inventor import invent_from_need_report
+
+
+def report(need_type="REVERSAL_DETECTION_GAP", status="RESEARCH_NEEDED",
+           required=None, family="FUTURE_TURNING_POINT"):
+    return {"mode": "DETERMINISTIC_RESEARCH_NEED_DETECTION", "needs": [{
+        "need_id": "NEED-123", "need_type": need_type, "status": status,
+        "context": {"family": family, "symbol": "EURUSD", "session": "LONDON",
+                    "market_regime": "REVERSAL", "timeframe": "M5"},
+        "required_features": required or ["WICK_REJECTION", "MOMENTUM_Z", "RSI"],
+    }]}
+
+
+def test_reversal_need_generates_only_allowlisted_hypothesis_with_lineage():
+    result = invent_from_need_report(report(), [
+        "WICK_REJECTION", "MOMENTUM_Z", "RSI", "ATR_PCT", "EMA_ALIGNMENT"
+    ])
+    assert result["proposal_count"] >= 1
+    proposal = result["proposals"][0]
+    assert proposal["tool_name"] == "FAILED_IMPULSE_REVERSAL"
+    assert proposal["need_id"] == "NEED-123"
+    assert proposal["version_lineage"]["source_need_id"] == "NEED-123"
+    assert proposal["status"] == "HYPOTHESIS_ONLY"
+    assert proposal["operational_eligibility"] == "NOT_ELIGIBLE"
+    assert proposal["execution"] == "DISABLED"
+
+
+def test_insufficient_evidence_need_is_never_sent_to_inventor():
+    result = invent_from_need_report(report(status="INSUFFICIENT_EVIDENCE"), [
+        "WICK_REJECTION", "MOMENTUM_Z", "RSI"
+    ])
+    assert result["proposal_count"] == 0
+    assert result["skipped_needs"][0]["reason"] == "NEED_NOT_ELIGIBLE_FOR_INVENTION"
+
+
+def test_missing_required_feature_blocks_invention_without_relaxing_need():
+    result = invent_from_need_report(report(), ["WICK_REJECTION", "MOMENTUM_Z"])
+    assert result["proposal_count"] == 0
+    assert result["skipped_needs"][0]["missing_features"] == ["RSI"]
+
+
+def test_unknown_feature_and_invalid_limits_are_rejected():
+    with pytest.raises(ValueError):
+        invent_from_need_report(report(), ["WICK_REJECTION", "UNSAFE_FEATURE"])
+    with pytest.raises(ValueError):
+        invent_from_need_report(report(), ["WICK_REJECTION"], max_candidates_per_need=99)
+
+
+def test_need_report_schema_is_required():
+    with pytest.raises(ValueError):
+        invent_from_need_report({"needs": []}, [])

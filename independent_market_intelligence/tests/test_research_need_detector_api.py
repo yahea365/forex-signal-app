@@ -50,7 +50,7 @@ def test_need_driven_inventor_api_generates_hypothesis_only(monkeypatch):
     client = TestClient(app)
     response = client.post("/api/research/need-driven-inventor", json={
         "available_features": ["MOMENTUM_Z", "SESSION_VOLATILITY_PERCENTILE",
-                               "SPREAD_BPS", "EMA_ALIGNMENT", "ATR_PCT"],
+                               "SPREAD_BPS", "EMA_ALIGNMENT", "ATR_PCT", "RANGE_COMPRESSION"],
     })
     assert response.status_code == 200
     body = response.json()

@@ -76,6 +76,8 @@ def evaluate_tool_evidence(payload: dict) -> dict:
     for i, row in enumerate(rows):
         if not isinstance(row, dict):
             raise ValueError(f"observations[{i}] must be an object")
+        if row.get("is_oos") is not True:
+            raise ValueError(f"observations[{i}] must be explicitly marked is_oos=true")
         event_id = row.get("event_id")
         if not isinstance(event_id, str) or not event_id.strip() or event_id in seen:
             raise ValueError(f"observations[{i}] requires a unique non-empty event_id")

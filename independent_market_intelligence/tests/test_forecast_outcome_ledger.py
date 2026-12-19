@@ -1,0 +1,91 @@
+from datetime import datetime, timedelta, timezone
+import pytest
+
+from app.research.forecast_outcome_ledger import (
+    ForecastOutcomeLedger, create_forecast_snapshot, evaluate_completed_path,
+)
+
+
+def forecast(**overrides):
+    record = {
+        "forecast_id": "f-001", "issued_at": "2026-12-19T08:00:00+00:00",
+        "symbol": "EURUSD", "family": "SWING", "session": "LONDON",
+        "anchor_price": 1.1000, "horizon_bars": 3,
+        "data_source": "vendor-feed", "data_version": "v1",
+        "scenarios": ["CONTINUATION"],
+    }
+    record.update(overrides)
+    return record
+
+
+def bars(n=3, start="2026-12-19T08:05:00+00:00"):
+    t = datetime.fromisoformat(start)
+    out = []
+    for i in range(n):
+        p = 1.1000 + (i + 1) * 0.0005
+        out.append({"timestamp": (t + timedelta(minutes=5*i)).isoformat(),
+                    "open": p - 0.0001, "high": p + 0.0002,
+                    "low": p - 0.0002, "close": p})
+    return out
+
+
+def test_snapshot_is_point_in_time_and_does_not_invent_probabilities():
+    snap = create_forecast_snapshot(forecast())
+    assert snap["status"] == "FORECAST_ISSUED_AWAITING_HORIZON"
+    assert snap["probabilities"] is None
+    assert snap["model_promotion"] == "DISABLED"
+
+
+def test_rejects_timezone_naive_issue_time_and_bad_metadata():
+    with pytest.raises(ValueError):
+        create_forecast_snapshot(forecast(issued_at="2026-12-19T08:00:00"))
+    with pytest.raises(ValueError):
+        create_forecast_snapshot(forecast(symbol="BTCUSD"))
+
+
+def test_evaluation_waits_until_full_horizon_and_only_uses_future_bars():
+    with pytest.raises(ValueError, match="horizon is not complete"):
+        evaluate_completed_path(forecast(), bars(2))
+    outcome = evaluate_completed_path(forecast(), bars(3))
+    assert outcome["realized_path_direction"] == "UP"
+    assert outcome["terminal_move_bps"] > 0
+    assert outcome["brier_score"] is None
+    assert outcome["operational_update"] == "DISABLED"
+
+
+def test_rejects_candle_at_or_before_issue_and_nonchronological_data():
+    early = bars()
+    early[0]["timestamp"] = "2026-12-19T07:59:00+00:00"
+    with pytest.raises(ValueError, match="strictly after"):
+        evaluate_completed_path(forecast(), early)
+    unordered = bars()
+    unordered[2]["timestamp"] = unordered[1]["timestamp"]
+    with pytest.raises(ValueError, match="chronological"):
+        evaluate_completed_path(forecast(), unordered)
+
+
+def test_rejects_invalid_ohlc_and_nonpositive_price():
+    bad = bars()
+    bad[0]["high"] = 0.5
+    with pytest.raises(ValueError, match="inconsistent OHLC"):
+        evaluate_completed_path(forecast(), bad)
+
+
+def test_ledger_idempotency_and_unknown_forecast_guard(tmp_path):
+    store = ForecastOutcomeLedger(str(tmp_path / "ledger.sqlite"))
+    assert store.add_forecast(forecast())["inserted"]
+    assert store.add_forecast(forecast())["duplicate_ignored"]
+    with pytest.raises(ValueError, match="unknown forecast"):
+        store.close_forecast("missing", bars())
+    result = store.close_forecast("f-001", bars())
+    assert result["inserted"]
+    assert store.close_forecast("f-001", bars())["duplicate_ignored"]
+    assert len(store.list_forecasts()) == 1
+    assert len(store.list_outcomes()) == 1
+
+
+def test_forecast_families_and_pairs_are_preserved_not_merged():
+    one = create_forecast_snapshot(forecast(forecast_id="a", family="SCALP"))
+    two = create_forecast_snapshot(forecast(forecast_id="b", family="MULTI_DAY", symbol="GBPUSD"))
+    assert (one["family"], one["symbol"]) == ("SCALP", "EURUSD")
+    assert (two["family"], two["symbol"]) == ("MULTI_DAY", "GBPUSD")

@@ -18,6 +18,7 @@ from app.research.invention_evaluation_registry import InventionEvaluationRegist
 from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
 from app.research.decision_council import ChiefDecisionEngineer
 from app.research.adaptive_tools import select_research_tools
+from app.research.tool_evidence_registry import ToolEvidenceRegistry
 from app.research.sandbox import execute_sandbox
 from app.research.compiler import compile_invention
 from app.data.contracts import MarketSnapshot
@@ -41,6 +42,7 @@ POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
+TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -355,6 +357,28 @@ def list_invention_evaluations(invention_id:str,
     if item is None:
         raise HTTPException(status_code=404,detail="Invention not found")
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
+
+
+class ToolEvidenceInput(BaseModel):
+    evidence:dict=Field(default_factory=dict)
+
+
+@app.post("/api/research/tools/evidence")
+def append_tool_evidence(body:ToolEvidenceInput,
+                         authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return TOOL_EVIDENCE.append(body.evidence)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/tools/evidence")
+def list_tool_evidence(family:str|None=None,session:str|None=None,
+                       regime:str|None=None,limit:int=Query(default=100,ge=1,le=500),
+                       authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":TOOL_EVIDENCE.list(family,session,regime,limit)}
 
 
 @app.post("/api/research/tools/select")

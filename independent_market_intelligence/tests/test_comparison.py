@@ -61,7 +61,7 @@ def test_paired_common_timeline_bootstrap_preserves_zero_trade_bars_and_reproduc
     samples = {
         "SCALP": [[ts, 0.001 if ts % 6 == 0 else 0.0] for ts in timeline],
         "SWING": [[ts, 0.0004 if ts % 5 == 0 else 0.0] for ts in timeline],
-        "MULTI_DAY": [[ts, 0.0007 if ts % 10 == 0 else 0.0] for ts in timeline],
+        "MULTI_DAY": [[ts, 0.0007 if ts % 5 == 0 else 0.0] for ts in timeline],
         "FUTURE_TURNING_POINT": [[ts, -0.0001 if ts % 4 == 0 else 0.0] for ts in timeline],
     }
     horizons = {"SCALP": 1, "SWING": 3, "MULTI_DAY": 12, "FUTURE_TURNING_POINT": 3}

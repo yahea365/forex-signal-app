@@ -84,6 +84,7 @@ def create_forecast_snapshot(record: dict) -> dict:
         "anchor_price": float(price), "horizon_bars": horizon,
         "timeframe": str(record.get("timeframe") or "UNKNOWN").strip().upper() or "UNKNOWN",
         "specialist_id": str(record.get("specialist_id") or "UNKNOWN").strip().upper() or "UNKNOWN",
+        "decision_owner": str(record.get("decision_owner") or "SPECIALIST_EMITTER").strip().upper() or "SPECIALIST_EMITTER",
         "specialist_directional_view": str(record.get("specialist_directional_view") or "UNKNOWN").strip().upper() or "UNKNOWN",
         "specialist_abstained": bool(record.get("specialist_abstained", False)),
         "input_provenance": record.get("input_provenance", {}),
@@ -105,6 +106,8 @@ def create_forecast_snapshot(record: dict) -> dict:
         raise ValueError("anchor_atr must be positive when supplied")
     if normalized["specialist_id"] != "UNKNOWN" and normalized["specialist_id"] not in SPECIALIST_IDS:
         raise ValueError("specialist_id must identify one of the six registered market specialists")
+    if len(normalized["decision_owner"]) > 100:
+        raise ValueError("decision_owner must be at most 100 characters")
     if normalized["specialist_directional_view"] not in {"BUY", "SELL", "NEUTRAL", "UNKNOWN"}:
         raise ValueError("specialist_directional_view must be BUY, SELL, NEUTRAL or UNKNOWN")
     if not isinstance(normalized["input_provenance"], dict):
@@ -145,6 +148,7 @@ def evaluate_completed_path(forecast: dict, future_candles: list[dict],
         "forecast_id": snap["forecast_id"], "symbol": snap["symbol"],
         "family": snap["family"], "session": snap["session"],
         "timeframe": snap["timeframe"], "specialist_id": snap["specialist_id"],
+        "decision_owner": snap["decision_owner"],
         "specialist_directional_view": snap["specialist_directional_view"],
         "specialist_abstained": snap["specialist_abstained"],
         "input_provenance": snap["input_provenance"],

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+import hashlib
+import hmac
+import json
 from app.research.sandbox import DSL_VERSION, validate_program
 
 SUPPORTED_BINDINGS = {
@@ -14,13 +17,31 @@ SUPPORTED_BINDINGS = {
 }
 
 
+
+def verify_invention_identity(specification: dict[str, Any]) -> None:
+    if not isinstance(specification, dict):
+        raise ValueError("registered invention specification is required")
+    canonical_spec = dict(specification)
+    supplied_id = canonical_spec.pop("invention_id", None)
+    if (not isinstance(supplied_id, str) or len(supplied_id) != 64
+            or any(ch not in "0123456789abcdef" for ch in supplied_id)):
+        raise ValueError("invention identity is missing or malformed")
+    try:
+        canonical = json.dumps(canonical_spec, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invention specification is not canonical finite JSON") from exc
+    expected = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(expected, supplied_id):
+        raise ValueError("invention identity checksum mismatch")
+
+
 def compile_invention(specification: dict[str, Any], *,
                       parameter_values: dict[str, int] | None = None,
                       costs_bps: dict[str, float] | None = None,
                       train_fraction: float = 0.7) -> dict[str, Any]:
     """Compile only a registered, explicit binding; never parse free-form expressions."""
-    if not isinstance(specification, dict):
-        raise ValueError("registered invention specification is required")
+    verify_invention_identity(specification)
     binding = specification.get("sandbox_binding")
     if not isinstance(binding, dict):
         raise ValueError("this invention has no approved sandbox binding; expression remains specification-only")

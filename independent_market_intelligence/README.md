@@ -25,7 +25,7 @@ Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory 
 - `POST /api/research/evaluate`: compatibility endpoint for direct, supplied historical snapshots; persists results in SQLite.
 - `GET /api/research/experiments`: lists saved experiments.
 - `GET /api/audit/latest`: reports signal outcomes and experiment status.
-- The 22:30 Berlin job also runs an autonomous review planner. It creates one isolated research proposal per family based on observed TP/SL outcomes or missing evidence, and deduplicates the daily report. It never changes or deploys a strategy.
+- The 22:30 Berlin job evaluates each newly stored snapshot once across all four families, then runs the daily audit and autonomous review planner. Nightly snapshot evaluation is skipped closed unless all four explicit cost settings (`IMI_SPREAD_BPS`, `IMI_COMMISSION_BPS`, `IMI_SLIPPAGE_BPS`, `IMI_SWAP_BPS`) are configured; it never invents transaction costs. It creates one isolated research proposal per family based on observed TP/SL outcomes or missing evidence, and deduplicates the daily report. It never changes or deploys a strategy.
 - Family holding periods in the current research baseline are 1, 3, 12 and 3 input bars respectively. These are experimental defaults, not established optimal horizons. Supply the intended timeframe and do not compare results across different timeframes without normalization.
 - The evaluator uses sequential expanding training windows, family-specific holding periods (1/3/12/3 bars), and non-overlapping out-of-sample trades. It reports gross/net returns, estimated costs, descriptive win rate, profit factor, drawdown and a Newey-West-style screening statistic. The statistic is a screening heuristic, not a formal proof or fully multiple-testing-adjusted inference.
 - Synthetic/test/demo source labels are explicitly blocked from passing the data-sufficiency gate. Synthetic data is used only in unit tests.
@@ -42,7 +42,7 @@ Snapshot IDs are immutable: resubmitting identical content is idempotent, while 
 - Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`.
 - No broker connection, order endpoint, or live execution exists.
 - No live data provider is configured. Provider integration requires independent source licensing, timestamp/data-quality checks and credentials.
-- `IMI_ENABLE_SCHEDULER=true` enables the 22:30 `Europe/Berlin` daily audit. It writes JSON reports under `data/audits/`.
+- `IMI_ENABLE_SCHEDULER=true` enables the 22:30 `Europe/Berlin` daily cycle. Set `IMI_SPREAD_BPS`, `IMI_COMMISSION_BPS`, `IMI_SLIPPAGE_BPS` and `IMI_SWAP_BPS` explicitly to enable nightly stored-snapshot evaluation; otherwise that stage records a skip reason. JSON reports are written under `data/audits/`.
 - The current system can run bounded parameter-grid experiments on user-supplied historical data. It does not yet autonomously write arbitrary new source code, train deep learning models, allocate cloud supercomputers, or replace a strategy. Those capabilities need a secured sandbox, compute budget, reproducible dataset registry, formal statistical controls, independent review and rollback.
 - No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.
 

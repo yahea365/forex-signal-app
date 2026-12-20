@@ -132,3 +132,24 @@
 6. providerهای واقعی، اخبار و macro فقط با vendor، license و credential تأییدشده.
 7. مخزن مستقل AUTONOMOUS هنوز باید ساخته و فقط فایل‌های همین پروژه به آن منتقل شوند؛ ابزار GitHub متصل امکان ساخت repository ندارد.
 8. هیچ merge، deploy، broker، live signal یا real-money trading انجام نشود؛ پروژه همچنان Shadow Research Only است.
+
+
+## 2026-12-20 — first restricted server-side mathematical verifier implemented
+
+### Implemented
+- New module `app/research/mathematical_verifier.py`, verifier ID `imi-restricted-math-verifier`, version `1.0.0`, proof contract `imi-math-proof-v1`.
+- First allowlisted theorem: `log-return-telescoping-v1`. The verifier requires an exact canonical method definition and matching SHA-256. It validates finite positive prices and aligned finite log-return values, recomputes each log difference and the telescoping endpoint identity using fixed tolerance `1e-10`.
+- No caller-supplied tolerance, theorem name outside the allowlist, or boolean proof assertion can produce PASS. Unsupported methods remain BLOCKED.
+- Added append-only `MathematicalVerificationRegistry` with immutable receipt IDs, SHA-256 receipts, update/delete triggers and integrity-checked retrieval.
+- Integrated verifier output into the five-gate evaluator. Registered assessments bind the method ID and digest to the frozen preregistration. Both assessment APIs persist successful and failed verification receipts.
+- Added authenticated `GET /api/research/math-verifier` manifest and `GET /api/research/math-verification-receipts` audit retrieval endpoints.
+- Tests added for theorem success, deterministic output, tampered claims, invalid domains, method/preregistration mismatch, unsupported method, ledger append-only behavior, tamper detection and API audit integration.
+
+### Scientific limitation
+This is deliberately a restricted deterministic identity verifier, **not** a general symbolic theorem prover. It verifies only the exact server-allowlisted log-return identity and its supplied numeric witness. It does not establish that a forecasting method is predictive, statistically valid, profitable, causal, or leakage-free. All other methods remain mathematically BLOCKED until a corresponding independently reviewed verifier contract is added. A mathematical gate PASS alone never authorizes promotion, signals or trading.
+
+### Next required work
+1. Poll CI for the verifier and API integration; fix every failure and confirm source-package job.
+2. Connect a complete immutable multiplicity-family assessment to the scientific assessment. The current multiplicity endpoint is a separate research screen; it is not yet a mandatory dependency of the five-gate assessment.
+3. Continue the feature/label/train pipeline leakage audit and security/provenance checks.
+4. Keep external data, repository migration, specialist services and staging behind their explicit approval prerequisites.

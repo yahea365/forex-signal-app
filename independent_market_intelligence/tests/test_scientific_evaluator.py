@@ -113,6 +113,35 @@ def test_server_registered_log_return_theorem_can_pass_math_gate():
     assert result["signal_emission"] == "DISABLED"
 
 
+def test_verified_theorem_does_not_depend_on_caller_boolean_declarations():
+    import math
+    from app.research.mathematical_verifier import (
+        LOG_RETURN_METHOD_DEFINITION, LOG_RETURN_METHOD_ID, LOG_RETURN_THEOREM_ID,
+        PROOF_CONTRACT_VERSION,
+    )
+    artifact = fixture()
+    definition = LOG_RETURN_METHOD_DEFINITION
+    digest = hashlib.sha256(definition.encode("utf-8")).hexdigest()
+    prices = [10.0, 10.5, 9.75]
+    artifact.update({
+        "method_id": LOG_RETURN_METHOD_ID,
+        "method_definition": definition,
+        "method_sha256": digest,
+        "mathematical_proof": {
+            "contract_version": PROOF_CONTRACT_VERSION,
+            "theorem_id": LOG_RETURN_THEOREM_ID,
+            "method_sha256": digest,
+            "prices": prices,
+            "log_returns": [math.log(prices[i]) - math.log(prices[i-1])
+                            for i in range(1, len(prices))],
+        },
+    })
+    artifact.pop("mathematical_checks", None)
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["mathematical_validity"] is True
+
+
 def test_caller_supplied_gate_booleans_and_math_assertions_cannot_pass():
     artifact = fixture()
     artifact["gates"] = {name: True for name in (

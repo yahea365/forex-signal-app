@@ -212,6 +212,11 @@ def evaluate_scientific_evidence(
     )
     details["snapshot_digest_verified"] = snapshot_digest_ok
     details["snapshot_return_series_alignment_verified"] = snapshot_alignment_ok
+    details["snapshot_payload_utf8_bytes"] = (
+        len(json.dumps(snapshot_payload, sort_keys=True, separators=(",", ":"),
+                       ensure_ascii=False, allow_nan=False).encode("utf-8"))
+        if isinstance(snapshot_payload, dict) else 0
+    )
     if not snapshot_digest_ok:
         reasons["data_sufficiency"].append(
             "snapshot_sha256 must match canonical snapshot_payload content"

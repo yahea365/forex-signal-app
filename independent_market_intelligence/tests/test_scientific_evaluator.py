@@ -34,6 +34,7 @@ def fixture():
         ],
     }
     artifact["snapshot_payload"] = {
+        "contract_version": "imi-evidence-snapshot-v1",
         "provider_dataset_id": artifact["provider_dataset_id"],
         "timestamps": artifact["timestamps"],
         "gross_returns_bps": artifact["gross_returns_bps"],
@@ -205,6 +206,20 @@ def test_snapshot_payload_must_align_with_assessed_return_series():
             separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
     ).hexdigest()
     artifact["net_returns_bps"][0] = 999.0
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["data_sufficiency"] is False
+    assert result["details"]["snapshot_digest_verified"] is True
+    assert result["details"]["snapshot_return_series_alignment_verified"] is False
+
+
+def test_snapshot_payload_requires_explicit_contract_version():
+    artifact = fixture()
+    artifact["snapshot_payload"].pop("contract_version")
+    artifact["snapshot_sha256"] = hashlib.sha256(
+        __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
+            separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    ).hexdigest()
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["data_sufficiency"] is False

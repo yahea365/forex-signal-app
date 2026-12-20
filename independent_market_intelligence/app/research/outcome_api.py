@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
+from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
 from app.research.outcome_ledger import (
     OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome, _aware_epoch,
 )
@@ -58,6 +59,7 @@ class CandidateRegistrationInput(BaseModel):
     policy_version: str = Field(min_length=1, max_length=128)
     gate_status: dict = Field(default_factory=dict)
     market_context: dict = Field(default_factory=dict)
+    feature_provenance: list[dict] = Field(default_factory=list)
 
 
 class OutcomeResolutionInput(BaseModel):
@@ -85,6 +87,13 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
                 "already_registered": 0, "reason": str(exc)[:240]}
     decision_time = datetime.now(timezone.utc).isoformat()
     decision_epoch = _aware_epoch(decision_time, "decision_time")
+    try:
+        feature_manifest = validate_feature_manifest(
+            snapshot_feature_manifest(snapshot_payload), decision_time
+        )
+    except ValueError as exc:
+        return {"status": "SKIPPED_TEMPORAL_CONTRACT", "registered": 0,
+                "already_registered": 0, "reason": str(exc)[:240]}
     if available_epoch > decision_epoch:
         return {"status": "SKIPPED_SNAPSHOT_FROM_FUTURE", "registered": 0,
                 "already_registered": 0}
@@ -148,6 +157,7 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
                 "source": source, "source_license_ref": license_ref,
                 "provider_dataset_id": dataset_id, "status": provenance_status,
             },
+            "feature_provenance": feature_manifest,
             "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
             "gate_status": {
                 "mathematical_validity": "NOT_EVALUATED",
@@ -195,6 +205,13 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
     decision_time = datetime.now(timezone.utc).isoformat()
     if available_epoch > _aware_epoch(decision_time, "decision_time"):
         return {"status": "SKIPPED_SNAPSHOT_FROM_FUTURE", "registered": False}
+    try:
+        feature_manifest = validate_feature_manifest(
+            snapshot_feature_manifest(snapshot_payload), decision_time
+        )
+    except ValueError as exc:
+        return {"status": "SKIPPED_TEMPORAL_CONTRACT", "registered": False,
+                "reason": str(exc)[:240]}
     family = str(manager_report.get("family", "")).upper()
     horizons = {"SCALP": 1, "SWING": 3, "MULTI_DAY": 12, "FUTURE_TURNING_POINT": 3}
     if family not in horizons or manager_report.get("manager_id") is None:
@@ -263,6 +280,7 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
             "source": source, "source_license_ref": license_ref,
             "provider_dataset_id": dataset_id, "status": provenance_status,
         },
+        "feature_provenance": feature_manifest,
         "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
         "gate_status": {
             "mathematical_validity": "NOT_EVALUATED",
@@ -313,6 +331,10 @@ def register_candidate(body: CandidateRegistrationInput,
         available_epoch = _aware_epoch(snapshot.get("source_timestamp"), "snapshot source_timestamp")
         if decision_epoch < available_epoch:
             raise ValueError("decision_time cannot precede snapshot availability")
+        feature_manifest = validate_feature_manifest(
+            body.feature_provenance or snapshot_feature_manifest(snapshot),
+            body.decision_time,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     prediction = body.prediction
@@ -360,6 +382,7 @@ def register_candidate(body: CandidateRegistrationInput,
         "policy_version": body.policy_version,
         "gate_status": body.gate_status,
         "market_context": body.market_context,
+        "feature_provenance": feature_manifest,
         "gate_status_semantics": "CALLER_DECLARED_METADATA_NOT_INDEPENDENTLY_VERIFIED",
         "scientific_status": "RESEARCH_ONLY",
         "signal_emission": "DISABLED",

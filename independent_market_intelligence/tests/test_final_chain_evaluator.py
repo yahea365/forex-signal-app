@@ -673,5 +673,5 @@ def test_final_chain_registry_forbids_overall_pass_without_method_equivalence(tm
         gate["reasons"] = []
     evaluation["overall_status"] = "PASS"
     evaluation["global_reasons"] = []
-    with pytest.raises(ValueError, match="unverified pending independent review"):
+    with pytest.raises(ValueError, match="overall PASS requires independently verified method-to-program equivalence"):
         registry.append(data["references"], evaluation)

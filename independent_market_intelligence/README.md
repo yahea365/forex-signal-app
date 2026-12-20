@@ -206,3 +206,22 @@ remain external/independent validation requirements.
 The evidence snapshot envelope must also declare the exact contract version
 `imi-evidence-snapshot-v1`; unversioned content is rejected even when its
 computed digest is correct.
+
+
+### Configured real market-data provider path (2026-12-20)
+
+A fail-closed HTTPS adapter is available at `app/data/provider_client.py`.
+It requires server-side provider URL, bearer token, provider ID, license
+reference, and dataset ID; validates returned provenance, requested symbol and
+timeframe, and the existing strict OHLC/timestamp snapshot contract; it does
+not generate fallback or synthetic candles.
+
+API: `POST /api/data/provider/snapshot` with `symbol` and `timeframe`.
+The provider ID must also appear in `IMI_APPROVED_DATA_SOURCES`; successful
+responses are saved into the immutable snapshot registry. Missing config
+returns 503, provider contract/network errors return 502, and unapproved source
+returns 403.
+
+No actual vendor URL, key, license or feed is configured in this repository.
+The adapter is an integration boundary, not evidence that a real provider is
+connected or data is currently flowing.

@@ -100,6 +100,7 @@ def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(
 
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "approved-test-provider")
     monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -163,6 +164,7 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
 
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "provider-a")
     monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)

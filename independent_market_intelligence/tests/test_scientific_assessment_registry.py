@@ -1,3 +1,4 @@
+import pytest
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 
 def test_registry_appends_assessments_and_keeps_history(tmp_path):

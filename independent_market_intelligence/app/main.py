@@ -42,6 +42,7 @@ from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
 from app.research.parameter_grid_registry import ParameterGridPreregistrationRegistry
+from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
 from app.research.multiple_testing import evaluate_preregistered_family
 from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
@@ -64,6 +65,7 @@ TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
 PARAMETER_GRIDS=ParameterGridPreregistrationRegistry(str(DATA_DIR/"parameter_grid_preregistrations.sqlite3"))
+PARAMETER_CANDIDATE_EVIDENCE=ParameterCandidateEvidenceRegistry(str(DATA_DIR/"parameter_candidate_evidence.sqlite3"))
 MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
 MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplicity_assessments.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
@@ -102,6 +104,9 @@ class ParameterGridPreregistrationInput(BaseModel):
 
 class ParameterGridEvaluationInput(BaseModel):
     grid_id:str=Field(min_length=1,max_length=128)
+
+class ParameterCandidateEvidenceInput(BaseModel):
+    hypothesis_id:str=Field(min_length=1,max_length=128)
 
 class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
@@ -1086,6 +1091,98 @@ def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEval
     return {"mode":"preregistered_parameter_grid_research_screen",
             "confirmatory_status":"BLOCKED_PENDING_CANDIDATE_LEVEL_EVIDENCE_AND_MULTIPLICITY_BINDING",
             "promotion":"FORBIDDEN","signal_emission":"DISABLED","result":persisted}
+
+
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
+def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvidenceInput,
+                                        authorization:str|None=Header(default=None)):
+    """Generate immutable OOS evidence for exactly one frozen candidate."""
+    authorize(authorization)
+    try:
+        registered=PARAMETER_GRIDS.get(grid_id)
+        if registered is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=registered["specification"]
+        candidate=next((item for item in spec["candidate_grid"]
+                        if item["hypothesis_id"]==body.hypothesis_id),None)
+        if candidate is None:
+            raise HTTPException(status_code=404,detail="Hypothesis is not part of this frozen parameter grid")
+        existing=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,body.hypothesis_id)
+        if existing is not None:
+            return existing
+        snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        if snapshot is None or snapshot.get("checksum_sha256")!=spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen market snapshot is missing or its checksum changed")
+        costs={"spread_bps":spec["cost_model"]["spread_bps"],
+               "commission_bps":spec["cost_model"]["commission_bps"],
+               "slippage_bps":spec["cost_model"]["slippage_bps"],
+               "swap_bps":spec["cost_model"]["swap_bps"]}
+        result=evaluate_walk_forward(
+            snapshot,spec["family"],cost_bps=sum(costs.values()),
+            min_oos_trades=spec["min_oos_trades"],folds=spec["folds"],
+            cost_components=costs,
+            parameter_candidates=((candidate["fast"],candidate["slow"]),),
+            include_return_samples=True)
+        evidence_items=result.get("candidate_oos_evidence",[])
+        if len(evidence_items)!=1:
+            raise HTTPException(status_code=500,detail="Candidate evaluator did not return exactly one evidence series")
+        folds=[{
+            "fold":item["fold"],
+            "train_end_index_exclusive":item["train_end_index_exclusive"],
+            "first_oos_entry_index":item["first_oos_entry_index"],
+            "test_end_index_exclusive":item["test_end_index_exclusive"],
+            "purge_gap_observations":item["purge_gap_observations"],
+        } for item in result.get("temporal_fold_boundaries",[])]
+        if len(folds)<2:
+            raise HTTPException(status_code=422,detail="Insufficient chronological OOS folds for candidate evidence")
+        record={
+            "grid_id":registered["grid_id"],
+            "grid_sha256":registered["grid_sha256"],
+            "scientific_preregistration_id":spec["scientific_preregistration_id"],
+            "scientific_preregistration_sha256":spec["scientific_preregistration_sha256"],
+            "snapshot_id":snapshot["snapshot_id"],
+            "snapshot_sha256":spec["snapshot_sha256"],
+            "hypothesis_id":body.hypothesis_id,
+            "candidate":{"fast":candidate["fast"],"slow":candidate["slow"]},
+            "family":spec["family"],
+            "source":snapshot["source"],
+            "source_license_ref":snapshot["source_license_ref"],
+            "provider_dataset_id":snapshot["provider_dataset_id"],
+            "costs_bps":{
+                "spread":costs["spread_bps"],"commission":costs["commission_bps"],
+                "slippage":costs["slippage_bps"],"swap":costs["swap_bps"]},
+            "hold_bars":spec["hold_bars"],
+            "folds":folds,
+            "observations":evidence_items[0]["observations"],
+            "evaluation_status":result["status"],
+        }
+        persisted=PARAMETER_CANDIDATE_EVIDENCE.append(record)
+        return {**persisted,"evaluation_summary":{
+            "oos_trades":result["oos_trades"],
+            "net_return":result["net_return"],
+            "baseline_net_return":result["baseline_net_return"],
+            "evidence":result["evidence"],
+            "gate_reasons":result["gate_reasons"],
+            "candidate_bootstrap":result.get("block_bootstrap",{}).get("candidate_results",{}),
+        }}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
+def list_parameter_candidate_evidence(grid_id:str,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        if PARAMETER_GRIDS.get(grid_id) is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        return {"items":PARAMETER_CANDIDATE_EVIDENCE.list_for_grid(grid_id)}
+    except HTTPException:
+        raise
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Candidate evidence ledger integrity error") from exc
 
 
 @app.post("/api/research/multiplicity-families")

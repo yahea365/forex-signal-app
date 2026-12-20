@@ -321,6 +321,8 @@ def evaluate_final_chain(
             oos_reasons.append("OOS run is not bound to the frozen preregistration")
         if provenance_attestation.get("status") != "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY":
             oos_reasons.append("source/license attestation lacks a trusted independent signature")
+        if provenance_attestation.get("evidence_content_status") != "HASH_MATCHED_TO_SIGNED_CLAIM":
+            oos_reasons.append("source/license evidence bytes have not been matched to the signed digest")
         if (provenance_attestation.get("snapshot_id") != sandbox_run["payload"]["snapshot_id"]
                 or provenance_attestation.get("snapshot_checksum_sha256") != sandbox_run["payload"]["snapshot_checksum_sha256"]):
             oos_reasons.append("provenance attestation does not cover the OOS snapshot")
@@ -404,7 +406,11 @@ def evaluate_final_chain(
             review_reasons.append("reviewer outcome is not PASS")
         if review_receipt.get("coi_status") != "DECLARED_NO_KNOWN_CONFLICT":
             review_reasons.append("reviewer did not declare no known conflict")
-        review_reasons.append("reviewer credentials and COI declaration remain signed claims whose evidence bytes are not independently verified")
+        if independent_review.get("credential_content_status") != "HASH_MATCHED_TO_SIGNED_CLAIM":
+            review_reasons.append("reviewer credential bytes have not been matched to the signed digest")
+        if independent_review.get("review_evidence_content_status") != "HASH_MATCHED_TO_SIGNED_CLAIM":
+            review_reasons.append("review evidence bytes have not been matched to the signed digest")
+        review_reasons.append("COI remains a signed self-declaration; independent external COI verification is not complete")
     gates["independent_review"] = _gate(
         "PASS" if not review_reasons else "BLOCKED", review_reasons,
         {"independent_review_id": references.get("independent_review_id")},

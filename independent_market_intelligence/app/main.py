@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
 from app.research.specialization_api import router as tool_specialization_router, REGISTRY as TOOL_SPECIALIZATION_REGISTRY
+from app.research.organizational_api import router as organizational_router, REGISTRY as ORGANIZATION_REGISTRY
 from app.research.currency_pair_taxonomy import classify_currency_pair
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
@@ -81,7 +82,8 @@ CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"
 SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence.sqlite3"))
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
-DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE)
+DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
+                          organization_registry=ORGANIZATION_REGISTRY)
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
 
@@ -102,6 +104,7 @@ app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
     lifespan=lifespan)
 app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
 app.include_router(tool_specialization_router)
+app.include_router(organizational_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

@@ -56,8 +56,9 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
         session=row.get("session") or _session_from_timestamp(row.get("created_at"))
         regime=row.get("regime") or "UNKNOWN"
         event_context=row.get("event_context") or "UNKNOWN"
+        event_type=row.get("event_type") or "UNKNOWN"
         tool=row.get("tool_id") or row.get("tool") or "BASELINE_ONLY"
-        segment=(row.get("family","UNKNOWN"),session,regime,event_context)
+        segment=(row.get("family","UNKNOWN"),session,regime,event_context,event_type)
         for target,key_tuple in ((segment_groups,segment),(tool_groups,segment+(tool,))):
             item=target.setdefault(key_tuple,{"total":0,"HIT_TP":0,"HIT_SL":0,"ACTIVE":0,
                                              "EXPIRED":0,"WAIT":0,"CANCELLED":0})
@@ -69,14 +70,14 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
             resolved=item["HIT_TP"]+item["HIT_SL"]
             record={
                 "family":key[0],"session":key[1],"regime":key[2],
-                "event_context":key[3],
+                "event_context":key[3],"event_type":key[4],
                 "total":item["total"],"resolved":resolved,
                 "take_profits":item["HIT_TP"],"stop_losses":item["HIT_SL"],
                 "observed_win_rate":item["HIT_TP"]/resolved if resolved else None,
                 "evidence_status":"DESCRIPTIVE_ONLY",
             }
             if include_tool:
-                record["tool_id"]=key[4]
+                record["tool_id"]=key[5]
             result.append(record)
         return result
     experiments=experiment_store.list(limit=500) if experiment_store else []

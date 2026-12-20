@@ -68,6 +68,7 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
         ("IMI_AUDIT_MINUTE", "60"),
         ("IMI_AUDIT_MINUTE", "nope"),
         ("IMI_TIMEZONE", ""),
+        ("IMI_TIMEZONE", "Mars/Phobos"),
     ],
 )
 def test_invalid_scheduler_configuration_fails_closed(monkeypatch, key, value):

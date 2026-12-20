@@ -229,3 +229,19 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 2. Review provider error redaction, request size limits, rate limits, CORS/host policy and secret exposure.
 3. Continue append-only registry migration and replay/tamper tests.
 4. No provider, deployment, broker, signal emission or real-money execution.
+
+
+## 2026-12-20 — Request size and API mutation hardening
+
+- Added `RequestSizeLimitMiddleware`, a pure ASGI body limiter set to 64 MiB. It checks declared Content-Length early and counts actual streamed bytes to prevent bypass with missing/incorrect length headers.
+- Invalid/negative Content-Length returns 400; bodies over the limit return 413. Added tests for both early declared-size rejection and streamed-body enforcement.
+- Static AST route authorization test permits only `GET /health` and `GET /` without bearer authorization; all other route declarations must call the shared guard.
+- Signal creation and status mutation routes return 403 and do not call the SignalStore. Historical signal reads remain available.
+- Latest code/test commit: `836157325b4bbe75bc6908c17afe308b41b1e04c`.
+- CI run `50600801951`: **310 passed, 1 warning**; compileall, dashboard JS syntax, test and source-package jobs all succeeded.
+
+### Infrastructure security still outstanding
+- No application-level rate limiter is present; enforce request rate limits at the reverse proxy/edge before staging.
+- TLS termination, host allowlisting and deployment-specific CORS policy must be explicitly configured at the deployment boundary.
+- Operator-configured provider URLs are HTTPS-only and redirects are disabled, but the connector does not pin provider DNS/IP; vendor host/network allowlisting remains an infrastructure responsibility.
+- No public staging, production deployment, external provider credential or broker execution is enabled.

@@ -95,7 +95,7 @@ class ScientificPreregistrationInput(BaseModel):
 
 class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
-    multiplicity_assessment_id:str=Field(min_length=1,max_length=128)
+    multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
     artifact:dict
 
 class SignalInput(BaseModel):
@@ -997,6 +997,9 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
                 raise HTTPException(status_code=500,detail="Candidate scientific assessment integrity check failed") from exc
             if candidate_assessment is None:
                 raise HTTPException(status_code=422,detail="each multiplicity candidate must reference a stored scientific assessment")
+            if (not candidate_assessment.get("registered_preregistration_id") or
+                candidate_assessment.get("primary_hypothesis_id") != candidate.get("hypothesis_id")):
+                raise HTTPException(status_code=422,detail="multiplicity candidates must originate from registered scientific preregistration assessments")
             candidate_gates=candidate_assessment.get("gates",{})
             candidate_details=candidate_assessment.get("details",{})
             raw_p=candidate_details.get("raw_p_value_one_sided")
@@ -1051,22 +1054,24 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
         family["specification"]["alpha"] != spec["alpha"] or
         multiple["primary_hypothesis_id"] not in family["specification"]["hypothesis_ids"]):
         raise HTTPException(status_code=409,detail="frozen multiplicity family does not match scientific preregistration")
-    try:
-        multiplicity_assessment=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
-    except (ValueError,RuntimeError,TypeError) as exc:
-        raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
-    if multiplicity_assessment is None:
-        raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
-    multiplicity_result=multiplicity_assessment["result"]
-    expected_ids=family["specification"]["hypothesis_ids"]
-    if (multiplicity_assessment["family_id"] != family["family_id"] or
-        multiplicity_assessment["family_spec_sha256"] != family["spec_sha256"] or
-        multiplicity_result.get("family_complete") is not True or
-        multiplicity_result.get("correction_method") != multiple["method"].lower() or
-        multiplicity_result.get("family_alpha") != spec["alpha"] or
-        multiplicity_result.get("hypotheses") != sorted(expected_ids) or
-        multiplicity_result.get("registered_family_size") != len(expected_ids)):
-        raise HTTPException(status_code=422,detail="linked multiplicity assessment does not match the frozen complete family")
+    multiplicity_assessment=None
+    if body.multiplicity_assessment_id is not None:
+        try:
+            multiplicity_assessment=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
+        except (ValueError,RuntimeError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
+        if multiplicity_assessment is None:
+            raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
+        multiplicity_result=multiplicity_assessment["result"]
+        expected_ids=family["specification"]["hypothesis_ids"]
+        if (multiplicity_assessment["family_id"] != family["family_id"] or
+            multiplicity_assessment["family_spec_sha256"] != family["spec_sha256"] or
+            multiplicity_result.get("family_complete") is not True or
+            multiplicity_result.get("correction_method") != multiple["method"].lower() or
+            multiplicity_result.get("family_alpha") != spec["alpha"] or
+            multiplicity_result.get("hypotheses") != sorted(expected_ids) or
+            multiplicity_result.get("registered_family_size") != len(expected_ids)):
+            raise HTTPException(status_code=422,detail="linked multiplicity assessment does not match the frozen complete family")
     if body.artifact.get("method_id") != spec["method_id"] or body.artifact.get("method_sha256") != spec["method_sha256"]:
         raise HTTPException(status_code=422,detail="artifact method identity does not match frozen preregistration")
     frozen_costs = spec["cost_model"]
@@ -1103,7 +1108,10 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
     }
     approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
     try:
+        prereg["multiplicity_assessment"]=multiplicity_assessment
         result=evaluate_scientific_evidence(body.artifact,prereg,approved_sources)
+        result["registered_preregistration_id"]=body.preregistration_id
+        result["primary_hypothesis_id"]=multiple["primary_hypothesis_id"]
         math_audit=MATH_VERIFICATIONS.append(
             result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"],

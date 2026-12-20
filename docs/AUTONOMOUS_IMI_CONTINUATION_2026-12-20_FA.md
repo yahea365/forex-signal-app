@@ -186,3 +186,9 @@
 - Limit: local content-addressed append-only records are not an external timestamping service and do not authenticate data vendor or author. Existing unregistered screen endpoint remains for exploratory research; only the registered route binds to a frozen plan.
 - No merge, deploy, provider connection, live signal or trading operation.
 - Next: CI verify; fix issues; strengthen statistical inference beyond IID normal diagnostic (dependence-aware confidence intervals and preregistered multiple-testing integration), then verify the entire API and security surface.
+
+
+### Last update — API security test and live CI poll
+- Added a regression test asserting both GET and POST scientific preregistration endpoints return 401 in production mode without a configured bearer token. Test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83.
+- CI run 50582376005 (triggered for API/routes commit 118ff6a254d25b2d7db4125ce74d5d1cd01bb0fc) has completed dependency install and compileall successfully; pytest was still running at the last poll. It predates the new API test commit, so its final success would not cover that newest test file. No CI run was yet returned for f5fcc3b.
+- Latest code/test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83. Latest continuation document commit is being written after this checkpoint; check branch HEAD and CI before marking final test coverage complete.

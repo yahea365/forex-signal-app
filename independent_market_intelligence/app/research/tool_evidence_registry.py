@@ -43,6 +43,9 @@ class ToolEvidenceRegistry:
         if any(key not in record for key in required):
             raise ValueError("missing required segmented tool evidence fields")
         clean = dict(record)
+        clean.setdefault("event_context", "UNKNOWN")
+        if clean["event_context"] not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
+            raise ValueError("event_context is invalid")
         for key in ("family", "session", "regime", "tool"):
             if not isinstance(clean[key], str) or not clean[key].strip():
                 raise ValueError(f"{key} must be a non-empty string")
@@ -84,7 +87,8 @@ class ToolEvidenceRegistry:
                 "promotion": "FORBIDDEN"}
 
     def list(self, family: str | None = None, session: str | None = None,
-             regime: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+             regime: str | None = None, limit: int = 100,
+             event_context: str | None = None) -> list[dict[str, Any]]:
         clauses, params = [], []
         for field, value in (("family", family), ("session", session), ("regime", regime)):
             if value:
@@ -98,7 +102,14 @@ class ToolEvidenceRegistry:
                 "FROM tool_evidence" + where + " ORDER BY recorded_at DESC LIMIT ?",
                 (*params, limit),
             ).fetchall()
-        return [{"evidence_id": row[0], "recorded_at": row[1],
-                 "evidence_fingerprint": row[2], "evidence": json.loads(row[3]),
-                 "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
-                 "promotion": "FORBIDDEN"} for row in rows]
+        result = [{"evidence_id": row[0], "recorded_at": row[1],
+                   "evidence_fingerprint": row[2], "evidence": json.loads(row[3]),
+                   "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
+                   "promotion": "FORBIDDEN"} for row in rows]
+        if event_context:
+            expected = event_context.upper()
+            if expected not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
+                raise ValueError("event_context is invalid")
+            result = [item for item in result
+                      if item["evidence"].get("event_context", "UNKNOWN") == expected]
+        return result

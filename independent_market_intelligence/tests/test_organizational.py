@@ -114,8 +114,8 @@ def test_family_manager_preserves_dissent_and_never_issues_signal():
     assert report["signal_emission"] == "DISABLED"
     assert report["trading"] == "DISABLED"
     assert report["scanner_review"]["suite_id"] == "scanner-suite-test"
-    assert report["manager_status"] == "PARTIAL_SPECIALIST_COVERAGE"
-    assert report["manager_recommendation"] == "ESCALATE_MISSING_SPECIALIST_SCANS"
+    assert report["manager_status"] == "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
+    assert report["manager_recommendation"] == "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS"
     assert report["specialist_dissent"][0]["specialist"] == "News Analyst"
     assert report["risk_exit_review"]["engine_id"] == "SCALP-RISK-EXIT-001"
     assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.0"
@@ -372,3 +372,27 @@ def test_family_manager_scan_returns_none_for_incomplete_snapshot():
             return None
 
     assert FamilyManager("SCALP").scan(MetadataOnly()) is None
+
+
+
+def test_chief_can_review_partial_scanner_coverage_but_keeps_warning():
+    snapshot = _snapshot()
+    report = FamilyManager("SCALP").review(
+        snapshot,
+        _lane("SCALP"),
+        scanner_suite={
+            "suite_id": "partial",
+            "suite_status": "PARTIAL",
+            "scanners": [{"scanner_id": "one", "status": "COMPLETED"}],
+        },
+        persist=False,
+    )
+    assert report["manager_status"] == "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
+    report["gate_result"] = {"approved": True, "failed": []}
+    report["risk_exit_review"] = {"status": "RESEARCH_PLAN_AVAILABLE"}
+    report["candidate"]["chief_preliminary_direction"] = "BUY"
+    result = arbitrate_family_reports([report])
+    scalp = next(item for item in result["family_decisions"] if item["family"] == "SCALP")
+    assert scalp["shadow_direction"] == "BUY"
+    assert scalp["status"] == "SHADOW_RESEARCH_ACCEPTED_WITH_GAPS"
+    assert scalp["warnings"]

@@ -45,7 +45,10 @@ def resolve_bracket_outcome(candidate: dict[str, Any], outcome_snapshot: dict[st
     if isinstance(horizon, bool) or not isinstance(horizon, int) or not 1 <= horizon <= 100000:
         raise ValueError("candidate horizon_bars is invalid")
     end = entry + horizon - 1
-    if end >= len(indexed) or source < indexed[end][0]:
+    available_end = min(end, len(indexed) - 1)
+    if source < indexed[available_end][0]:
+        raise ValueError("outcome source_timestamp precedes its final candle")
+    if available_end < entry:
         raise ValueError("outcome horizon has not elapsed; candidate remains pending")
     prediction = candidate.get("prediction") or {}
     side = prediction.get("direction")
@@ -74,7 +77,7 @@ def resolve_bracket_outcome(candidate: dict[str, Any], outcome_snapshot: dict[st
     ):
         raise ValueError("candidate must contain a complete non-negative cost model")
     total_cost = sum(float(costs[k]) for k in keys)
-    for i in range(entry, end + 1):
+    for i in range(entry, available_end + 1):
         ts, bar = indexed[i]
         o, h, l = bar["open"], bar["high"], bar["low"]
         if side == "BUY":
@@ -113,6 +116,8 @@ def resolve_bracket_outcome(candidate: dict[str, Any], outcome_snapshot: dict[st
                 "net_return_bps": gross-total_cost, "direction_correct": gross > 0,
                 "resolution_method": "OHLC_BRACKET_CONSERVATIVE_V1",
                 "ambiguous_bar_policy": ambiguous_bar_policy, "performance_eligible": True}
+    if available_end < end:
+        raise ValueError("outcome horizon has not elapsed; candidate remains pending")
     ts, bar = indexed[end]
     exit_price = bar["close"]
     gross = ((exit_price / entry_price) - 1.0) * 10000.0 * (1 if side == "BUY" else -1)

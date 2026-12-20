@@ -182,6 +182,8 @@ def simulate_trade(
         return {
             "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
             "direction": direction, "status": "OPEN_UNRESOLVED",
+            "source_snapshot_id": source_snapshot_id, "source": source,
+            "source_license_ref": source_license_ref, "provider_dataset_id": provider_dataset_id,
             "starting_equity_usd": equity, "ending_equity_usd": equity,
             "lot_size": FIXED_LOT, "entry_price": entry, "stop_loss": stop,
             "take_profit": target, "exit_price": None, "gross_pnl_usd": None,

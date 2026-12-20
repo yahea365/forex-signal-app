@@ -192,3 +192,12 @@
 - Added a regression test asserting both GET and POST scientific preregistration endpoints return 401 in production mode without a configured bearer token. Test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83.
 - CI run 50582376005 (triggered for API/routes commit 118ff6a254d25b2d7db4125ce74d5d1cd01bb0fc) has completed dependency install and compileall successfully; pytest was still running at the last poll. It predates the new API test commit, so its final success would not cover that newest test file. No CI run was yet returned for f5fcc3b.
 - Latest code/test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83. Latest continuation document commit is being written after this checkpoint; check branch HEAD and CI before marking final test coverage complete.
+
+
+### 2026-12-20 — Dependence-aware statistical gate
+- Upgraded the evaluator from IID standard error to the existing project's HAC/Newey-West and date-cluster robust diagnostics. It reports effective N, design effect, HAC SE, cluster-robust SE, conservative max SE, one-sided preregistered alpha and critical value.
+- Statistical gate now requires effective sample size and independent date-cluster count to meet preregistered minima, and evidence to clear the preregistered target using dependence-aware uncertainty.
+- Added tests asserting dependence diagnostics are emitted and that 60 intraday observations within one date cannot satisfy independent cluster requirements.
+- Code commits: 434c93166d786fabd5961a39e06c36a5f303cf11 (HAC/cluster gate), f336b616260ae2b8b6cbe8d323b8f7e8e6bda9cd (remove unused IID import), 7e9af41413941a6e3ff176c996c1e1357c34496c (tests); README 7b9c890f8af16896477f1afea7edfb17cfa76c7f.
+- CI run 50582462091 started for evaluator code commit 434c931; setup-python was in progress at last poll. Test commit 7e9af4 and README are newer than that run, so final CI on the current HEAD remains to be verified.
+- Statistical screen still is not confirmatory: registered moving-block bootstrap design and multiplicity across the full method family remain outstanding. No claims of profitability, promotion, signal emission or live trading.

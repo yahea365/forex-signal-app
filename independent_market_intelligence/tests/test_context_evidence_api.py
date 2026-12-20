@@ -55,3 +55,17 @@ def test_provider_context_api_returns_503_when_provider_unconfigured(monkeypatch
                         lambda kind: (_ for _ in ()).throw(ContextProviderNotConfigured("provider not configured")))
     response=TestClient(main.app).post("/api/data/provider/context?kind=NEWS")
     assert response.status_code==503
+
+
+def test_context_evidence_list_returns_generic_500_on_ledger_integrity_failure(monkeypatch):
+    class BrokenRegistry:
+        def list(self, limit, kind):
+            raise RuntimeError("sensitive internal checksum detail")
+    monkeypatch.setattr(main, "CONTEXT_EVIDENCE", BrokenRegistry())
+    response = TestClient(main.app).get(
+        "/api/research/context-evidence",
+        headers={"Authorization": "Bearer test-token"},
+    )
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Stored context evidence integrity check failed"
+    assert "sensitive" not in response.text

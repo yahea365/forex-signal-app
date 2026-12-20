@@ -66,7 +66,7 @@ def test_unresolved_outcomes_are_not_training_labels_but_remain_testable():
 def test_rejects_future_available_feature():
     rows = [sample(i) for i in range(8)]
     rows[0]["feature_provenance"][0]["available_at"] = "2026-01-09T10:00:00Z"
-    with pytest.raises(ValueError, match="future-available"):
+    with pytest.raises(ValueError, match="not available at decision_time"):
         build_walk_forward_folds(rows, n_splits=1, min_train_size=3, test_size=2)
 
 

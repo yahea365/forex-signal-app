@@ -117,6 +117,10 @@ def create_paper_replay(body: PaperReplayInput, authorization: str | None = Head
                 raise SimulationInputError(f"trade {index} references an unknown market snapshot")
             if str(data.get("symbol", "")).upper() != snapshot["symbol"]:
                 raise SimulationInputError(f"trade {index} symbol does not match the stored snapshot")
+            approved_sources = {value.strip().casefold() for value in
+                                os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if value.strip()}
+            if snapshot["source"].casefold() not in approved_sources:
+                raise SimulationInputError(f"trade {index} source is not on IMI_APPROVED_DATA_SOURCES allowlist")
             for provenance_key in ("source_license_ref", "provider_dataset_id"):
                 if not snapshot.get(provenance_key):
                     raise SimulationInputError(f"stored snapshot is missing required {provenance_key}")

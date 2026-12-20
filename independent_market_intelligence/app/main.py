@@ -32,6 +32,7 @@ from app.research.tool_evidence_registry import ToolEvidenceRegistry
 from app.research.segmented_performance import summarize_segmented_oos
 from app.research.news_intelligence import validate_news_feed, high_impact_release_window
 from app.research.sandbox import execute_sandbox
+from app.research.sandbox_run_registry import SandboxRunRegistry
 from app.research.compiler import compile_invention
 from app.data.contracts import MarketSnapshot
 from app.research.power_registry import PowerRegistry
@@ -77,6 +78,7 @@ POWER=PowerRegistry(str(DATA_DIR/"power.sqlite3"))
 STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
+SANDBOX_RUNS=SandboxRunRegistry(str(DATA_DIR/"sandbox_oos_runs.sqlite3"))
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
@@ -257,6 +259,7 @@ class InventionReadinessInput(BaseModel):
 
 class SandboxExecutionInput(BaseModel):
     snapshot_id:str=Field(min_length=1,max_length=128)
+    preregistration_id:str|None=Field(default=None,min_length=1,max_length=128)
     parameter_values:dict[str,int]=Field(default_factory=dict)
     costs_bps:dict[str,float]=Field(default_factory=dict)
     train_fraction:float=Field(default=0.7,ge=0.5,le=0.9)
@@ -526,8 +529,32 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
         )
         if body.program is not None and body.program != compiled_program:
             raise ValueError("caller-supplied program does not exactly match the registered invention compilation")
+        preregistration=None
+        preregistration_sha256=None
+        preregistration_linkage_status="UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
+        if body.preregistration_id is not None:
+            preregistration=SCIENTIFIC_PREREGISTRATIONS.get(body.preregistration_id)
+            if preregistration is None:
+                raise HTTPException(status_code=404,detail="Scientific preregistration not found")
+            prereg_spec=preregistration["specification"]
+            binding=prereg_spec.get("invention_method_binding")
+            if prereg_spec.get("invention_id") != invention_id:
+                raise ValueError("preregistration is not bound to the requested invention")
+            if prereg_spec.get("family") != item["family"]:
+                raise ValueError("preregistration family does not match registered invention family")
+            if not isinstance(binding,dict) or binding.get("invention_id") != invention_id:
+                raise ValueError("preregistration lacks a valid invention-to-method binding declaration")
+            if (binding.get("method_id") != prereg_spec.get("method_id")
+                    or binding.get("method_sha256") != prereg_spec.get("method_sha256")
+                    or binding.get("contract_version") != "imi-invention-method-binding-v1"):
+                raise ValueError("preregistration invention-to-method binding does not match frozen method identity")
+            preregistration_sha256=preregistration["preregistration_sha256"]
+            preregistration_linkage_status="DECLARED_PENDING_INDEPENDENT_REVIEW"
         result=execute_sandbox(snapshot,compiled_program,invention_id)
         raw_trades=result.pop("trades")
+        result["preregistration_id"]=body.preregistration_id
+        result["preregistration_sha256"]=preregistration_sha256
+        result["preregistration_linkage_status"]=preregistration_linkage_status
         assessment={
             **result,
             "raw_trade_records_persisted":False,
@@ -547,12 +574,39 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
             },
             assessment,
         )
+        full_report={**result,"trades":raw_trades}
+        run_evidence={
+            "invention_id":invention_id,
+            "snapshot_id":snapshot["snapshot_id"],
+            "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+            "program_sha256":result["program_sha256"],
+            "program":compiled_program,
+            "preregistration_id":body.preregistration_id,
+            "preregistration_sha256":preregistration_sha256,
+            "preregistration_linkage_status":preregistration_linkage_status,
+            "source_provider":snapshot.get("source"),
+            "source_timestamp":snapshot.get("source_timestamp"),
+            "source_license_ref":snapshot.get("source_license_ref"),
+            "provider_dataset_id":snapshot.get("provider_dataset_id"),
+            "fold_summaries":result["fold_summaries"],
+            "oos_start_timestamp":result["oos_start_timestamp"],
+            "oos_end_timestamp":result["oos_end_timestamp"],
+        }
+        run_record=SANDBOX_RUNS.append(
+            invention_id=invention_id,report=full_report,evidence=run_evidence,
+            preregistration_id=body.preregistration_id,
+            preregistration_sha256=preregistration_sha256,
+        )
         return {
             **result,
             "trades":raw_trades,
             "ledger":{"assessment_id":ledger["assessment_id"],
                       "evidence_sha256":ledger["evidence_sha256"],
                       "assessed_at":ledger["assessed_at"]},
+            "run_ledger":{"run_id":run_record["run_id"],
+                          "created_at":run_record["created_at"],
+                          "integrity_status":run_record["integrity_status"],
+                          "preregistration_linkage_status":preregistration_linkage_status},
             "invention_name":item["specification"].get("name"),
             "invention_expression_status":item["specification"].get("execution_status"),
             "relationship_note":"The compiler used only the invention's explicit allow-listed sandbox_binding. Its free-form expression was not parsed or executed.",
@@ -571,6 +625,36 @@ def list_invention_evaluations(invention_id:str,
     if item is None:
         raise HTTPException(status_code=404,detail="Invention not found")
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
+
+
+@app.get("/api/research/inventions/{invention_id}/sandbox-runs")
+def list_invention_sandbox_runs(invention_id:str,
+                                limit:int=Query(default=100,ge=1,le=500),
+                                authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=INVENTIONS.get(invention_id)
+    if item is None:
+        raise HTTPException(status_code=404,detail="Invention not found")
+    try:
+        return {"items":SANDBOX_RUNS.list(invention_id,limit)}
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500,detail="Sandbox OOS run ledger integrity verification failed") from exc
+
+
+@app.get("/api/research/sandbox-runs/{run_id}")
+def get_sandbox_run(run_id:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=SANDBOX_RUNS.get(run_id)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500,detail="Sandbox OOS run ledger integrity verification failed") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Sandbox OOS run not found")
+    return record
 
 
 @app.get("/api/research/inventions/{invention_id}/evaluations/{assessment_id}")

@@ -99,3 +99,15 @@ def test_specialist_manifest_requires_verified_snapshot_reference():
         build_input_manifest(snapshot(), "SWING", "SWING", [{
             "kind": "MARKET_SNAPSHOT", "reference": "snap-other", "sha256": "b" * 64,
         }])
+
+
+
+def test_specialist_calibrated_confidence_requires_verified_assessment_reference():
+    item = output(manifest())
+    item.update({
+        "assessment": "SUPPORT", "abstain_reason": None,
+        "confidence": 0.75, "calibration_status": "CALIBRATED",
+        "calibration_ref": "c" * 64,
+    })
+    with pytest.raises(ValueError, match="verified scientific-assessment"):
+        validate_specialist_output(item, manifest(), {"approved-ai-vendor"})

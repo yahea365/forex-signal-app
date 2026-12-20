@@ -1,0 +1,108 @@
+from __future__ import annotations
+import hashlib, json, math, sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+class SnapshotConflict(ValueError):
+    pass
+
+class SnapshotRegistry:
+    MAX_BYTES = 20 * 1024 * 1024
+    MAX_CANDLES = 200_000
+
+    def __init__(self, path: str):
+        self.path = str(path)
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.path) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS market_snapshots(
+                snapshot_id TEXT PRIMARY KEY, created_at TEXT NOT NULL, symbol TEXT NOT NULL,
+                timeframe TEXT NOT NULL, source TEXT NOT NULL, source_timestamp TEXT NOT NULL,
+                candle_count INTEGER NOT NULL, checksum_sha256 TEXT NOT NULL, payload_json TEXT NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_created ON market_snapshots(created_at DESC)")
+
+    @classmethod
+    def normalize_and_validate(cls, payload):
+        required=("snapshot_id","symbol","timeframe","source","source_timestamp","candles")
+        if not isinstance(payload,dict) or any(not payload.get(k) for k in required):
+            raise ValueError("Snapshot ID, symbol, timeframe, source, timestamp and candles are required")
+        candles=payload["candles"]
+        if not isinstance(candles,list) or not 120 <= len(candles) <= cls.MAX_CANDLES:
+            raise ValueError("Snapshot must contain between 120 and 200000 candles")
+        try:
+            source_time=datetime.fromisoformat(str(payload["source_timestamp"]).replace("Z","+00:00"))
+            if source_time.tzinfo is None or source_time.utcoffset() is None: raise ValueError()
+        except (TypeError,ValueError) as exc:
+            raise ValueError("source_timestamp must be timezone-aware ISO-8601") from exc
+        previous=None
+        last_candle_epoch=None
+        for i,c in enumerate(candles):
+            if not isinstance(c,dict): raise ValueError(f"Candle {i} must be an object")
+            vals=[c.get(k) for k in ("open","high","low","close")]
+            if any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in vals):
+                raise ValueError(f"OHLC values must be finite positive numbers at candle {i}")
+            o,h,lo,cl=vals
+            if h<max(o,cl,lo) or lo>min(o,cl,h): raise ValueError(f"Invalid OHLC range at candle {i}")
+            ts=c.get("timestamp")
+            if type(ts) in (int,float) and math.isfinite(ts): order=float(ts)
+            elif isinstance(ts,str):
+                try:
+                    parsed=datetime.fromisoformat(ts.replace("Z","+00:00"))
+                    if parsed.tzinfo is None or parsed.utcoffset() is None: raise ValueError()
+                    order=parsed.timestamp()
+                except ValueError as exc: raise ValueError(f"Timezone-aware candle timestamp required at {i}") from exc
+            else: raise ValueError(f"Invalid candle timestamp at {i}")
+            if previous is not None and order<=previous: raise ValueError("Candle timestamps must be strictly increasing")
+            previous=order
+            last_candle_epoch=order
+        if last_candle_epoch is not None and source_time.timestamp() < last_candle_epoch:
+            raise ValueError("source_timestamp cannot precede the latest candle timestamp")
+        normalized={"snapshot_id":str(payload["snapshot_id"]).strip(),"symbol":str(payload["symbol"]).strip().upper(),
+            "timeframe":str(payload["timeframe"]).strip().upper(),"source":str(payload["source"]).strip(),
+            "source_timestamp":source_time.astimezone(timezone.utc).isoformat(),
+            "source_license_ref":str(payload.get("source_license_ref") or "").strip(),
+            "provider_dataset_id":str(payload.get("provider_dataset_id") or "").strip(),
+            "candles":candles}
+        if any(not normalized[k] for k in ("snapshot_id","symbol","timeframe","source")):
+            raise ValueError("Snapshot provenance fields cannot be blank")
+        try: serialized=json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False)
+        except (TypeError,ValueError) as exc: raise ValueError("Snapshot must contain finite JSON-compatible values") from exc
+        size=len(serialized.encode("utf-8"))
+        if size>cls.MAX_BYTES: raise ValueError("Snapshot exceeds the 20 MiB storage limit")
+        return normalized,hashlib.sha256(serialized.encode("utf-8")).hexdigest(),size
+
+    def save(self,payload):
+        normalized,checksum,size=self.normalize_and_validate(payload)
+        created=datetime.now(timezone.utc).isoformat()
+        serialized=json.dumps(normalized,ensure_ascii=False,separators=(",",":"),allow_nan=False)
+        with sqlite3.connect(self.path) as db:
+            row=db.execute("SELECT checksum_sha256,created_at,candle_count FROM market_snapshots WHERE snapshot_id=?",
+                (normalized["snapshot_id"],)).fetchone()
+            if row:
+                if row[0]!=checksum: raise SnapshotConflict("snapshot_id already exists with different content; snapshots are immutable")
+                return {"snapshot_id":normalized["snapshot_id"],"checksum_sha256":checksum,"created_at":row[1],
+                    "candle_count":row[2],"size_bytes":size,"status":"ALREADY_STORED"}
+            db.execute("INSERT INTO market_snapshots VALUES(?,?,?,?,?,?,?,?,?)",
+                (normalized["snapshot_id"],created,normalized["symbol"],normalized["timeframe"],normalized["source"],
+                 normalized["source_timestamp"],len(normalized["candles"]),checksum,serialized))
+        return {"snapshot_id":normalized["snapshot_id"],"checksum_sha256":checksum,"created_at":created,
+            "candle_count":len(normalized["candles"]),"size_bytes":size,"status":"STORED"}
+
+    def get(self,snapshot_id):
+        with sqlite3.connect(self.path) as db:
+            row=db.execute("SELECT created_at,checksum_sha256,payload_json FROM market_snapshots WHERE snapshot_id=?",
+                (snapshot_id,)).fetchone()
+        if not row: return None
+        payload=json.loads(row[2])
+        actual=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),
+            ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
+        if actual!=row[1]: raise RuntimeError("Stored snapshot checksum verification failed")
+        payload["created_at"]=row[0]; payload["checksum_sha256"]=row[1]
+        return payload
+
+    def list(self,limit=100):
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("""SELECT snapshot_id,created_at,symbol,timeframe,source,source_timestamp,
+                candle_count,checksum_sha256 FROM market_snapshots ORDER BY created_at DESC LIMIT ?""",
+                (min(max(int(limit),1),500),)).fetchall()
+        keys=("snapshot_id","created_at","symbol","timeframe","source","source_timestamp","candle_count","checksum_sha256")
+        return [dict(zip(keys,row)) for row in rows]

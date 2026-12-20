@@ -1,0 +1,112 @@
+"""Deployment readiness inventory; reports blockers without enabling live trading."""
+from __future__ import annotations
+
+from collections.abc import Mapping
+from urllib.parse import urlparse
+
+import os
+
+COST_ENV_KEYS = (
+    "IMI_SPREAD_BPS",
+    "IMI_COMMISSION_BPS",
+    "IMI_SLIPPAGE_BPS",
+    "IMI_SWAP_BPS",
+)
+
+MARKET_PROVIDER_KEYS = (
+    "IMI_MARKET_DATA_URL",
+    "IMI_MARKET_DATA_TOKEN",
+    "IMI_PROVIDER_ID",
+    "IMI_PROVIDER_LICENSE_REF",
+    "IMI_PROVIDER_DATASET_ID",
+)
+CONTEXT_PROVIDER_KEYS = (
+    "IMI_CONTEXT_PROVIDER_URL",
+    "IMI_CONTEXT_PROVIDER_TOKEN",
+    "IMI_CONTEXT_PROVIDER_ID",
+    "IMI_CONTEXT_PROVIDER_LICENSE_REF",
+    "IMI_CONTEXT_PROVIDER_DATASET_ID",
+)
+
+
+def _https_endpoint(value: str) -> bool:
+    try:
+        parsed = urlparse(value)
+        return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+    except (TypeError, ValueError):
+        return False
+
+
+def _provider_configured(values: Mapping[str, str], keys: tuple[str, ...]) -> bool:
+    return all(values.get(key, "").strip() for key in keys) and _https_endpoint(values.get(keys[0], "").strip())
+
+
+def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
+    """Return a truthful fail-closed report; configuration is not vendor verification."""
+    values = os.environ if env is None else env
+    blockers: list[str] = []
+    warnings: list[str] = []
+
+    environment = values.get("IMI_ENV", "production").strip().lower()
+    token = values.get("IMI_API_TOKEN", "")
+    approved_sources = [
+        item.strip()
+        for item in values.get("IMI_APPROVED_DATA_SOURCES", "").split(",")
+        if item.strip()
+    ]
+    costs_configured = all(values.get(key, "").strip() for key in COST_ENV_KEYS)
+    market_configured = _provider_configured(values, MARKET_PROVIDER_KEYS)
+    context_configured = _provider_configured(values, CONTEXT_PROVIDER_KEYS)
+
+    if environment != "production":
+        blockers.append("IMI_ENV must be production before network deployment")
+    if len(token) < 32:
+        blockers.append("IMI_API_TOKEN must be set to a strong secret of at least 32 characters")
+    if not approved_sources:
+        blockers.append("No licensed market-data source identifier is allowlisted")
+    if not costs_configured:
+        blockers.append("All four transaction-cost settings must be configured")
+    if not market_configured:
+        blockers.append("Generic HTTPS market-data adapter is available but its provider configuration is incomplete")
+    if not context_configured:
+        blockers.append("Generic HTTPS news/macro adapter is available but its provider configuration is incomplete")
+
+    blockers.extend([
+        "No vendor-specific market-data integration or independently verified vendor licence is recorded",
+        "No independent AI agents are connected; specialists are deterministic checks and diagnostics",
+        "Repository is still shared with ELIA QUANT; separate repository isolation is incomplete",
+        "No external independent scientific review or real licensed-data validation is recorded",
+    ])
+
+    warnings.extend([
+        "Provider configuration and licence references are operator attestations, not vendor-authenticated proof",
+        "A configured endpoint is not evidence that the feed is complete, timely, accurate or suitable for a given instrument",
+        "No broker, order routing, real-money execution, or automatic strategy promotion is implemented",
+        "The app remains a shadow-research system; a successful health check does not imply live readiness",
+    ])
+
+    return {
+        "status": "NOT_READY_FOR_LIVE_OPERATION",
+        "mode": "SHADOW_RESEARCH_ONLY",
+        "trading": "DISABLED",
+        "environment": environment,
+        "security": {
+            "api_token_configured": bool(token),
+            "api_token_strength_check": "PASS" if len(token) >= 32 else "FAIL",
+        },
+        "configured": {
+            "allowlisted_market_sources": approved_sources,
+            "all_transaction_costs_present": costs_configured,
+            "generic_market_data_adapter_configured": market_configured,
+            "generic_context_adapter_configured": context_configured,
+        },
+        "research_core": "AVAILABLE",
+        "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
+        "economic_news": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
+        "macro_cross_asset": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
+        "external_ai_specialists": "NOT_CONNECTED",
+        "broker_execution": "DISABLED",
+        "blockers": blockers,
+        "warnings": warnings,
+        "readiness_is_diagnostic_only": True,
+    }

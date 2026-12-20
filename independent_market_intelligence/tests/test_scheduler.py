@@ -1,0 +1,95 @@
+import pytest
+
+import app.core.scheduler as scheduler
+
+
+class FakeScheduler:
+    def __init__(self, timezone):
+        self.timezone = timezone
+        self.jobs = []
+        self.running = False
+        self.shutdown_called = False
+
+    def add_job(self, function, trigger, **kwargs):
+        self.jobs.append((function, trigger, kwargs))
+
+    def start(self):
+        self.running = True
+
+    def shutdown(self, wait=False):
+        self.shutdown_called = True
+        self.running = False
+
+
+class FakeCronTrigger:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+
+
+@pytest.fixture(autouse=True)
+def reset_scheduler(monkeypatch):
+    scheduler._scheduler = None
+    monkeypatch.setattr(scheduler, "BackgroundScheduler", FakeScheduler)
+    monkeypatch.setattr(scheduler, "CronTrigger", FakeCronTrigger)
+    yield
+    scheduler.stop_scheduler()
+
+
+def test_scheduler_is_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("IMI_ENABLE_SCHEDULER", raising=False)
+    assert scheduler.start_daily_audit(object()) is None
+    assert scheduler._scheduler is None
+
+
+def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
+    monkeypatch.setenv("IMI_AUDIT_HOUR", "21")
+    monkeypatch.setenv("IMI_AUDIT_MINUTE", "45")
+    monkeypatch.setenv("IMI_TIMEZONE", "Europe/Berlin")
+
+    result = scheduler.start_daily_audit(object())
+
+    assert result.running is True
+    assert result.timezone == "Europe/Berlin"
+    assert result.jobs[0][1].kwargs == {
+        "hour": 21,
+        "minute": 45,
+        "timezone": "Europe/Berlin",
+    }
+    assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
+    assert result.jobs[0][2]["max_instances"] == 1
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("IMI_AUDIT_HOUR", "24"),
+        ("IMI_AUDIT_HOUR", "-1"),
+        ("IMI_AUDIT_MINUTE", "60"),
+        ("IMI_AUDIT_MINUTE", "nope"),
+        ("IMI_TIMEZONE", ""),
+        ("IMI_TIMEZONE", "Mars/Phobos"),
+    ],
+)
+def test_invalid_scheduler_configuration_fails_closed(monkeypatch, key, value):
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ValueError):
+        scheduler.start_daily_audit(object())
+    assert scheduler._scheduler is None
+
+
+def test_scheduler_start_is_idempotent(monkeypatch):
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
+    first = scheduler.start_daily_audit(object())
+    second = scheduler.start_daily_audit(object())
+    assert second is first
+    assert len(first.jobs) == 1
+
+
+def test_stop_scheduler_shuts_down_running_scheduler(monkeypatch):
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
+    result = scheduler.start_daily_audit(object())
+    scheduler.stop_scheduler()
+    assert result.shutdown_called is True
+    assert scheduler._scheduler is None

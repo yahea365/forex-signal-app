@@ -1,0 +1,264 @@
+"""Closed-loop diagnostics, targeted invention and invention-readiness evaluation.
+
+This is a research governance loop. It never emits live orders or promotes a
+strategy. Missing evidence is represented explicitly and fails closed.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from typing import Any
+from app.research.experiment_lab import propose_experiment
+from app.research.engines import ENGINES
+from app.research.invention_registry import InventionRegistry
+from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+
+FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
+REGIMES = ("TRENDING", "RANGING", "HIGH_VOLATILITY", "LOW_VOLATILITY", "TRANSITION", "UNKNOWN")
+NEED_CATALOG = {
+    "NEWS_INTELLIGENCE": ("news_event_parser", "Economic-news surprise and release-time intelligence"),
+    "MACRO_CONTEXT": ("macro_factor_model", "Timestamp-safe macro and rates context"),
+    "CROSS_ASSET_CONTEXT": ("cross_asset_network", "Cross-asset dependency and USD/index context"),
+    "LIQUIDITY_MICROSTRUCTURE": ("liquidity_microstructure", "Spread, liquidity and execution-cost state"),
+    "REGIME_ADAPTATION": ("regime_specialist", "Regime classification and change-point uncertainty"),
+    "TURNING_POINT_UNCERTAINTY": ("turning_point_probability", "Calibrated turning-window probabilities and uncertainty"),
+    "SESSION_SPECIALIZATION": ("session_specialist", "Session-specific edge and stability"),
+    "TAIL_RISK": ("tail_risk_model", "Tail-event and discontinuity risk"),
+    "STATISTICAL_VALIDATION": ("dependence_aware_validation", "Dependence-aware OOS inference and power"),
+}
+NEED_EXPRESSIONS = {
+    "NEWS_INTELLIGENCE": "ASOF_JOIN(PRICE_FEATURES, NEWS_SURPRISE, EVENT_AGE_LIMIT) AND RELEASE_WINDOW_RISK",
+    "MACRO_CONTEXT": "ASOF_JOIN(PRICE_TREND, RATES_SPREAD_CHANGE, MACRO_SURPRISE) AND MACRO_REVISION_GUARD",
+    "CROSS_ASSET_CONTEXT": "DYNAMIC_DEPENDENCE(ASSET_RETURN, DXY_RETURN, RELATED_CURRENCY_RETURNS) AND CORRELATION_BREAK_ALERT",
+    "LIQUIDITY_MICROSTRUCTURE": "NET_EDGE = EXPECTED_MOVE - SPREAD - COMMISSION - SLIPPAGE - SWAP; REQUIRE LIQUIDITY_FLOOR",
+    "REGIME_ADAPTATION": "REGIME_CONDITIONAL_MODEL(PRICE_FEATURES, FILTERED_REGIME_PROBABILITY) AND CHANGEPOINT_UNCERTAINTY",
+    "TURNING_POINT_UNCERTAINTY": "P(TURN_WITHIN(H)) AND CALIBRATED_PREDICTION_INTERVAL AND FALSE_ALARM_COST",
+    "SESSION_SPECIALIZATION": "SESSION_CONDITIONAL_EDGE(PRICE_FEATURES, SESSION) AND PURGED_SESSION_HOLDOUT",
+    "TAIL_RISK": "TAIL_HAZARD(RETURN_DISTRIBUTION, GAP_RISK, VOLATILITY_STATE) AND DRAWDOWN_CONSTRAINT",
+    "STATISTICAL_VALIDATION": "DEPENDENCE_AWARE_OOS_TEST(HAC, CLUSTER_BOOTSTRAP, MULTIPLE_TESTING_CONTROL)",
+}
+FAMILY_NEEDS = {
+    "SCALP": ("LIQUIDITY_MICROSTRUCTURE", "SESSION_SPECIALIZATION", "REGIME_ADAPTATION", "NEWS_INTELLIGENCE"),
+    "SWING": ("REGIME_ADAPTATION", "CROSS_ASSET_CONTEXT", "NEWS_INTELLIGENCE", "STATISTICAL_VALIDATION"),
+    "MULTI_DAY": ("MACRO_CONTEXT", "CROSS_ASSET_CONTEXT", "TAIL_RISK", "STATISTICAL_VALIDATION"),
+    "FUTURE_TURNING_POINT": ("TURNING_POINT_UNCERTAINTY", "REGIME_ADAPTATION", "TAIL_RISK", "STATISTICAL_VALIDATION"),
+}
+
+
+def _fingerprint(value: dict[str, Any]) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def diagnose_research_needs(family: str, session: str = "UNKNOWN",
+                            regime: str = "UNKNOWN",
+                            observed: dict[str, Any] | None = None,
+                            available_tools: list[str] | None = None) -> dict[str, Any]:
+    family, session, regime = family.upper(), session.upper(), regime.upper()
+    if family not in FAMILIES:
+        raise ValueError("unknown research family")
+    if session not in SESSIONS or regime not in REGIMES:
+        raise ValueError("unknown session or regime")
+    observed = observed or {}
+    available = set(available_tools or [])
+    outcomes = observed.get("outcomes", {})
+    resolved = int(outcomes.get("resolved", 0) or 0)
+    losses = int(outcomes.get("losses", 0) or 0)
+    effective_n = float(observed.get("effective_n", 0) or 0)
+    win_rate = observed.get("win_rate")
+    needs: list[dict[str, str]] = []
+    for code in FAMILY_NEEDS[family]:
+        tool, description = NEED_CATALOG[code]
+        if tool not in available:
+            needs.append({"code": code, "tool": tool,
+                          "reason": description + " is not currently connected."})
+    if regime in ("TRANSITION", "UNKNOWN") and "regime_specialist" not in available:
+        if not any(n["code"] == "REGIME_ADAPTATION" for n in needs):
+            needs.append({"code": "REGIME_ADAPTATION", "tool": "regime_specialist",
+                          "reason": "Market regime is transitional or unknown; regime uncertainty needs specialist analysis."})
+    if session == "UNKNOWN" and "session_specialist" not in available:
+        if not any(n["code"] == "SESSION_SPECIALIZATION" for n in needs):
+            needs.append({"code": "SESSION_SPECIALIZATION", "tool": "session_specialist",
+                          "reason": "Session attribution is unavailable; session-specific edge cannot be inferred."})
+    if resolved < 30 or effective_n < 30:
+        if not any(n["code"] == "STATISTICAL_VALIDATION" for n in needs):
+            needs.append({"code": "STATISTICAL_VALIDATION", "tool": NEED_CATALOG["STATISTICAL_VALIDATION"][0],
+                          "reason": "Fewer than 30 resolved/effective observations; performance claims are underpowered."})
+    if losses > 0 and resolved >= 10:
+        needs.append({"code": "TAIL_RISK", "tool": NEED_CATALOG["TAIL_RISK"][0],
+                      "reason": "Observed losses require a tail-loss and adverse-regime diagnosis."})
+    if win_rate is not None and not 0 <= float(win_rate) <= 1:
+        raise ValueError("win_rate must be between zero and one")
+    diagnostic = {
+        "family": family, "session": session, "regime": regime,
+        "resolved_observations": resolved, "effective_observations": effective_n,
+        "observed_win_rate": win_rate, "needs": needs,
+        "status": "RESEARCH_GAPS_IDENTIFIED" if needs else "NO_GAP_DETECTED_WITH_SUPPLIED_CONTEXT",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    diagnostic["diagnostic_id"] = _fingerprint(diagnostic)
+    return diagnostic
+
+
+def evaluate_invention_readiness(specification: dict[str, Any],
+                                 evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Evaluate sandbox eligibility from a supplied evidence packet, never production."""
+    evidence = evidence or {}
+    gates = ("mathematical_validity", "statistical_validity", "data_sufficiency",
+             "temporal_oos", "net_economic_validity")
+    failed = [gate for gate in gates if evidence.get(gate) is not True]
+    required_artifacts = (
+        "immutable_dataset_fingerprint", "baseline_comparison",
+        "purged_walk_forward_report", "untouched_holdout_report",
+        "all_in_cost_model", "multiple_testing_report", "adversarial_review",
+    )
+    missing_artifacts = [key for key in required_artifacts if not evidence.get(key)]
+    sample_n = int(evidence.get("effective_oos_n", 0) or 0)
+    independent_dates = int(evidence.get("independent_date_clusters", 0) or 0)
+    actual_win = evidence.get("oos_win_rate")
+    target_win = evidence.get("pre_registered_win_rate_target")
+    lcb = evidence.get("net_expectancy_lcb_bps")
+    if sample_n < 30:
+        failed.append("minimum_effective_oos_sample")
+    if independent_dates < 10:
+        failed.append("minimum_independent_date_clusters")
+    if (not isinstance(actual_win, (int, float)) or not math.isfinite(actual_win)
+            or not isinstance(target_win, (int, float)) or not math.isfinite(target_win)
+            or not (0 <= actual_win <= 1 and 0 < target_win <= 1 and actual_win >= target_win)):
+        failed.append("pre_registered_win_rate_target_not_met")
+    if not isinstance(lcb, (int, float)) or not math.isfinite(lcb) or lcb <= 0:
+        failed.append("positive_net_expectancy_lower_bound_not_demonstrated")
+    status = "READY_FOR_SANDBOX_EXPERIMENT" if not failed and not missing_artifacts else "BLOCKED_INSUFFICIENT_EVIDENCE"
+    result = {
+        "invention_id": specification.get("invention_id"),
+        "family": specification.get("family"), "status": status,
+        "failed_gates": failed, "missing_artifacts": missing_artifacts,
+        "effective_oos_n": sample_n, "independent_date_clusters": independent_dates,
+        "production_promotion": "FORBIDDEN",
+        "note": "Readiness permits only an isolated sandbox experiment; it does not validate profitability or authorize signal production.",
+        "assessed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    result["assessment_id"] = _fingerprint(result)
+    return result
+
+
+def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
+                                    regime: str = "UNKNOWN",
+                                    observed: dict[str, Any] | None = None,
+                                    available_tools: list[str] | None = None,
+                                    proposals: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Connect diagnostic -> targeted inventor -> evidence evaluator."""
+    from app.research.invention import generate_inventions
+    diagnostic = diagnose_research_needs(family, session, regime, observed, available_tools)
+    generated = generate_inventions(family, limit=8)
+    needs = diagnostic["needs"]
+    routed = []
+    for index, spec in enumerate(generated):
+        need = needs[index % len(needs)] if needs else {
+            "code": "GENERAL_RESEARCH", "tool": "baseline_comparison",
+            "reason": "No specific gap was supplied; generate a baseline research hypothesis.",
+        }
+        augmented = dict(spec)
+        augmented["diagnostic_id"] = diagnostic["diagnostic_id"]
+        augmented["target_need"] = need["code"]
+        augmented["target_tool"] = need["tool"]
+        augmented["expression_dsl"] = (
+            "(" + augmented["expression_dsl"] + ") AND GAP_MODULE["
+            + need["code"] + "]: " + NEED_EXPRESSIONS.get(
+                need["code"], "BASELINE_COMPARISON_WITH_PREDECLARED_CONTROLS")
+        )
+        augmented["falsifiable_hypothesis"] = (
+            augmented["falsifiable_hypothesis"] + " Additional target: " + need["reason"]
+        )
+        augmented["invention_id"] = _fingerprint({k: v for k, v in augmented.items() if k != "invention_id"})
+        routed.append(augmented)
+    proposal_map = {p.get("invention_id"): p for p in (proposals or [])}
+    evaluations = [evaluate_invention_readiness(spec, proposal_map.get(spec["invention_id"], {}))
+                   for spec in routed]
+    return {
+        "mode": "AUTONOMOUS_RESEARCH_GOVERNANCE",
+        "cycle_status": "RESEARCH_ONLY_NO_PRODUCTION_PROMOTION",
+        "diagnostic": diagnostic, "inventions_generated": len(routed),
+        "inventions": routed, "invention_evaluations": evaluations,
+        "interaction": [
+            "DIAGNOSTIC_IDENTIFIES_GAP", "INVENTOR_GENERATES_TARGETED_HYPOTHESIS",
+            "EVALUATOR_CHECKS_PREREQUISITES_AND_EVIDENCE",
+            "ONLY_READY_PROPOSALS_MAY_ENTER_ISOLATED_SANDBOX",
+            "INDEPENDENT_REVIEW_REQUIRED_BEFORE_ANY_PROMOTION",
+        ],
+    }
+
+
+def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
+    """Daily outcome diagnosis and isolated research proposal generation.
+
+    Retains the scheduler contract; proposals are not strategy updates.
+    """
+    now = now or datetime.now(timezone.utc)
+    local = now.astimezone(ZoneInfo("Europe/Berlin"))
+    target = Path(output_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    daily_path = target / ("autonomous-review-" + local.date().isoformat() + ".json")
+    if daily_path.exists():
+        return json.loads(daily_path.read_text(encoding="utf-8"))
+
+    rows = signal_store.list(limit=500)
+    experiments = experiment_store.list(limit=500) if experiment_store else []
+    proposals = []
+    family_reviews = {}
+    autonomy_cycles = []
+    invention_ledger = InventionRegistry(str(target / "inventions.sqlite3"))
+    assessment_ledger = InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
+    for family in ENGINES:
+        items = [row for row in rows if row.get("family") == family]
+        tp = sum(1 for row in items if row.get("status") == "HIT_TP")
+        sl = sum(1 for row in items if row.get("status") == "HIT_SL")
+        resolved = tp + sl
+        prior = [item for item in experiments if item.get("family") == family]
+        if sl:
+            weakness = str(sl) + " stop-loss outcomes among " + str(resolved) + " resolved signals"
+        elif resolved < 30:
+            weakness = "insufficient resolved outcomes for a reliable family/session/regime assessment"
+        else:
+            weakness = "reassess stability, costs, session segmentation and untouched holdout performance"
+        proposal = propose_experiment(family, weakness, str(target / "proposals"))
+        proposals.append(proposal)
+        cycle = build_autonomous_research_cycle(
+            family=family, session="UNKNOWN", regime="UNKNOWN",
+            observed={"outcomes": {"resolved": resolved, "losses": sl}, "effective_n": 0},
+            available_tools=[],
+        )
+        invention_ledger.add_many(cycle["inventions"])
+        for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
+            assessment_ledger.record(spec["invention_id"], {}, assessment)
+        autonomy_cycles.append(cycle)
+        family_reviews[family] = {
+            "signals": len(items), "take_profits": tp, "stop_losses": sl,
+            "resolved": resolved,
+            "descriptive_win_rate": tp / resolved if resolved else None,
+            "prior_experiments": len(prior),
+            "research_action": proposal["experiment_id"],
+        }
+    report = {
+        "audit_date": local.date().isoformat(),
+        "generated_at": now.isoformat(),
+        "timezone": "Europe/Berlin",
+        "mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY",
+        "family_reviews": family_reviews,
+        "proposals": proposals,
+        "autonomous_research_cycles": autonomy_cycles,
+        "inventions_persisted": sum(x["inventions_generated"] for x in autonomy_cycles),
+        "promotion": "DISABLED",
+        "limitations": [
+            "Win rate is descriptive and not a calibrated forecast.",
+            "No live market data or external specialist feeds are assumed.",
+            "The review creates research proposals only; it does not change any engine.",
+        ],
+    }
+    daily_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report

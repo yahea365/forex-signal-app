@@ -1,0 +1,294 @@
+# AUTONOMOUS / Independent Market Intelligence — وضعیت کامل و برنامه ادامه
+**شناسهٔ یادآوری:** `AUTONOMOUS_IMI_CONTINUATION_2026-12-20`  
+**تاریخ ثبت:** 2026-12-19  
+**عنوان رسمی:** Independent Market Intelligence — Autonomous Quantitative Research Lab  
+**عنوان فارسی:** پژوهش مستقل هوش پیش‌بینی بازار
+
+> این سند مرجع ادامهٔ فرداست. وضعیت‌ها از تاریخچهٔ GitHub و اقدامات ثبت‌شده استخراج شده‌اند. «وجود کد» به معنی اتصال واقعی، تست موفق، اعتبار علمی یا آمادگی تولید نیست.
+
+## 1) مرزهای قطعی پروژه
+- این پروژه باید مستقل از ELIA QUANT، ELIA98 و YK65 بماند.
+- هیچ تغییری در کد، تنظیمات، داده‌ها، سرویس‌ها یا استقرار آن پروژه‌ها مجاز نیست.
+- هیچ Merge به شاخهٔ اصلی و هیچ Deploy/اجرای معاملهٔ زنده بدون اجازهٔ صریح جداگانه انجام نشود.
+- وضعیت فعلی فقط پژوهش/Shadow است؛ صدور سیگنال معاملاتی و ارتقای تولیدی غیرفعال بماند.
+- هیچ روش یا فرضیه‌ای صرفاً به‌خاطر نوشته‌شدن/پیاده‌سازی اولیه، «اثبات‌شده»، «سودآور» یا «آمادهٔ معامله» نامیده نشود.
+- دادهٔ مصنوعی یا قیمت ساختگی برای پرکردن خلأ داده استفاده نشود؛ کمبود داده باید به WAIT/NO_DATA منتهی شود.
+
+## 2) محل فعلی GitHub
+- مخزن موجود: `yahea365/forex-signal-app` (پروژه هنوز در مخزن مشترک فعلی است؛ مخزن مستقل AUTONOMOUS هنوز ایجاد نشده).
+- شاخه: `independent-market-intelligence/bootstrap`
+- PR: #15، مقصد `main`، باز و Draft، بدون Merge.
+- آخرین HEAD تأییدشده هنگام نگارش: `297420d6a254ff16f111d22ccef1275ffabbe936`
+- وضعیت PR هنگام ثبت: 301 commit، 93 فایل تغییرکرده.
+- این شمارش شامل سابقهٔ تغییرات قبلی PR است؛ نباید به‌عنوان کار همین جلسه تعبیر شود.
+- CI روی یک commit قبلی از تغییرات جدید در حال اجرا دیده شد، اما نتیجهٔ نهایی تأیید نشده است. برای HEAD نهایی سند، نتیجهٔ موفق CI در دست نیست.
+- Railway/Render یا سرویس تولیدی تغییر نکرده و استقراری انجام نشده است.
+
+## 3) کارهای موجود در پروژه پیش از این نوبت
+طبق تاریخچهٔ پروژه و محتوای PR:
+- چهار خانوادهٔ پژوهشی: SCALP، SWING، MULTI_DAY، FUTURE_TURNING_POINT.
+- ثبت SQLite برای سیگنال‌ها، آزمایش‌ها، snapshotها و مطالعات preregister.
+- ورودی دادهٔ بازار fail-closed؛ provider پیش‌فرض خاموش؛ نبود داده به WAIT/NO_DATA، بدون کندل مصنوعی.
+- baselineهای پژوهشی و آزمایش walk-forward خارج از نمونه با هزینه‌های spread، commission، slippage و swap.
+- محاسبات آماری با توجه به وابستگی زمانی، HAC/IPS/ESS، خوشه‌بندی زمانی و آزمون‌های مقاوم.
+- preregistration برای توان آزمون و فرضیه‌ها، دفتر ارزیابی append-only، circular moving-block bootstrap و تعدیل Holm/Bonferroni.
+- پنج دروازهٔ پذیرش علمی با fail-closed.
+- مطالعات تشخیصی HMM، GARCH، Kalman، FFT/Haar/Hilbert، CART/MLP و BOCPD؛ خروجی‌ها پژوهشی‌اند.
+- مقایسهٔ خانواده‌ها با دادهٔ OOS هم‌تراز و paired block bootstrap.
+- DSL محدود برای پیشنهاد روش/فرضیه و دفتر ارزیابی پایدار؛ پیشنهادها Research-only.
+- نقش‌های متخصص قطعی/قابل‌تکرار، مهندس تصمیم مرکزی در حالت Shadow، چرخهٔ تشخیص → ابداع فرضیه → ارزیابی.
+- چرخهٔ بررسی شبانه و پیشنهاد پژوهشی، بدون تغییر خودکار استراتژی یا Deploy.
+- موانع شناخته‌شده: provider واقعی/اعتبارنامه، لایسنس داده، اتصال متخصصان AI خارجی، اجرای cloud/supercomputer، ارزیابی مستقل و repo کاملاً جدا هنوز حل نشده‌اند.
+
+## 4) کارهای واقعی ثبت‌شده در این ادامه
+### readiness و حفاظت عملیاتی
+- فایل جدید `independent_market_intelligence/app/core/readiness.py`
+- گزارش readiness با وضعیت fail-closed: `NOT_READY_FOR_LIVE_OPERATION`
+- mode برابر `SHADOW_RESEARCH_ONLY` و trading برابر `DISABLED`
+- بررسی پیکربندی `IMI_ENV`، توکن API، فهرست منابع مجاز و هزینه‌های تراکنش.
+- گزارش موانع باقی‌مانده: adapter دادهٔ زنده، provider اخبار، دادهٔ macro/cross-asset، متخصصان AI بیرونی، جداسازی repo و اعتبارسنجی مستقل/لایسنس.
+- تست‌های `tests/test_readiness.py` و endpoint محافظت‌شدهٔ `GET /api/operations/readiness` در `app/main.py`.
+- مستند readiness به README افزوده شده؛ این endpoint فقط گزارش وضعیت است و live را روشن نمی‌کند.
+
+### دفتر ارزیابی علمی پایدار
+- فایل جدید `app/research/scientific_assessment_registry.py`
+- ذخیرهٔ ارزیابی‌ها به SQLite با شناسه و timestamp، fingerprint روش، fingerprint preregistration، وضعیت و JSON کامل.
+- توابع append/list/get؛ رد ارزیابی فاقد fingerprint.
+- تست جدید `tests/test_scientific_assessment_registry.py`.
+
+### API ارزیابی علمی
+- `POST /api/research/scientific-assessments`
+- `GET /api/research/scientific-assessments`
+- اتصال به `evaluate_scientific_evidence` و دفتر SQLite.
+- منبع مجاز از تنظیمات سرور `IMI_APPROVED_DATA_SOURCES` خوانده می‌شود، نه از ادعای کاربر در payload.
+- پاسخ به‌صراحت `RESEARCH_SCREEN_ONLY`، ارتقای تولید `FORBIDDEN`، صدور سیگنال `DISABLED` و اصالت artifact `NOT_INDEPENDENTLY_VERIFIED` را مشخص می‌کند.
+- تست API در `tests/test_scientific_evaluator_api.py`.
+- README دربارهٔ API، دفتر و مرزهای ایمنی به‌روزرسانی شد.
+
+### Commitهای این بخش
+- readiness module: `cdc99b232dc2e930092ab089aa2b753dd17cfe0f`
+- readiness tests: `6f67aaecdabf168f0f8ea0e2b5b73fa2d88e426e`
+- readiness API: `bf15bae245e36223a914d2f89b351fe5d6c92d57`
+- API auth test fix: `41fde568ad9c34cb926d9ecada933fa197a8e9d6`
+- readiness README: `55f217880560caae07c11b2e7d29b661af0c6936`
+- assessment registry: `a9f8fb5fa2b2c00fd3b18cf1870ac6923029262e`
+- registry tests: `c76e9e15b640e8880943945726c5ab5346c63331`
+- scientific API: `148535b3cf04bce20344e3395b06de26e7372894`
+- API test: `a82dc7835f77f043fb4b7e316c26700da0956a52`
+- README science API: `297420d6a254ff16f111d22ccef1275ffabbe936`
+
+## 5) وضعیت تأیید و کیفیت فعلی
+- فایل‌ها و commitهای فوق از GitHub تأیید شده‌اند.
+- تست‌ها به repo اضافه شده‌اند، اما اجرای کامل محلی در این محیط انجام نشده است.
+- CI برای commit قبلی یک run در حال اجرا گزارش داد؛ نتیجهٔ آن را موفق فرض نکن.
+- برای آخرین HEAD `297420d6...` نتیجهٔ CI موفق و نهایی هنوز ثبت/تأیید نشده.
+- API پنج‌دروازه‌ای یک screen علمی است؛ ورودی‌ها، provenance، لایسنس و صحت داده‌ها هنوز ممیزی مستقل نشده‌اند.
+- به‌خاطر نبود دادهٔ مجاز و validation مستقل، نتیجهٔ PASS احتمالی نباید به‌عنوان اثبات علمی/سودآوری یا مجوز معامله تعبیر شود.
+
+## 6) کارهای باقی‌مانده — برنامهٔ دقیق و اولویت‌دار
+### مرحله A — اعتبارسنجی همین تغییرات (اولین کار فردا)
+1. آخرین HEAD شاخه و وضعیت PR #15 را دوباره از GitHub بخوان.
+2. CI را تا پایان دنبال کن؛ در صورت شکست، log job را بخوان و علت را مشخص کن.
+3. اجرای تست کامل پروژه را در محیط مناسب انجام بده؛ نتیجهٔ واقعی و شمارش pass/fail را در همین سند ثبت کن.
+4. بررسی importها، routeها، auth، schema و سازگاری تست API با evaluator واقعی؛ در صورت نیاز اصلاح و commit جداگانه.
+5. تست‌های منفی اضافه/تأیید کن: توکن نادرست → 401، payload نامعتبر → 422، منبع ناشناخته → fail-closed، دادهٔ ناقص → gate رد، نتیجهٔ ثبت‌شده قابل بازیابی، بدون live/signal side effect.
+6. بررسی کن endpoint readiness و scientific assessment هیچ مسیر اجرای معامله یا promotion را فعال نکنند.
+
+### مرحله B — قرارداد شواهد کامل و سخت‌گیرانه
+7. یک schema نسخه‌دار برای artifact روش تعریف کن: کد/DSL، hash، نسخه، پارامترها، symbol/timeframe، زمان‌های داده، منبع، license reference، snapshot hash، universe، splitهای train/validation/OOS و معیارهای ازپیش‌ثبت‌شده.
+8. schema preregistration را تعریف و immutable کن: فرضیه، outcome اصلی/فرعی، معیار حذف، تعداد آزمون‌ها، planned looks، horizon، هزینه‌ها و حداقل نمونه.
+9. پنج gate را با معیار دقیق، ورودی اجباری، علت رد و خروجی قابل ممیزی مستند کن: ریاضی، آماری، provenance/اطلاعات، temporal OOS، اقتصاد خالص.
+10. هر gate باید در صورت دادهٔ ناقص/نامعتبر/غیرقابل‌ردیابی fail شود؛ وضعیت‌ها و دلیل‌ها machine-readable باشند.
+11. ثبت fingerprintهای ورودی و خروجی، نسخهٔ evaluator و timestamp؛ تکرار آزمون یا تغییر preregistration باید در ledger تاریخچه داشته باشد، نه overwrite.
+
+### مرحله C — اتصال دادهٔ واقعی و اخبار
+12. providerها را به‌صورت adapter مجزا بساز؛ بدون credential/provider واقعی، حالت روشن نشود.
+13. از ابتدا یک provider آزمایشی/مجاز و سپس provider production با شرایط licensing روشن انتخاب کن؛ هیچ لایسنس را خودکار فرض نکن.
+14. schema دادهٔ OHLC/tick را همراه timezone، source timestamp، ingestion timestamp، gaps، duplicates، corrections و quality flags بساز.
+15. هر snapshot واقعی را ذخیره و hash کن؛ امکان بازتولید دقیق یک آزمایش از همان snapshot فراهم شود.
+16. مسیر اخبار و macro calendar جدا: provider، timestamp، currency/asset impact، event importance، source URL/ref و revision history.
+17. پیوند بازارهای وابسته (FX، DXY، نرخ‌ها/عوامل کلان) فقط با timestampهای هم‌زمان و دادهٔ واقعی؛ اختلاف timezone و stale data باید تشخیص داده شود.
+18. دادهٔ نبود/تعطیلی/خرابی provider به NO_DATA/WAIT منتهی شود، نه تولید قیمت یا خبر ساختگی.
+
+### مرحله D — متخصصان، ابزارها و مهندس تصمیم مرکزی
+19. هر متخصص قرارداد مستقل داشته باشد: ورودی snapshot مشترک، افق مشخص، خروجی ساخت‌یافته، confidence/calibration، evidence refs، dissent و وضعیت abstain.
+20. نقش‌ها شامل تحلیل روند، نوسان، ساختار، برگشت، اخبار/macro، microstructure، آمار و ممیزی ریسک باشند؛ همه مستقل و versioned.
+21. هر ابزار باید provenance، version، input/output schema، timeout، retry policy، هزینه و audit log داشته باشد.
+22. متخصص‌ها نباید رأی hard-veto کور یا خبر/پیش‌بینی را به‌عنوان truth وارد کنند؛ اختلاف نظر و عدم‌قطعیت باید به مهندس مرکزی گزارش شود.
+23. مهندس تصمیم مرکزی خروجی متخصص‌ها را روی شواهد هم‌زمان، کیفیت داده، اختلاف نظر، هزینه و افق جمع‌بندی کند؛ در این فاز فقط Shadow decision، نه سیگنال اجرایی.
+24. ثبت کامل «چه چیزی دید، چه چیزی رد کرد، چرا، و چه نتیجه‌ای بعداً رخ داد» برای هر تصمیم.
+
+### مرحله E — چرخهٔ خودمختار پژوهش
+25. چرخهٔ خودکار: تشخیص ضعف/رژیم → طرح سؤال → تولید چند فرضیه → preregistration → ارزیابی sandbox → آزمون OOS → گزارش → پیشنهاد بازبینی انسانی.
+26. ابداع روش فقط از DSL محدود و sandbox؛ اجرای کد arbitrary، دسترسی به secretها یا تغییر استراتژی اصلی ممنوع.
+27. ثبت تمام فرضیه‌ها، duplicate detection، تاریخچهٔ شکست‌ها و جلوگیری از انتخاب گزینشی نتایج.
+28. بودجهٔ محاسباتی/زمانی، سقف آزمایش‌ها، توقف در صورت عدم‌کیفیت داده و کنترل multiple testing.
+29. زمان‌بندی شبانه فقط گزارش/پیشنهاد تولید کند؛ نه تغییر خودکار قواعد، merge یا deploy.
+
+### مرحله F — Workspace و استقلال زیرساخت
+30. ایجاد مخزن مستقل `AUTONOMOUS` / IMI و انتقال/بازسازی تاریخچه با حفظ audit trail؛ قبل از این کار بررسی شود که کد پژوهشی در مخزن مشترک به هیچ ELIA component وابسته نیست.
+31. ساخت محیط جداگانهٔ dev/test/staging، secret management، backup و database migration.
+32. ساخت UI/Workspace برای وضعیت provider، data freshness، متخصص‌ها، آزمایش‌ها، فرضیه‌ها، پنج gate، اختلاف نظر، readiness و audit history.
+33. API و UI فقط با auth، rate limits، input validation، logs و health/readiness تفکیک‌شده.
+34. Deploy staging فقط پس از اجازهٔ کاربر؛ live mode همچنان خاموش و ممنوع تا validation و approval جداگانه.
+
+### مرحله G — اعتبارسنجی مستقل و دروازهٔ نهایی
+35. بررسی leakage، look-ahead، survivorship، selection bias، overfit، regime drift، dependence، costs و execution assumptions.
+36. مقایسه با baselineها و کنترل‌ها؛ گزارش uncertainty و confidence intervals؛ ثبت نتایج منفی.
+37. آزمون بازتولید توسط شخص/فرایند مستقل و بازبینی license/data rights.
+38. مستند کردن محدودیت‌ها، عدم قطعیت، risk of ruin و معیار توقف.
+39. تنها پس از عبور مستند از تمام gates، ارائهٔ پیشنهاد برای مرحلهٔ بعد به کاربر؛ خودکار promotion/real trading انجام نشود.
+
+## 7) چک‌لیست کوتاه شروع فردا
+- [ ] بازکردن این سند و ادامه از بخش 6، مرحله A.
+- [ ] بررسی PR #15 و آخرین HEAD/CI.
+- [ ] خواندن log شکست یا تأیید pass واقعی تست‌ها.
+- [ ] اجرای/تکمیل تست‌های evaluator و API، ثبت شمارش تست‌ها.
+- [ ] بررسی fail-closed و عدم وجود side effect اجرایی.
+- [ ] اصلاحات کوچک با commit مجزا؛ بدون Merge و Deploy.
+- [ ] سپس حرکت به مرحله B: قرارداد artifact و preregistration نسخه‌دار.
+
+## 8) لینک مرجع
+- PR #15: https://github.com/yahea365/forex-signal-app/pull/15
+- شاخه: https://github.com/yahea365/forex-signal-app/tree/independent-market-intelligence/bootstrap
+- این سند: `docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA.md`
+
+**تعریف پایان واقعی پروژه:** repo مستقل، providerهای مجاز و فعال، شواهد قابل بازتولید، متخصصان/ابزارهای متصل، چرخهٔ خودمختار پایدار، Workspace کامل، تست و CI سبز، ممیزی مستقل، و readiness مستند. تا آن زمان پروژه پژوهشی/Shadow باقی می‌ماند.
+
+
+## 2026-12-20 continuation — artifact identity hardening
+- Re-verified CI for previous PR merge commit 80bf3ab95f68b7e93bc2adb4f4ff80d997fd9e6f: successful; full test step reported 171 passed, 1 warning (Starlette TestClient/httpx deprecation). Both test and source-package jobs succeeded. This validates the tested PR merge commit at that point, not external provider or scientific validity.
+- Added app/research/artifact_contract.py with versioned contract imi-method-artifact-v1.
+- Scientific mathematical gate now requires stable method ID, DSL version, canonical method-definition text, explicit artifact contract version, and SHA-256 digest that actually matches the method-definition UTF-8 bytes. Caller-supplied digest alone no longer qualifies.
+- Added evaluator tests for changed definition/digest mismatch and missing/unversioned method definition. Updated README to clarify that hash integrity does not authenticate authorship, vendor data, licensing, or scientific truth.
+- Code commits: a4f9d90671a781bb6a7a797f8ce5e25195e8c5b8 (contract), edc8bf1a006f3c206182328d5e02508e2a4bb7e3 (evaluator), 93dcbf61a5b9a9f7b03411df174f9c306e3ff101 (tests).
+- Documentation commit: a8720a6a293190c855ca39c86184333de98f3e63.
+- CI for code commit 93dcbf61 was queued then in progress at last check (run 50581677392); no final result yet. README-only follow-up is newer, so re-check branch HEAD and workflow before calling this change verified.
+- No merge, deploy, provider connection, live signal or trading operation.
+- Next: check run 50581677392; fix any failure; add schema for immutable preregistration and evidence snapshot provenance, then harden temporal and statistical inference (the evaluator currently labels its IID normal screen as a diagnostic, not confirmatory inference).
+
+
+### Follow-up hardening later on 2026-12-20
+- Temporal gate now checks each fold's train-end/test-start/test-end against the artifact's timestamp series and rejects OOS test windows that overlap or are out of order. Added tests for overlap and a boundary timestamp not present in the sample. This is structural checking, not a proof of absence of every possible leakage source.
+- Code commits: d4074bf95632b7049c833300276313176afe646a (temporal evaluator), d892bfa1a854e8103dc0f24ff20112ef0da517cc (tests).
+- README update commit: 6a87732757f0606702e0668c4f21cc18932cb22a.
+- Workflow run 50581727852 was queued/in progress for the code change at last poll; no final CI result is confirmed yet. The earlier run 50581677392 was also still queued/in progress. Do not mark the new evaluator/tests as CI-verified until a successful run on the current code HEAD is confirmed.
+- Latest code HEAD at this update: d892bfa1a854e8103dc0f24ff20112ef0da517cc; branch remains independent-market-intelligence/bootstrap, PR #15 open Draft; no merge or deploy.
+
+
+### 2026-12-20 — Immutable preregistration ledger and linked assessment API
+- Confirmed run 50581727852 (commit d4074bf95632b7049c833300276313176afe646a): both test and source-package jobs succeeded. This includes the method digest and OOS fold-alignment changes. The test job completed compileall and pytest successfully.
+- Added `app/research/scientific_preregistration_registry.py`: append-only SQLite registry, canonical JSON SHA-256, read-time digest integrity check, duplicate plan rejection, and fail-closed validation of method identity, family, hypothesis, metric, alpha, minimum samples/clusters, planned looks, full cost assumptions, source/license/dataset/snapshot plan, temporal split/purge/holdout and multiple-testing plan.
+- Added `POST/GET /api/research/scientific-preregistrations` and `POST /api/research/scientific-assessments/registered`. Registered assessment checks submitted method ID/hash against frozen plan; output remains research-only, promotion forbidden, signal emission disabled.
+- Added registry tests and API binding tests. README documents boundaries.
+- Commits: registry 174e96aafd9263c1191c79c71d20615b70276418; registry tests dc3c24a2365ce85ed8fb84e607ff8394da0ad9ec; API/routes 118ff6a254d25b2d7db4125ce74d5d1cd01bb0fc; API tests 4c63ce9ec27a33799c2459bf5af0ea33bf1b6803; README 40d6a4ee23f06e43f0b53621a2fb4426e6d3dc7c.
+- CI run 50582376005 was queued at last poll for the API commit; no final result yet. Check CI on latest branch HEAD before claiming validation.
+- Limit: local content-addressed append-only records are not an external timestamping service and do not authenticate data vendor or author. Existing unregistered screen endpoint remains for exploratory research; only the registered route binds to a frozen plan.
+- No merge, deploy, provider connection, live signal or trading operation.
+- Next: CI verify; fix issues; strengthen statistical inference beyond IID normal diagnostic (dependence-aware confidence intervals and preregistered multiple-testing integration), then verify the entire API and security surface.
+
+
+### Last update — API security test and live CI poll
+- Added a regression test asserting both GET and POST scientific preregistration endpoints return 401 in production mode without a configured bearer token. Test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83.
+- CI run 50582376005 (triggered for API/routes commit 118ff6a254d25b2d7db4125ce74d5d1cd01bb0fc) has completed dependency install and compileall successfully; pytest was still running at the last poll. It predates the new API test commit, so its final success would not cover that newest test file. No CI run was yet returned for f5fcc3b.
+- Latest code/test commit: f5fcc3b19b6d6024e8483ae3adf859062578bf83. Latest continuation document commit is being written after this checkpoint; check branch HEAD and CI before marking final test coverage complete.
+
+
+### 2026-12-20 — Dependence-aware statistical gate
+- Upgraded the evaluator from IID standard error to the existing project's HAC/Newey-West and date-cluster robust diagnostics. It reports effective N, design effect, HAC SE, cluster-robust SE, conservative max SE, one-sided preregistered alpha and critical value.
+- Statistical gate now requires effective sample size and independent date-cluster count to meet preregistered minima, and evidence to clear the preregistered target using dependence-aware uncertainty.
+- Added tests asserting dependence diagnostics are emitted and that 60 intraday observations within one date cannot satisfy independent cluster requirements.
+- Code commits: 434c93166d786fabd5961a39e06c36a5f303cf11 (HAC/cluster gate), f336b616260ae2b8b6cbe8d323b8f7e8e6bda9cd (remove unused IID import), 7e9af41413941a6e3ff176c996c1e1357c34496c (tests); README 7b9c890f8af16896477f1afea7edfb17cfa76c7f.
+- CI run 50582462091 started for evaluator code commit 434c931; setup-python was in progress at last poll. Test commit 7e9af4 and README are newer than that run, so final CI on the current HEAD remains to be verified.
+- Statistical screen still is not confirmatory: registered moving-block bootstrap design and multiplicity across the full method family remain outstanding. No claims of profitability, promotion, signal emission or live trading.
+
+
+### 2026-12-20 — Content-addressed dataset snapshot verification
+- Data sufficiency gate no longer accepts a 64-character snapshot hash by shape alone. It requires `snapshot_payload` canonical JSON, verifies its SHA-256 against `snapshot_sha256`, and checks that payload timestamps, gross/net returns, costs, and provider dataset ID exactly match the evaluated series.
+- Added fixture generation and tampering tests: payload changed without digest update, and evaluated returns diverging from a still-valid hashed payload.
+- Evaluator commit: 610b19f551ef29c156b9ac013b6ccdd8c1432c06; test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; README commit 7e436ca162a31b79cce052a23422198926d0bdf0.
+- CI run 50582519142 was in progress for evaluator commit 610b19f at last poll; newest snapshot tests and README are later commits. Current branch HEAD/CI must be checked for final validation.
+- Boundary: hash alignment establishes payload consistency only; it does not authenticate the vendor, license, real OHLC history, or source calculation. Remains SHADOW/Research only.
+
+
+### CI failure diagnosis and correction-in-progress
+- Run 50582519142 checked out commit 610b19f551ef29c156b9ac013b6ccdd8c1432c06 and reported **188 passed, 1 failed**. Failure: baseline evaluator test expected data gate pass but that checkout's fixture did not yet include the newly required content-addressed `snapshot_payload`; evaluator's fail-closed behavior was correct, test fixture was behind the new contract.
+- Added canonical snapshot payload + hash construction and provenance-tampering/alignment tests in later test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; added explicit snapshot contract version in evaluator commit bde5d53d39551fdfb8763b2697f58a4c2fee7f7b.
+- The failing run did not include these later fixture/test corrections. No green CI yet for the current branch HEAD after these changes. Must get a fresh CI run on current code and tests, then inspect logs and fix further failures; do not mark as resolved until successful.
+
+
+### Evidence snapshot envelope versioning and latest CI
+- Snapshot payload must explicitly carry `contract_version=imi-evidence-snapshot-v1`; evaluator rejects missing version even when digest is valid. Details report verified contract version only after this check. Added test for correctly hashed but unversioned payload.
+- Commits: 5394a7074e954e7ca950544f148c0056e4a7a47b (enforce version), 476704ece420d0115a5bb6e1394b864bf839b65a (tests), a77737dfbd499ad95238548cbd4359c171087fb0 (README), 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c (report only verified version).
+- CI run 50582614514 was in progress for code commit 5394a707 at last poll; its checkout predates the new explicit-version test update, so it may not cover the final fixture. Await/inspect its result and obtain CI on current HEAD.
+- Current CI history is mixed: 50582462091 succeeded on earlier HAC/cluster code (187 passed, 1 warning); 50582519142 failed on older snapshot-gate commit (188 passed, 1 failed because the fixture lacked snapshot_payload); later fixture and envelope-version corrections are committed but not yet confirmed green.
+
+- Latest evaluator audit refinement: commit 410ce39be6132cc262d730598b52b7e92ea35d2c reports the canonical snapshot payload byte length in the assessment details for reproducible payload-size auditing.
+
+
+### CI regression and fix — snapshot validator initialization order
+- CI run 50582635814 checked out 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c and failed: 180 passed, 12 failed. Root cause in evaluator: snapshot alignment referenced `costs` before the variable was initialized, raising `UnboundLocalError` across evidence evaluation tests.
+- Fixed by initializing `costs = artifact.get("costs_bps")` before snapshot validation. Fix commit: b68f40b9270ef5f3c83ea0f6fae917360172c9d3.
+- The fix is committed but no CI run for b68f40b was returned at the last poll. Must validate latest HEAD before considering this resolved.
+
+
+### 2026-12-20 — Configurable real market-data provider path
+- Added `app/data/provider_client.py`: requires HTTPS provider URL, bearer token, provider ID, license reference and dataset ID from server env; makes external request, validates provider/dataset/license identity and requested symbol/timeframe, validates candle contract through existing SnapshotRegistry, and fails closed on HTTP/network/invalid JSON/provider response. No synthetic/fallback candles.
+- Added `POST /api/data/provider/snapshot`; source must also be on `IMI_APPROVED_DATA_SOURCES` allowlist, then validated snapshot is persisted immutably. 503 missing configuration, 502 provider/contract issue, 403 unapproved source, 409 immutable snapshot conflict.
+- Added adapter tests using httpx MockTransport and API tests for allowlist, persistence, no-provider 503; no real external call or credentials used.
+- Commits: provider adapter 09568df6d0b2ba8c3bbcc968e9f06842c3486402; adapter tests 44fd69f3e5caa2aff615f5ec4c5b25f24ba7371e; API route cda8723d5ac2dcdc830036f208e5db5d52d839b2; API tests d016f52c6093b6676eff941638621d2566eeae70; README e921516e82ec428abf81b9ec1d1ccb4d5533b2c4.
+- CI run 50582771400 queued for provider API commit at last poll; not final yet. No real provider configured, no feed connection or live operation.
+
+
+### Additional CI failure analysis and exact correction path
+- Run 50582712164 checked out b68f40b and reported 191 passed, 1 failed. The remaining failure was a test asserting snapshot digest verified; its hand-written digest serialization differed from the evaluator canonical helper in that run's fixture. Test now calls evaluator's `_artifact_fingerprint` helper for the same canonical rule (commit 1fe0dfe84decdd1d1574eed6d693971f0fe6d91a).
+- Provider CI run 50582771400 checked out cda8723 and reported 201 passed, 1 failed, same older digest test mismatch; adapter tests themselves did not fail. Current CI run 50582840878 is queued/in progress for evaluator commit 4d46ceae568727d2379a6d3217f35460c9d61a8a, which includes the canonical helper test correction; awaiting final result.
+- The current code still has no provider configured and must remain research-only. The latest CI must pass before this work is described as validated.
+
+
+### 2026-12-20 continuation — verified CI failure and fixture correction
+- Polled run 50582840878 to completion: failed at commit 4d46ceae568727d2379a6d3217f35460c9d61a8a with 204 passed / 1 failed. Failing test: `test_snapshot_payload_must_align_with_assessed_return_series` expected payload digest verified while assessed-series alignment was false.
+- Root cause: test fixture assigned the artifact's timestamp/return/cost lists and dict directly into snapshot payload, so mutating assessed returns also mutated the supposedly separate payload after its digest was computed. The evaluator's separate digest-versus-alignment semantics were right; test fixture needed independent copies.
+- Corrected fixture copies lists and costs dict before fingerprinting. Commit `e700d629b00fbb3fdabc51d238eaefd71a2fbabf`. This makes digest integrity and assessed-series alignment independently testable.
+
+### News/macro evidence validation boundary added
+- Added `app/research/context_evidence.py`: fail-closed NEWS/MACRO evidence envelope validation; canonical SHA-256, operator-approved provider ID, explicit license and dataset refs, timezone-aware observation/release times, freshness check, unique item IDs, news impact/currency/released fields, macro metric/currency and finite actual/consensus/previous values.
+- Returns a content-addressed evidence receipt marked provider-data-only, not a forecast or signal; promotion remains forbidden. It does not fetch external news/macro feeds, authenticate vendors, or independently prove license compliance.
+- Added tests in `tests/test_context_evidence.py` for valid news/macro packages, invalid digest/source/license/time/freshness, malformed impact/duplicate IDs, and nonfinite macro values. Updated the IMI README with this boundary and its outstanding provider-integration status.
+- Commits: context validator `87ae49102735c0afc12fe38959ca88894214f800`; tests `0289c7a8a2bd4a8d5a4c838966f557bc86ada151`; README `6f888bcee189dbd5cc22dba53645b816b9e45e81`.
+- Latest CI run `50583182808` is queued/in progress on the test commit. Poll and resolve all failures before marking the branch CI-green.
+
+### Immediate next steps
+1. Poll CI run 50583182808; fix any failures and rerun.
+2. Add immutable persistence/API for the context evidence receipts and verify retrieval checksum, matching the market snapshot pattern.
+3. Connect only a real, operator-approved licensed news/macro vendor after credentials and allowed-use are verified; do not mock this as a live feed.
+4. Establish separate GitHub repository isolation from the ELIA QUANT repo (branch folder is not true repo isolation), then port only this project's files and re-run CI.
+5. Integrate external AI specialist services only behind a documented evidence input/output contract; current roles remain deterministic in-process checks, not independent LLM agents.
+6. Keep all method promotion, trading, broker execution, and production deployment disabled until independent OOS review and explicit user approval.
+
+
+### 2026-12-20 — CI failure corrected and evidence receipt persistence/API
+- Run 50583182808 failed on test `test_macro_nonfinite_actual_rejected` because its helper tried to JSON-hash a NaN before it could assert the validator rejects nonfinite values. This was a test construction defect; the validator correctly refuses nonfinite canonical JSON. Fixed the test to provide a deliberately mismatching digest and exercise numeric validation first. Commit `037c31599b8dfed9bff03295b5ba3cadb1235ad6`.
+- CI run 50583356649 on commit 037c31599b8dfed9bff03295b5ba3cadb1235ad6 completed compileall and pytest successfully. Source-package job was queued at the last poll; later commits still need their own CI confirmation.
+- Added append-only SQLite registry `app/research/context_registry.py` for context evidence receipts, with idempotent replay, conflict detection and identity verification on retrieval. Commits `6bc4a5957556971cbfdc4723e3b7e7bb9cea0d82` and cleanup `ede29a0dffa2cc74b3c29c72f1f4c333ce36c7c8`.
+- Added authenticated API in `app/main.py`: POST context evidence validates against `IMI_APPROVED_DATA_SOURCES` then stores receipt; GET list supports NEWS/MACRO filtering; GET by digest verifies identity on read. Added registry and API tests. Commits `8d6b863fed3d012cd8c6757b4110fa27cc24037f` and `96f42f3ff7093358e83c6a5c958f495d1d376720`, `68c355e033ae8758effcf14b64604f8046426351`.
+- Updated README with API contract and storage semantics (`df1fd71faaad1443ea2b09c4329d2dfdd0a4912a`).
+- Immediate validation: poll latest branch CI after API, registry and README changes; fix failures and confirm source package build. Then continue with real vendor connector integration only after provider/license approval. No real feed or vendor credentials exist yet.
+
+
+### 2026-12-20 — generic HTTPS provider connector added
+- Added `app/data/context_provider_client.py`: configurable HTTPS-only GET adapter for `/v1/context/snapshot?kind=NEWS|MACRO`, server-side bearer token, explicit provider/license/dataset identity matching, redirects disabled, errors fail closed, no synthetic fallback. Missing configuration raises 503 boundary; malformed provider responses raise contract errors.
+- Added `POST /api/data/provider/context?kind=NEWS|MACRO` to fetch provider package, run the established allowlist/evidence validation and append immutable receipt. Added adapter and API tests.
+- Required env keys: `IMI_CONTEXT_PROVIDER_URL`, `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, `IMI_CONTEXT_PROVIDER_DATASET_ID`. Documented provider contract and safety boundary in README.
+- Commits: adapter `c624895a8cf5259cb37e77a78904772f64e383bd`; API `3821f1fdd442ffc049d8984a164f19a2a11f2b4a`; adapter tests `d0727abd335ecc5d5c2c08802ee2be31d460f9f8`; API tests `e050dee6b8169c82ed6da304d585f8992433b9a4`; README `d41cbed1f464220c75c86e33f7b90a5d5f9526ec`.
+- Still pending: latest CI after these API/provider commits, source-package build confirmation, real vendor selection/contract/licensing/credentials, true separate repository migration, independent scientific review and external AI specialist services. No live feed is connected yet.
+
+### 2026-12-20 — Provider URL validation and CI correction
+
+- Market-data and NEWS/MACRO context-provider adapters now parse HTTPS authorities and reject missing hostnames, malformed ports, embedded credentials, query strings and fragments. Owned HTTP clients disable redirects; failures remain fail-closed with no synthetic fallback.
+- Added regression coverage for unsafe provider URL forms. The first context-provider test run failed because the new test omitted the provider_config import; this was a test defect, fixed in commit 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Corrected code/test commit: 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Push CI run 50601144568: 316 passed, 1 warning; test and source-package jobs succeeded. PR run 50601148834: both test and source-package jobs succeeded.
+- README provider-transport note was added in commit e2325c849507267a018fceaab62ed38c5031c489 and was included in the successful corrected-head workflows.
+- The earlier failures 50601030627 / 50601033088 were caused by the missing test import and are superseded by the successful corrected-head runs.
+- Still outstanding: vendor selection, independent licence/authenticity verification, provider host/DNS/IP egress controls, real licensed data, separate GitHub repository migration, independent scientific review and external AI specialist services. No provider credentials or real feed have been configured. No merge, deploy, broker, live signal or trading operation.

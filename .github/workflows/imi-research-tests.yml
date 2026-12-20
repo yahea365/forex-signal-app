@@ -1,0 +1,86 @@
+name: Independent Market Intelligence tests and package
+
+on:
+  pull_request:
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-research-tests.yml"
+  push:
+    branches:
+      - "independent-market-intelligence/**"
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-research-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: independent_market_intelligence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: independent_market_intelligence/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app tests
+      - name: Validate research dashboard JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("app/dashboard.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if not scripts:
+              raise SystemExit("Dashboard script block is missing")
+          Path("/tmp/imi-dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/imi-dashboard.js
+      - name: Run tests and retain detailed JUnit diagnostics
+        run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-test-diagnostics-${{ github.sha }}
+          path: independent_market_intelligence/test-results.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  source-package:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source tree and create clean distributable archive
+        run: |
+          test -f independent_market_intelligence/app/main.py
+          test -f independent_market_intelligence/requirements.txt
+          test -f independent_market_intelligence/README.md
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("independent_market_intelligence")
+          forbidden = {".env", "*.sqlite", "*.sqlite3", "*.db", "__pycache__", ".pytest_cache"}
+          bad = []
+          for path in root.rglob("*"):
+              if any(path.match(pattern) for pattern in forbidden):
+                  bad.append(str(path))
+          if bad:
+              raise SystemExit("Package contains runtime/secrets/cache files: " + ", ".join(bad))
+          PY
+          zip -r imi-research-source.zip independent_market_intelligence \
+            -x "*/.env" "*/.env.*" "*/__pycache__/*" "*/.pytest_cache/*" \
+               "*/.venv/*" "*/venv/*" "*/data/*.db" "*/data/*.sqlite" "*/data/*.sqlite3"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imi-research-source-${{ github.sha }}
+          path: imi-research-source.zip
+          if-no-files-found: error
+          retention-days: 14

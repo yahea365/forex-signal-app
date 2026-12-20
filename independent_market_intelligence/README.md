@@ -1,0 +1,360 @@
+# Independent Market Intelligence — Autonomous Quantitative Research Lab
+
+Standalone research application code under `independent_market_intelligence/`. **Repository isolation is not yet complete:** this folder and its branch still live inside `yahea365/forex-signal-app`, rather than a separate GitHub repository. The code changes are scoped to this folder and its dedicated CI workflow; no ELIA QUANT or ELIA98 application files or Railway services are changed. Do not merge or deploy this branch.
+
+## Operational readiness check
+
+- `GET /api/operations/readiness` reports a fail-closed checklist for deployment readiness.
+- It reports whether production mode, a strong API token, a source allowlist, and all four transaction-cost variables are configured.
+- It explicitly lists non-configurable blockers that still require implementation or independent verification: vendor-specific licensed market-data integration and independently verified news/macro/cross-asset feeds, independent AI agents, physical repository isolation, real-market validation and external scientific review.
+- This route is diagnostic only. It never enables trading, broker execution, strategy promotion, or deployment. `/health` is a liveness check, not an operational approval.
+
+## Run locally
+Python 3.11+:
+
+```bash
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory with `pytest -q`.
+
+## Current research capabilities
+- Four isolated baseline families: SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT.
+- Default market-data provider is disabled. Missing data returns WAIT/NO_DATA; no prices are fabricated.
+- Six baseline deterministic specialist review roles and an 11-role chief-decision evidence council are implemented as rule-based checks and diagnostics, not connected external AI models.
+- `POST /api/research/run`: runs the four-family shadow cycle.
+- `POST /api/research/snapshots`: validates and stores an immutable historical market snapshot in SQLite, with a SHA-256 checksum, provenance metadata, strict OHLC/timestamp checks, a 20 MiB payload cap and an idempotent snapshot ID.
+- `GET /api/research/snapshots` and `GET /api/research/snapshots/{snapshot_id}`: list or retrieve stored snapshots; retrieval re-verifies the checksum.
+- `POST /api/research/snapshots/{snapshot_id}/evaluate`: runs all four cost-aware walk-forward experiments against the stored, checksum-verified snapshot; persists results in SQLite.
+- `POST /api/research/evaluate`: compatibility endpoint for direct, supplied historical snapshots; persists results in SQLite.
+- `GET /api/research/experiments`: lists saved experiments.
+- `GET /api/audit/latest`: reports signal outcomes and experiment status.
+- The 22:30 Berlin job evaluates each newly stored snapshot once across all four families, then runs the daily audit and autonomous review planner. Nightly snapshot evaluation is skipped closed unless all four explicit cost settings (`IMI_SPREAD_BPS`, `IMI_COMMISSION_BPS`, `IMI_SLIPPAGE_BPS`, `IMI_SWAP_BPS`) are configured; it never invents transaction costs. The nightly self-audit now runs the diagnostic → targeted invention → readiness-evaluator loop for each of the four families, persists up to 32 gap-routed hypothesis specifications in an append-only invention ledger, and keeps them blocked pending real evidence. It also creates isolated research proposals from observed TP/SL outcomes or missing evidence and deduplicates the daily report. It never changes or deploys a strategy.
+- Family holding periods in the current research baseline are 1, 3, 12 and 3 input bars respectively. These are experimental defaults, not established optimal horizons. Supply the intended timeframe and do not compare results across different timeframes without normalization.
+- The evaluator uses sequential expanding training windows, family-specific holding periods (1/3/12/3 bars), and non-overlapping out-of-sample trades. It reports gross/net returns, estimated costs, descriptive win rate, profit factor and drawdown. Out-of-sample inference now reports Newey-West/Bartlett HAC uncertainty, calendar-session cluster-robust uncertainty, estimated intracluster correlation, temporal/cluster design effects and conservative effective sample size. The statistical gate requires at least 30 effective OOS observations, at least 10 independent date clusters and a dependence-aware t-statistic threshold; this remains a screening rule, not a formal proof or fully multiple-testing-adjusted inference.
+- Both walk-forward API endpoints now compare the four families on one common out-of-sample candle timeline. Each evaluator emits a transient timestamp/return pair for every OOS input bar; a bar with no trade is explicitly represented as zero return, while absent or misaligned timestamps fail closed. The paired circular moving-block bootstrap applies identical sampled time blocks to all families, preserving serial and contemporaneous cross-family dependence. It normalizes net log return by each family's held input bars, reports paired confidence intervals and top-rank probabilities, Holm-adjusts pairwise tests, and returns the deterministic seed, block length, aligned-bar count and eligible-family/test counts. At least two families with 8 or more OOS trades are required. Raw trade and aligned return samples are removed before experiment persistence. This remains a research comparison: it does not mark open positions to market, model overlapping position paths, capital occupancy, leverage, margin or portfolio interactions; zero-return bars do not mean capital was available or risk-free.
+- A 2/3-state Gaussian hidden Markov model is available for regime research. Each walk-forward fold fits it only on that fold's training returns and reports filtered and one-step-ahead state probabilities, transition matrix, fitted state means/variances, log-likelihood, AIC and BIC. States are ordered by fitted volatility. This is diagnostic context only and never casts a signal vote or overrides an evidence gate. Parameters are fitted by deterministic EM maximum likelihood; the posterior is Bayesian filtering conditional on point estimates, not full Bayesian parameter uncertainty.
+- The same training-only research report includes a bounded Gaussian GARCH(1,1) quasi-likelihood grid fit and a local-level Kalman state-space filter. It reports conditional volatility forecasts, persistence/half-life, filtered level and state uncertainty. Both are diagnostic only; the GARCH grid is deliberately coarse and neither model is an operational risk or signal override. Model fitting uses at most the latest 10,000 contiguous training returns per fold.
+- Training-only signal-processing diagnostics include a Hann-windowed FFT spectrum, multi-level Haar discrete wavelet detail energy and an FFT-based Hilbert analytic signal with last-point amplitude/phase. The most recent 2,048 returns are used for spectral calculations. These are descriptive tools; finite-window effects and non-stationary cycles prevent treating peaks or phase as proven forecasts.
+- A small CART regression tree and one-hidden-layer tanh MLP are compared on lag/rolling-return features. The evaluator creates chronological train/validation/test segments with horizon-sized purge gaps, fits feature scaling on training rows only, caps model fitting at the latest 2,000 training rows and reports test MAE/RMSE/directional accuracy against a zero-return baseline. These are research baselines, not production prediction engines; no model is auto-selected or promoted.
+- Bayesian online change-point detection uses a Normal-Inverse-Gamma predictive model and a constant-hazard run-length posterior. A reset uses the prior predictive density; the report includes change probabilities, top candidate change points and run-length uncertainty. It is fit only on the current fold's training returns, with a bounded 300-state run-length window. This is a prior-dependent research detector, not a confirmed regime label.
+- Synthetic/test/demo source labels are explicitly blocked from passing the data-sufficiency gate. Data sufficiency also fails closed unless the exact provider identifier is present in the operator-controlled `IMI_APPROVED_DATA_SOURCES` comma-separated allowlist and the snapshot supplies both `source_license_ref` and `provider_dataset_id`. These fields are retained in the immutable snapshot checksum and carried into evaluation. This is an operator attestation boundary, not automatic verification of a vendor contract: the operator must independently verify licence, permitted use, vendor identity and dataset lineage before allowlisting a source. The allowlist is empty by default, so a user-supplied label such as `licensed-feed` cannot make data eligible by itself. Synthetic data is used only in unit tests.
+
+## Dependence-aware statistical power
+
+- `POST /api/research/power/preregister` stores an immutable pre-registration of alpha, target power, return standard deviation, minimum detectable effect (MDE), and temporal/cluster dependence assumptions. The normal-approximation calculation returns independent and dependence-inflated raw sample requirements.
+- `POST /api/research/power/{analysis_id}/assess` assesses an observed OOS count against those frozen assumptions. Optional observed return values and cluster IDs add empirical dependence diagnostics; observed design effects can only increase the pre-registered assumptions, not reduce them.
+- `GET /api/research/power/preregistrations` lists the append-only pre-registration ledger. Assessments are separately appended and cannot overwrite the original assumptions.
+- Effective sample size uses an initial-positive-sequence autocorrelation estimate and a conservative maximum of temporal and cluster design effects to avoid multiplying overlapping corrections. The cluster-robust variance uses a finite-sample CR1 correction.
+- The walk-forward evaluator now runs a circular moving-block bootstrap on each declared parameter candidate's untouched OOS returns. It reports a percentile confidence interval and a one-sided null-centered bootstrap p-value; blocks preserve local serial ordering.
+- Candidate p-values are corrected with Holm's family-wise error procedure within each parameter grid, then the selected-candidate p-value is conservatively Bonferroni-adjusted across all four research families. A statistical screen requires the adjusted p-value to be at most 0.05 and the conservative selected-candidate lower confidence bound to be positive, in addition to the existing HAC/cluster conditions.
+- The bootstrap uses a deterministic seed and 999 resamples by default for reproducibility. This remains a finite-sample research screen; block length, resample count and hypothesis scope must be pre-registered for formal confirmatory claims. The original preregistered parametric power calculation uses a normal approximation; a separate empirical circular block-bootstrap prospective power planner is also available.
+- A separate planning route is available at `POST /api/research/power/bootstrap-plan`. It accepts a separate pilot return series and estimates two-sided prospective power under an additive MDE using circular moving-block resampling, a centered null distribution and Monte Carlo uncertainty. It tests a documented increasing sample-size grid and reports the first tested size reaching target power, or that the target was not reached within the configured maximum. The raw pilot values are used transiently and are not written to the ledger; only their SHA-256 fingerprint, count and frozen assumptions are pre-registered. This requires at least 20 non-constant pilot observations. Pilot data must be independent of the final confirmatory OOS sample. The estimate assumes stationarity within resampled blocks and an additive location-shift alternative; it is a sensitivity/planning estimate, not proof of achieved future power. Report sensitivity to pilot window and block length.
+- MDE, volatility, alpha, target power and dependence assumptions must be frozen before final OOS evaluation. The API does not claim that a sample is sufficient merely because the raw row count meets a threshold.
+- A separate append-only study ledger is now available: `POST /api/research/studies/preregister` freezes the study name, named hypothesis IDs, number of planned looks, family-wise alpha and Holm/Bonferroni method. `POST /api/research/studies/{study_id}/assess` requires exactly the preregistered number of p-values and a unique planned look number; alpha is spent conservatively as family-wise alpha divided by planned looks. `GET /api/research/studies` lists the ledger and assessment counts. For automatic confirmatory linkage, either walk-forward endpoint accepts `confirmatory_study_id` and `confirmatory_look_number`. The registered hypothesis IDs must exactly match the six ordered pairwise labels emitted by the four-family comparison (`FAMILY_A__VS__FAMILY_B`); the endpoint then records the comparison p-values itself, applies the preregistered correction and alpha spending, and prevents duplicate assessment of a look. A study with mismatched hypotheses or an unavailable family comparison fails closed. This still depends on honest pre-registration and does not correct unregistered studies or researcher degrees of freedom outside the declared look schedule.
+
+
+## Chief decision engineer and closed-loop autonomy
+
+- `POST /api/research/decision/{snapshot_id}` runs the single chief decision engineer against a checksum-verified stored snapshot. It opens four independent family lanes; specialist outputs are evidence, not votes. The central arbiter is the only component that can return an approved shadow decision.
+- Specialist roles include data stewardship, technical analysis, regime diagnostics, news, macro/rates, cross-asset/index context, microstructure/liquidity, session attribution, quantitative statistics, risk/execution, performance quality and adversarial review. The current specialists are deterministic software checks and model diagnostics, not a set of connected external AI agents.
+- Each family must independently pass the five scientific gates, all critical specialist checks, at least 30 effective OOS observations, at least 10 independent date clusters, a positive net-expectancy lower confidence bound, and its pre-registered win-rate target. A high win rate alone is not sufficient. If the required target or evidence is missing, the family returns WAIT. Caller-supplied evidence flags are explicitly marked unverified by the API and cannot be treated as independent proof.
+- News and macro feeds must be explicitly marked complete/verified; each supplied event must have a timezone-aware timestamp no later than the market snapshot. Future-dated or malformed items fail closed. An empty event list is only accepted when the caller attests that the corresponding feed was checked and complete.
+- Session labels are approximate UTC buckets. They are not broker-specific market calendars and do not yet account for daylight-saving changes, holidays, or venue-specific liquidity. They are diagnostics, not a signal trigger.
+- `POST /api/research/autonomy/cycle` connects the diagnostic engine, inventor and invention evaluator: diagnose missing capability/performance evidence; generate eight family-specific hypotheses routed to the identified gaps; evaluate each proposal's readiness; append the specifications to the invention ledger. The evaluator checks the five gates, effective sample size, independent date clusters, immutable dataset fingerprint, baseline, purged walk-forward, untouched holdout, all-in cost model, multiple-testing report and adversarial review. Missing evidence leaves the proposal blocked.
+- A proposal marked `READY_FOR_SANDBOX_EXPERIMENT` is eligible only for a separately isolated research sandbox. It is never a production signal, and production promotion remains forbidden. Evidence passed to the readiness endpoint is caller-supplied and not independently attested.
+- `POST /api/research/tools/select` evaluates candidate tools only within an exact family/session/regime segment. It requires sufficient effective OOS sample, independent date clusters, positive net-expectancy lower bound, all costs, untouched holdout and multiple-testing controls. It returns BASELINE_ONLY if none qualify. The current endpoint accepts caller-supplied performance records and labels them unverified; it is a research-routing primitive, not autonomous production tool switching.
+- The system currently has no live news, macro, rates, cross-asset, order-book, broker execution, or external AI-agent connections configured. Those integrations require provider contracts, timestamp-safe adapters, independent verification and their own tests. The chief engineer cannot honestly claim to monitor the whole market until these feeds are connected and healthy.
+- Four family engines remain separate. Performance, tools, win-rate targets, calibration and evidence must be segmented by family, session, regime and instrument; one family's result cannot be borrowed by another. No forced signal quota is used: signal frequency must emerge from validated evidence, not from a target count.
+
+## Constrained autonomous invention\n\n- `POST /api/research/inventions/generate` creates up to 32 deterministic, versioned hypothesis specifications across SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT, or for one selected family. The finite grammar composes interpretable price/volatility/structure/context relationships and family-specific parameter spaces.\n- Each proposal includes a falsifiable expected effect, required data controls, a chronological purged walk-forward protocol, untouched holdout, all four transaction-cost components, baseline/ablation checks, multiple-testing correction, as-of/no-lookahead audit, and the five acceptance gates.\n- `GET /api/research/inventions` lists the append-only SQLite invention ledger. IDs are deterministic SHA-256 fingerprints of the canonical specification; repeat generation is idempotent. `POST /api/research/inventions/{invention_id}/evaluate` records an evidence-packet assessment, and `GET /api/research/inventions/{invention_id}/evaluations` retrieves the append-only assessment history with an evidence SHA-256 fingerprint.\n- This is constrained hypothesis invention, not arbitrary source-code generation. The DSL is intentionally non-executable; no proposal can modify a signal engine, generate a live signal, connect to a broker, or deploy itself. Each proposal remains `SPECIFICATION_ONLY_NOT_EXECUTABLE` until a separate evaluator is implemented and independently validated.\n\n## Transaction costs and evidence
+The stored-snapshot walk-forward API requires all four cost components in basis points: `spread_bps`, `commission_bps`, `slippage_bps`, and `swap_bps`. These are summed and charged per round-trip research trade. If the supplied cost model does not reflect the intended instrument, broker, direction and holding period, the economic result is not meaningful.
+
+Five gates are fail-closed: mathematical validity, statistical screen, data sufficiency, temporal/OOS evidence and net economic validity. A positive experiment is still marked pending independent review; there is no automated promotion or live method replacement.
+
+## Snapshot integrity and provenance
+The walk-forward evaluator also rejects a snapshot whose declared source timestamp precedes its latest candle, preventing future-dated market rows from silently entering an earlier research snapshot. Snapshot IDs are immutable: resubmitting identical content is idempotent, while reusing an ID for different content returns a conflict. The checksum covers the normalized provenance and full candle payload. Snapshot storage does not prove that a provider is authentic or licensed; independent source verification, licensing and freshness checks remain a separate required step. A stored snapshot is evidence material, not proof of market-data quality.
+
+## Security and operational boundaries
+- Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`. To make a dataset eligible for the data-sufficiency gate, explicitly configure `IMI_APPROVED_DATA_SOURCES` with exact provider identifiers and submit `source_license_ref` plus `provider_dataset_id` with each snapshot/evaluation. Leave this setting empty until licence and lineage have been independently checked.
+- No broker connection, order endpoint, or live execution exists.
+- Generic HTTPS adapters for candles and NEWS/MACRO context are implemented, but no provider endpoint or credentials are configured by default. Configuration is not proof of feed completeness, vendor authenticity or licensing; source contracts, timestamp/data-quality checks and independent verification remain mandatory.
+- `IMI_ENABLE_SCHEDULER=true` enables the 22:30 `Europe/Berlin` daily cycle. Set `IMI_SPREAD_BPS`, `IMI_COMMISSION_BPS`, `IMI_SLIPPAGE_BPS` and `IMI_SWAP_BPS` explicitly to enable nightly stored-snapshot evaluation; otherwise that stage records a skip reason. JSON reports are written under `data/audits/`.
+- The current system can run bounded parameter-grid experiments and generate constrained non-executable hypotheses. It does not yet autonomously write and execute arbitrary new source code, train deep learning models, allocate cloud supercomputers, or replace a strategy. Those capabilities need a secured sandbox, compute budget, reproducible dataset registry, formal statistical controls, independent review and rollback.
+- No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.
+
+## Isolation
+All work is on `independent-market-intelligence/bootstrap` in a dedicated subdirectory of the shared `forex-signal-app` repository. A physically separate GitHub repository remains a required isolation task and cannot be completed with the currently available GitHub connection (which exposes no repository-creation operation). Do not merge to `main` or deploy until a separate repository is created, CI passes there, provider/data licensing is reviewed and the research process receives an independent audit.
+
+
+## Restricted invention sandbox (research-only)
+
+- `POST /api/research/inventions/{invention_id}/sandbox` runs a bounded, versioned JSON DSL program against a checksum-verified stored snapshot.
+- The allow-listed operators are currently `momentum_threshold` and `range_breakout`; there is no Python, shell, SQL, dynamic import, network, or arbitrary-code execution.
+- Required request field: `snapshot_id`. The server compiles the program from the registered invention's binding. Optional request fields are `parameter_values` (only predeclared windows), `costs_bps` (`spread`, `commission`, `slippage`, `swap`), `train_fraction` (0.5–0.9), and `folds` (2–8, default 3). An optional caller-supplied `program` is accepted only when it exactly matches the server compilation; arbitrary program submission is rejected.
+- Entry is the next candle open after a signal; exit is the close after the declared holding bars. Trades do not overlap. The initial chronological segment is excluded from OOS scoring. The remaining period is divided into 2–8 chronological folds (default 3); each trade's entry and exit must remain inside its own fold, purging boundary-crossing trades. All four cost components are deducted per trade.
+- Raw trades are returned for immediate inspection but are not persisted by the sandbox. No signals are emitted, no engines are changed, and promotion remains forbidden.
+- The compiler accepts only an explicit `sandbox_binding` embedded in a registered invention specification. The first supported binding is the deliberately simple `bounded_momentum_baseline`, whose single-window momentum expression maps exactly to the allow-listed `momentum_threshold` operator. It selects only values already declared in that invention's parameter space.
+- Other generated expressions remain specification-only. The compiler does not parse, approximate, or silently reinterpret unsupported free-form expressions. Supplying a custom program through the API is accepted only if it exactly matches the compiler output.
+- Costs and the training fraction are caller-supplied study assumptions and must be preregistered by the research process before confirmatory interpretation.
+- Sandbox results include fold-level trade counts and net returns. They are diagnostics, not acceptance-gate evidence: no automatic multiple-testing correction, independent cluster inference, calibrated probability, portfolio simulation or economic promotion decision is inferred from this restricted baseline. They do not establish profitability or meet the five-gate promotion policy.
+
+
+## Segmented tool-performance memory (research-only)
+
+- `POST /api/research/tools/attribute-oos` accepts timestamped, explicitly net-of-cost OOS observations and regime labels, and reports performance grouped by the four family lanes, approximate UTC session, and regime. Raw observations are transient and are not persisted.
+- The attribution report deliberately does **not** estimate a confidence bound or claim tool superiority. A dependence-aware registered evaluator and independent review must supply that evidence before a tool can be considered eligible.
+- `POST /api/research/tools/evidence` appends a compact evidence summary to the SQLite tool-evidence ledger. It fingerprints the summary and rejects raw candles, prices, trades, or return arrays.
+- `GET /api/research/tools/evidence` filters the append-only evidence history by family/session/regime.
+- `GET /api/research/tools/select-from-ledger` applies strict eligibility requirements only within the requested exact segment. Missing OOS sample, date clusters, positive confidence bound, cost accounting, temporal holdout, multiplicity correction, independent review, or provenance verification means `BASELINE_ONLY`.
+- Evidence is caller-attested, not automatically vendor-authenticated. All selection APIs are research routing only; operational promotion and live trading remain forbidden.
+- Session labels are approximate UTC buckets, not venue-specific DST-aware calendars. They must not be interpreted as exact London/New York exchange or broker session schedules.
+
+
+## Timestamp-safe economic-news adapter (research context only)
+
+- `POST /api/research/news/validate` validates provider event identifiers, timezone-aware release timestamps, currency, impact and snapshot as-of chronology. It requires operator-attested completeness and provider/dataset/licence references.
+- Future events are rejected from historical decision context to prevent lookahead. Duplicate event IDs and malformed records invalidate feed completeness.
+- `POST /api/research/news/high-impact-window` reports HIGH-impact release windows using explicit configurable pre/post intervals. It does not create events or fetch a vendor calendar.
+- News remains context only, never a specialist vote or standalone signal. No real provider is configured, and provenance is not vendor-signature verified.
+
+
+### Evidence-derived scientific evaluator API
+
+- `POST /api/research/scientific-assessments` evaluates an artifact and immutable preregistration against five fail-closed gates: mathematical, statistical, data/provenance, chronological OOS, and net economics.
+- Approved source names are read from server-side `IMI_APPROVED_DATA_SOURCES`; callers cannot self-approve a source through the request body.
+- Each result is appended to `data/scientific_assessments.sqlite3`; `GET /api/research/scientific-assessments` retrieves the audit history.
+- The API reports artifact authenticity as unverified. A screen pass is not proof of profitability, does not independently verify vendor licenses or input provenance, and never enables signal emission, production promotion, or live execution.
+
+
+### Versioned scientific method-artifact identity (2026-12-20)
+
+The five-gate evaluator now requires method artifacts to declare
+`artifact_contract_version=imi-method-artifact-v1`, a stable method ID, DSL
+version, and canonical method-definition text. The supplied SHA-256 must match
+the UTF-8 bytes of that exact definition; a caller-supplied digest by itself
+is not sufficient for the mathematical-validity gate. Missing, unversioned,
+oversized, or digest-mismatched method definitions fail that gate closed.
+
+This verifies artifact identity/integrity within the submitted payload only. It
+does not authenticate who authored the method, prove its mathematical claims,
+verify provider data or licensing, or replace independent scientific review.
+
+
+The temporal OOS gate additionally requires every fold's train/test boundary
+timestamps to exist in the artifact's observed timestamp series and test folds
+to be strictly ordered and non-overlapping. A claimed fold outside the submitted
+sample timeline fails closed. This is a structural chronology check; it does not
+independently prove that the underlying training procedure avoided all leakage.
+
+
+### Immutable scientific preregistration contract (2026-12-20)
+
+New append-only registry: `app/research/scientific_preregistration_registry.py`,
+with content-addressed `imi-preregistration-v1` records. A plan must freeze the
+method ID/hash, research family, falsifiable hypothesis, primary metric,
+alpha, minimum observations and independent clusters, planned looks, complete
+spread/commission/slippage/swap assumptions, provider/license/dataset/snapshot
+policy, temporal split/purge/holdout policy, and multiple-testing plan.
+Duplicate identical plans are rejected; reads verify the stored digest.
+
+API:
+- `POST /api/research/scientific-preregistrations`
+- `GET /api/research/scientific-preregistrations`
+- `POST /api/research/scientific-assessments/registered`
+
+The registered-assessment endpoint requires the submitted artifact method ID
+and digest to match the frozen preregistration. This is a local append-only
+record and digest check, not an external timestamped preregistration service or
+proof of provider authenticity. All results remain research-screen only;
+promotion and signal emission are forbidden.
+
+
+### Dependence-aware statistical screening (2026-12-20)
+
+The five-gate evaluator's statistical screen now uses the project's HAC
+(Newey-West/Bartlett) and date-cluster robust uncertainty diagnostics rather
+than the prior IID standard error. It reports the conservative maximum of HAC
+and cluster variance, estimated effective sample size, design effect,
+independent date-cluster count, preregistered one-sided alpha and critical
+value. The statistical gate fails closed if effective observations or
+independent date clusters miss preregistered minima.
+
+This remains a screen, not confirmatory inference: method-specific circular
+block-bootstrap design, final holdout protocol, and multiplicity control across
+the full tested method family still need to be registered and independently
+validated. It must not be used to claim profitability or authorize trading.
+
+
+### Content-addressed dataset snapshot verification (2026-12-20)
+
+The evidence evaluator now requires a canonical `snapshot_payload` object whose
+SHA-256 matches `snapshot_sha256`. The payload must align exactly with the
+assessed timestamps, gross and net return series, transaction-cost vector,
+and provider dataset ID. A digest that merely looks like 64 hex characters is
+not accepted as data provenance.
+
+This proves only internal content consistency. The caller could still fabricate
+the payload, and the evaluator does not independently authenticate the provider,
+license, raw OHLC feed, or calculation that produced returns. Those checks
+remain external/independent validation requirements.
+
+
+The evidence snapshot envelope must also declare the exact contract version
+`imi-evidence-snapshot-v1`; unversioned content is rejected even when its
+computed digest is correct.
+
+
+### Configured real market-data provider path (2026-12-20)
+
+A fail-closed HTTPS adapter is available at `app/data/provider_client.py`.
+It requires server-side provider URL, bearer token, provider ID, license
+reference, and dataset ID; validates returned provenance, requested symbol and
+timeframe, and the existing strict OHLC/timestamp snapshot contract; it does
+not generate fallback or synthetic candles.
+
+API: `POST /api/data/provider/snapshot` with `symbol` and `timeframe`.
+The provider ID must also appear in `IMI_APPROVED_DATA_SOURCES`; successful
+responses are saved into the immutable snapshot registry. Missing config
+returns 503, provider contract/network errors return 502, and unapproved source
+returns 403.
+
+No actual vendor URL, key, license or feed is configured in this repository.
+The adapter is an integration boundary, not evidence that a real provider is
+connected or data is currently flowing.
+
+
+## News and macro context evidence contract (new; provider integration pending)
+
+- `app/research/context_evidence.py` validates provider-supplied NEWS or MACRO evidence envelopes with an operator-approved provider ID, explicit licence reference, dataset ID, timezone-aware observation/release times, non-empty uniquely identified items and a canonical SHA-256 payload digest.
+- News items require title, impact tier, supported currency codes, scheduled event time and explicit released status. Macro items require metric/currency, release time and finite actual/consensus/previous values (or null).
+- Evidence older than the configurable default seven-day freshness window or implausibly future-dated is rejected. Hash mismatch, unapproved source and missing licence provenance fail closed.
+- Validation returns a content-addressed evidence receipt, not a directional forecast or trade signal. It does not connect to a vendor, verify the legal contract or prove provider authenticity; no feed credentials/provider endpoints are configured. News/macro influence remains research-context-only, promotion is forbidden.
+
+
+### Context evidence ingestion and immutable receipt APIs
+- `POST /api/research/context-evidence` accepts a provider envelope, validates it against `IMI_APPROVED_DATA_SOURCES` and the news/macro contract, then appends a receipt to `data/context_evidence.sqlite3`. Identical evidence is idempotent; same identity with changed receipt conflicts.
+- `GET /api/research/context-evidence?limit=100&kind=NEWS` lists receipts; `kind` can be NEWS or MACRO.
+- `GET /api/research/context-evidence/{evidence_sha256}` retrieves a receipt and recomputes its evidence identity before returning it; tampering returns an integrity error.
+- API requires the existing authorization guard outside local development. Unapproved provider IDs and invalid payloads return 422; immutable receipt conflicts return 409; no data is used as a signal, forecast or promotion input.
+- API and registry tests added. CI run 50583356649 completed Python tests and compileall successfully on commit 037c31599b8dfed9bff03295b5ba3cadb1235ad6; source-package job was queued at the time checked. Later API/registry commits require a new CI confirmation.
+
+
+### Configurable real news/macro provider adapter (integration boundary)
+- `POST /api/data/provider/context?kind=NEWS` or `kind=MACRO` calls the configured provider adapter, validates the returned envelope against the operator-approved source list, and stores the immutable receipt.
+- Required server environment: `IMI_CONTEXT_PROVIDER_URL` (HTTPS only), `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, and `IMI_CONTEXT_PROVIDER_DATASET_ID`. Never place provider secrets in client-side code or repository files.
+- Provider contract: GET `{base_url}/v1/context/snapshot?kind=NEWS|MACRO`, Bearer token, JSON evidence envelope matching `app/research/context_evidence.py`. Response provider/license/dataset IDs must match configured values; redirects are disabled, errors fail closed, and no fabricated fallback is used.
+- Missing configuration returns 503; HTTP/contract mismatch returns 502; source not allowlisted or malformed evidence returns 422; immutable receipt conflict returns 409. This is a generic adapter contract, not an already-connected commercial feed. No vendor URL, credentials or real data are configured. News/macro remains context only and cannot generate/promote trades.
+
+
+## Market Anatomy & Wave Formation Intelligence
+
+- `POST /api/research/snapshots/{snapshot_id}/wave-anatomy` runs a causal, OHLC-based diagnostic on an immutable stored snapshot; the dashboard exposes the same workflow after snapshot storage.
+- The diagnostic reports recent and preceding directional movement, directional efficiency/consistency, volatility expansion, candidate origin candle, retracement, swing-break evidence and optional volume context.
+- It distinguishes observed measurements from heuristic phase labels: directional impulse candidate, correction watch, deep counter-wave watch, reversal-breakout watch, exhaustion watch or unresolved structure.
+- It never reads future candles, emits no calibrated probability or price target, and cannot create a signal. A phase label is not proof that a wave exists or that a reversal will occur.
+- Tick-level order flow, order-book imbalance, Hawkes event intensity and execution/liquidity models require real event/book data. They remain unavailable until an independently licensed provider and schema are configured; OHLC candle proxies must not be presented as order-flow evidence.
+
+
+## Current safety and scheduler audit (2026-12-20)
+
+- The nightly scheduler is opt-in only: `IMI_ENABLE_SCHEDULER=false` by default. When explicitly enabled, it reads `IMI_AUDIT_HOUR`, `IMI_AUDIT_MINUTE`, and `IMI_TIMEZONE` at application startup. Invalid hour/minute values and unknown IANA timezones fail startup rather than silently selecting a different schedule.
+- The example configuration uses `Europe/Berlin` at 22:30. This is a research audit schedule, not a production trading schedule.
+- The scientific evaluator verifies method-definition identity with SHA-256, but this is not mathematical proof. Caller-supplied `mathematical_checks` are declarations only. Until a trusted server-side mathematical verifier is implemented and registered, the `mathematical_validity` gate remains BLOCKED for every submitted method.
+- The dependence-aware HAC/date-cluster and circular block-bootstrap calculations are research screening diagnostics. Cross-method confirmatory inference still requires a complete immutable multiplicity-family preregistration and a linked family assessment; no profitability or production-readiness claim follows from a screening result.
+- Latest verified code/test HEAD at this audit: `df42439f2d0582163c23ab8cd937b6b507b5925d`; CI run `50597639951`: **278 passed, 1 warning**, with both test and source-package jobs successful. Later documentation-only updates do not alter this tested code.
+
+
+## Secure-by-default API environment (2026-12-20)
+
+- Runtime default is `IMI_ENV=production`. If no API token is configured, protected API routes return HTTP 401.
+- The unauthenticated local-development bypass exists only when the operator explicitly sets `IMI_ENV=development` and leaves `IMI_API_TOKEN` empty. Never expose development mode to a public network.
+- The committed `.env.example` now defaults to production. Test-only development mode is isolated in `tests/conftest.py`; production-auth behavior is covered by dedicated security tests.
+- Readiness remains `NOT_READY_FOR_LIVE_OPERATION` until all external data, licence, independent-review and repository-isolation blockers are resolved.
+
+
+## Verified temporal purge and secure-default validation (2026-12-20)
+
+- Scientific preregistration now accepts a purge gap only as a positive integer number of bars, candles or observations (for example `3 bars`); zero, free-form or non-numeric gaps are rejected before the plan is stored.
+- The temporal evaluator independently counts the actual observations between each fold's `train_end` and `test_start` timestamps and compares that count with the frozen purge gap. A caller-supplied `purged=true` flag alone cannot satisfy this check.
+- This is a structural timestamp check, not proof that upstream feature engineering, labels or model fitting are free of every possible leakage source.
+- Runtime now defaults to `IMI_ENV=production`; without an API token protected routes return 401. Development bypass requires explicitly setting `IMI_ENV=development` and is for trusted local use only. The test harness sets this explicitly and production behavior is tested separately.
+- Latest tested code/test commit: `156bd79d1110124777956b2a22356501dc8a30a4`; CI run `50598275846`: **285 passed, 1 warning**, with both test and source-package jobs successful.
+
+
+## Restricted server-side mathematical verification (2026-12-20)
+
+- Added versioned verifier `imi-restricted-math-verifier@1.0.0` with an explicit allowlist. Its first supported theorem is the log-return telescoping identity, bound to the exact canonical method definition and SHA-256 identity.
+- Proof input contract `imi-math-proof-v1` requires the theorem ID, matching method digest, finite strictly positive price observations, and one finite log return per price transition. The verifier computes returns and the endpoint telescoping identity independently with a fixed server-side absolute tolerance of `1e-10`; caller-supplied tolerance and pass booleans are not accepted.
+- The verifier uses log differences rather than price ratios to avoid overflow/underflow in intermediate ratios. Proof objects must match the exact schema.
+- The evaluator's mathematical gate can pass only for this exact supported theorem with a valid proof and valid artifact identity. Unsupported or free-text methods remain BLOCKED. This is a narrow deterministic identity checker, **not** a general-purpose symbolic theorem prover and not a validation of arbitrary quantitative models.
+- Registered assessments bind the method ID/digest to the frozen preregistration. Every mathematical verification attempt, including failed attempts, is recorded in a separate append-only SQLite ledger with a content digest and integrity-checked retrieval.
+- Authenticated read endpoints expose the verifier manifest and immutable receipts. Promotion remains FORBIDDEN and signal emission remains DISABLED even if this mathematical gate passes; the other scientific gates and independent review remain mandatory.
+- New tests cover deterministic success, wrong method/proof binding, tampered returns, invalid/non-finite price domains, unsupported methods, append-only mutation rejection, tamper detection and API audit receipts.
+- Latest tested commit and CI result are pending; do not treat this implementation as validated until both workflow jobs pass.
+
+
+## Frozen multiplicity family is now a statistical-gate dependency (2026-12-20)
+
+- Scientific preregistration now freezes a reference to a separately registered multiplicity family: family ID, SHA-256, correction method, alpha and primary hypothesis ID. The family must exist first; its correction method and alpha must match the scientific preregistration.
+- The registered scientific assessment endpoint supports a preliminary mode when `multiplicity_assessment_id` is omitted. It records a registered candidate assessment and computes its raw one-sided p-value, but the statistical gate remains BLOCKED until a complete-family assessment is linked.
+- Multiplicity-family assessment now requires every candidate to reference a stored, content-addressed scientific assessment created through the registered assessment path. The candidate's artifact digest and raw p-value must match that stored assessment; the assessment must have passed mathematical, data, temporal and net-economic gates. Caller-entered p-values alone are rejected.
+- Candidate assessments are bound to their registered primary hypothesis and the exact frozen family ID/digest. The family correction is performed only after every preregistered hypothesis is present.
+- The final registered scientific assessment requires the stored family assessment ID. It verifies family identity/completeness, primary evidence digest, server-computed raw p-value, adjusted p-value and frozen family alpha. Missing, mismatched or non-significant family evidence keeps the statistical gate BLOCKED.
+- Direct, unregistered assessment requests explicitly discard caller-supplied multiplicity receipts; they cannot manufacture a statistical PASS.
+- Scientific assessment ledger now has append-only update/delete triggers, content-addressed records and integrity-checked reads; it supports safe migration of existing rows.
+- Statistical inference uses a stable one-sided normal survival calculation via `erfc` to avoid cancellation in `1-CDF(z)`.
+- This is still a research screening dependency. Provider authenticity, data independence, external scientific review and all other gates remain separate requirements; no promotion or signal emission is enabled.
+- Latest verified code/test commit: `65b0e35bb155a4f2ee6e16d66dbe7dd40a90aa15`; CI run `50600032861`: **300 passed, 1 warning**, with compileall, dashboard JS validation, test and source-package jobs successful.
+
+
+## Feature/label temporal leakage audit (2026-12-20)
+
+- Supervised lag/rolling features are built only from returns strictly before each sample origin. The target is the sum of the next horizon returns beginning at that origin.
+- Chronological train/validation/test splits now calculate target-end origins explicitly and fail closed if training labels reach the validation origin or validation labels reach the untouched test origin. Both gaps are reported as observed purged sample-origin counts.
+- Boolean aliases are rejected for horizon, lookback, epoch count and return observations.
+- Walk-forward evaluation now emits per-fold temporal boundary receipts. For each fold it records the latest possible training signal origin and label-end index, first OOS signal and entry indices, and the observed purge gap. It rejects a fold if the latest training label overlaps the first OOS signal or the gap is shorter than the holding horizon.
+- Tests verify future observations beyond a sample target do not change its feature/label, changing a target-period return does not change pre-origin features, split boundaries remain disjoint, and walk-forward label/OOS boundaries are non-overlapping.
+- Latest tested commit: 7be6abf9d9fab5ef3ef148f66c2a9271144e764f; CI run 50600320094: **305 passed, 1 warning**, both test and source-package jobs successful.
+- Scope limitation: these checks verify the current supervised and walk-forward indexing logic. They do not prove every future feature generator, external label, provider revision, manual research choice or adaptive model-selection process is leakage-free. The caller-supplied parameter grid is not yet cryptographically bound to the scientific preregistration in this legacy walk-forward API.
+
+
+## API authorization and signal-emission safety audit (2026-12-20)
+
+- Static route audit found only `GET /health` and `GET /` (dashboard) unauthenticated. All other API routes call the bearer-token authorization guard. A source-level AST regression test now enforces this allowlist.
+- The legacy `POST /api/signals` creation endpoint and `PATCH /api/signals/{signal_id}/status` lifecycle mutation endpoint now return HTTP 403 after authentication. They do not call the signal store. Historical signal listing remains read-only.
+- Tests assert both routes remain disabled and verify the signal store is never invoked. The previous test that expected a WAIT signal to be stored was replaced by the disabled-emission assertion.
+- Latest tested commit: `6c2a7fcb1cca0432f134ac23c3a808a85a1b1cac`; CI run `50600604633`: **307 passed, 1 warning**, both test and source-package jobs successful.
+- No broker, order routing, execution or deployment endpoint is configured. This is still a research-only service.
+
+
+## Request-body and API mutation hardening (2026-12-20)
+
+- Added a pure ASGI request-size middleware with a 64 MiB maximum body. It rejects oversized declared Content-Length before application parsing and also counts streamed chunks when Content-Length is absent or misleading.
+- Invalid or negative Content-Length returns HTTP 400; oversized bodies return HTTP 413. Tests cover declared-size rejection, streamed-size rejection and malformed headers.
+- The API authorization AST test covers all route declarations and allows only the health endpoint and dashboard root to remain unauthenticated.
+- Signal creation and signal lifecycle mutation routes return 403; historical signal listing remains read-only.
+- Latest tested commit: `836157325b4bbe75bc6908c17afe308b41b1e04c`; CI run `50600801951`: **310 passed, 1 warning**, both test and source-package jobs successful.
+- No application-level rate limiter is installed; rate limiting and TLS/host policy must be enforced at the deployment edge before any staging deployment. No staging deployment is currently authorized.
+
+## Market-data provider transport hardening (2026-12-20)
+
+- Provider URL configuration now parses and validates the HTTPS authority instead of relying on a string-prefix check. It requires a hostname and rejects malformed ports, embedded username/password credentials, query strings and fragments.
+- The owned production HTTP client disables automatic redirects. Provider credentials therefore are not automatically forwarded to a redirect target; a redirect response is treated as an HTTP error and fails closed.
+- The adapter continues to require exact configured provider, dataset and licence-reference identity, requested symbol/timeframe matching, and the existing normalized OHLC/timestamp snapshot contract. Request or response failures do not fall back to synthetic candles.
+- Added regression cases for credential-bearing URLs, query strings, fragments, missing hosts and malformed ports.
+- This is transport/configuration hardening only. It does not configure a real vendor, verify the commercial licence, establish provider authenticity, or enable market-data ingestion by default. The provider remains disabled until all operator configuration and independent vendor checks are completed.
+- Code commit: `dfa8e315bc3e24424643c39666b21a9577c059a6`; regression-test commit: `d543aeba08b46ae4fc76206cd0ad7226cd104fab`.
+- Push CI run `50601020063`: **315 passed, 1 warning**; test and source-package jobs succeeded. The corresponding pull-request workflow is being checked separately; the documentation follow-up must also pass CI before this note is considered fully validated.
+
+## News/macro provider URL hardening and CI follow-up (2026-12-20)
+
+- The configurable NEWS/MACRO context-provider adapter now validates parsed HTTPS authority, requires a hostname, rejects malformed ports, embedded credentials, query strings and fragments, and disables automatic redirects on its owned HTTP client.
+- The market-data and context-provider adapters both fail closed on transport/contract errors; neither falls back to synthetic or fabricated observations. Operator-supplied provider IDs, dataset IDs and licence references remain attestations, not independent vendor authentication or proof of contractual rights.
+- Added malformed-URL regression coverage for credentials, query, fragment, missing host and invalid port. The first test commit exposed a test-only NameError because provider_config was not imported; the import was corrected in commit 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Latest code/test CI on that commit: run 50601144568, 316 passed, 1 warning, with test and source-package jobs successful. Matching PR workflow 50601148834 also completed successfully with both jobs green.
+- Documentation commit e2325c849507267a018fceaab62ed38c5031c489 was validated on the corrected branch head by those push and PR workflows.
+- No real market/news/macro provider is configured or connected. Host/IP egress allowlisting, DNS pinning, TLS/host policy and edge rate limiting remain infrastructure responsibilities. No merge, deployment, signal emission, broker or trading execution is authorized.

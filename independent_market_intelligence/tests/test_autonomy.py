@@ -1,0 +1,112 @@
+from app.research.autonomy import (
+    build_autonomous_research_cycle, diagnose_research_needs,
+    evaluate_invention_readiness,
+)
+from app.research.invention import generate_inventions
+from app.research.adaptive_tools import select_research_tools
+
+
+def test_diagnostic_routes_missing_tools_into_invention_loop():
+    result = build_autonomous_research_cycle("SCALP", "LONDON", "TRANSITION")
+    assert result["mode"] == "AUTONOMOUS_RESEARCH_GOVERNANCE"
+    assert result["diagnostic"]["needs"]
+    assert result["inventions_generated"] == 8
+    assert {x["target_need"] for x in result["inventions"]} <= {
+        x["code"] for x in result["diagnostic"]["needs"]
+    }
+    assert all("GAP_MODULE[" in x["expression_dsl"] for x in result["inventions"])
+    assert all(x["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
+               for x in result["invention_evaluations"])
+    assert result["cycle_status"] == "RESEARCH_ONLY_NO_PRODUCTION_PROMOTION"
+
+
+def test_invention_evaluator_never_promotes_to_production():
+    proposal = generate_inventions("SWING", 1)[0]
+    blocked = evaluate_invention_readiness(proposal, {})
+    assert blocked["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
+    assert blocked["production_promotion"] == "FORBIDDEN"
+    evidence = {
+        "mathematical_validity": True, "statistical_validity": True,
+        "data_sufficiency": True, "temporal_oos": True,
+        "net_economic_validity": True, "effective_oos_n": 50,
+        "independent_date_clusters": 12,
+        "immutable_dataset_fingerprint": "sha256:abc",
+        "baseline_comparison": "report://baseline",
+        "purged_walk_forward_report": "report://walk-forward",
+        "untouched_holdout_report": "report://holdout",
+        "all_in_cost_model": "cost-model:v1",
+        "multiple_testing_report": "report://multipletest",
+        "adversarial_review": "review://independent",
+        "oos_win_rate": 0.72,
+        "pre_registered_win_rate_target": 0.65,
+        "net_expectancy_lcb_bps": 0.25,
+    }
+    ready = evaluate_invention_readiness(proposal, evidence)
+    assert ready["status"] == "READY_FOR_SANDBOX_EXPERIMENT"
+    assert ready["production_promotion"] == "FORBIDDEN"
+
+
+def test_adaptive_tool_selection_is_segmented_and_fail_closed():
+    base = {
+        "family": "SCALP", "session": "LONDON", "regime": "TRENDING",
+        "effective_oos_n": 60, "independent_date_clusters": 15,
+        "net_expectancy_lcb_bps": 0.4, "all_costs_included": True,
+        "temporal_holdout_passed": True, "multiple_testing_adjusted": True,
+        "independent_review_passed": True, "provenance_verified": True,
+    }
+    result = select_research_tools("SCALP", "LONDON", "TRENDING", [
+        {**base, "tool": "tool_a"},
+        {**base, "tool": "tool_b", "family": "SWING"},
+        {**base, "tool": "tool_c", "net_expectancy_lcb_bps": -0.1},
+    ])
+    assert result["selected_tool"] == "tool_a"
+    assert result["eligible_tools"] == ["tool_a"]
+    empty = select_research_tools("SCALP", "LONDON", "TRENDING", [])
+    assert empty["selected_tool"] == "BASELINE_ONLY"
+    nan_result = select_research_tools("SCALP", "LONDON", "TRENDING", [
+        {**base, "tool": "nan_tool", "net_expectancy_lcb_bps": float("nan")}
+    ])
+    assert nan_result["selected_tool"] == "BASELINE_ONLY"
+
+
+def test_diagnostic_rejects_unknown_context_and_bad_win_rate():
+    try:
+        diagnose_research_needs("UNKNOWN")
+        assert False
+    except ValueError:
+        pass
+    try:
+        diagnose_research_needs("SWING", observed={"win_rate": 1.2})
+        assert False
+    except ValueError:
+        pass
+
+
+
+def test_nightly_autonomous_review_runs_diagnostic_inventor_and_evaluator(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [
+                {"family": "SCALP", "status": "HIT_SL"},
+                {"family": "SCALP", "status": "HIT_TP"},
+            ]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+    )
+    assert report["mode"] == "AUTONOMOUS_RESEARCH_REVIEW_ONLY"
+    assert report["inventions_persisted"] == 32
+    assert len(report["autonomous_research_cycles"]) == 4
+    assert all(
+        item["status"] == "BLOCKED_INSUFFICIENT_EVIDENCE"
+        for cycle in report["autonomous_research_cycles"]
+        for item in cycle["invention_evaluations"]
+    )

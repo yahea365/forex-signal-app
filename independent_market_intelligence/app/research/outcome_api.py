@@ -349,69 +349,89 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
 
 def _validate_probability_forecast(forecast: dict | None, decision_time: str,
                                    direction: str) -> dict | None:
-    """Validate a frozen probability-of-net-profit forecast without inventing one."""
+    """Validate a frozen, provenance-complete research probability forecast."""
     if forecast is None:
         return None
     if not isinstance(forecast, dict):
         raise ValueError("probability_forecast must be an object")
-    required = {"probability", "model_id", "model_version", "target", "generated_at"}
-    provenance = {
+    required = {
+        "probability", "model_id", "model_version", "target", "generated_at",
         "estimator", "training_sample_count", "training_positive_count",
         "training_nonpositive_count", "training_date_clusters", "training_cutoff",
         "training_scope", "training_data_sha256", "calibration_status",
         "scientific_status",
     }
-    if not required.issubset(forecast) or set(forecast) - required - provenance:
-        raise ValueError("probability_forecast has missing or unsupported fields")
-    if set(forecast).intersection(provenance) and not provenance.issubset(forecast):
-        raise ValueError("probability_forecast training provenance must be complete")
+    if set(forecast) != required:
+        raise ValueError("probability_forecast must include the complete frozen training provenance")
     probability = forecast["probability"]
     if isinstance(probability, bool) or not isinstance(probability, (int, float)):
         raise ValueError("probability_forecast.probability must be numeric")
     probability = float(probability)
-    if probability != probability or probability in (float("inf"), float("-inf")) or not 0 <= probability <= 1:
+    if not math.isfinite(probability) or not 0 <= probability <= 1:
         raise ValueError("probability_forecast.probability must be finite and between 0 and 1")
     if direction not in {"BUY", "SELL"}:
         raise ValueError("ABSTAIN candidates cannot carry a profitability probability")
     if forecast.get("target") != "NET_PROFIT":
         raise ValueError("probability_forecast.target must be NET_PROFIT")
-    for key in ("model_id", "model_version"):
+    for key in ("model_id", "model_version", "estimator", "training_scope",
+                "calibration_status", "scientific_status"):
         if not isinstance(forecast.get(key), str) or not forecast[key].strip():
             raise ValueError(f"probability_forecast.{key} is required")
+    if forecast["estimator"] != "BETA_BINOMIAL_NET_WIN_BASELINE_V1":
+        raise ValueError("probability forecast estimator is not an approved research baseline")
+    if forecast["calibration_status"] != "NOT_CALIBRATED":
+        raise ValueError("historical baseline must remain NOT_CALIBRATED")
+    if forecast["scientific_status"] != "RESEARCH_BASELINE_ONLY":
+        raise ValueError("historical baseline cannot claim scientific approval")
+    if forecast["training_scope"] not in {"FAMILY_SYMBOL_SESSION", "FAMILY_SYMBOL"}:
+        raise ValueError("probability forecast training_scope is unsupported")
     generated_epoch = _aware_epoch(forecast.get("generated_at"), "probability_forecast.generated_at")
     decision_epoch = _aware_epoch(decision_time, "decision_time")
     if generated_epoch > decision_epoch:
         raise ValueError("probability forecast cannot be generated after decision_time")
-    normalized = {
+    counts = {}
+    for key in ("training_sample_count", "training_positive_count",
+                "training_nonpositive_count", "training_date_clusters"):
+        value = forecast.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"probability_forecast.{key} must be a non-negative integer")
+        counts[key] = value
+    if counts["training_sample_count"] != (
+        counts["training_positive_count"] + counts["training_nonpositive_count"]
+    ):
+        raise ValueError("probability forecast training class counts do not reconcile")
+    if (counts["training_sample_count"] < 200
+            or counts["training_positive_count"] < 10
+            or counts["training_nonpositive_count"] < 10
+            or counts["training_date_clusters"] < 20):
+        raise ValueError("probability forecast training evidence is below minimum requirements")
+    cutoff_epoch = _aware_epoch(forecast["training_cutoff"], "probability_forecast.training_cutoff")
+    if cutoff_epoch > generated_epoch:
+        raise ValueError("probability forecast training_cutoff cannot follow generation")
+    cutoff = datetime.fromtimestamp(cutoff_epoch, timezone.utc)
+    if (cutoff.day, cutoff.hour, cutoff.minute, cutoff.second, cutoff.microsecond) != (1, 0, 0, 0, 0):
+        raise ValueError("probability forecast training_cutoff must be the first instant of a UTC month")
+    digest = forecast.get("training_data_sha256")
+    if not isinstance(digest, str) or len(digest) != 64 or any(
+        c not in "0123456789abcdef" for c in digest
+    ):
+        raise ValueError("probability forecast training_data_sha256 must be lowercase SHA-256")
+    # The estimator is the Beta(1,1)-smoothed empirical net-profit frequency.
+    expected_probability = (counts["training_positive_count"] + 1.0) / (
+        counts["training_sample_count"] + 2.0
+    )
+    if not math.isclose(probability, expected_probability, rel_tol=0.0, abs_tol=1e-12):
+        raise ValueError("probability forecast does not match its frozen Beta-Binomial training counts")
+    return {
         "probability": probability,
         "model_id": forecast["model_id"].strip(),
         "model_version": forecast["model_version"].strip(),
         "target": "NET_PROFIT",
         "generated_at": forecast["generated_at"],
+        **{key: forecast[key] for key in required if key not in {
+            "probability", "model_id", "model_version", "target", "generated_at"
+        }},
     }
-    if set(forecast).intersection(provenance):
-        for key in ("estimator", "training_scope", "calibration_status", "scientific_status"):
-            if not isinstance(forecast.get(key), str) or not forecast[key].strip():
-                raise ValueError(f"probability_forecast.{key} is required")
-        for key in ("training_sample_count", "training_positive_count",
-                    "training_nonpositive_count", "training_date_clusters"):
-            value = forecast.get(key)
-            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-                raise ValueError(f"probability_forecast.{key} must be a non-negative integer")
-        if forecast["training_sample_count"] != (
-            forecast["training_positive_count"] + forecast["training_nonpositive_count"]
-        ):
-            raise ValueError("probability forecast training class counts do not reconcile")
-        if forecast["training_sample_count"] < 200 or forecast["training_date_clusters"] < 20:
-            raise ValueError("probability forecast training evidence is below minimum requirements")
-        cutoff_epoch = _aware_epoch(forecast["training_cutoff"], "probability_forecast.training_cutoff")
-        if cutoff_epoch > generated_epoch:
-            raise ValueError("probability forecast training_cutoff cannot follow generation")
-        digest = forecast.get("training_data_sha256")
-        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
-            raise ValueError("probability forecast training_data_sha256 must be lowercase SHA-256")
-        normalized.update({key: forecast[key] for key in provenance})
-    return normalized
 
 
 def _validate_costs(costs: dict) -> dict:

@@ -310,6 +310,9 @@ def test_final_chain_fails_closed_and_reports_each_scientific_gate():
     assert result["gates"]["economic_validity"]["status"] == "PASS"
     assert result["gates"]["independent_review"]["status"] == "BLOCKED"
     assert result["overall_status"] == "BLOCKED"
+    assert result["method_implementation_binding"]["status"] == "DECLARED_PENDING_INDEPENDENT_REVIEW"
+    assert result["method_implementation_binding"]["independent_equivalence_verified"] is False
+    assert result["method_implementation_binding"]["program_sha256"] == data["sandbox"]["payload"]["evidence"]["program"]["program_sha256"]
     assert result["promotion"] == "FORBIDDEN"
     assert result["signal_emission"] == "DISABLED"
 

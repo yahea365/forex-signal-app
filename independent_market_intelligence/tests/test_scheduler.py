@@ -143,6 +143,9 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
     saved = json.loads((tmp_path / "nightly_research_report.json").read_text())
     assert saved["run_id"] == report["run_id"]
     assert saved["stages"][1]["status"] == "SUCCESS"
+    archives = list(tmp_path.glob("nightly_*.json"))
+    assert len(archives) == 1
+    assert json.loads(archives[0].read_text())["run_id"] == report["run_id"]
 
 
 def test_nightly_report_does_not_label_skipped_evaluation_as_success(tmp_path, monkeypatch):

@@ -21,6 +21,12 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     result=evaluate_walk_forward(snapshot(),"SCALP",cost_bps=2,min_oos_trades=1,folds=3)
     assert result["folds"]>=2
     assert result["oos_trades"]>0
+    assert len(result["temporal_fold_boundaries"]) == result["folds"]
+    for boundary in result["temporal_fold_boundaries"]:
+        assert boundary["verified"] is True
+        assert boundary["label_overlap"] is False
+        assert boundary["latest_train_label_end_index"] < boundary["first_oos_signal_origin"]
+        assert boundary["purge_gap_observations"] >= result["hold_bars"]
     assert result["cost_bps_round_trip"]==2
     assert result["test_data_blocked"] is True
     assert result["evidence"]["data_sufficiency"] is False

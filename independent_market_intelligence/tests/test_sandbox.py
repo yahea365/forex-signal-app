@@ -112,7 +112,11 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
 
     class FakeInventions:
         def list(self, limit=500):
-            return [{"invention_id":invention_id,"specification":specification}]
+            return [{"invention_id":invention_id,"family":"SCALP","specification":specification}]
+        def get(self, requested_id):
+            if requested_id != invention_id:
+                return None
+            return {"invention_id":invention_id,"family":"SCALP","specification":specification}
 
     class FakeSnapshots:
         def get(self, snapshot_id):
@@ -127,6 +131,9 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     monkeypatch.setattr(main,"INVENTIONS",FakeInventions())
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
+    from app.research.sandbox_run_registry import SandboxRunRegistry
+    run_ledger=SandboxRunRegistry(str(tmp_path / "sandbox-runs.sqlite"))
+    monkeypatch.setattr(main,"SANDBOX_RUNS",run_ledger)
     client=TestClient(main.app)
     response=client.post("/api/research/inventions/"+invention_id+"/sandbox",json={
         "snapshot_id":"snap-api","parameter_values":{"short_window":5},
@@ -136,6 +143,8 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     assert payload["promotion"]=="FORBIDDEN"
     assert payload["relationship_note"].startswith("The compiler used only")
     assert len(payload["ledger"]["assessment_id"]) == 64
+    assert len(payload["run_ledger"]["run_id"]) == 64
+    assert payload["run_ledger"]["preregistration_linkage_status"] == "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
     stored = ledger.list(invention_id, 10)
     assert len(stored) == 1
     assert stored[0]["assessment_id"] == payload["ledger"]["assessment_id"]
@@ -150,6 +159,16 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     assert fetched_payload["assessment_id"]==assessment_id
     assert fetched_payload["evidence_integrity_status"]=="VERIFIED"
     assert fetched_payload["evidence"]==stored[0]["evidence"]
+    assert stored[0]["assessment"]["sandbox_run_id"] == payload["run_ledger"]["run_id"]
+    run_response=client.get("/api/research/sandbox-runs/"+payload["run_ledger"]["run_id"])
+    assert run_response.status_code==200, run_response.text
+    run_payload=run_response.json()
+    assert run_payload["integrity_status"]=="VERIFIED"
+    assert run_payload["payload"]["report"]["trades"] == payload["trades"]
+    assert run_payload["payload"]["report"]["fold_summaries"] == payload["fold_summaries"]
+    run_list=client.get("/api/research/inventions/"+invention_id+"/sandbox-runs")
+    assert run_list.status_code==200, run_list.text
+    assert len(run_list.json()["items"])==1
     wrong_owner=client.get(
         "/api/research/inventions/"+"d"*64+"/evaluations/"+assessment_id)
     assert wrong_owner.status_code==404

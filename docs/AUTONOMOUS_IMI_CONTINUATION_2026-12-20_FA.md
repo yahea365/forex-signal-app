@@ -303,3 +303,13 @@
 - Latest corrected code/test commit: 7928e39ba4f494709e7337ecf8f5b97c6566f2ec.
 - Push CI run 50601580312: **319 passed, 1 warning**; test and source-package jobs succeeded. Re-run/confirm the PR workflow on the corrected head and on the documentation follow-up.
 - Remaining boundary: SQLite triggers and checksums provide application-level integrity, not external timestamping, vendor signatures, or protection from a privileged host/database replacement. No real provider or vendor credentials are configured. No merge, deploy, broker, signal emission or real-money trading.
+
+### 2026-12-20 — Legacy caller-supplied p-values blocked
+
+- Audit found that the legacy study assessment API accepted p-values directly from the caller and persisted Holm/Bonferroni decisions without binding the values to stored evidence.
+- The legacy POST assessment route now returns HTTP 403 and never calls the study assessment registry. Legacy walk-forward confirmatory linkage returns HTTP 422 because the adaptive parameter-generation grid is not frozen and bound to preregistration.
+- Legacy study preregistration is retained for recordkeeping only and returns explicit assessment_api_enabled=false plus a reason. The supported evidence-bound scientific assessment/multiplicity workflow is separate.
+- Added regression tests for direct p-value rejection, no assessment persistence, and legacy adaptive-grid confirmatory blocking.
+- Corrected code/test commit: 2686d2188836aae0505c11aaeae09f4edd0eabb7.
+- CI run 50602242694: **320 passed, 1 warning**; compileall/dashboard JS validation, test and source-package jobs succeeded.
+- Outstanding: implement a server-verified frozen parameter grid and selection protocol before re-enabling confirmatory walk-forward inference. Do not interpret legacy study records or adaptive-grid comparisons as confirmatory. No merge, deploy, broker, signal emission or real-money trading.

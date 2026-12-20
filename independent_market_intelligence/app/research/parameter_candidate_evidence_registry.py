@@ -179,6 +179,25 @@ class ParameterCandidateEvidenceRegistry:
                 "confirmatory_status": "BLOCKED_PENDING_INDEPENDENT_METHOD_AND_FAMILY_REVIEW",
                 "promotion": "FORBIDDEN", "signal_emission": "DISABLED"}
 
+
+    @classmethod
+    def _decode_row(cls, row) -> dict:
+        try:
+            stored_record = json.loads(row[5])
+            observed_digest = _digest(stored_record)
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("candidate evidence ledger JSON integrity failure") from exc
+        if observed_digest != row[4]:
+            raise RuntimeError("candidate evidence ledger digest mismatch")
+        try:
+            record = cls.validate(stored_record)
+        except (TypeError,ValueError) as exc:
+            raise RuntimeError("candidate evidence ledger schema integrity failure") from exc
+        if record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]:
+            raise RuntimeError("candidate evidence ledger indexed metadata mismatch")
+        return {"evidence_id": row[0], "created_at": row[1],
+                "evidence_sha256": row[4], "record": record, "immutable": True}
+
     def get(self, evidence_id: str) -> dict | None:
         if not isinstance(evidence_id, str) or not evidence_id.strip():
             raise ValueError("evidence_id must be a non-empty string")
@@ -188,15 +207,7 @@ class ParameterCandidateEvidenceRegistry:
                 (evidence_id,)).fetchone()
         if row is None:
             return None
-        try:
-            record = self.validate(json.loads(row[5]))
-        except (TypeError,ValueError,json.JSONDecodeError) as exc:
-            raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-        if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
-                or _digest(record) != row[4]):
-            raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
-        return {"evidence_id": row[0], "created_at": row[1],
-                "evidence_sha256": row[4], "record": record, "immutable": True}
+        return self._decode_row(row)
 
     def get_for_hypothesis(self, grid_id: str, hypothesis_id: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
@@ -205,15 +216,7 @@ class ParameterCandidateEvidenceRegistry:
                 (grid_id, hypothesis_id)).fetchone()
         if row is None:
             return None
-        try:
-            record = self.validate(json.loads(row[5]))
-        except (TypeError,ValueError,json.JSONDecodeError) as exc:
-            raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-        if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
-                or _digest(record) != row[4]):
-            raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
-        return {"evidence_id": row[0], "created_at": row[1],
-                "evidence_sha256": row[4], "record": record, "immutable": True}
+        return self._decode_row(row)
 
     def list_for_grid(self, grid_id: str) -> list[dict]:
         with sqlite3.connect(self.path) as db:
@@ -222,13 +225,5 @@ class ParameterCandidateEvidenceRegistry:
                 (grid_id,)).fetchall()
         result = []
         for row in rows:
-            try:
-                record = self.validate(json.loads(row[5]))
-            except (TypeError,ValueError,json.JSONDecodeError) as exc:
-                raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-            if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
-                    or _digest(record) != row[4]):
-                raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
-            result.append({"evidence_id": row[0], "created_at": row[1],
-                           "evidence_sha256": row[4], "record": record, "immutable": True})
+            result.append(self._decode_row(row))
         return result

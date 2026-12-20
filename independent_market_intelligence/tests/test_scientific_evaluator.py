@@ -108,7 +108,7 @@ def test_server_registered_log_return_theorem_can_pass_math_gate():
     plan.update({"method_id": LOG_RETURN_METHOD_ID, "method_sha256": digest})
     result = evaluate_scientific_evidence(artifact, plan,
                                           {"licensed-provider"})
-    assert result["gates"]["mathematical_validity"] is True
+    assert result["gates"]["mathematical_validity"] is True, result["details"]["mathematical_verification_receipt"]
     assert result["details"]["mathematical_claims_independently_verified"] is True
     assert result["details"]["mathematical_verification_receipt"]["verified"] is True
     assert result["promotion"] == "FORBIDDEN"

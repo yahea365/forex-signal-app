@@ -48,6 +48,9 @@ def test_audit_covers_all_registered_candidates_and_net_outcomes(tmp_path):
     assert result["pending_candidates"] == 1
     assert result["per_family"]["SCALP"]["resolved_directional"] == 2
     assert result["per_family"]["SCALP"]["net_positive_rate"] == 0.5
+    assert result["per_family"]["SCALP"]["observed_net_win_rate"] == 0.5
+    assert result["per_family"]["SCALP"]["net_winners"] == 1
+    assert result["per_family"]["SCALP"]["net_losers"] == 1
     assert result["per_family"]["SCALP"]["net_expectancy_bps"] == 4.0
     assert result["per_family"]["SWING"]["abstentions"] == 1
     assert result["tool_attribution"]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from urllib.parse import urlparse
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,8 +40,16 @@ class ProviderConfig:
         missing = [key for key, value in values.items() if not value]
         if missing:
             raise ProviderNotConfigured("Market-data provider configuration is incomplete: " + ", ".join(missing))
-        if not values["IMI_MARKET_DATA_URL"].startswith("https://"):
-            raise ProviderNotConfigured("Market-data provider URL must use HTTPS")
+        parsed = urlparse(values["IMI_MARKET_DATA_URL"])
+        try:
+            _ = parsed.port
+        except ValueError as exc:
+            raise ProviderNotConfigured("Market-data provider URL has an invalid port") from exc
+        if (parsed.scheme != "https" or not parsed.hostname or not parsed.netloc or
+            parsed.username or parsed.password or parsed.query or parsed.fragment):
+            raise ProviderNotConfigured(
+                "Market-data provider URL must be HTTPS with a host and without embedded credentials, query or fragment"
+            )
         return cls(
             base_url=values["IMI_MARKET_DATA_URL"].rstrip("/"),
             token=values["IMI_MARKET_DATA_TOKEN"],
@@ -101,7 +110,7 @@ def fetch_provider_snapshot(
     if not symbol or not timeframe:
         raise ValueError("symbol and timeframe are required")
     owned_client = client is None
-    http = client or httpx.Client(timeout=config.timeout_seconds)
+    http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
     try:
         response = http.get(
             f"{config.base_url}/v1/candles/snapshot",

@@ -19,6 +19,7 @@ from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
 from app.research.opportunity_intelligence import discover_opportunities, invent_hypotheses
+from app.research.signal_capacity import daily_signal_targets
 from app.research.research_calendar import inventor_status
 from app.research.event_intelligence import validate_event_calendar, evaluate_pre_release_analogs
 from app.research.invention_registry import InventionRegistry
@@ -402,6 +403,7 @@ def discover_and_invent_opportunities(
         stored=INVENTIONS.add_many(proposals) if proposals else []
         return {
             "discovery":discovery,
+            "signal_capacity_policy":daily_signal_targets(),
             "outcome_registration":outcome_registration,
             "inventor":{
                 "calendar_status":inventor_status(),

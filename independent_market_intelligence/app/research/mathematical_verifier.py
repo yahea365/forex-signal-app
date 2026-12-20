@@ -84,11 +84,17 @@ def verify_mathematical_claim(artifact: dict[str, Any],
         hashlib.sha256(LOG_RETURN_METHOD_DEFINITION.encode("utf-8")).hexdigest() != digest.lower()):
         return {**base, "reason": "method identity is not the exact server-registered theorem definition"}
     if preregistration is not None:
+        if not isinstance(preregistration, dict):
+            return {**base, "reason": "frozen preregistration must be an object"}
         prereg_method = preregistration.get("method_id")
         prereg_digest = preregistration.get("method_sha256")
-        if prereg_method is not None and prereg_method != LOG_RETURN_METHOD_ID:
+        # A supplied frozen preregistration is a binding contract, not optional
+        # metadata. Missing or malformed fields must not silently disable binding.
+        if prereg_method != LOG_RETURN_METHOD_ID:
             return {**base, "reason": "frozen preregistration method_id does not match verifier theorem"}
-        if prereg_digest is not None and prereg_digest.lower() != digest.lower():
+        if (not isinstance(prereg_digest, str) or len(prereg_digest) != 64 or
+            any(char not in "0123456789abcdefABCDEF" for char in prereg_digest) or
+            prereg_digest.lower() != digest.lower()):
             return {**base, "reason": "frozen preregistration method digest does not match verifier theorem"}
     proof = artifact.get("mathematical_proof")
     if (not isinstance(proof, dict) or

@@ -91,7 +91,7 @@ def evaluate_probability_calibration(
                                   f"observation[{index}].outcome_observed_at")
         if observed_at <= predicted_at:
             raise ValueError("outcome must be observed strictly after prediction generation")
-        if previous_prediction_time is not None and predicted_at < previous_prediction_time:
+        if previous_prediction_time is not None and predicted_at <= previous_prediction_time:
             raise ValueError("observations must be ordered by prediction timestamp")
         previous_prediction_time = predicted_at
         cluster = row.get("date_cluster")

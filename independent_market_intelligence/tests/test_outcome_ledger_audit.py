@@ -100,3 +100,36 @@ def test_nightly_daily_audit_embeds_candidate_ledger_review(tmp_path):
     assert audit["registered_candidates"] == 1
     assert audit["pending_candidates"] == 1
     assert audit["per_family"]["SCALP"]["candidates"] == 1
+
+
+def test_nightly_invention_diagnostics_use_cost_aware_candidate_outcomes():
+    from app.research.autonomy import _candidate_observations_for_nightly_review
+
+    audit = {"observations": [
+        {
+            "candidate_id": "winner", "family": "SCALP",
+            "prediction_direction": "BUY", "outcome_status": "RESOLVED",
+            "net_return_bps": 2.5, "session": "LONDON",
+        },
+        {
+            "candidate_id": "loser", "family": "SCALP",
+            "prediction_direction": "SELL", "outcome_status": "RESOLVED",
+            "net_return_bps": -3.0, "session": "NEW_YORK",
+        },
+        {
+            "candidate_id": "pending", "family": "SWING",
+            "prediction_direction": "BUY", "outcome_status": "PENDING",
+            "net_return_bps": None, "session": "ASIA",
+        },
+        {
+            "candidate_id": "abstain", "family": "MULTI_DAY",
+            "prediction_direction": "ABSTAIN",
+            "outcome_status": "ABSTENTION_OUTCOME_RECORDED",
+            "net_return_bps": None, "session": "UNKNOWN",
+        },
+    ]}
+    rows = _candidate_observations_for_nightly_review(audit)
+    assert [row["status"] for row in rows] == [
+        "HIT_TP", "HIT_SL", "ACTIVE", "WAIT"
+    ]
+    assert all(row["source"] == "IMMUTABLE_CANDIDATE_OUTCOME_LEDGER" for row in rows)

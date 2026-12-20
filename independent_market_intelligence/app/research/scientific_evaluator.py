@@ -11,6 +11,7 @@ import json
 import math
 from statistics import mean, stdev
 from typing import Any
+from app.research.artifact_contract import validate_method_identity
 
 GATE_NAMES = (
     "mathematical_validity",
@@ -77,22 +78,21 @@ def evaluate_scientific_evidence(
     reasons: dict[str, list[str]] = {name: [] for name in GATE_NAMES}
     details: dict[str, Any] = {}
 
-    method = artifact.get("method_id")
-    method_digest = artifact.get("method_sha256")
-    dsl = artifact.get("dsl_version")
     checks = artifact.get("mathematical_checks")
-    math_ok = (
-        isinstance(method, str) and bool(method.strip())
-        and isinstance(method_digest, str) and len(method_digest) == 64
-        and all(ch in "0123456789abcdef" for ch in method_digest.lower())
-        and isinstance(dsl, str) and bool(dsl.strip())
-        and isinstance(checks, dict) and len(checks) >= 1
+    identity_ok, identity_reasons = validate_method_identity(artifact)
+    math_checks_ok = (
+        isinstance(checks, dict) and len(checks) >= 1
         and all(value is True for value in checks.values())
     )
-    if not math_ok:
+    math_ok = identity_ok and math_checks_ok
+    if not identity_ok:
+        reasons["mathematical_validity"].extend(identity_reasons)
+    if not math_checks_ok:
         reasons["mathematical_validity"].append(
-            "versioned method identity, DSL version and all named invariants are required"
+            "all named mathematical invariants must be explicitly true"
         )
+    details["method_artifact_contract"] = "imi-method-artifact-v1"
+    details["method_identity_verified_by_digest"] = identity_ok
     details["mathematical_checks"] = checks if isinstance(checks, dict) else {}
 
     try:

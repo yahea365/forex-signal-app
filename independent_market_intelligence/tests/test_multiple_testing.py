@@ -71,3 +71,26 @@ def test_duplicate_hypothesis_fails_closed():
             candidates, method="holm", alpha=0.05,
             expected_family_ids=["h-a", "h-b", "h-c"],
         )
+
+
+@pytest.mark.parametrize("invalid", [True, False, "0.01", None, float("nan"), float("inf"), -0.01, 1.01])
+def test_adjust_pvalues_rejects_non_numeric_or_invalid_probability_inputs(invalid):
+    with pytest.raises(ValueError, match="p-values"):
+        adjust_pvalues([0.01, invalid])
+
+
+def test_adjust_pvalues_rejects_non_list_and_non_string_method():
+    with pytest.raises(ValueError, match="p-values"):
+        adjust_pvalues((0.01, 0.02))
+    with pytest.raises(ValueError, match="method"):
+        adjust_pvalues([0.01, 0.02], method=None)
+
+
+def test_preregistered_family_rejects_boolean_probability():
+    candidates = family()
+    candidates[0]["p_value"] = True
+    with pytest.raises(ValueError, match="finite p-value"):
+        evaluate_preregistered_family(
+            candidates, method="holm", alpha=0.05,
+            expected_family_ids=["h-a", "h-b", "h-c"],
+        )

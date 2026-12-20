@@ -228,6 +228,8 @@ class FinalChainEvaluationInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
     snapshot_id:str=Field(min_length=1,max_length=128)
     sandbox_run_id:str=Field(min_length=64,max_length=64)
+    parameter_grid_id:str|None=Field(default=None,min_length=1,max_length=128)
+    candidate_evidence_id:str|None=Field(default=None,min_length=1,max_length=128)
     multiplicity_family_id:str|None=Field(default=None,min_length=1,max_length=128)
     multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
     scientific_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
@@ -2283,6 +2285,33 @@ def _resolve_final_chain_references(references:dict):
     preregistration=SCIENTIFIC_PREREGISTRATIONS.get(references["preregistration_id"])
     snapshot=SNAPSHOTS.get(references["snapshot_id"])
     sandbox_run=SANDBOX_RUNS.get(references["sandbox_run_id"])
+    scientific_assessment=(
+        SCIENTIFIC_ASSESSMENTS.get(references["scientific_assessment_id"])
+        if references.get("scientific_assessment_id") else None
+    )
+    if scientific_assessment is not None:
+        references["parameter_grid_id"]=(
+            references.get("parameter_grid_id") or scientific_assessment.get("parameter_grid_id")
+        )
+        references["candidate_evidence_id"]=(
+            references.get("candidate_evidence_id") or scientific_assessment.get("parameter_candidate_evidence_id")
+        )
+    parameter_grid=(
+        PARAMETER_GRIDS.get(references["parameter_grid_id"])
+        if references.get("parameter_grid_id") else None
+    )
+    candidate_evidence=(
+        PARAMETER_CANDIDATE_EVIDENCE.get(references["candidate_evidence_id"])
+        if references.get("candidate_evidence_id") else None
+    )
+    invention_assessment_id=(
+        preregistration.get("specification",{}).get("invention_assessment_id")
+        if preregistration else None
+    )
+    invention_assessment=(
+        INVENTION_ASSESSMENTS.get(invention_assessment_id)
+        if invention_assessment_id else None
+    )
     if sandbox_run is not None:
         _verify_sandbox_run_references(sandbox_run)
     multiplicity_family=(
@@ -2292,10 +2321,6 @@ def _resolve_final_chain_references(references:dict):
     multiplicity_assessment=(
         MULTIPLICITY_ASSESSMENTS.get(references["multiplicity_assessment_id"])
         if references.get("multiplicity_assessment_id") else None
-    )
-    scientific_assessment=(
-        SCIENTIFIC_ASSESSMENTS.get(references["scientific_assessment_id"])
-        if references.get("scientific_assessment_id") else None
     )
     mathematical_receipt=(
         MATH_VERIFICATIONS.get(references["mathematical_receipt_id"])
@@ -2321,6 +2346,9 @@ def _resolve_final_chain_references(references:dict):
         preregistration=preregistration,
         snapshot=snapshot,
         sandbox_run=sandbox_run,
+        parameter_grid=parameter_grid,
+        candidate_evidence=candidate_evidence,
+        invention_assessment=invention_assessment,
         multiplicity_family=multiplicity_family,
         multiplicity_assessment=multiplicity_assessment,
         scientific_assessment=scientific_assessment,
@@ -2339,6 +2367,8 @@ def create_final_chain_evaluation(body:FinalChainEvaluationInput,
         "preregistration_id":body.preregistration_id,
         "snapshot_id":body.snapshot_id,
         "sandbox_run_id":body.sandbox_run_id,
+        "parameter_grid_id":body.parameter_grid_id,
+        "candidate_evidence_id":body.candidate_evidence_id,
         "multiplicity_family_id":body.multiplicity_family_id,
         "multiplicity_assessment_id":body.multiplicity_assessment_id,
         "scientific_assessment_id":body.scientific_assessment_id,

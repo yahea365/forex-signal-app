@@ -129,3 +129,24 @@ def test_unverified_news_records_cannot_activate_event_gate():
     )
     assert result["market_context"]["high_impact_event_window_active"] is False
     assert result["family_lanes"]["SCALP"]["event_model_gate"]["required"] is False
+
+
+def test_external_specialist_dissent_is_visible_but_never_a_vote():
+    record = {
+        "evidence_id": "evidence-1", "response_sha256": "a" * 64,
+        "output": {
+            "family": "SCALP", "role": "REVERSAL",
+            "assessment": "CONTRADICT", "calibration_status": "UNCALIBRATED",
+            "findings": ["Reversal evidence conflicts with the trend hypothesis."],
+            "dissent": ["Potential exhaustion risk."], "assumptions": [],
+        },
+    }
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": _passed_evidence()},
+        news_feed_verified=False, specialist_evidence=[record],
+    )
+    lane = result["family_lanes"]["SCALP"]
+    assert lane["external_specialist_count"] == 1
+    assert lane["chief_attention_flags"] == ["EXTERNAL_SPECIALIST_DISSENT_REQUIRES_CHIEF_REVIEW"]
+    assert lane["external_specialist_semantics"] == "ADVISORY_CONTEXT_NOT_VOTES_OR_AUTOMATIC_VETOES"
+    assert lane["final_direction"] in {"BUY", "SELL"}

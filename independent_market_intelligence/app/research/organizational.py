@@ -185,7 +185,7 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
                 "role": role,
                 "scope": key,
                 "independent_evidence": True,
-                "provider_status": "OPERATOR_APPROVED_NOT_HEALTH_CHECKED" if configured else "NO_APPROVED_PROVIDER",
+                "provider_status": "APPROVED_PROVIDER_PRESENT_ROLE_CAPABILITY_UNVERIFIED" if configured else "NO_APPROVED_PROVIDER",
                 "provider_ids": sorted(configured),
                 "authority": "ADVISORY_EVIDENCE_NO_VOTE_NO_VETO",
                 "numeric_confidence": "REQUIRES_INDEPENDENT_CALIBRATION",

@@ -25,6 +25,8 @@ def costs():
 def trade(**overrides):
     args = dict(
         trade_id="T-001", symbol="EURUSD", direction="BUY",
+        source_snapshot_id="SNAP-001", source="approved-test-provider",
+        source_license_ref="licence-ref-001", provider_dataset_id="dataset-001",
         entry_price=1.1000, stop_loss=1.0990, take_profit=1.1020,
         issued_at="2026-01-01T00:00:00+00:00",
         candles=candles((1.1000, 1.1010, 1.0995, 1.1005),

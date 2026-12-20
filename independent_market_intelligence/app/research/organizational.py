@@ -242,6 +242,12 @@ def _snapshot_manifest(snapshot: Any) -> dict[str, Any]:
 def _scanner_manifest(scanner_suite: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(scanner_suite, dict):
         return {"suite_id": None, "suite_status": "NOT_PROVIDED", "scanners": []}
+    try:
+        scanner_digest = canonical_sha256(scanner_suite)
+        digest_status = "VERIFIED"
+    except (TypeError, ValueError):
+        scanner_digest = None
+        digest_status = "UNHASHABLE_SCANNER_PAYLOAD"
     scanners = []
     for item in scanner_suite.get("scanners", []):
         if not isinstance(item, dict):
@@ -257,7 +263,8 @@ def _scanner_manifest(scanner_suite: dict[str, Any] | None) -> dict[str, Any]:
         "scanner_count": scanner_suite.get("scanner_count", len(scanners)),
         "completed_scanners": scanner_suite.get("completed_scanners"),
         "unavailable_scanners": scanner_suite.get("unavailable_scanners"),
-        "scanner_payload_sha256": canonical_sha256(scanner_suite),
+        "scanner_payload_sha256": scanner_digest,
+        "scanner_payload_integrity": digest_status,
         "scanners": scanners,
     }
 
@@ -335,7 +342,10 @@ class FamilyManager:
         scanner_meta = _scanner_manifest(scanner_suite)
         dissent = _dissent_manifest(lane.get("specialists", []))
         data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"
-        scanner_complete = scanner_meta["suite_status"] == "COMPLETED"
+        scanner_complete = (
+            scanner_meta["suite_status"] == "COMPLETED"
+            and scanner_meta.get("scanner_payload_integrity") == "VERIFIED"
+        )
         risk_available = risk_plan.get("status") == "RESEARCH_PLAN_AVAILABLE"
         if not data_complete:
             manager_status = "PARTIAL_INPUT"

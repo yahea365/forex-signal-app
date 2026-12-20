@@ -151,14 +151,17 @@ def evaluate_supervised_models(
     mlp_epochs: int = 80,
 ) -> dict:
     """Evaluate tree/MLP models with chronological purged train/validation/test."""
-    values=[float(value) for value in returns]
+    raw_values=list(returns)
+    if any(isinstance(value,bool) or not isinstance(value,(int,float)) for value in raw_values):
+        raise ValueError("returns must contain only finite numeric observations")
+    values=[float(value) for value in raw_values]
     if len(values)<120 or any(not isfinite(value) for value in values):
         raise ValueError("at least 120 finite ordered returns are required")
-    if not isinstance(horizon,int) or not 1<=horizon<=24:
+    if isinstance(horizon,bool) or not isinstance(horizon,int) or not 1<=horizon<=24:
         raise ValueError("horizon must be between 1 and 24")
-    if not isinstance(lookback,int) or not 8<=lookback<=64:
+    if isinstance(lookback,bool) or not isinstance(lookback,int) or not 8<=lookback<=64:
         raise ValueError("lookback must be between 8 and 64")
-    if not isinstance(mlp_epochs,int) or not 10<=mlp_epochs<=300:
+    if isinstance(mlp_epochs,bool) or not isinstance(mlp_epochs,int) or not 10<=mlp_epochs<=300:
         raise ValueError("mlp_epochs must be between 10 and 300")
     x,y,origins=_build_dataset(values,lookback,horizon)
     n=len(x)
@@ -172,6 +175,14 @@ def evaluate_supervised_models(
     validation_x=x[validation_start:validation_end]
     validation_y=y[validation_start:validation_end]
     test_x=x[test_start:]; test_y=y[test_start:]
+    train_target_end_origin=origins[train_end-1]+horizon-1
+    validation_first_origin=origins[validation_start]
+    validation_target_end_origin=origins[validation_end-1]+horizon-1
+    test_first_origin=origins[test_start]
+    if train_target_end_origin>=validation_first_origin:
+        raise ValueError("training labels overlap the chronological validation segment")
+    if validation_target_end_origin>=test_first_origin:
+        raise ValueError("validation labels overlap the untouched test segment")
     # Bound fit cost to the latest contiguous training observations.
     if len(train_x)>2000:
         train_x=train_x[-2000:]; train_y=train_y[-2000:]
@@ -191,8 +202,12 @@ def evaluate_supervised_models(
         "validation_rows_purged_split":len(validation_y),
         "test_rows":len(test_y),
         "purge_gap_observations":horizon,
-        "train_target_end_origin":origins[train_end-1],
-        "test_first_origin":origins[test_start],
+        "train_target_end_origin":train_target_end_origin,
+        "validation_first_origin":validation_first_origin,
+        "validation_target_end_origin":validation_target_end_origin,
+        "test_first_origin":test_first_origin,
+        "train_validation_purge_gap_observations":validation_start-train_end,
+        "validation_test_purge_gap_observations":test_start-validation_end,
         "models":{
             "cart_regression_tree":{"metrics":_metrics(test_y,tree_predictions),
                                     "max_depth":3,"minimum_leaf":10},

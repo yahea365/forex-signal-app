@@ -374,7 +374,9 @@ def test_walk_forward_endpoint_builds_partitions_from_immutable_ledger(monkeypat
             "candidate_id": candidate_id, "family": "SCALP",
             "decision_time": decision, "horizon_bars": 2,
             "feature_provenance": {"features": [{
-                "feature_name": "SNAPSHOT_OHLC", "available_at": decision,
+                "feature_name": "SNAPSHOT_OHLC", "source_id": f"src-{index}",
+                "source_sha256": "a" * 64, "event_time": decision,
+                "feature_kind": "OBSERVED", "available_at": decision,
                 "revision_available_at": decision,
             }]},
         }

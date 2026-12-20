@@ -111,11 +111,11 @@ def verify_mathematical_claim(artifact: dict[str, Any],
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             return {**base, "reason": "all claimed log returns must be finite numbers"}
         numeric_claimed.append(float(value))
-    calculated = [math.log(numeric_prices[i] / numeric_prices[i - 1])
+    calculated = [math.log(numeric_prices[i]) - math.log(numeric_prices[i - 1])
                   for i in range(1, len(numeric_prices))]
     errors = [abs(a - b) for a, b in zip(calculated, numeric_claimed)]
     telescoped = math.fsum(calculated)
-    endpoint = math.log(numeric_prices[-1] / numeric_prices[0])
+    endpoint = math.log(numeric_prices[-1]) - math.log(numeric_prices[0])
     max_error = max(errors, default=0.0)
     identity_error = abs(telescoped - endpoint)
     verified = max_error <= ABSOLUTE_TOLERANCE and identity_error <= ABSOLUTE_TOLERANCE

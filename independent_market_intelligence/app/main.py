@@ -4423,10 +4423,13 @@ def audit_history(
     if not audit_dir.exists():
         return {"items": [], "count": 0, "source": "PERSISTED_AUDIT_FILES_ONLY"}
     items = []
-    nightly = audit_dir / "nightly_research_report.json"
-    if nightly.is_file():
+    nightly_archives = sorted(audit_dir.glob("nightly_*.json"), reverse=True)
+    if not nightly_archives:
+        latest = audit_dir / "nightly_research_report.json"
+        nightly_archives = [latest] if latest.is_file() else []
+    for path in nightly_archives[:limit]:
         try:
-            payload = json.loads(nightly.read_text(encoding="utf-8"))
+            payload = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(payload, dict):
                 items.append({
                     **payload,

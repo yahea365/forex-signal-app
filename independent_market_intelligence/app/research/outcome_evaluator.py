@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from math import isfinite, sqrt
-from statistics import mean, median, pstdev
+from statistics import mean, median, stdev
 from typing import Any
 
 APPROVED_PROVENANCE = "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
@@ -123,7 +123,7 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
         losses = sum(v < 0 for v in values)
         flats = n - wins - losses
         avg = mean(values) if n else None
-        se = pstdev(values)/sqrt(n) if n > 1 else None
+        se = stdev(values)/sqrt(n) if n > 1 else None
         mean_ci = [avg-1.96*se, avg+1.96*se] if avg is not None and se is not None else None
         gross_wins = sum(v for v in values if v > 0)
         gross_losses = abs(sum(v for v in values if v < 0))

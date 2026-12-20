@@ -39,3 +39,24 @@ def test_study_registry_rejects_invalid_preregistration_and_pvalues(tmp_path):
         registry.assess(study["study_id"],look_number=1,p_values=[float("nan")])
     with pytest.raises(KeyError):
         registry.assess("missing",look_number=1,p_values=[0.01])
+
+
+def test_study_preregistration_and_assessment_ledgers_reject_update_delete(tmp_path):
+    import sqlite3
+    registry=StudyRegistry(str(tmp_path/"immutable-studies.sqlite3"))
+    study=registry.preregister(study_name="Immutable study record",
+        hypothesis_count=1,planned_looks=1,hypothesis_ids=["primary"])
+    assessment=registry.assess(study["study_id"],look_number=1,p_values=[0.25])
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db.execute("UPDATE study_preregistrations SET study_name='changed' WHERE study_id=?",
+                       (study["study_id"],))
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db.execute("DELETE FROM study_preregistrations WHERE study_id=?",
+                       (study["study_id"],))
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db.execute("UPDATE study_assessments SET result_json='{}' WHERE assessment_id=?",
+                       (assessment["assessment_id"],))
+        with pytest.raises(sqlite3.IntegrityError,match="append-only"):
+            db.execute("DELETE FROM study_assessments WHERE assessment_id=?",
+                       (assessment["assessment_id"],))

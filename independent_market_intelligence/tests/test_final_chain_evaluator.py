@@ -244,6 +244,7 @@ def fixtures():
     ]
     math_receipt = {
         "receipt_id": math_receipt_id, "created_at":"2025-12-07T00:00:00+00:00",
+        "receipt_sha256": "c" * 64,
         "artifact_sha256": artifact_sha,
         "status": "VERIFIED",
         "verifier_receipt": {

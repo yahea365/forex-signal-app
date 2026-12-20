@@ -37,6 +37,8 @@ from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+from app.research.multiple_testing import evaluate_preregistered_family
+from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.context_evidence import validate_context_evidence
 from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
 
@@ -55,6 +57,7 @@ INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assess
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
+MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
@@ -915,6 +918,36 @@ def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
                                      authorization:str|None=Header(default=None)):
     authorize(authorization)
     return {"items":SCIENTIFIC_PREREGISTRATIONS.list(limit)}
+
+
+@app.post("/api/research/multiplicity-families")
+def create_multiplicity_family(body:MultiplicityFamilyInput,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return MULTIPLICITY_FAMILIES.append(body.specification)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/multiplicity-families/assess")
+def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentInput,
+                                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    registered=MULTIPLICITY_FAMILIES.get(body.family_id)
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Multiplicity family preregistration not found")
+    spec=registered["specification"]
+    try:
+        result=evaluate_preregistered_family(
+            body.candidates, method=spec["correction_method"], alpha=spec["alpha"],
+            expected_family_ids=spec["hypothesis_ids"])
+        result["family_preregistration_id"]=registered["family_id"]
+        result["family_preregistration_sha256"]=registered["spec_sha256"]
+        result["assessment_scope"]="RESEARCH_MULTIPLICITY_SCREEN_ONLY"
+        return result
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/scientific-assessments/registered")

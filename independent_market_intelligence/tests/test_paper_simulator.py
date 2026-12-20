@@ -61,7 +61,7 @@ def test_gap_through_stop_uses_worse_open_fill():
 
 def test_sell_stop_and_target_geometry():
     args = trade(direction="SELL", stop_loss=1.1010, take_profit=1.0980,
-                 candles=candles((1.1000, 1.0995, 1.0975, 1.0980)))
+                 candles=candles((1.1000, 1.1005, 1.0975, 1.0980)))
     result = simulate_trade(**args)
     assert result["exit_reason"] == "TAKE_PROFIT"
     assert result["net_pnl_usd"] > 0

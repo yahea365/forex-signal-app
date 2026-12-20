@@ -399,6 +399,24 @@ def test_final_chain_registry_enforces_append_only_and_detects_database_tamperin
         registry.get(stored["evaluation_id"])
 
 
+def test_final_chain_registry_rejects_inconsistent_blocked_decision_and_unknown_refs(tmp_path):
+    data = fixtures()
+    result = evaluate(data)
+    for gate in result["gates"].values():
+        gate["status"] = "PASS"
+        gate["reasons"] = []
+    result["global_reasons"] = []
+    result["overall_status"] = "BLOCKED"
+    registry = FinalChainEvaluationRegistry(str(tmp_path / "invalid-decision.sqlite3"))
+    with pytest.raises(ValueError, match="overall BLOCKED requires"):
+        registry.append(data["references"], result)
+
+    valid_result = evaluate(data)
+    invalid_references = {**data["references"], "unreviewed_reference": "unexpected"}
+    with pytest.raises(ValueError, match="reference contract"):
+        registry.append(invalid_references, valid_result)
+
+
 def test_final_chain_registry_rejects_promotion_enabled_result(tmp_path):
     data = fixtures()
     result = evaluate(data)

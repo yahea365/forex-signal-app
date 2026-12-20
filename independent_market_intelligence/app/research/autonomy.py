@@ -16,6 +16,7 @@ from app.research.experiment_lab import propose_experiment
 from app.research.engines import ENGINES
 from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+from app.research.research_calendar import inventor_status
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
@@ -151,10 +152,27 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
                                     regime: str = "UNKNOWN",
                                     observed: dict[str, Any] | None = None,
                                     available_tools: list[str] | None = None,
-                                    proposals: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Connect diagnostic -> targeted inventor -> evidence evaluator."""
+                                    proposals: list[dict[str, Any]] | None = None,
+                                    now: datetime | None = None) -> dict[str, Any]:
+    """Connect diagnostic -> targeted inventor -> evidence evaluator.
+
+    The invention pause never disables observation or evaluation.
+    """
     from app.research.invention import generate_inventions
+    calendar = inventor_status(now=now)
     diagnostic = diagnose_research_needs(family, session, regime, observed, available_tools)
+    if not calendar["inventor_enabled"]:
+        return {
+            "mode": "AUTONOMOUS_RESEARCH_GOVERNANCE",
+            "cycle_status": "INVENTION_PAUSED_BY_RESEARCH_CALENDAR",
+            "diagnostic": diagnostic,
+            "invention_status": calendar,
+            "inventions_generated": 0,
+            "inventions": [],
+            "invention_evaluations": [],
+            "interaction": ["DIAGNOSTICS_CONTINUE", "MARKET_AND_EXISTING_EVIDENCE_EVALUATION_CONTINUE",
+                            "NEW_HYPOTHESIS_INVENTION_PAUSED"],
+        }
     generated = generate_inventions(family, limit=8)
     needs = diagnostic["needs"]
     routed = []
@@ -183,6 +201,7 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
     return {
         "mode": "AUTONOMOUS_RESEARCH_GOVERNANCE",
         "cycle_status": "RESEARCH_ONLY_NO_PRODUCTION_PROMOTION",
+        "invention_status": calendar,
         "diagnostic": diagnostic, "inventions_generated": len(routed),
         "inventions": routed, "invention_evaluations": evaluations,
         "interaction": [
@@ -212,6 +231,7 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
     proposals = []
     family_reviews = {}
     autonomy_cycles = []
+    calendar = inventor_status(now=now)
     invention_ledger = InventionRegistry(str(target / "inventions.sqlite3"))
     assessment_ledger = InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
     for family in ENGINES:
@@ -226,29 +246,37 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
             weakness = "insufficient resolved outcomes for a reliable family/session/regime assessment"
         else:
             weakness = "reassess stability, costs, session segmentation and untouched holdout performance"
-        proposal = propose_experiment(family, weakness, str(target / "proposals"))
-        proposals.append(proposal)
-        cycle = build_autonomous_research_cycle(
-            family=family, session="UNKNOWN", regime="UNKNOWN",
-            observed={"outcomes": {"resolved": resolved, "losses": sl}, "effective_n": 0},
-            available_tools=[],
-        )
-        invention_ledger.add_many(cycle["inventions"])
-        for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
-            assessment_ledger.record(spec["invention_id"], {}, assessment)
+        proposal = None
+        cycle = {
+            "cycle_status": "INVENTION_PAUSED_BY_RESEARCH_CALENDAR",
+            "inventions_generated": 0, "inventions": [], "invention_evaluations": [],
+            "invention_status": calendar,
+        }
+        if calendar["inventor_enabled"]:
+            proposal = propose_experiment(family, weakness, str(target / "proposals"))
+            proposals.append(proposal)
+            cycle = build_autonomous_research_cycle(
+                family=family, session="UNKNOWN", regime="UNKNOWN",
+                observed={"outcomes": {"resolved": resolved, "losses": sl}, "effective_n": 0},
+                available_tools=[], now=now,
+            )
+            invention_ledger.add_many(cycle["inventions"])
+            for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
+                assessment_ledger.record(spec["invention_id"], {}, assessment)
         autonomy_cycles.append(cycle)
         family_reviews[family] = {
             "signals": len(items), "take_profits": tp, "stop_losses": sl,
             "resolved": resolved,
             "descriptive_win_rate": tp / resolved if resolved else None,
             "prior_experiments": len(prior),
-            "research_action": proposal["experiment_id"],
+            "research_action": proposal["experiment_id"] if proposal else "INVENTION_PAUSED_BY_RESEARCH_CALENDAR",
         }
     report = {
         "audit_date": local.date().isoformat(),
         "generated_at": now.isoformat(),
         "timezone": "Europe/Berlin",
         "mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY",
+        "invention_status": calendar,
         "family_reviews": family_reviews,
         "proposals": proposals,
         "autonomous_research_cycles": autonomy_cycles,

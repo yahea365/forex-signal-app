@@ -1268,6 +1268,119 @@ def list_multiplicity_assessments(
         raise HTTPException(status_code=500,detail="Multiplicity assessment ledger error") from exc
 
 
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence/{hypothesis_id}/assess")
+def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
+                                                authorization:str|None=Header(default=None)):
+    """Assess server-stored candidate OOS observations against the frozen science contract."""
+    authorize(authorization)
+    try:
+        grid=PARAMETER_GRIDS.get(grid_id)
+        if grid is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=grid["specification"]
+        candidate=next((item for item in spec["candidate_grid"] if item["hypothesis_id"]==hypothesis_id),None)
+        if candidate is None:
+            raise HTTPException(status_code=404,detail="Hypothesis is not part of this frozen parameter grid")
+        evidence=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,hypothesis_id)
+        if evidence is None:
+            raise HTTPException(status_code=404,detail="Stored candidate OOS evidence not found")
+        record=evidence["record"]
+        if (record["grid_sha256"]!=grid["grid_sha256"] or
+            record["scientific_preregistration_id"]!=spec["scientific_preregistration_id"] or
+            record["scientific_preregistration_sha256"]!=spec["scientific_preregistration_sha256"] or
+            record["snapshot_id"]!=spec["snapshot_id"] or record["snapshot_sha256"]!=spec["snapshot_sha256"] or
+            record["candidate"]!={"fast":candidate["fast"],"slow":candidate["slow"]}):
+            raise HTTPException(status_code=409,detail="Candidate evidence does not match the immutable grid identity")
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None or scientific["preregistration_sha256"]!=spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration is missing or its identity changed")
+        scientific_spec=scientific["specification"]
+        family=MULTIPLICITY_FAMILIES.get(scientific_spec["multiple_testing"]["family_preregistration_id"])
+        if family is None or family["spec_sha256"]!=scientific_spec["multiple_testing"]["family_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
+        if hypothesis_id not in family["specification"]["hypothesis_ids"]:
+            raise HTTPException(status_code=422,detail="Candidate hypothesis is not a member of the frozen multiplicity family")
+        snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        if snapshot is None or snapshot.get("checksum_sha256")!=spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Source market snapshot is missing or its checksum changed")
+        if (snapshot.get("source")!=record["source"] or snapshot.get("source_license_ref")!=record["source_license_ref"] or
+            snapshot.get("provider_dataset_id")!=record["provider_dataset_id"]):
+            raise HTTPException(status_code=409,detail="Candidate evidence provenance no longer matches the stored snapshot")
+        observations=record["observations"]
+        timestamps=[item["timestamp"] for item in observations]
+        gross=[item["gross_return_bps"] for item in observations]
+        net=[item["net_return_bps"] for item in observations]
+        bar_indices=[item["bar_index"] for item in observations]
+        fold_ids=[item["fold"] for item in observations]
+        market_timestamps=[item["timestamp"] for item in snapshot["candles"]]
+        costs=record["costs_bps"]
+        snapshot_payload={
+            "contract_version":"imi-evidence-snapshot-v1",
+            "provider_dataset_id":record["provider_dataset_id"],
+            "timestamps":timestamps,"gross_returns_bps":gross,"net_returns_bps":net,
+            "costs_bps":costs,"bar_indices":bar_indices,
+            "market_snapshot_timestamps":market_timestamps,"observation_fold_ids":fold_ids,
+            "source_snapshot_sha256":record["snapshot_sha256"],
+        }
+        snapshot_payload_sha256=hashlib.sha256(json.dumps(snapshot_payload,sort_keys=True,
+            separators=(",",":"),ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
+        artifact={
+            "artifact_contract_version":"imi-method-artifact-v1",
+            "method_id":scientific_spec["method_id"],
+            "method_definition":scientific_spec["method_definition"],
+            "method_sha256":scientific_spec["method_sha256"],
+            "dsl_version":"imi-dsl-v1",
+            "source":record["source"],"source_license_ref":record["source_license_ref"],
+            "provider_dataset_id":record["provider_dataset_id"],
+            "snapshot_sha256":snapshot_payload_sha256,
+            "source_snapshot_sha256":record["snapshot_sha256"],
+            "timestamps":timestamps,"bar_indices":bar_indices,
+            "market_snapshot_timestamps":market_timestamps,"observation_fold_ids":fold_ids,
+            "gross_returns_bps":gross,"net_returns_bps":net,"costs_bps":costs,
+            "folds":record["folds"],"snapshot_payload":snapshot_payload,
+            "hypothesis_id":hypothesis_id,"parameter_grid_id":grid_id,
+            "candidate_parameters":record["candidate"],
+        }
+        prereg={
+            "method_id":scientific_spec["method_id"],"method_sha256":scientific_spec["method_sha256"],
+            "family":scientific_spec["family"],
+            "minimum_effective_observations":scientific_spec["minimum_observations"],
+            "minimum_independent_date_clusters":scientific_spec["minimum_independent_clusters"],
+            "alpha":scientific_spec["alpha"],
+            "minimum_net_expectancy_bps":scientific_spec.get("minimum_net_expectancy_bps",0.0),
+            "planned_holding_period_bars":scientific_spec.get("planned_holding_period_bars",1),
+            "planned_looks":scientific_spec["planned_looks"],
+            "bootstrap_replicates":scientific_spec["bootstrap_replicates"],
+            "bootstrap_block_length":scientific_spec["bootstrap_block_length"],
+            "bootstrap_seed":scientific_spec["bootstrap_seed"],
+            "preregistration_id":scientific["preregistration_id"],
+            "preregistration_sha256":scientific["preregistration_sha256"],
+            "multiple_testing":scientific_spec["multiple_testing"],
+            "multiplicity_assessment":None,"cost_model":scientific_spec["cost_model"],
+            "data_plan":scientific_spec["data_plan"],"temporal_split":scientific_spec["temporal_split"],
+        }
+        approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        result=evaluate_scientific_evidence(artifact,prereg,approved_sources)
+        result["registered_preregistration_id"]=scientific["preregistration_id"]
+        result["primary_hypothesis_id"]=hypothesis_id
+        result["multiplicity_family_preregistration_id"]=family["family_id"]
+        result["multiplicity_family_preregistration_sha256"]=family["spec_sha256"]
+        result["parameter_grid_id"]=grid_id
+        result["parameter_candidate_evidence_id"]=evidence["evidence_id"]
+        math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"])
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],"receipt_sha256":math_audit["receipt_sha256"],"immutable":True,
+        }
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+        return {**persisted,"evaluation_scope":"CANDIDATE_SCIENTIFIC_RESEARCH_SCREEN_ONLY",
+                "candidate_evidence_id":evidence["evidence_id"],"promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.post("/api/research/scientific-assessments/registered")
 def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput,
                                           authorization:str|None=Header(default=None)):

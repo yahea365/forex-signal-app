@@ -16,6 +16,7 @@ def outcome(cid, value, day, status="RESOLVED", provenance=APPROVED):
     exit_time=datetime(2026,1,1,tzinfo=timezone.utc)+timedelta(days=day)
     return {"candidate_id":cid,"status":status,
             "net_return_bps":value if status=="RESOLVED" else None,
+            "direction_correct": (value > 0) if status=="RESOLVED" else None,
             "exit_timestamp":exit_time.isoformat(),
             "outcome_data_provenance":{"status":provenance}}
 
@@ -33,6 +34,7 @@ def test_evaluator_reports_provenance_filtered_metrics_and_uncertainty(tmp_path)
     assert group["hit_rate"]==pytest.approx(0.5)
     assert group["hit_rate_wilson_95_ci"][0] < 0.5 < group["hit_rate_wilson_95_ci"][1]
     assert group["mean_net_return_bps"]==pytest.approx(0.5)
+    assert group["directional_accuracy"]==pytest.approx(0.5)
     assert group["independent_exit_date_clusters"]==12
     assert group["evaluation_status"]=="DESCRIPTIVE_ONLY_REQUIRES_INDEPENDENT_REVIEW"
     assert result["automatic_promotion"]=="DISABLED"

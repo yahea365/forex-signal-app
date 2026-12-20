@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
+from app.research.outcome_evaluator import evaluate_outcome_performance
 from app.research.outcome_ledger import (
     OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome, _aware_epoch,
 )
@@ -56,6 +57,7 @@ class CandidateRegistrationInput(BaseModel):
     scanner_version: str = Field(min_length=1, max_length=128)
     policy_version: str = Field(min_length=1, max_length=128)
     gate_status: dict = Field(default_factory=dict)
+    market_context: dict = Field(default_factory=dict)
 
 
 class OutcomeResolutionInput(BaseModel):
@@ -146,6 +148,7 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
                 "source": source, "source_license_ref": license_ref,
                 "provider_dataset_id": dataset_id, "status": provenance_status,
             },
+            "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
             "gate_status": {
                 "mathematical_validity": "NOT_EVALUATED",
                 "statistical_validity": "NOT_EVALUATED",
@@ -260,6 +263,7 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
             "source": source, "source_license_ref": license_ref,
             "provider_dataset_id": dataset_id, "status": provenance_status,
         },
+        "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
         "gate_status": {
             "mathematical_validity": "NOT_EVALUATED",
             "statistical_validity": "NOT_EVALUATED",
@@ -355,6 +359,7 @@ def register_candidate(body: CandidateRegistrationInput,
         "scanner_version": body.scanner_version,
         "policy_version": body.policy_version,
         "gate_status": body.gate_status,
+        "market_context": body.market_context,
         "gate_status_semantics": "CALLER_DECLARED_METADATA_NOT_INDEPENDENTLY_VERIFIED",
         "scientific_status": "RESEARCH_ONLY",
         "signal_emission": "DISABLED",
@@ -456,3 +461,21 @@ def verify_outcome_ledger(authorization: str | None = Header(default=None)):
     if not result["valid"]:
         raise HTTPException(status_code=500, detail=result)
     return result
+
+
+@router.get("/performance")
+def get_outcome_performance(
+    min_trades: int = Query(default=30, ge=1, le=100000),
+    min_independent_date_clusters: int = Query(default=10, ge=1, le=100000),
+    authorization: str | None = Header(default=None),
+):
+    """Return descriptive, provenance-filtered metrics without approval or promotion."""
+    _authorize(authorization)
+    _ensure_integrity()
+    try:
+        return evaluate_outcome_performance(
+            LEDGER, min_trades=min_trades,
+            min_independent_date_clusters=min_independent_date_clusters,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=500, detail="Outcome performance evaluation failed closed") from exc

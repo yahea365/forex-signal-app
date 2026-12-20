@@ -7,7 +7,7 @@ from typing import Any
 from app.research.engines import ENGINES
 from app.research.gates import acceptance_gates
 from app.research.specialists import review_candidate
-from app.research.market_imaging import scan_market_snapshot
+from app.research.scanner_suite import run_specialist_scanners
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 
@@ -260,7 +260,10 @@ class ChiefDecisionEngineer:
         else:
             event_context = "NO_EVENT" if news_valid else "UNKNOWN"
             event_type = "NO_EVENT" if news_valid else "UNKNOWN"
-        market_scan = scan_market_snapshot(snapshot)
+        specialist_scans = run_specialist_scanners(snapshot)
+        market_scan = specialist_scans["scanners"][0].get("result", {
+            "scanner_id": "IMI-CANDLE-IMAGING-001", "status": specialist_scans["scanners"][0]["status"]
+        })
         regime = _market_regime(snapshot)
         session = classify_session(snapshot_time)
         lanes = {}
@@ -304,6 +307,7 @@ class ChiefDecisionEngineer:
             "snapshot": {"symbol": snapshot.symbol, "timeframe": snapshot.timeframe,
                          "timestamp": snapshot_time, "snapshot_id": snapshot.snapshot_id},
             "market_scan": market_scan,
+            "specialist_scans": specialist_scans,
             "market_context": {"session_utc_approximation": session, "regime_diagnostic": regime,
                                "news_feed_verified": news_feed_verified,
                                "news_items_asof_valid": news_valid,

@@ -219,6 +219,12 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
     return {
         "family": family,
         "lane_id": family,
+        "market_context": {
+            "session": str(evidence.get("session", "UNKNOWN")).strip().upper(),
+            "regime": str(evidence.get("regime", "UNKNOWN")).strip().upper(),
+            "event_context": str(evidence.get("event_context", "UNKNOWN")).strip().upper(),
+            "event_type": str(evidence.get("event_type", "UNKNOWN")).strip().upper(),
+        },
         "candidate_direction": candidate.direction,
         "has_directional_opportunity": has_directional_opportunity,
         "opportunity_status": opportunity_status,

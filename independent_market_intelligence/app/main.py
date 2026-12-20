@@ -2604,7 +2604,10 @@ def create_final_chain_evaluation(body:FinalChainEvaluationInput,
                 if exists is None:
                     raise HTTPException(status_code=404,detail=f"{field} reference not found")
         evaluation=_resolve_final_chain_references(references)
-        return FINAL_CHAIN_EVALUATIONS.append(references,evaluation)
+        resolved_references=evaluation.get("references")
+        if not isinstance(resolved_references,dict):
+            raise ValueError("final chain evaluator did not return canonical resolved references")
+        return FINAL_CHAIN_EVALUATIONS.append(resolved_references,evaluation)
     except HTTPException:
         raise
     except (ValueError,TypeError) as exc:

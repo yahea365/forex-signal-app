@@ -51,7 +51,9 @@ from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
 from app.research.context_evidence import validate_context_evidence
 from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
-from app.research.specialist_contract import build_input_manifest, validate_specialist_output
+from app.research.specialist_contract import build_input_manifest, validate_specialist_output, ROLES
+from app.research.specialist_provider_client import (SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistGatewayContractError, request_specialist_review)
+from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 
 BASE=Path(__file__).resolve().parents[1]
@@ -113,6 +115,13 @@ class SpecialistEvidenceInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     evidence_refs:list[dict]
+
+
+class SpecialistPanelInput(BaseModel):
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    evidence_refs:list[dict]
+    roles:list[str]=Field(default_factory=lambda:sorted(ROLES),min_length=1,max_length=12)
     output:dict
 
 class ScientificPreregistrationInput(BaseModel):
@@ -676,11 +685,13 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
         source_timestamp=payload["source_timestamp"],
         snapshot_id=payload["snapshot_id"],status="VALID")
     try:
+        external_evidence=SPECIALIST_EVIDENCE.list(snapshot_id=snapshot_id,limit=500)
         return CHIEF_ENGINEER.decide(
             snapshot,evidence_by_family=body.evidence_by_family,
             news=body.news,macro=body.macro,
             news_feed_verified=body.news_feed_verified,
-            macro_feed_verified=body.macro_feed_verified)
+            macro_feed_verified=body.macro_feed_verified,
+            specialist_evidence=external_evidence)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
@@ -1198,6 +1209,56 @@ def append_external_specialist_evidence(body:SpecialistEvidenceInput,
         return persisted
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/research/specialists/panel/{snapshot_id}")
+def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
+                                  authorization:str|None=Header(default=None)):
+    """Run configured specialist models in parallel; persist only validated advisory evidence."""
+    authorize(authorization)
+    roles=list(dict.fromkeys(str(role).upper() for role in body.roles))
+    invalid=sorted(set(roles)-ROLES)
+    if invalid:
+        raise HTTPException(status_code=422,detail={"invalid_roles":invalid})
+    try:
+        _,manifest=_build_verified_specialist_manifest(
+            snapshot_id,body.family,body.horizon,body.evidence_refs)
+        config=SpecialistGatewayConfig.from_env()
+    except SpecialistGatewayNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
+
+    def execute(role):
+        raw=request_specialist_review(role,manifest,config=config)
+        clean=validate_specialist_output(raw,manifest,{config.provider_id},verified_calibration_refs=set())
+        if clean["provider_id"]!=config.provider_id or clean["model_id"]!=config.model_id:
+            raise ValueError("specialist model identity does not match configured gateway")
+        return SPECIALIST_EVIDENCE.append(manifest,clean)
+
+    completed=[]
+    errors=[]
+    with ThreadPoolExecutor(max_workers=min(4,len(roles))) as pool:
+        futures={role:pool.submit(execute,role) for role in roles}
+        for role in roles:
+            try:
+                completed.append(futures[role].result())
+            except (SpecialistGatewayContractError,ValueError,TypeError,RuntimeError) as exc:
+                errors.append({"role":role,"error":str(exc)[:300]})
+    status="COMPLETED" if not errors else ("PARTIAL" if completed else "FAILED")
+    return {
+        "panel_status":status,
+        "snapshot_id":snapshot_id,
+        "family":body.family,
+        "requested_roles":roles,
+        "completed":len(completed),
+        "failed":len(errors),
+        "items":completed,
+        "errors":errors,
+        "decision_authority":"CHIEF_ENGINEER_ONLY",
+        "specialist_semantics":"ADVISORY_EVIDENCE_NOT_VOTES",
+        "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",
+        "promotion":"FORBIDDEN",
+        "signal_emission":"DISABLED",
+    }
 
 
 @app.get("/api/research/specialists/evidence")

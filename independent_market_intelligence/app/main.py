@@ -1110,7 +1110,9 @@ def assess_scientific_evidence(body:ScientificEvidenceInput,
         if item.strip()
     }
     try:
-        result=evaluate_scientific_evidence(body.artifact,body.preregistration,approved_sources)
+        # Never accept a caller-supplied multiplicity receipt on this unregistered route.
+        direct_preregistration={**body.preregistration,"multiplicity_assessment":None}
+        result=evaluate_scientific_evidence(body.artifact,direct_preregistration,approved_sources)
         math_audit=MATH_VERIFICATIONS.append(
             result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"],

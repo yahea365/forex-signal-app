@@ -46,6 +46,7 @@ def _authorize(authorization: str | None) -> None:
 class CandidateRegistrationInput(BaseModel):
     family: Literal["SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"]
     snapshot_id: str = Field(min_length=1, max_length=128)
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=128)
     decision_time: str = Field(min_length=1, max_length=64)
     horizon_bars: int = Field(ge=1, le=100000)
     prediction: dict
@@ -102,9 +103,11 @@ def register_candidate(body: CandidateRegistrationInput,
         if isinstance(probability, bool) or not isinstance(probability, (int, float)) or not 0 <= probability <= 1:
             raise HTTPException(status_code=422, detail="prediction.probability must be between 0 and 1")
     costs = _validate_costs(body.cost_model_bps)
-    candidate_id = str(uuid.uuid4())
+    candidate_id = (str(uuid.uuid5(uuid.NAMESPACE_URL, "imi-outcome-candidate:" + body.idempotency_key))
+                    if body.idempotency_key else str(uuid.uuid4()))
     candidate = {
         "candidate_id": candidate_id,
+        "idempotency_key": body.idempotency_key,
         "family": body.family,
         "symbol": snapshot["symbol"],
         "timeframe": snapshot["timeframe"],

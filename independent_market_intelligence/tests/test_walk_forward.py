@@ -13,7 +13,9 @@ def sample(i, *, label_end=None, feature_available=None):
         "decision_time": decision,
         "horizon_bars": 2,
         "feature_provenance": [{
-            "feature_name": "price",
+            "feature_name": "price", "source_id": f"src-{i}",
+            "source_sha256": "a" * 64, "event_time": decision,
+            "feature_kind": "OBSERVED",
             "available_at": feature_available or decision,
             "revision_available_at": feature_available or decision,
         }],

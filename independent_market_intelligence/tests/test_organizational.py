@@ -118,7 +118,7 @@ def test_family_manager_preserves_dissent_and_never_issues_signal():
     assert report["manager_recommendation"] == "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS"
     assert report["specialist_dissent"][0]["specialist"] == "News Analyst"
     assert report["risk_exit_review"]["engine_id"] == "SCALP-RISK-EXIT-001"
-    assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.0"
+    assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.1"
 
 
 def test_manager_rejects_another_familys_lane():

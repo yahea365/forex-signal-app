@@ -27,8 +27,29 @@ class MathematicalVerificationRegistry:
             db.execute("""CREATE TABLE IF NOT EXISTS math_verification_receipts(
                 receipt_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
                 artifact_sha256 TEXT NOT NULL, verifier_id TEXT NOT NULL,
-                verifier_version TEXT NOT NULL, receipt_sha256 TEXT NOT NULL UNIQUE,
+                verifier_version TEXT NOT NULL, receipt_sha256 TEXT NOT NULL,
                 receipt_json TEXT NOT NULL)""")
+            unique_digest = False
+            for index in db.execute("PRAGMA index_list(math_verification_receipts)").fetchall():
+                if index[2]:
+                    columns = [row[2] for row in db.execute(f"PRAGMA index_info({index[1]})").fetchall()]
+                    if columns == ["receipt_sha256"]:
+                        unique_digest = True
+                        break
+            if unique_digest:
+                db.execute("DROP TRIGGER IF EXISTS math_receipts_no_update")
+                db.execute("DROP TRIGGER IF EXISTS math_receipts_no_delete")
+                db.execute("ALTER TABLE math_verification_receipts RENAME TO math_verification_receipts_legacy")
+                db.execute("""CREATE TABLE math_verification_receipts(
+                    receipt_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                    artifact_sha256 TEXT NOT NULL, verifier_id TEXT NOT NULL,
+                    verifier_version TEXT NOT NULL, receipt_sha256 TEXT NOT NULL,
+                    receipt_json TEXT NOT NULL)""")
+                db.execute("""INSERT INTO math_verification_receipts
+                    SELECT receipt_id,created_at,artifact_sha256,verifier_id,
+                           verifier_version,receipt_sha256,receipt_json
+                    FROM math_verification_receipts_legacy""")
+                db.execute("DROP TABLE math_verification_receipts_legacy")
             db.execute("""CREATE TRIGGER IF NOT EXISTS math_receipts_no_update
                 BEFORE UPDATE ON math_verification_receipts
                 BEGIN SELECT RAISE(ABORT, 'mathematical verification ledger is append-only'); END""")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from statistics import mean
 from typing import Any
 from app.research.artifact_contract import validate_method_identity
@@ -155,12 +156,26 @@ def evaluate_scientific_evidence(
             temporal_ok = False
     boundaries = artifact.get("train_test_boundary_epochs")
     folds = artifact.get("folds")
+    temporal_plan = preregistration.get("temporal_split")
+    purge_text = temporal_plan.get("purge_gap") if isinstance(temporal_plan, dict) else None
+    purge_match = re.fullmatch(
+        r"\\s*(\\d+)\\s*(?:bars?|candles?|observations?)\\s*",
+        purge_text,
+        flags=re.IGNORECASE,
+    ) if isinstance(purge_text, str) else None
+    required_purge_observations = int(purge_match.group(1)) if purge_match else None
+    observed_purge_gaps = []
+    if required_purge_observations is None or required_purge_observations < 1:
+        temporal_ok = False
+        reasons["temporal_oos"].append(
+            "preregistered purge_gap must be a positive integer number of bars, candles or observations"
+        )
     if not isinstance(folds, list) or not folds:
         temporal_ok = False
         reasons["temporal_oos"].append("chronological OOS fold records are missing")
     else:
         previous_test_end = None
-        timestamp_set = set(epochs)
+        timestamp_indices = {epoch: index for index, epoch in enumerate(epochs)}
         for fold in folds:
             if not isinstance(fold, dict):
                 temporal_ok = False
@@ -171,20 +186,29 @@ def evaluate_scientific_evidence(
                 test_end = _utc_epoch(fold["test_end"])
                 if not train_end < test_start < test_end:
                     temporal_ok = False
-                if train_end not in timestamp_set or test_start not in timestamp_set or test_end not in timestamp_set:
+                if train_end not in timestamp_indices or test_start not in timestamp_indices or test_end not in timestamp_indices:
                     temporal_ok = False
-                if previous_test_end is not None and test_start <= previous_test_end:
+                else:
+                    gap_observations = timestamp_indices[test_start] - timestamp_indices[train_end] - 1
+                    observed_purge_gaps.append(gap_observations)
+                    if required_purge_observations is None or gap_observations < required_purge_observations:
+                        temporal_ok = False
+                if previous_test_end is not None and (
+                    test_start <= previous_test_end or train_end < previous_test_end
+                ):
                     temporal_ok = False
                 if fold.get("purged") is not True:
                     temporal_ok = False
                 previous_test_end = test_end
             except (KeyError, ValueError, OverflowError):
                 temporal_ok = False
+    details["preregistered_purge_gap_observations"] = required_purge_observations
+    details["observed_fold_purge_gaps"] = observed_purge_gaps
     if boundaries is not None and not isinstance(boundaries, dict):
         temporal_ok = False
     if not temporal_ok:
         reasons["temporal_oos"].append(
-            "strict chronology, fold timestamps aligned to observed data, non-overlapping purged OOS folds required"
+            "strict chronology, observed purge gap, aligned timestamps and non-overlapping OOS folds required"
         )
 
     costs = artifact.get("costs_bps")

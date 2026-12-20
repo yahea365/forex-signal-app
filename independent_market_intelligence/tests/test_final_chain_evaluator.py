@@ -351,7 +351,7 @@ def test_final_chain_registry_enforces_append_only_and_detects_database_tamperin
         db.execute("DROP TRIGGER final_chain_evaluations_no_update")
         db.execute("UPDATE final_chain_evaluations SET evaluation_json='{}' WHERE evaluation_id=?",
                    (stored["evaluation_id"],))
-    with pytest.raises(RuntimeError, match="digest or identity mismatch"):
+    with pytest.raises(RuntimeError, match="integrity verification failed"):
         registry.get(stored["evaluation_id"])
 
 

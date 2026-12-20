@@ -203,3 +203,30 @@ def test_opportunity_discovery_does_not_register_without_complete_costs(monkeypa
     )
     assert result["status"] == "SKIPPED_COST_MODEL_NOT_CONFIGURED"
     assert result["registered"] == 0
+
+
+def test_outcome_performance_api_returns_descriptive_metrics_only(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    ledger = outcome_api.LEDGER
+    decision = {
+        "candidate_id": "performance-candidate", "family": "SCALP",
+        "symbol": "EURUSD", "timeframe": "M5", "horizon_bars": 1,
+        "engine_version": "engine-v1", "scanner_version": "scanner-v1",
+        "market_context": {"regime": "TRENDING", "session": "LONDON"},
+        "data_provenance": {"status": "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"},
+    }
+    outcome = {
+        "candidate_id": "performance-candidate", "status": "RESOLVED",
+        "net_return_bps": 2.5, "exit_timestamp": "2026-01-01T10:00:00Z",
+        "outcome_data_provenance": {"status": "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"},
+    }
+    ledger.append("CANDIDATE_REGISTERED", decision["candidate_id"], decision)
+    ledger.append("OUTCOME_RESOLVED", outcome["candidate_id"], outcome)
+    response = client.get("/api/research/outcomes/performance?min_trades=1&min_independent_date_clusters=1")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["summary"]["eligible_outcome_count"] == 1
+    assert payload["groups"][0]["mean_net_return_bps"] == 2.5
+    assert payload["scientific_approval"] == "NOT_GRANTED"
+    assert payload["automatic_promotion"] == "DISABLED"
+    assert payload["trading"] == "DISABLED"

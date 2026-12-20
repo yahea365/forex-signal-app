@@ -28,6 +28,18 @@ class PaperReplayInput(BaseModel):
     trades: list[dict[str, Any]] = Field(min_length=1, max_length=500)
 
 
+def _aware_timestamp(value: Any, label: str) -> datetime:
+    if not isinstance(value, str):
+        raise SimulationInputError(f"{label} must be timezone-aware ISO-8601")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise SimulationInputError(f"{label} must be timezone-aware ISO-8601") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise SimulationInputError(f"{label} must be timezone-aware ISO-8601")
+    return parsed
+
+
 def _authorize(authorization: str | None) -> None:
     token = os.getenv("IMI_API_TOKEN", "")
     environment = os.getenv("IMI_ENV", "production")
@@ -195,9 +207,9 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
         raise SimulationInputError(f"trade {index} signal source does not match its stored snapshot")
     if str(signal.get("symbol", "")).upper() != outcome_snapshot["symbol"]:
         raise SimulationInputError(f"trade {index} signal symbol differs from outcome snapshot")
-    issued = _timestamp(signal["created_at"], "signal created_at")
-    initial_observed = _timestamp(initial_snapshot["source_timestamp"], "signal snapshot source_timestamp")
-    observed = _timestamp(outcome_snapshot["source_timestamp"], "outcome source_timestamp")
+    issued = _aware_timestamp(signal["created_at"], "signal created_at")
+    initial_observed = _aware_timestamp(initial_snapshot["source_timestamp"], "signal snapshot source_timestamp")
+    observed = _aware_timestamp(outcome_snapshot["source_timestamp"], "outcome source_timestamp")
     if initial_observed > issued:
         raise SimulationInputError(f"trade {index} signal snapshot contains data newer than signal creation")
     if observed <= issued:
@@ -238,7 +250,7 @@ def replay_registered_signals(body: SignalPortfolioReplayInput,
     _authorize(authorization)
     try:
         prepared = [_prepare_signal_replay(item, index) for index, item in enumerate(body.trades)]
-        issued_times = [_timestamp(item["issued_at"], "issued_at") for item in prepared]
+        issued_times = [_aware_timestamp(item["issued_at"], "issued_at") for item in prepared]
         if issued_times != sorted(issued_times) or len(set(issued_times)) != len(issued_times):
             raise SimulationInputError("portfolio signals must be unique and ordered by issued_at")
         # A previous replay of the exact signal/snapshot pair is rejected to keep the ledger auditable.
@@ -258,7 +270,7 @@ def replay_registered_signals(body: SignalPortfolioReplayInput,
         # equity curve beyond an unresolved position or overlapping signal.
         if result["open_unresolved_trades"]:
             raise SimulationInputError("portfolio replay contains unresolved positions; supply later outcome snapshots before continuing the equity curve")
-        exit_times = [_timestamp(item["exit_time"], "exit_time") for item in result["results"]]
+        exit_times = [_aware_timestamp(item["exit_time"], "exit_time") for item in result["results"]]
         if any(exit_times[i] >= issued_times[i + 1] for i in range(len(exit_times) - 1)):
             raise SimulationInputError("overlapping trades are not supported by this sequential simulator")
         result["portfolio_model"] = "SEQUENTIAL_FIXED_0_01_LOT"

@@ -105,3 +105,15 @@ def test_invention_api_generates_and_lists_only_research_specs():
     listed = client.get("/api/research/inventions?family=SWING&limit=10")
     assert listed.status_code == 200
     assert len(listed.json()["items"]) >= 2
+
+
+def test_invention_registry_resolves_by_content_addressed_identity(tmp_path):
+    registry = InventionRegistry(str(tmp_path / "lookup.sqlite3"))
+    spec = generate_inventions("SWING", limit=1)[0]
+    stored = registry.add_many([spec])[0]
+    loaded = registry.get(spec["invention_id"])
+    assert loaded["invention_id"] == stored["invention_id"]
+    assert loaded["specification"] == spec
+    assert registry.get("f" * 64) is None
+    with pytest.raises(ValueError, match="SHA-256"):
+        registry.get("not-an-id")

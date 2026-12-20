@@ -29,7 +29,8 @@ def _session_from_timestamp(value):
 
 
 def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=None,
-                      scheduled_local_time="22:30", outcome_ledger=None):
+                      scheduled_local_time="22:30", outcome_ledger=None,
+                      tool_evidence_registry=None, invention_registry=None):
     now=now or datetime.now(timezone.utc)
     local=now.astimezone(BERLIN)
     rows=signal_store.list(limit=500)
@@ -44,9 +45,16 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
             status=row["status"]
             outcomes[status]=outcomes.get(status,0)+1
         resolved=outcomes["HIT_TP"]+outcomes["HIT_SL"]
+        win_rate=(outcomes["HIT_TP"]/resolved) if resolved else None
         per_family[family]={
             "total":len(family_rows),"outcomes":outcomes,"resolved":resolved,
-            "observed_win_rate":(outcomes["HIT_TP"]/resolved) if resolved else None,
+            "profitable_signals":outcomes["HIT_TP"],"losing_signals":outcomes["HIT_SL"],
+            "pending_signals":outcomes["ACTIVE"]+outcomes["WAIT"],
+            "observed_win_rate":win_rate,
+            "score_0_100":round(win_rate*100,2) if win_rate is not None else None,
+            "score_label":"DESCRIPTIVE_WIN_RATE_SCORE_NOT_VALIDATED",
+            "sample_quality":"MINIMUM_SAMPLE_NOT_MET" if resolved<20 else "DESCRIPTIVE_SAMPLE_20_PLUS",
+            "tools_used":sorted({str(r.get("tool_id") or r.get("tool") or "BASELINE_ONLY") for r in family_rows}),
             "assessment":"INSUFFICIENT_OUTCOMES" if resolved==0 else
               ("REVIEW_LOSSES" if outcomes["HIT_SL"] else "NO_STOP_LOSSES_OBSERVED")
         }
@@ -100,10 +108,25 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
     for item in experiments:
         status=item.get("status","UNKNOWN")
         experiment_counts[status]=experiment_counts.get(status,0)+1
+    tool_evidence=[]
+    if tool_evidence_registry is not None:
+        tool_evidence=tool_evidence_registry.list(limit=500)
+    new_tool_evidence=[item for item in tool_evidence
+        if str(item.get("recorded_at","")).startswith(local.date().isoformat())]
+    registered_inventions=[]
+    if invention_registry is not None:
+        registered_inventions=invention_registry.list(limit=500)
+    new_inventions=[item for item in registered_inventions
+        if str(item.get("created_at","")).startswith(local.date().isoformat())]
     report={
         "audit_date":local.date().isoformat(),"timezone":"Europe/Berlin",
         "scheduled_local_time":scheduled_local_time,"generated_at":now.isoformat(),
         "signals_reviewed":len(rows),"status_counts":counts,"per_family":per_family,
+        "family_score_semantics":"score_0_100 is observed TP/(TP+SL)*100; descriptive only, not a predictive or scientifically validated score; scores are withheld when there are no resolved outcomes and sample adequacy is separately labeled.",
+        "tool_inventory":{"signal_tool_ids_by_family":{family:per_family[family]["tools_used"] for family in FAMILIES},
+            "registered_tool_evidence_count":len(tool_evidence),
+            "new_tool_evidence_today":[{"evidence_id":item.get("evidence_id"),"recorded_at":item.get("recorded_at"),"tool":(item.get("evidence") or {}).get("tool"),"family":(item.get("evidence") or {}).get("family"),"source_trust":item.get("source_trust"),"promotion":item.get("promotion")} for item in new_tool_evidence],
+            "new_research_inventions_today":[{"invention_id":item.get("invention_id"),"created_at":item.get("created_at"),"family":item.get("family"),"name":(item.get("specification") or {}).get("name"),"grammar_version":item.get("grammar_version"),"status":"REGISTERED_RESEARCH_PROPOSAL_NOT_IMPLEMENTED_TOOL"} for item in new_inventions]},
         "candidate_outcome_ledger":candidate_audit,
         "segment_reviews":summarize(segment_groups),
         "tool_attribution":summarize(tool_groups,include_tool=True),

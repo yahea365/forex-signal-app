@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Header, HTTPException, Query
 
 from app.research.organizational import (
-    FAMILY_SPECS, FAMILIES, OrganizationReportRegistry,
+    FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest,
 )
 
@@ -16,6 +16,10 @@ BASE = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
+EXIT_REGISTRIES = {
+    family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
+    for family in FAMILIES
+}
 router = APIRouter(prefix="/api/research/organization", tags=["research-organization"])
 
 
@@ -66,6 +70,22 @@ def get_family_exit_policy(family: str, authorization: str | None = Header(defau
         "validation_status": "UNVALIDATED_RESEARCH_POLICY",
         "trading": "DISABLED",
     }
+
+
+@router.get("/families/{family}/exit-plans")
+def list_family_exit_plans(
+    family: str,
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    key = family.strip().upper()
+    if key not in EXIT_REGISTRIES:
+        raise HTTPException(status_code=404, detail="Unknown research family")
+    try:
+        return {"family": key, "items": EXIT_REGISTRIES[key].list(limit)}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Family exit-plan ledger integrity error") from exc
 
 
 @router.get("/reports")

@@ -104,3 +104,17 @@ def test_evaluator_keeps_distinct_outcome_protocols_in_separate_groups(tmp_path)
         "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
         "OHLC_BRACKET_CONSERVATIVE_V1",
     }
+
+
+def test_evaluator_excludes_outcome_whose_resolution_protocol_conflicts_with_candidate(tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "outcomes.sqlite3"))
+    item = candidate("mismatch")
+    item["evaluation_protocol"] = "OHLC_BRACKET_CONSERVATIVE_V1"
+    ledger.append("CANDIDATE_REGISTERED", "mismatch", item)
+    resolved = outcome("mismatch", 5.0, 1)
+    resolved["resolution_method"] = "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"
+    ledger.append("OUTCOME_RESOLVED", "mismatch", resolved)
+    result = evaluate_outcome_performance(ledger, min_trades=1, min_independent_date_clusters=1)
+    assert result["summary"]["invalid_outcome_count"] == 1
+    assert result["summary"]["eligible_outcome_count"] == 0
+    assert result["groups"][0]["eligible_outcome_count"] == 0

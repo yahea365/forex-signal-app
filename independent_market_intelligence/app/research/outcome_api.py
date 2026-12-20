@@ -186,7 +186,12 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
     if outcome_snapshot is None:
         raise HTTPException(status_code=404, detail="Outcome snapshot not found")
     try:
-        outcome = resolve_fixed_horizon_outcome(candidate_event["payload"], outcome_snapshot)
+        from app.research.outcome_ledger import _aware_epoch
+        if _aware_epoch(outcome_snapshot.get("created_at"), "outcome snapshot created_at") < _aware_epoch(
+            candidate_event["created_at"], "candidate registered_at"
+        ):
+            raise ValueError("outcome snapshot must be ingested after candidate registration")
+        outcome = resolve_fixed_horizon_outcome(candidate, outcome_snapshot)
         saved = LEDGER.append("OUTCOME_RESOLVED", candidate_id, outcome)
     except OutcomeLedgerConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc))

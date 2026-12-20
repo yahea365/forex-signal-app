@@ -62,7 +62,8 @@ def build_historical_probability_forecast(
     if not isinstance(integrity, dict) or integrity.get("valid") is not True:
         raise RuntimeError("outcome ledger integrity verification failed")
 
-    events = ledger.all_events()
+    pair_reader = getattr(ledger, "candidate_outcome_events", None)
+    events = pair_reader() if callable(pair_reader) else ledger.all_events()
     candidates: dict[str, dict] = {}
     candidate_events: dict[str, dict] = {}
     outcomes: dict[str, dict] = {}
@@ -93,11 +94,14 @@ def build_historical_probability_forecast(
             continue
         if candidate.get("family") != family or candidate.get("symbol") != symbol:
             continue
-        if candidate.get("prediction", {}).get("direction") not in {"BUY", "SELL"}:
+        prediction = candidate.get("prediction")
+        if not isinstance(prediction, dict) or prediction.get("direction") not in {"BUY", "SELL"}:
             continue
-        if (candidate.get("data_provenance") or {}).get("status") != APPROVED_PROVENANCE:
+        candidate_provenance = candidate.get("data_provenance")
+        outcome_provenance = outcome.get("outcome_data_provenance")
+        if not isinstance(candidate_provenance, dict) or candidate_provenance.get("status") != APPROVED_PROVENANCE:
             continue
-        if (outcome.get("outcome_data_provenance") or {}).get("status") != APPROVED_PROVENANCE:
+        if not isinstance(outcome_provenance, dict) or outcome_provenance.get("status") != APPROVED_PROVENANCE:
             continue
         candidate_time = _time(candidate.get("decision_time"), "training candidate decision_time")
         registered_at = _time(candidate_events[candidate_id].get("created_at"),
@@ -105,7 +109,12 @@ def build_historical_probability_forecast(
         exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
         resolved_at = _time(outcome_events[candidate_id].get("created_at"),
                             "outcome event created_at")
-        if resolved_at < exit_time:
+        candidate_seq = candidate_events[candidate_id].get("seq")
+        outcome_seq = outcome_events[candidate_id].get("seq")
+        if candidate_time > registered_at or registered_at > exit_time or resolved_at < exit_time:
+            continue
+        if (isinstance(candidate_seq, int) and isinstance(outcome_seq, int)
+                and candidate_seq >= outcome_seq):
             continue
         if (candidate_time >= cutoff or registered_at >= cutoff
                 or exit_time >= cutoff or resolved_at >= cutoff):

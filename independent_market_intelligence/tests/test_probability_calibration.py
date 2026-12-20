@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.research.probability_calibration import (\n    evaluate_probability_calibration, evaluate_ledger_probability_calibration,\n)\nfrom app.research.outcome_ledger import OutcomeLedger
+from app.research.probability_calibration import (\n    evaluate_probability_calibration, evaluate_ledger_probability_calibration,\n)\nfrom app.research.outcome_ledger import OutcomeLedger\nfrom app.research.outcome_api import _validate_probability_forecast
 
 
 def _observations(n=240):
@@ -149,3 +149,22 @@ def test_ledger_calibration_rejects_forecast_generated_after_decision(tmp_path):
     })
     with pytest.raises(RuntimeError, match="after candidate decision"):
         evaluate_ledger_probability_calibration(ledger)
+
+
+
+def test_candidate_probability_forecast_requires_model_identity_and_point_in_time():
+    decision = "2026-04-01T10:00:00+00:00"
+    forecast = {
+        "probability": 0.73, "model_id": "scalp-eurusd-london",
+        "model_version": "v2", "target": "NET_PROFIT",
+        "generated_at": "2026-04-01T09:59:59+00:00",
+    }
+    assert _validate_probability_forecast(forecast, decision, "BUY") == forecast
+    with pytest.raises(ValueError, match="NET_PROFIT"):
+        _validate_probability_forecast({**forecast, "target": "DIRECTION"}, decision, "BUY")
+    with pytest.raises(ValueError, match="after decision_time"):
+        _validate_probability_forecast({
+            **forecast, "generated_at": "2026-04-01T10:00:01+00:00"
+        }, decision, "BUY")
+    with pytest.raises(ValueError, match="ABSTAIN"):
+        _validate_probability_forecast(forecast, decision, "ABSTAIN")

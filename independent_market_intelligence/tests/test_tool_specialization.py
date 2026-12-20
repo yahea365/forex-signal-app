@@ -98,15 +98,18 @@ def test_registry_persists_profiles_and_append_only_evidence(tmp_path):
             db.execute("DELETE FROM tool_specialization_evidence")
 
 
-def test_evidence_requires_exact_profile_and_content_addressed_reference():
-    p = normalize_profile(profile())
+def test_evidence_requires_registered_profile_exact_scope_and_digest(tmp_path):
+    registry = ToolSpecializationRegistry(str(tmp_path / "evidence.sqlite3"))
+    p = registry.register_profile(profile())
+    wrong_profile = evidence(p, profile_id="TSP-" + "0" * 20)
     with pytest.raises(ValueError):
-        _ = evidence(p, profile_id="TSP-" + "0" * 20)
+        registry.append_evidence(wrong_profile)
+    bad_digest = evidence(p, evidence_refs=[{"reference": "report", "sha256": "bad"}])
     with pytest.raises(ValueError):
-        _ = evidence(p, evidence_refs=[{"reference": "report", "sha256": "bad"}])
-    bad_scope = {**CONTEXT, "session": "ASIA"}
+        registry.append_evidence(bad_digest)
+    bad_scope = evidence(p, context={**CONTEXT, "session": "ASIA"})
     with pytest.raises(ValueError):
-        ToolSpecializationRegistry(":memory:").register_profile(profile())
+        registry.append_evidence(bad_scope)
 
 
 def test_selector_keeps_baseline_and_rejects_failed_evidence():
@@ -131,12 +134,13 @@ def test_selector_requires_sample_clusters_positive_net_expectancy_and_review():
     assert len(result["rejected_evidence"]) == 4
 
 
-def test_selector_rejects_boolean_counts_and_operational_promotion():
-    p = normalize_profile(profile())
+def test_selector_rejects_boolean_counts_and_operational_promotion(tmp_path):
+    registry = ToolSpecializationRegistry(str(tmp_path / "invalid.sqlite3"))
+    p = registry.register_profile(profile())
     with pytest.raises(ValueError):
-        ToolSpecializationRegistry(":memory:").append_evidence(evidence(p, effective_oos_n=True))
+        registry.append_evidence(evidence(p, effective_oos_n=True))
     with pytest.raises(ValueError):
-        ToolSpecializationRegistry(":memory:").append_evidence(evidence(p, operationally_approved=True))
+        registry.append_evidence(evidence(p, operationally_approved=True))
 
 
 def test_invalid_context_and_scope_are_rejected():

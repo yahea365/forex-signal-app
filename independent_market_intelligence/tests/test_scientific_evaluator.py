@@ -319,3 +319,58 @@ def test_statistical_gate_reports_reproducible_block_bootstrap():
     assert bootstrap["seed"] == 20261220
     assert bootstrap["bootstrap_replicates"] == 1000
     assert bootstrap["target_exceeded_by_lower_bound"] is True
+
+
+
+def test_source_indexed_candidate_artifact_verifies_oos_fold_geometry():
+    import json
+    from datetime import timedelta
+
+    artifact = fixture()
+    market_timestamps = list(artifact["timestamps"])
+    bar_indices = list(range(21, 41)) + list(range(44, 58))
+    timestamps = [market_timestamps[index] for index in bar_indices]
+    gross = [2.0] * len(bar_indices)
+    net = [1.0] * len(bar_indices)
+    costs = dict(artifact["costs_bps"])
+    fold_ids = [0] * 20 + [1] * 14
+    artifact.update({
+        "timestamps": timestamps,
+        "gross_returns_bps": gross,
+        "net_returns_bps": net,
+        "bar_indices": bar_indices,
+        "market_snapshot_timestamps": market_timestamps,
+        "observation_fold_ids": fold_ids,
+        "source_snapshot_sha256": "f" * 64,
+        "folds": [
+            {"fold": 0, "train_end_index_exclusive": 20,
+             "latest_possible_train_signal_origin": 16,
+             "latest_train_label_end_index": 19,
+             "first_oos_signal_origin": 20, "first_oos_entry_index": 21,
+             "test_end_index_exclusive": 43, "purge_gap_observations": 3},
+            {"fold": 1, "train_end_index_exclusive": 43,
+             "latest_possible_train_signal_origin": 39,
+             "latest_train_label_end_index": 42,
+             "first_oos_signal_origin": 43, "first_oos_entry_index": 44,
+             "test_end_index_exclusive": 60, "purge_gap_observations": 3},
+        ],
+    })
+    artifact["snapshot_payload"] = {
+        "contract_version": "imi-evidence-snapshot-v1",
+        "provider_dataset_id": artifact["provider_dataset_id"],
+        "timestamps": timestamps,
+        "gross_returns_bps": gross,
+        "net_returns_bps": net,
+        "costs_bps": costs,
+        "bar_indices": bar_indices,
+        "market_snapshot_timestamps": market_timestamps,
+        "observation_fold_ids": fold_ids,
+        "source_snapshot_sha256": artifact["source_snapshot_sha256"],
+    }
+    artifact["snapshot_sha256"] = _artifact_fingerprint(artifact["snapshot_payload"])
+    result = evaluate_scientific_evidence(
+        artifact, preregistration(), {"licensed-provider"})
+    assert result["details"]["snapshot_digest_verified"] is True
+    assert result["details"]["snapshot_return_series_alignment_verified"] is True
+    assert result["details"]["observed_fold_purge_gaps"] == [3, 3]
+    assert result["gates"]["temporal_oos"] is True

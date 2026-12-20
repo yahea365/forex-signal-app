@@ -108,3 +108,37 @@ def test_organization_self_audit_rejects_unknown_family(monkeypatch):
         "/api/research/organization/self-audits/run?family=UNKNOWN"
     )
     assert response.status_code == 422
+
+
+def test_organization_status_reports_each_family_and_real_blockers(monkeypatch, tmp_path):
+    import app.research.organizational_api as organization_api
+    from app.research.organizational import OrganizationReportRegistry, FamilyExitPlanRegistry
+    from app.research.organizational_self_audit import OrganizationSelfAuditRegistry
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.delenv("IMI_MARKET_DATA_URL", raising=False)
+    organization_api.REGISTRY = OrganizationReportRegistry(str(tmp_path / "reports.sqlite3"))
+    organization_api.SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(tmp_path / "audits.sqlite3"))
+    organization_api.EXIT_REGISTRIES = {
+        family: FamilyExitPlanRegistry(str(tmp_path / f"{family}.sqlite3"), family)
+        for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+    }
+
+    response = TestClient(app).get("/api/research/organization/status")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["organization_state"] == "SHADOW_RESEARCH_ONLY"
+    assert payload["operational_state"] == "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"
+    assert set(payload["families"]) == {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
+    assert all(item["manager_reports_total"] == 0 for item in payload["families"].values())
+    assert all(item["external_specialists"] == "NOT_CONNECTED" for item in payload["families"].values())
+    assert payload["readiness"]["configured"]["generic_market_data_adapter_configured"] is False
+    assert payload["execution"]["signal_emission"] == "DISABLED"
+    assert payload["status_is_diagnostic_only"] is True
+
+
+def test_organization_status_requires_authentication(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    assert TestClient(app).get("/api/research/organization/status").status_code == 401

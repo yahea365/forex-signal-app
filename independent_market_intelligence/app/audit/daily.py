@@ -29,7 +29,7 @@ def _session_from_timestamp(value):
 
 
 def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=None,
-                      scheduled_local_time="22:30"):
+                      scheduled_local_time="22:30", outcome_ledger=None):
     now=now or datetime.now(timezone.utc)
     local=now.astimezone(BERLIN)
     rows=signal_store.list(limit=500)
@@ -80,6 +80,21 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
                 record["tool_id"]=key[5]
             result.append(record)
         return result
+    if outcome_ledger is None:
+        from app.research.outcome_ledger import OutcomeLedger
+        ledger_path = Path(__file__).resolve().parents[2] / "data" / "outcome_ledger.sqlite3"
+        if ledger_path.exists():
+            outcome_ledger = OutcomeLedger(str(ledger_path))
+    if outcome_ledger is not None:
+        from app.audit.outcome_ledger_audit import build_outcome_ledger_audit
+        candidate_audit = build_outcome_ledger_audit(outcome_ledger)
+    else:
+        candidate_audit = {
+            "status": "NOT_CONFIGURED",
+            "registered_candidates": 0,
+            "resolved_outcomes": 0,
+            "pending_candidates": 0,
+        }
     experiments=experiment_store.list(limit=500) if experiment_store else []
     experiment_counts={}
     for item in experiments:
@@ -89,6 +104,7 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
         "audit_date":local.date().isoformat(),"timezone":"Europe/Berlin",
         "scheduled_local_time":scheduled_local_time,"generated_at":now.isoformat(),
         "signals_reviewed":len(rows),"status_counts":counts,"per_family":per_family,
+        "candidate_outcome_ledger":candidate_audit,
         "segment_reviews":summarize(segment_groups),
         "tool_attribution":summarize(tool_groups,include_tool=True),
         "experiments_reviewed":len(experiments),"experiment_status_counts":experiment_counts,

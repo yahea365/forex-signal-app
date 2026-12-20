@@ -1,0 +1,130 @@
+"""Authenticated, append-only paper trading replay API; never connects to a broker."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.research.paper_simulator import (
+    ExecutionCosts, SimulationInputError, simulate_sequence,
+)
+
+router = APIRouter()
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+DB_PATH = DATA_DIR / "paper_trading.sqlite3"
+
+
+class PaperReplayInput(BaseModel):
+    trades: list[dict[str, Any]] = Field(min_length=1, max_length=500)
+
+
+def _authorize(authorization: str | None) -> None:
+    token = os.getenv("IMI_API_TOKEN", "")
+    environment = os.getenv("IMI_ENV", "production")
+    if environment == "development" and not token:
+        return
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(supplied, token):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+def _registry_init() -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS paper_replays(
+            run_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+            trade_count INTEGER NOT NULL, starting_capital_usd REAL NOT NULL,
+            ending_equity_usd REAL NOT NULL, checksum_sha256 TEXT NOT NULL,
+            result_json TEXT NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_paper_replays_created ON paper_replays(created_at DESC)")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS paper_replays_no_update
+            BEFORE UPDATE ON paper_replays
+            BEGIN SELECT RAISE(ABORT, 'paper replay ledger is append-only'); END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS paper_replays_no_delete
+            BEFORE DELETE ON paper_replays
+            BEGIN SELECT RAISE(ABORT, 'paper replay ledger is append-only'); END""")
+
+
+def _store(result: dict[str, Any]) -> dict[str, Any]:
+    _registry_init()
+    run_id = str(uuid.uuid4())
+    created_at = datetime.now(timezone.utc).isoformat()
+    stored = {**result, "run_id": run_id, "created_at": created_at}
+    serialized = json.dumps(stored, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    checksum = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("INSERT INTO paper_replays VALUES(?,?,?,?,?,?,?)", (
+            run_id, created_at, result["trades_received"], result["starting_capital_usd"],
+            result["ending_equity_usd"], checksum, serialized,
+        ))
+    return stored
+
+
+def _load(run_id: str) -> dict[str, Any] | None:
+    _registry_init()
+    with sqlite3.connect(DB_PATH) as db:
+        row = db.execute("SELECT checksum_sha256,result_json FROM paper_replays WHERE run_id=?", (run_id,)).fetchone()
+    if row is None:
+        return None
+    try:
+        payload = json.loads(row[1])
+        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Paper replay ledger integrity failure") from exc
+    if hashlib.sha256(serialized.encode("utf-8")).hexdigest() != row[0]:
+        raise HTTPException(status_code=500, detail="Paper replay ledger checksum mismatch")
+    return payload
+
+
+@router.post("/api/paper-trading/replays")
+def create_paper_replay(body: PaperReplayInput, authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    prepared = []
+    try:
+        for index, item in enumerate(body.trades):
+            if not isinstance(item, dict):
+                raise SimulationInputError(f"trade {index} must be an object")
+            data = dict(item)
+            raw_costs = data.pop("costs", None)
+            if not isinstance(raw_costs, dict):
+                raise SimulationInputError(f"trade {index} must provide explicit spread/slippage/commission/swap costs")
+            data["costs"] = ExecutionCosts(**raw_costs)
+            prepared.append(data)
+        result = simulate_sequence(prepared)
+        return _store(result)
+    except (SimulationInputError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/api/paper-trading/replays")
+def list_paper_replays(limit: int = Query(default=50, ge=1, le=200),
+                       authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    _registry_init()
+    with sqlite3.connect(DB_PATH) as db:
+        rows = db.execute("""SELECT run_id,created_at,trade_count,starting_capital_usd,
+            ending_equity_usd,checksum_sha256 FROM paper_replays
+            ORDER BY created_at DESC LIMIT ?""", (limit,)).fetchall()
+    return {"items": [
+        {"run_id": r[0], "created_at": r[1], "trade_count": r[2],
+         "starting_capital_usd": r[3], "ending_equity_usd": r[4], "checksum_sha256": r[5]}
+        for r in rows
+    ]}
+
+
+@router.get("/api/paper-trading/replays/{run_id}")
+def get_paper_replay(run_id: str, authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    result = _load(run_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Paper replay not found")
+    return result

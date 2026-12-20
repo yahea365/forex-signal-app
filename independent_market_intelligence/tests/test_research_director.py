@@ -150,3 +150,60 @@ def test_provider_snapshot_timeframe_mismatch_is_rejected_not_reused():
     )
     assert result["items"][0]["data_status"] == "INVALID"
     assert result["items"][0]["decision"] == "BLOCKED_INVALID_SNAPSHOT"
+
+
+def test_research_director_supplies_persisted_external_specialist_evidence_to_chief():
+    from types import SimpleNamespace
+
+    snapshot = SimpleNamespace(
+        symbol="EURUSD", timeframe="M5", source="licensed",
+        source_timestamp="2026-12-20T10:00:00+00:00",
+        snapshot_id="specialist-evidence-snapshot",
+        validate=lambda: None,
+    )
+
+    class Provider:
+        def latest(self, symbol, timeframe):
+            return snapshot if timeframe == "M5" else None
+
+    record = {
+        "evidence_id": "evidence-1",
+        "response_sha256": "a" * 64,
+        "output": {
+            "family": "SCALP", "role": "NEWS",
+            "assessment": "CONTRADICT", "calibration_status": "UNVERIFIED",
+            "findings": ["test dissent"], "dissent": ["opposes candidate"],
+            "assumptions": [],
+        },
+    }
+
+    class Registry:
+        def list(self, snapshot_id=None, family=None, limit=100):
+            assert snapshot_id == "specialist-evidence-snapshot"
+            assert family == "SCALP"
+            return [record]
+
+    class Chief:
+        def __init__(self):
+            self.received = None
+        def decide(self, snapshot, **kwargs):
+            self.received = kwargs["specialist_evidence"]
+            return {"family_lanes": {
+                "SCALP": {
+                    "final_direction": "WAIT", "candidate_direction": "BUY",
+                    "horizon": "intraday", "decision": "RESEARCH_CANDIDATE_RETAINED",
+                    "specialists": [], "gate_result": {"approved": False},
+                }
+            }, "specialist_scans": {"suite_id": "test-suite"}}
+
+    chief = Chief()
+    result = ResearchDirector(
+        provider=Provider(), chief_engineer=chief,
+        specialist_evidence_registry=Registry(),
+    ).run(
+        symbols=("EURUSD",),
+        family_context_timeframes={family: [] for family in
+                                   ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")},
+    )
+    assert chief.received == [record]
+    assert result["items"][0]["family"] == "SCALP"

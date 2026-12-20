@@ -59,7 +59,26 @@ def fixtures():
     prereg_spec = {
         "invention_id": invention_id, "family": "SCALP",
         "method_id": "log-return-v1", "method_sha256": method_sha,
-        "invention_method_binding": {"invention_id": invention_id},
+        "invention_method_binding": {
+            "contract_version": "imi-invention-method-binding-v1",
+            "invention_id": invention_id,
+            "method_id": "log-return-v1",
+            "method_sha256": method_sha,
+            "relation": "RESEARCH_VARIANT",
+            "mapping_statement": (
+                "The frozen method definition is represented by the registered method identity; "
+                "the walk-forward evaluator and restricted sandbox program are not asserted to be "
+                "algorithmically equivalent."
+            ),
+            "mapping_sha256": hashlib.sha256(
+                ("The frozen method definition is represented by the registered method identity; "
+                 "the walk-forward evaluator and restricted sandbox program are not asserted to be "
+                 "algorithmically equivalent.").encode("utf-8")
+            ).hexdigest(),
+            "limitations": [
+                "Independent equivalence between the declared method, walk-forward evaluator and sandbox program is unverified."
+            ],
+        },
         "minimum_observations": 2, "minimum_independent_clusters": 2,
         "alpha": 0.05,
         "multiple_testing": {

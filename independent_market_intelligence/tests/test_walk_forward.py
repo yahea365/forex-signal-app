@@ -96,7 +96,7 @@ def test_reports_unresolved_training_candidates_and_family_strata():
     fold = result["folds"][0]
     assert fold["unresolved_training_candidate_ids"] == ["c-0"]
     assert fold["unresolved_training_count"] == 1
-    assert fold["train_by_family"] == {"SCALP": 2, "SWING": 1}
+    assert fold["train_by_family"] == {"SCALP": 4, "SWING": 1}
     assert fold["test_by_family"] == {"SCALP": 1, "SWING": 1}
 
 

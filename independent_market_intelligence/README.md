@@ -233,3 +233,11 @@ connected or data is currently flowing.
 - News items require title, impact tier, supported currency codes, scheduled event time and explicit released status. Macro items require metric/currency, release time and finite actual/consensus/previous values (or null).
 - Evidence older than the configurable default seven-day freshness window or implausibly future-dated is rejected. Hash mismatch, unapproved source and missing licence provenance fail closed.
 - Validation returns a content-addressed evidence receipt, not a directional forecast or trade signal. It does not connect to a vendor, verify the legal contract or prove provider authenticity; no feed credentials/provider endpoints are configured. News/macro influence remains research-context-only, promotion is forbidden.
+
+
+### Context evidence ingestion and immutable receipt APIs
+- `POST /api/research/context-evidence` accepts a provider envelope, validates it against `IMI_APPROVED_DATA_SOURCES` and the news/macro contract, then appends a receipt to `data/context_evidence.sqlite3`. Identical evidence is idempotent; same identity with changed receipt conflicts.
+- `GET /api/research/context-evidence?limit=100&kind=NEWS` lists receipts; `kind` can be NEWS or MACRO.
+- `GET /api/research/context-evidence/{evidence_sha256}` retrieves a receipt and recomputes its evidence identity before returning it; tampering returns an integrity error.
+- API requires the existing authorization guard outside local development. Unapproved provider IDs and invalid payloads return 422; immutable receipt conflicts return 409; no data is used as a signal, forecast or promotion input.
+- API and registry tests added. CI run 50583356649 completed Python tests and compileall successfully on commit 037c31599b8dfed9bff03295b5ba3cadb1235ad6; source-package job was queued at the time checked. Later API/registry commits require a new CI confirmation.

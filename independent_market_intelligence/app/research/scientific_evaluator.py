@@ -211,6 +211,7 @@ def evaluate_scientific_evidence(
     details["verified_snapshot_contract_version"] = (
         "imi-evidence-snapshot-v1" if snapshot_contract_ok else None
     )
+    details["snapshot_digest_algorithm"] = "SHA-256 canonical UTF-8 JSON"
     details["snapshot_digest_verified"] = snapshot_digest_ok
     details["snapshot_return_series_alignment_verified"] = snapshot_alignment_ok
     details["snapshot_payload_utf8_bytes"] = (

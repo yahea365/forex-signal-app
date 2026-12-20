@@ -1,4 +1,4 @@
-import hmac, os, json, hashlib, math, uuid
+import hmac, os, json, hashlib, math, uuid, re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -41,6 +41,7 @@ from app.research.mathematical_verification_registry import MathematicalVerifica
 from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+from app.research.parameter_grid_registry import ParameterGridPreregistrationRegistry
 from app.research.multiple_testing import evaluate_preregistered_family
 from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
@@ -62,6 +63,7 @@ INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assess
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
+PARAMETER_GRIDS=ParameterGridPreregistrationRegistry(str(DATA_DIR/"parameter_grid_preregistrations.sqlite3"))
 MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
 MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplicity_assessments.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
@@ -94,6 +96,12 @@ class ScientificEvidenceInput(BaseModel):
 
 class ScientificPreregistrationInput(BaseModel):
     specification:dict
+
+class ParameterGridPreregistrationInput(BaseModel):
+    specification:dict
+
+class ParameterGridEvaluationInput(BaseModel):
+    grid_id:str=Field(min_length=1,max_length=128)
 
 class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
@@ -944,6 +952,120 @@ def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
                                      authorization:str|None=Header(default=None)):
     authorize(authorization)
     return {"items":SCIENTIFIC_PREREGISTRATIONS.list(limit)}
+
+
+
+@app.post("/api/research/parameter-grid-preregistrations")
+def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput,
+                                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        spec=PARAMETER_GRIDS.validate(body.specification)
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None:
+            raise HTTPException(status_code=404,detail="Scientific preregistration not found")
+        if scientific["preregistration_sha256"] != spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration identity changed")
+        scientific_spec=scientific["specification"]
+        if (scientific_spec.get("method_id") != spec["method_id"] or
+            scientific_spec.get("method_sha256","").lower() != spec["method_sha256"].lower() or
+            scientific_spec.get("family") != spec["family"]):
+            raise HTTPException(status_code=422,detail="Parameter grid method identity or family does not match scientific preregistration")
+        frozen_costs=scientific_spec.get("cost_model",{})
+        if frozen_costs != spec["cost_model"]:
+            raise HTTPException(status_code=422,detail="Parameter grid costs do not match scientific preregistration")
+        frozen_data=scientific_spec.get("data_plan",{})
+        if (frozen_data.get("provider") != spec["data_plan"]["provider"] or
+            frozen_data.get("license_reference") != spec["data_plan"]["license_reference"] or
+            frozen_data.get("dataset_version") != spec["data_plan"]["dataset_version"]):
+            raise HTTPException(status_code=422,detail="Parameter grid data plan does not match scientific preregistration")
+        temporal=scientific_spec.get("temporal_split",{})
+        match=re.fullmatch(r"\s*([1-9]\d*)\s*(?:bars?|candles?|observations?)\s*",
+                           str(temporal.get("purge_gap","")),flags=re.IGNORECASE)
+        if not match or int(match.group(1)) != spec["purge_gap_bars"]:
+            raise HTTPException(status_code=422,detail="Parameter-grid purge gap does not match the frozen scientific temporal split")
+        if scientific_spec.get("planned_holding_period_bars",spec["hold_bars"]) != spec["hold_bars"]:
+            raise HTTPException(status_code=422,detail="Parameter-grid holding horizon does not match scientific preregistration")
+        try:
+            snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        except (RuntimeError,ValueError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="Market snapshot not found")
+        if snapshot.get("checksum_sha256") != spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Snapshot checksum does not match frozen parameter-grid plan")
+        if (snapshot.get("source") != spec["data_plan"]["provider"] or
+            snapshot.get("source_license_ref") != spec["data_plan"]["license_reference"] or
+            snapshot.get("provider_dataset_id") != spec["data_plan"]["dataset_version"]):
+            raise HTTPException(status_code=422,detail="Stored snapshot provenance does not match frozen parameter-grid data plan")
+        return PARAMETER_GRIDS.append(spec)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/parameter-grid-preregistrations")
+def list_parameter_grid_preregistrations(limit:int=Query(default=100,ge=1,le=500),
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return {"items":PARAMETER_GRIDS.list(limit)}
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Parameter-grid preregistration ledger integrity error") from exc
+
+
+@app.post("/api/research/snapshots/{snapshot_id}/evaluate-preregistered-grid")
+def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEvaluationInput,
+                                          authorization:str|None=Header(default=None)):
+    """Run a fixed, immutable candidate grid; this endpoint is a research screen only."""
+    authorize(authorization)
+    try:
+        registered=PARAMETER_GRIDS.get(body.grid_id)
+    except (RuntimeError,ValueError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Parameter-grid preregistration integrity check failed") from exc
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+    spec=registered["specification"]
+    if spec["snapshot_id"] != snapshot_id:
+        raise HTTPException(status_code=409,detail="Parameter grid is frozen to a different snapshot")
+    try:
+        snapshot=SNAPSHOTS.get(snapshot_id)
+    except (RuntimeError,ValueError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Market snapshot not found")
+    if snapshot.get("checksum_sha256") != spec["snapshot_sha256"]:
+        raise HTTPException(status_code=409,detail="Stored snapshot no longer matches the preregistered checksum")
+    costs={"spread_bps":spec["cost_model"]["spread_bps"],
+           "commission_bps":spec["cost_model"]["commission_bps"],
+           "slippage_bps":spec["cost_model"]["slippage_bps"],
+           "swap_bps":spec["cost_model"]["swap_bps"]}
+    candidates=tuple((item["fast"],item["slow"]) for item in spec["candidate_grid"])
+    try:
+        result=evaluate_walk_forward(
+            snapshot,spec["family"],cost_bps=sum(costs.values()),
+            min_oos_trades=spec["min_oos_trades"],folds=spec["folds"],
+            cost_components=costs,parameter_candidates=candidates,
+            include_return_samples=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    result.update({
+        "parameter_grid_preregistration_id":registered["grid_id"],
+        "parameter_grid_sha256":registered["grid_sha256"],
+        "scientific_preregistration_id":spec["scientific_preregistration_id"],
+        "scientific_preregistration_sha256":spec["scientific_preregistration_sha256"],
+        "snapshot_sha256":spec["snapshot_sha256"],
+        "candidate_grid_frozen":True,
+        "candidate_generation":"EXPLICIT_PREREGISTERED_GRID",
+        "confirmatory_status":"BLOCKED_PENDING_CANDIDATE_LEVEL_EVIDENCE_AND_MULTIPLICITY_BINDING",
+        "promotion":"FORBIDDEN",
+        "signal_emission":"DISABLED",
+    })
+    persisted=EXPERIMENTS.save(result)
+    return {"mode":"preregistered_parameter_grid_research_screen",
+            "confirmatory_status":"BLOCKED_PENDING_CANDIDATE_LEVEL_EVIDENCE_AND_MULTIPLICITY_BINDING",
+            "promotion":"FORBIDDEN","signal_emission":"DISABLED","result":persisted}
 
 
 @app.post("/api/research/multiplicity-families")

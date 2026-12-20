@@ -39,6 +39,10 @@ from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
+from app.data.provenance_attestation_registry import (
+    ProvenanceAttestationRegistry, load_trusted_ed25519_keys,
+    INDEPENDENT_STATUS as PROVENANCE_INDEPENDENT_STATUS,
+)
 from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigured, ProviderContractError
 from app.data.context_provider_client import fetch_context_envelope, ContextProviderNotConfigured, ContextProviderContractError
 from app.research.optimizer import next_parameter_generation
@@ -79,6 +83,8 @@ STUDIES=StudyRegistry(str(DATA_DIR/"studies.sqlite3"))
 INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
 SANDBOX_RUNS=SandboxRunRegistry(str(DATA_DIR/"sandbox_oos_runs.sqlite3"))
+PROVENANCE_ATTESTATIONS=ProvenanceAttestationRegistry(str(DATA_DIR/"provenance_attestations.sqlite3"))
+PROVENANCE_TRUSTED_KEYS=load_trusted_ed25519_keys(os.getenv("IMI_PROVENANCE_TRUSTED_ED25519_KEYS"))
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
@@ -202,6 +208,11 @@ class ContextEvidenceInput(BaseModel):
     envelope:dict
 
 
+class ProvenanceAttestationInput(BaseModel):
+    snapshot_id:str=Field(min_length=1,max_length=128)
+    receipt:dict
+
+
 class ProviderSnapshotRequest(BaseModel):
     symbol:str=Field(min_length=3,max_length=32)
     timeframe:str=Field(min_length=2,max_length=8)
@@ -260,6 +271,7 @@ class InventionReadinessInput(BaseModel):
 class SandboxExecutionInput(BaseModel):
     snapshot_id:str=Field(min_length=1,max_length=128)
     preregistration_id:str|None=Field(default=None,min_length=1,max_length=128)
+    provenance_attestation_id:str|None=Field(default=None,min_length=64,max_length=64)
     parameter_values:dict[str,int]=Field(default_factory=dict)
     costs_bps:dict[str,float]=Field(default_factory=dict)
     train_fraction:float=Field(default=0.7,ge=0.5,le=0.9)
@@ -1088,6 +1100,60 @@ def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
         raise HTTPException(status_code=409,detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/provenance/attestations")
+def create_provenance_attestation(body:ProvenanceAttestationInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(body.snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        return PROVENANCE_ATTESTATIONS.append(
+            snapshot,body.receipt,PROVENANCE_TRUSTED_KEYS)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
+
+
+@app.get("/api/research/provenance/attestations/{attestation_id}")
+def get_provenance_attestation(attestation_id:str,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=PROVENANCE_ATTESTATIONS.get(attestation_id,PROVENANCE_TRUSTED_KEYS)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Provenance attestation not found")
+    snapshot=SNAPSHOTS.get(record["snapshot_id"])
+    if (snapshot is None
+            or snapshot.get("checksum_sha256") != record["snapshot_checksum_sha256"]):
+        raise HTTPException(status_code=409,detail="Attestation snapshot reference is missing or mismatched")
+    return record
+
+
+@app.get("/api/research/snapshots/{snapshot_id}/provenance-attestations")
+def list_snapshot_provenance_attestations(snapshot_id:str,
+                                          limit:int=Query(default=100,ge=1,le=500),
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        items=PROVENANCE_ATTESTATIONS.list(snapshot_id,PROVENANCE_TRUSTED_KEYS,limit)
+        if any(item["snapshot_checksum_sha256"] != snapshot["checksum_sha256"] for item in items):
+            raise RuntimeError("attestation snapshot checksum mismatch")
+        return {"items":items}
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
 
 
 @app.post("/api/research/snapshots")

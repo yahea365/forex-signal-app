@@ -32,8 +32,15 @@ def provider_config(env: dict[str, str] | None = None) -> dict[str, str]:
     if not all(cfg.values()):
         raise ContextProviderNotConfigured("news/macro provider configuration is incomplete")
     parsed = urlparse(cfg["url"])
-    if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
-        raise ContextProviderContractError("context provider URL must be HTTPS without embedded credentials")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ContextProviderContractError("context provider URL has an invalid port") from exc
+    if (parsed.scheme != "https" or not parsed.hostname or not parsed.netloc or
+        parsed.username or parsed.password or parsed.query or parsed.fragment):
+        raise ContextProviderContractError(
+            "context provider URL must be HTTPS with a host and without embedded credentials, query or fragment"
+        )
     return cfg
 
 

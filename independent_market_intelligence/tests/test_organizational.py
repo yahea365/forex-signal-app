@@ -314,6 +314,7 @@ def test_chief_arbitrates_each_family_independently_without_majority_vote():
         report["gate_result"] = {"approved": True, "failed": []}
         report["risk_exit_review"] = {
             "status": "RESEARCH_PLAN_AVAILABLE",
+            "policy_validation": "SCIENTIFICALLY_APPROVED",
             "plan_id": "FEP-" + family + "-TEST",
         }
         report["candidate"]["chief_preliminary_direction"] = lane["candidate_direction"]
@@ -389,7 +390,10 @@ def test_chief_can_review_partial_scanner_coverage_but_keeps_warning():
     )
     assert report["manager_status"] == "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
     report["gate_result"] = {"approved": True, "failed": []}
-    report["risk_exit_review"] = {"status": "RESEARCH_PLAN_AVAILABLE"}
+    report["risk_exit_review"] = {
+        "status": "RESEARCH_PLAN_AVAILABLE",
+        "policy_validation": "SCIENTIFICALLY_APPROVED",
+    }
     report["candidate"]["chief_preliminary_direction"] = "BUY"
     result = arbitrate_family_reports([report])
     scalp = next(item for item in result["family_decisions"] if item["family"] == "SCALP")

@@ -36,10 +36,10 @@ def fixture():
     artifact["snapshot_payload"] = {
         "contract_version": "imi-evidence-snapshot-v1",
         "provider_dataset_id": artifact["provider_dataset_id"],
-        "timestamps": artifact["timestamps"],
-        "gross_returns_bps": artifact["gross_returns_bps"],
-        "net_returns_bps": artifact["net_returns_bps"],
-        "costs_bps": artifact["costs_bps"],
+        "timestamps": list(artifact["timestamps"]),
+        "gross_returns_bps": list(artifact["gross_returns_bps"]),
+        "net_returns_bps": list(artifact["net_returns_bps"]),
+        "costs_bps": dict(artifact["costs_bps"]),
     }
     artifact["snapshot_sha256"] = _artifact_fingerprint(artifact["snapshot_payload"])
     return artifact

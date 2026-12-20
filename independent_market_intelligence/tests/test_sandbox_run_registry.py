@@ -167,3 +167,16 @@ def test_sandbox_run_registry_rejects_program_digest_mismatch(tmp_path):
     evidence["program"] = {"dsl_version": "different-version"}
     with pytest.raises(ValueError, match="program digest"):
         registry.append(invention_id="a" * 64, report=report, evidence=evidence)
+
+
+def test_sandbox_run_registry_requires_complete_provenance_and_fold_references(tmp_path):
+    registry = SandboxRunRegistry(str(tmp_path / "provenance.sqlite3"))
+    report, evidence = sample()
+    evidence.pop("source_license_ref")
+    with pytest.raises(ValueError, match="source_license_ref is required"):
+        registry.append(invention_id="a" * 64, report=report, evidence=evidence)
+
+    report, evidence = sample()
+    evidence["fold_summaries"] = []
+    with pytest.raises(ValueError, match="fold boundaries and time range"):
+        registry.append(invention_id="a" * 64, report=report, evidence=evidence)

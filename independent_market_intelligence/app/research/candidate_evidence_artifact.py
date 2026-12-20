@@ -219,6 +219,12 @@ def build_registered_candidate_artifact(
     }
     if spec.get("invention_id"):
         artifact["invention_id"] = spec["invention_id"]
+        binding = spec.get("invention_method_binding")
+        if binding is not None:
+            artifact["invention_method_binding"] = binding
+            artifact["method_binding_status"] = "DECLARED_PENDING_INDEPENDENT_REVIEW"
+        else:
+            artifact["method_binding_status"] = "MISSING"
         if spec.get("invention_assessment_id"):
             artifact["invention_assessment_id"] = spec["invention_assessment_id"]
             artifact["invention_evidence_sha256"] = spec["invention_evidence_sha256"]
@@ -227,4 +233,5 @@ def build_registered_candidate_artifact(
             artifact["invention_linkage_status"] = "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW"
     else:
         artifact["invention_linkage_status"] = "UNLINKED_LEGACY"
+        artifact["method_binding_status"] = "MISSING"
     return artifact

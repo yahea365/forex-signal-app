@@ -113,6 +113,9 @@ def evaluate_final_chain(
     preregistration: dict[str, Any] | None,
     snapshot: dict[str, Any] | None,
     sandbox_run: dict[str, Any] | None,
+    parameter_grid: dict[str, Any] | None,
+    candidate_evidence: dict[str, Any] | None,
+    invention_assessment: dict[str, Any] | None,
     multiplicity_family: dict[str, Any] | None,
     multiplicity_assessment: dict[str, Any] | None,
     scientific_assessment: dict[str, Any] | None,
@@ -138,6 +141,54 @@ def evaluate_final_chain(
         if not isinstance(binding, dict) or binding.get("invention_id") != invention.get("invention_id"):
             global_reasons.append("versioned invention-to-method binding is missing or mismatched")
 
+    if scientific_assessment is not None:
+        expected_grid_id=scientific_assessment.get("parameter_grid_id")
+        expected_evidence_id=scientific_assessment.get("parameter_candidate_evidence_id")
+        if expected_grid_id != references.get("parameter_grid_id"):
+            global_reasons.append("scientific assessment parameter-grid reference mismatch")
+        if expected_evidence_id != references.get("candidate_evidence_id"):
+            global_reasons.append("scientific assessment candidate-evidence reference mismatch")
+    if parameter_grid is None or candidate_evidence is None:
+        global_reasons.append("frozen parameter grid and immutable candidate evidence are required")
+    elif preregistration is not None and snapshot is not None:
+        grid_spec=parameter_grid.get("specification",{})
+        evidence_record=candidate_evidence.get("record",{})
+        prereg=preregistration.get("specification",{})
+        if parameter_grid.get("grid_id") != references.get("parameter_grid_id"):
+            global_reasons.append("parameter-grid ID mismatch")
+        if parameter_grid.get("grid_sha256") != scientific_assessment.get("parameter_grid_sha256"):
+            global_reasons.append("parameter-grid digest does not match scientific assessment")
+        if candidate_evidence.get("evidence_id") != references.get("candidate_evidence_id"):
+            global_reasons.append("candidate-evidence ID mismatch")
+        if candidate_evidence.get("evidence_sha256") != scientific_assessment.get("parameter_candidate_evidence_sha256"):
+            global_reasons.append("candidate-evidence digest does not match scientific assessment")
+        if (evidence_record.get("grid_id") != parameter_grid.get("grid_id")
+                or evidence_record.get("grid_sha256") != parameter_grid.get("grid_sha256")):
+            global_reasons.append("candidate evidence does not belong to the resolved frozen parameter grid")
+        if (grid_spec.get("scientific_preregistration_id") != preregistration.get("preregistration_id")
+                or grid_spec.get("scientific_preregistration_sha256") != preregistration.get("preregistration_sha256")):
+            global_reasons.append("parameter grid does not match the scientific preregistration")
+        if (evidence_record.get("scientific_preregistration_id") != preregistration.get("preregistration_id")
+                or evidence_record.get("scientific_preregistration_sha256") != preregistration.get("preregistration_sha256")):
+            global_reasons.append("candidate evidence preregistration reference mismatch")
+        if (grid_spec.get("snapshot_id") != snapshot.get("snapshot_id")
+                or grid_spec.get("snapshot_sha256") != snapshot.get("checksum_sha256")
+                or evidence_record.get("snapshot_id") != snapshot.get("snapshot_id")
+                or evidence_record.get("snapshot_sha256") != snapshot.get("checksum_sha256")):
+            global_reasons.append("parameter grid or candidate evidence snapshot reference mismatch")
+        if (grid_spec.get("method_id") != prereg.get("method_id")
+                or grid_spec.get("method_sha256") != prereg.get("method_sha256")
+                or grid_spec.get("family") != prereg.get("family")):
+            global_reasons.append("parameter grid method/family does not match frozen preregistration")
+        hypotheses={item.get("hypothesis_id"):item for item in grid_spec.get("candidate_grid",[]) if isinstance(item,dict)}
+        hypothesis=evidence_record.get("hypothesis_id")
+        candidate=hypotheses.get(hypothesis)
+        if candidate is None or evidence_record.get("candidate") != {
+            "fast":candidate.get("fast"),"slow":candidate.get("slow")
+        }:
+            global_reasons.append("candidate evidence hypothesis or parameter values are outside the frozen grid")
+        if scientific_assessment.get("source_snapshot_id") != snapshot.get("snapshot_id") or scientific_assessment.get("source_snapshot_sha256") != snapshot.get("checksum_sha256"):
+            global_reasons.append("scientific assessment snapshot reference mismatch")
     if sandbox_run is None or snapshot is None:
         global_reasons.append("resolved immutable sandbox OOS run and snapshot are required")
     else:
@@ -160,6 +211,13 @@ def evaluate_final_chain(
             global_reasons.append("sandbox run attempted to enable forbidden promotion or signal emission")
         if evidence.get("provenance_attestation_id") != references.get("provenance_attestation_id"):
             global_reasons.append("sandbox run provenance attestation reference mismatch")
+    if invention_assessment is not None and sandbox_run is not None:
+        if (invention_assessment.get("assessment_id") != preregistration.get("specification",{}).get("invention_assessment_id")
+                or invention_assessment.get("invention_id") != references.get("invention_id")
+                or invention_assessment.get("evidence_sha256") != preregistration.get("specification",{}).get("invention_evidence_sha256")
+                or invention_assessment.get("evidence_integrity_status") != "VERIFIED"
+                or invention_assessment.get("assessment",{}).get("sandbox_run_id") != references.get("sandbox_run_id")):
+            global_reasons.append("linked invention assessment does not resolve to this immutable sandbox OOS run")
 
     math_reasons: list[str] = []
     if not mathematical_receipt or not scientific_assessment:
@@ -243,12 +301,20 @@ def evaluate_final_chain(
             oos_reasons.append("provenance attestation does not cover the OOS snapshot")
         if report.get("trade_count", 0) < spec.get("minimum_observations", 0):
             oos_reasons.append("OOS observation count is below the preregistered minimum")
+        details = scientific_assessment.get("details", {}) if scientific_assessment else {}
         if not scientific_assessment or scientific_assessment.get("gates", {}).get("data_sufficiency") is not True:
             oos_reasons.append("scientific assessment data-sufficiency gate is not PASS")
-        if not isinstance(report.get("independent_cluster_count"), int):
-            oos_reasons.append("independent cluster evidence is absent from the sandbox OOS report")
-        elif report["independent_cluster_count"] < spec.get("minimum_independent_clusters", 0):
-            oos_reasons.append("OOS independent cluster count is below the preregistered minimum")
+        if not isinstance(candidate_evidence,dict):
+            oos_reasons.append("immutable candidate OOS evidence is missing")
+        observations = details.get("observations")
+        clusters = details.get("independent_date_clusters")
+        effective_n = details.get("effective_sample_size")
+        if not isinstance(observations,int) or observations < spec.get("minimum_observations",0):
+            oos_reasons.append("scientific assessment observations are below the preregistered minimum")
+        if not isinstance(clusters,int) or clusters < spec.get("minimum_independent_clusters",0):
+            oos_reasons.append("independent date clusters are below the preregistered minimum")
+        if not isinstance(effective_n,(int,float)) or effective_n < spec.get("minimum_observations",0):
+            oos_reasons.append("dependence-adjusted effective sample size is below the preregistered minimum")
     gates["oos_information_validity"] = _gate(
         "PASS" if not oos_reasons else "BLOCKED", oos_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id"),
@@ -266,15 +332,14 @@ def evaluate_final_chain(
         temporal_ok, temporal_errors = _temporal_integrity(report)
         if not temporal_ok:
             temporal_reasons.extend(temporal_errors)
+        if not scientific_assessment or scientific_assessment.get("gates", {}).get("temporal_oos") is not True:
+            temporal_reasons.append("scientific assessment temporal OOS gate is not PASS")
     gates["temporal_validity"] = _gate(
         "PASS" if not temporal_reasons else "BLOCKED", temporal_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id")},
     )
 
-    economic_reasons = [
-        "declared transaction costs are not independently verified against broker fills, market impact and financing records",
-        "the bounded sandbox does not model portfolio-level execution, liquidity impact or broker-specific cost realization",
-    ]
+    economic_reasons: list[str] = []
     if sandbox_run and preregistration:
         program_costs = sandbox_run["payload"]["evidence"].get("program", {}).get("costs_bps", {})
         prereg_costs = preregistration["specification"].get("cost_model", {})
@@ -283,11 +348,15 @@ def evaluate_final_chain(
             "slippage": "slippage_bps", "swap": "swap_bps",
         }
         if any(program_costs.get(k) != prereg_costs.get(v) for k, v in mapping.items()):
-            economic_reasons.insert(0, "sandbox program costs do not exactly match the frozen preregistered cost model")
+            economic_reasons.append("sandbox program costs do not exactly match the frozen preregistered cost model")
+        if not scientific_assessment or scientific_assessment.get("gates", {}).get("net_economic_validity") is not True:
+            economic_reasons.append("scientific assessment net economic gate is not PASS after registered costs")
     else:
-        economic_reasons.insert(0, "sandbox run and frozen cost model are required")
+        economic_reasons.append("sandbox run and frozen cost model are required")
+    if not economic_reasons:
+        economic_reasons.append("net economic arithmetic passed only on the frozen cost model; actual broker fills and market-impact realization remain outside this research gate")
     gates["economic_validity"] = _gate(
-        "BLOCKED", economic_reasons,
+        "PASS" if not economic_reasons else "BLOCKED", economic_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id")},
     )
 

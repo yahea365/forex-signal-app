@@ -317,7 +317,7 @@ def evaluate_scientific_evidence(
             "one_sided_critical_value": critical_value,
             "preregistered_alpha": float(alpha),
             "block_bootstrap": bootstrap,
-            "inference_warning": "Dependence-aware HAC/cluster screen plus fixed-seed circular block-bootstrap percentile lower bound; cross-method familywise multiplicity still requires separate preregistered control",
+            "inference_warning": "Dependence-aware HAC/cluster screen plus fixed-seed circular block-bootstrap percentile lower bound; cross-method familywise multiplicity control still requires a separate complete preregistered family assessment",
         })
     if not statistical_ok:
         reasons["statistical_validity"].append(

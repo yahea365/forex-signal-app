@@ -89,3 +89,34 @@ def test_snapshot_read_detects_tampering_even_if_trigger_is_bypassed(tmp_path):
                    (json.dumps(changed, sort_keys=True, separators=(",", ":"), ensure_ascii=False),))
     with pytest.raises(RuntimeError, match="checksum verification"):
         registry.get("snapshot-001")
+
+
+def test_snapshot_read_rejects_schema_invalid_payload_even_if_checksum_is_recomputed(tmp_path):
+    import hashlib
+    import json
+    import sqlite3
+    registry = SnapshotRegistry(str(tmp_path / "schema-tamper.db"))
+    registry.save(payload())
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER market_snapshots_no_update")
+        row = db.execute("SELECT payload_json FROM market_snapshots WHERE snapshot_id='snapshot-001'").fetchone()
+        changed = json.loads(row[0])
+        changed["candles"][0]["high"] = 0.1
+        encoded = json.dumps(changed,sort_keys=True,separators=(",",":"),
+                             ensure_ascii=False,allow_nan=False)
+        checksum = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        db.execute("UPDATE market_snapshots SET payload_json=?,checksum_sha256=? WHERE snapshot_id='snapshot-001'",
+                   (encoded,checksum))
+    with pytest.raises(RuntimeError,match="schema or JSON integrity"):
+        registry.get("snapshot-001")
+
+
+def test_snapshot_read_checks_indexed_metadata_against_payload(tmp_path):
+    import sqlite3
+    registry = SnapshotRegistry(str(tmp_path / "index-tamper.db"))
+    registry.save(payload())
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER market_snapshots_no_update")
+        db.execute("UPDATE market_snapshots SET symbol='GBPUSD' WHERE snapshot_id='snapshot-001'")
+    with pytest.raises(RuntimeError,match="indexed metadata or checksum"):
+        registry.get("snapshot-001")

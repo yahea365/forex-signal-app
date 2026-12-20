@@ -47,7 +47,7 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     blockers: list[str] = []
     warnings: list[str] = []
 
-    environment = values.get("IMI_ENV", "development").strip().lower()
+    environment = values.get("IMI_ENV", "production").strip().lower()
     token = values.get("IMI_API_TOKEN", "")
     approved_sources = [
         item.strip()

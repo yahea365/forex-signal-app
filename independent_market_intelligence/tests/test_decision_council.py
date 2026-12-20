@@ -153,3 +153,15 @@ def test_external_specialist_dissent_is_visible_but_never_a_vote():
     assert lane["chief_attention_flags"] == ["EXTERNAL_SPECIALIST_DISSENT_REQUIRES_CHIEF_REVIEW"]
     assert lane["external_specialist_semantics"] == "ADVISORY_CONTEXT_NOT_VOTES_OR_AUTOMATIC_VETOES"
     assert lane["final_direction"] in {"BUY", "SELL"}
+
+
+def test_directional_opportunities_are_retained_without_relaxing_approval_gates():
+    result = ChiefDecisionEngineer().decide(_snapshot())
+    assert result["directional_opportunity_count"] >= 1
+    assert result["retained_research_candidate_count"] >= 1
+    assert result["final_count"] == 0
+    for lane in result["family_lanes"].values():
+        if lane["has_directional_opportunity"]:
+            assert lane["opportunity_status"] == "RESEARCH_CANDIDATE_GATE_INCOMPLETE"
+            assert lane["final_direction"] == "WAIT"
+            assert lane["decision"] == "RESEARCH_CANDIDATE_RETAINED"

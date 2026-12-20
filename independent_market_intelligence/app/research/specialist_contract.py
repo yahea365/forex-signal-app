@@ -90,7 +90,8 @@ def build_input_manifest(snapshot: dict, family: str, horizon: str,
 
 
 def validate_specialist_output(output: dict, manifest: dict,
-                               approved_providers: set[str]) -> dict:
+                               approved_providers: set[str],
+                               verified_calibration_refs: set[str] | None = None) -> dict:
     if not isinstance(output, dict) or set(output) != OUTPUT_KEYS:
         raise ValueError("specialist output does not match the exact versioned schema")
     if output["contract_version"] != CONTRACT_VERSION:
@@ -124,6 +125,7 @@ def validate_specialist_output(output: dict, manifest: dict,
         raise ValueError("specialist as_of must be no later than the snapshot")
     confidence = output["confidence"]
     calibration_status = output["calibration_status"]
+    verified_calibration_refs = verified_calibration_refs or set()
     calibration_ref = output["calibration_ref"]
     if calibration_status == "CALIBRATED":
         if (isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or
@@ -132,7 +134,7 @@ def validate_specialist_output(output: dict, manifest: dict,
             calibration_ref not in {
                 item["sha256"] for item in manifest["evidence_refs"]
                 if item["kind"] == "SCIENTIFIC_ASSESSMENT"
-            }):
+            } or calibration_ref not in verified_calibration_refs):
             raise ValueError("calibrated confidence requires a finite probability and verified scientific-assessment calibration reference")
     elif calibration_status == "UNCALIBRATED":
         if confidence is not None or calibration_ref is not None:

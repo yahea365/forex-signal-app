@@ -156,6 +156,26 @@ class SandboxRunRegistry:
                 or report.get("preregistration_linkage_status") != linkage_status
                 or evidence.get("preregistration_linkage_status") != linkage_status):
             raise ValueError("report and evidence preregistration linkage status mismatch")
+        attestation_id=evidence.get("provenance_attestation_id")
+        attestation_sha=evidence.get("provenance_attestation_sha256")
+        if (attestation_id is None) != (attestation_sha is None):
+            raise ValueError("provenance attestation ID and digest must be supplied together")
+        if attestation_id is not None:
+            if not isinstance(attestation_id,str) or not _SHA256.fullmatch(attestation_id):
+                raise ValueError("provenance attestation ID must be a lowercase SHA-256 digest")
+            if attestation_sha != attestation_id:
+                raise ValueError("provenance attestation digest does not match its content-addressed ID")
+        if prereg_id is not None and attestation_id is None:
+            raise ValueError("preregistered sandbox runs require an independent provenance attestation")
+        provenance_status=(
+            "INDEPENDENT_ATTESTATION_VERIFIED_CLAIM_ONLY" if attestation_id is not None
+            else "UNVERIFIED_NO_INDEPENDENT_ATTESTATION"
+        )
+        if (report.get("provenance_attestation_id") != attestation_id
+                or report.get("provenance_attestation_sha256") != attestation_sha
+                or report.get("provenance_attestation_status") != provenance_status
+                or evidence.get("provenance_attestation_status") != provenance_status):
+            raise ValueError("report and evidence provenance attestation linkage mismatch")
         folds = report.get("fold_summaries")
         if not isinstance(folds, list) or len(folds) != report.get("fold_count"):
             raise ValueError("complete OOS fold boundaries are required")

@@ -111,7 +111,14 @@ def fixtures():
             "snapshot_checksum_sha256": snapshot_sha,
             "preregistration_id": prereg_id, "preregistration_sha256": prereg_sha,
             "report": report,
-            "evidence": {"program": program, "provenance_attestation_id": provenance_id},
+            "evidence": {
+                "program": program,
+                "program_sha256": hashlib.sha256(
+                    json.dumps(program,sort_keys=True,separators=(",",":"),
+                               ensure_ascii=False,allow_nan=False).encode("utf-8")
+                ).hexdigest(),
+                "provenance_attestation_id": provenance_id,
+            },
         },
     }
     grid = {
@@ -312,7 +319,7 @@ def test_final_chain_fails_closed_and_reports_each_scientific_gate():
     assert result["overall_status"] == "BLOCKED"
     assert result["method_implementation_binding"]["status"] == "DECLARED_PENDING_INDEPENDENT_REVIEW"
     assert result["method_implementation_binding"]["independent_equivalence_verified"] is False
-    assert result["method_implementation_binding"]["program_sha256"] == data["sandbox"]["payload"]["evidence"]["program"]["program_sha256"]
+    assert result["method_implementation_binding"]["program_sha256"] == data["sandbox"]["payload"]["evidence"]["program_sha256"]
     assert result["promotion"] == "FORBIDDEN"
     assert result["signal_emission"] == "DISABLED"
 

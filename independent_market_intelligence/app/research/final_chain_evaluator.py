@@ -808,8 +808,8 @@ def evaluate_final_chain(
     )
     prereg_spec = preregistration.get("specification",{}) if isinstance(preregistration,dict) else {}
     method_binding = prereg_spec.get("invention_method_binding")
-    sandbox_program = (
-        sandbox_run.get("payload",{}).get("evidence",{}).get("program",{})
+    sandbox_evidence = (
+        sandbox_run.get("payload",{}).get("evidence",{})
         if isinstance(sandbox_run,dict) else {}
     )
     method_implementation_binding = {
@@ -817,7 +817,7 @@ def evaluate_final_chain(
         "relation": method_binding.get("relation") if isinstance(method_binding,dict) else None,
         "method_id": prereg_spec.get("method_id"),
         "method_sha256": prereg_spec.get("method_sha256"),
-        "program_sha256": sandbox_program.get("program_sha256") if isinstance(sandbox_program,dict) else None,
+        "program_sha256": sandbox_evidence.get("program_sha256") if isinstance(sandbox_evidence,dict) else None,
         "invention_assessment_id": required_invention_assessment_id,
         "independent_equivalence_verified": False,
     }

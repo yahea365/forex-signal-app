@@ -927,6 +927,17 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
     spec=registered["specification"]
     if body.artifact.get("method_id") != spec["method_id"] or body.artifact.get("method_sha256") != spec["method_sha256"]:
         raise HTTPException(status_code=422,detail="artifact method identity does not match frozen preregistration")
+    frozen_costs = spec["cost_model"]
+    expected_costs = {"spread": frozen_costs["spread_bps"], "commission": frozen_costs["commission_bps"], "slippage": frozen_costs["slippage_bps"], "swap": frozen_costs["swap_bps"]}
+    if body.artifact.get("costs_bps") != expected_costs:
+        raise HTTPException(status_code=422,detail="artifact transaction costs do not match frozen preregistration")
+    frozen_data = spec["data_plan"]
+    if body.artifact.get("source") != frozen_data["provider"] or body.artifact.get("source_license_ref") != frozen_data["license_reference"] or body.artifact.get("provider_dataset_id") != frozen_data["dataset_version"]:
+        raise HTTPException(status_code=422,detail="artifact provider, licence or dataset identity does not match frozen preregistration")
+    frozen_temporal = spec["temporal_split"]
+    artifact_temporal = body.artifact.get("temporal_protocol")
+    if not isinstance(artifact_temporal, dict) or any(artifact_temporal.get(key) != frozen_temporal[key] for key in ("training_window", "purge_gap", "oos_window", "holdout_policy")):
+        raise HTTPException(status_code=422,detail="artifact temporal protocol does not match frozen preregistration")
     prereg={
         "family":spec["family"],
         "minimum_effective_observations":spec["minimum_observations"],

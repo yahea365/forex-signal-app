@@ -264,3 +264,34 @@ def test_candidate_rejects_feature_that_arrived_after_decision_time(monkeypatch,
     })
     assert response.status_code == 422
     assert "not available" in response.json()["detail"]
+
+
+def test_candidate_with_stop_and_target_selects_bracket_protocol(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("bracket-decision", 120, "2026-01-01T10:00:00Z"))
+    response = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "bracket-decision",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 3,
+        "prediction": {"direction": "BUY", "stop_loss_price": 1.099,
+                       "take_profit_price": 1.102},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    assert response.status_code == 201
+    assert response.json()["payload"]["evaluation_protocol"] == "OHLC_BRACKET_CONSERVATIVE_V1"
+
+
+def test_candidate_rejects_partial_bracket_definition(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("partial-bracket", 120, "2026-01-01T10:00:00Z"))
+    response = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "partial-bracket",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 3,
+        "prediction": {"direction": "BUY", "stop_loss_price": 1.099},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    assert response.status_code == 422
+    assert "must be supplied together" in response.json()["detail"]

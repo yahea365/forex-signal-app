@@ -367,6 +367,7 @@
 
 اجزای افزوده‌شده:
 - `app/research/organizational.py`: manifest سازمان، چهار FamilyManager، dispatch اسکنر توسط مدیر خانواده، چهار adapter قفل‌شدهٔ risk/exit با policy version مستقل، OpportunitySynthesizer بدون رأی‌گیری، و تابع داوری مستقل خانواده‌ها.
+- پروفایل تحلیل خانواده‌ها تفکیک شده است: SCALP با اولویت بالاتر و غربال سریع، SWING با تحلیل چندمرحله‌ای، MULTI_DAY با تحلیل عمیق چندبازه‌ای/کلان و FUTURE_TURNING_POINT با پژوهش ساختاری و بازبینی خصمانه. این پروفایل‌ها فعلاً declarative هستند؛ اجرای واقعی صف، deadline و timeout هنوز پیاده‌سازی نشده و نباید SLA عملیاتی تلقی شوند.
 - چهار دفتر جداگانهٔ حد ضرر/هدف در فایل‌های پایگاه دادهٔ مستقل برای SCALP، SWING، MULTI_DAY و FUTURE_TURNING_POINT؛ هر دفتر append-only و محدود به خانوادهٔ خودش است.
 - دفتر append-only گزارش مدیران خانواده با بررسی SHA-256 و replay idempotent.
 - `ChiefDecisionEngineer.arbitrate_family_reports`: دریافت گزارش مدیران و بررسی هر خانواده به‌صورت مستقل؛ عدم رأی اکثریت و عدم وتوی بین‌افقی.

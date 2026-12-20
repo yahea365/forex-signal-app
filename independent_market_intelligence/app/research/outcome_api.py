@@ -249,6 +249,23 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
     )
     scanner_review = manager_report.get("scanner_review") or {}
     risk_review = manager_report.get("risk_exit_review") or {}
+    prediction_payload = {
+        "direction": "ABSTAIN" if direction == "WAIT" else direction,
+        "reference_price": candidate_info.get("reference_price"),
+        "horizon": candidate_info.get("horizon"),
+        "candidate_status": candidate_info.get("candidate_status"),
+        "rationale": candidate_info.get("rationale"),
+    }
+    try:
+        probability_forecast = _validate_probability_forecast(
+            manager_report.get("probability_forecast"), decision_time,
+            prediction_payload["direction"],
+        )
+    except ValueError as exc:
+        return {"status": "SKIPPED_INVALID_PROBABILITY_FORECAST",
+                "registered": False, "reason": str(exc)[:240]}
+    if probability_forecast is not None:
+        prediction_payload["probability_forecast"] = probability_forecast
     candidate = {
         "candidate_id": candidate_id,
         "idempotency_key": idempotency_key,
@@ -262,13 +279,7 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
         "decision_time": decision_time,
         "horizon_bars": horizons[family],
         "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
-        "prediction": {
-            "direction": "ABSTAIN" if direction == "WAIT" else direction,
-            "reference_price": candidate_info.get("reference_price"),
-            "horizon": candidate_info.get("horizon"),
-            "candidate_status": candidate_info.get("candidate_status"),
-            "rationale": candidate_info.get("rationale"),
-        },
+        "prediction": prediction_payload,
         "cost_model_bps": costs,
         "engine_version": f'{manager_report.get("manager_id")}@{manager_report.get("manager_version", "unknown")}',
         "scanner_version": str(scanner_review.get("suite_id") or "family-scanner-suite-unknown"),
@@ -308,6 +319,43 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
     saved = LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
     return {"status": saved["status"], "registered": saved["status"] == "RECORDED",
             "candidate_id": candidate_id, "family": family}
+
+
+
+def _validate_probability_forecast(forecast: dict | None, decision_time: str,
+                                   direction: str) -> dict | None:
+    """Validate a frozen probability-of-net-profit forecast without inventing one."""
+    if forecast is None:
+        return None
+    if not isinstance(forecast, dict):
+        raise ValueError("probability_forecast must be an object")
+    required = {"probability", "model_id", "model_version", "target", "generated_at"}
+    if set(forecast) != required:
+        raise ValueError("probability_forecast must contain exactly probability, model_id, model_version, target and generated_at")
+    probability = forecast["probability"]
+    if isinstance(probability, bool) or not isinstance(probability, (int, float)):
+        raise ValueError("probability_forecast.probability must be numeric")
+    probability = float(probability)
+    if probability != probability or probability in (float("inf"), float("-inf")) or not 0 <= probability <= 1:
+        raise ValueError("probability_forecast.probability must be finite and between 0 and 1")
+    if direction not in {"BUY", "SELL"}:
+        raise ValueError("ABSTAIN candidates cannot carry a profitability probability")
+    if forecast.get("target") != "NET_PROFIT":
+        raise ValueError("probability_forecast.target must be NET_PROFIT")
+    for key in ("model_id", "model_version"):
+        if not isinstance(forecast.get(key), str) or not forecast[key].strip():
+            raise ValueError(f"probability_forecast.{key} is required")
+    generated_epoch = _aware_epoch(forecast.get("generated_at"), "probability_forecast.generated_at")
+    decision_epoch = _aware_epoch(decision_time, "decision_time")
+    if generated_epoch > decision_epoch:
+        raise ValueError("probability forecast cannot be generated after decision_time")
+    return {
+        "probability": probability,
+        "model_id": forecast["model_id"].strip(),
+        "model_version": forecast["model_version"].strip(),
+        "target": "NET_PROFIT",
+        "generated_at": forecast["generated_at"],
+    }
 
 
 def _validate_costs(costs: dict) -> dict:
@@ -355,6 +403,16 @@ def register_candidate(body: CandidateRegistrationInput,
         probability = prediction["probability"]
         if isinstance(probability, bool) or not isinstance(probability, (int, float)) or not 0 <= probability <= 1:
             raise HTTPException(status_code=422, detail="prediction.probability must be between 0 and 1")
+    try:
+        probability_forecast = _validate_probability_forecast(
+            prediction.get("probability_forecast"), body.decision_time,
+            prediction.get("direction"),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    prediction = dict(prediction)
+    if probability_forecast is not None:
+        prediction["probability_forecast"] = probability_forecast
     costs = _validate_costs(body.cost_model_bps)
     bracket_fields = ("stop_loss_price" in prediction, "take_profit_price" in prediction)
     if bracket_fields[0] != bracket_fields[1]:

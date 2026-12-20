@@ -245,3 +245,14 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 - TLS termination, host allowlisting and deployment-specific CORS policy must be explicitly configured at the deployment boundary.
 - Operator-configured provider URLs are HTTPS-only and redirects are disabled, but the connector does not pin provider DNS/IP; vendor host/network allowlisting remains an infrastructure responsibility.
 - No public staging, production deployment, external provider credential or broker execution is enabled.
+
+## Provider transport security follow-up — 2026-12-20
+
+- Market-data provider URL parsing now validates the HTTPS hostname/authority and rejects embedded user/password credentials, query strings, fragments and malformed ports. The owned HTTP client disables automatic redirects.
+- NEWS/MACRO context-provider URL parsing now applies the same authority checks and disables redirects on its owned HTTP client.
+- Regression tests cover malformed URL forms. An initial context-provider security test failed due solely to a missing test import (provider_config); the import was added in commit 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Verified corrected code/test commit: 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Push workflow 50601144568: 316 passed, 1 warning; test and source-package jobs succeeded. PR workflow 50601148834: test and source-package jobs also succeeded.
+- Earlier failed runs 50601030627 and 50601033088 checked out the test commit before the missing import correction; they are superseded by the successful runs above.
+- This validates software URL-contract behavior only. It does not configure a vendor, authenticate provider ownership, verify commercial licences, pin DNS/IP, or establish that a provider is safe/approved. No feed is enabled by default.
+- Continue with immutable context-evidence replay/provenance and remaining API/security audits. Repository isolation, independent scientific review and external vendor approval remain mandatory. No merge, deploy, broker, signal emission or real-money execution.

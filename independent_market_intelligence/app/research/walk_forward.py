@@ -128,10 +128,14 @@ def build_walk_forward_folds(
                 continue
             train.append(item["candidate_id"])
 
-        if len(train) < min_train_size:
+        train_unique_times = {item["decision"] for item in parsed
+                              if item["candidate_id"] in set(train)}
+        test_unique_times = {item["decision"] for item in parsed
+                             if item["candidate_id"] in set(test)}
+        if len(train_unique_times) < min_train_size:
             raise ValueError(
-                f"fold {fold_no + 1} has only {len(train)} eligible training samples "
-                f"after purge/embargo; minimum is {min_train_size}"
+                f"fold {fold_no + 1} has only {len(train_unique_times)} eligible unique "
+                f"training timestamps after purge/embargo; minimum is {min_train_size}"
             )
         folds.append({
             "fold": fold_no + 1,
@@ -154,6 +158,8 @@ def build_walk_forward_folds(
             },
             "train_count": len(train),
             "test_count": len(test),
+            "train_unique_decision_timestamps": len(train_unique_times),
+            "test_unique_decision_timestamps": len(test_unique_times),
             "purged_count": len(purged),
             "embargoed_count": len(embargoed),
             "unresolved_training_count": len(unresolved),

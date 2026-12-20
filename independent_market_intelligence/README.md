@@ -29,6 +29,7 @@ Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory 
 - `POST /api/research/snapshots`: validates and stores an immutable historical market snapshot in SQLite, with a SHA-256 checksum, provenance metadata, strict OHLC/timestamp checks, a 20 MiB payload cap and an idempotent snapshot ID.
 - `GET /api/research/snapshots` and `GET /api/research/snapshots/{snapshot_id}`: list or retrieve stored snapshots; retrieval re-verifies the checksum.
 - `POST /api/research/snapshots/{snapshot_id}/evaluate`: runs all four cost-aware walk-forward experiments against the stored, checksum-verified snapshot; persists results in SQLite.
+- Frozen parameter-grid preregistration uses contract `imi-parameter-grid-v2`: each candidate has a unique hypothesis ID bound one-to-one to an immutable multiplicity-family preregistration; method, alpha, correction, data snapshot, costs and temporal purge assumptions are checked before the grid can be stored. Grid evaluation remains a research screen; candidate-specific evidence linkage and confirmatory assessment are still blocked.
 - `POST /api/research/evaluate`: compatibility endpoint for direct, supplied historical snapshots; persists results in SQLite.
 - `GET /api/research/experiments`: lists saved experiments.
 - `GET /api/audit/latest`: reports signal outcomes and experiment status.

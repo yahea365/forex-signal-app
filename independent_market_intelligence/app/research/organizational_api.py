@@ -249,7 +249,7 @@ def list_organization_self_audits(
 ):
     _authorize(authorization)
     try:
-        return {"items": SELF_AUDIT_REGISTRY.list(limit)}
+        return {"items": SELF_AUDIT_REGISTRY.list(registry_limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Organization self-audit ledger integrity error") from exc
 
@@ -277,7 +277,7 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
     """Return stored weekly quality reports for the Chief and project owner."""
     _authorize(authorization)
     try:
-        return {"items": QUALITY_OFFICE_REGISTRY.list(limit)}
+        return {"items": QUALITY_OFFICE_REGISTRY.list(registry_limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
 
@@ -291,7 +291,8 @@ def chief_decision_inbox(
     _authorize(authorization)
     try:
         events = []
-        for report in REGISTRY.list(None, limit):
+        registry_limit = min(limit, 500)
+        for report in REGISTRY.list(None, registry_limit):
             events.append({
                 "event_type": "FAMILY_MANAGER_REPORT",
                 "event_id": report.get("report_id"),
@@ -338,7 +339,7 @@ def chief_decision_inbox(
                 "source_ref": quality.get("report_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
-        for evidence in TOOL_SPECIALIZATION_REGISTRY.list_evidence(limit=limit):
+        for evidence in TOOL_SPECIALIZATION_REGISTRY.list_evidence(limit=registry_limit):
             payload = evidence.get("evidence") or {}
             events.append({
                 "event_type": "TOOL_OOS_SPECIALIZATION_EVIDENCE",
@@ -351,7 +352,7 @@ def chief_decision_inbox(
                 "source_ref": evidence.get("evidence_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
-        for evidence in TOOL_EVIDENCE_REGISTRY.list(limit=limit):
+        for evidence in TOOL_EVIDENCE_REGISTRY.list(limit=registry_limit):
             payload = evidence.get("evidence") or {}
             events.append({
                 "event_type": "SEGMENTED_TOOL_PERFORMANCE_EVIDENCE",
@@ -364,9 +365,20 @@ def chief_decision_inbox(
                 "source_ref": evidence.get("evidence_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
-        for invention in INVENTION_REGISTRY.list(limit=limit):
+        for invention in INVENTION_REGISTRY.list(limit=registry_limit):
             invention_id = invention.get("invention_id")
-            for assessment in INVENTION_EVALUATION_REGISTRY.list(invention_id, limit=limit):
+            events.append({
+                "event_type": "INVENTION_REGISTERED",
+                "event_id": invention_id,
+                "recorded_at": invention.get("created_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": invention.get("family"),
+                "priority": "NORMAL",
+                "summary": invention,
+                "source_ref": invention_id,
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+            for assessment in INVENTION_EVALUATION_REGISTRY.list(invention_id, limit=registry_limit):
                 result = assessment.get("assessment") or {}
                 events.append({
                     "event_type": "INVENTION_INDEPENDENT_ASSESSMENT",
@@ -379,7 +391,7 @@ def chief_decision_inbox(
                     "source_ref": assessment.get("assessment_id"),
                     "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
                 })
-        for evaluation in FINAL_CHAIN_REGISTRY.list(limit=limit):
+        for evaluation in FINAL_CHAIN_REGISTRY.list(limit=registry_limit):
             result = evaluation.get("evaluation") or {}
             events.append({
                 "event_type": "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
@@ -392,7 +404,7 @@ def chief_decision_inbox(
                 "source_ref": evaluation.get("evaluation_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
-        for outcome in OUTCOME_LEDGER.list(limit=limit):
+        for outcome in OUTCOME_LEDGER.list(limit=registry_limit):
             events.append({
                 "event_type": "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",
                 "event_id": outcome.get("event_id"),
@@ -417,6 +429,7 @@ def chief_decision_inbox(
                 "WEEKLY_QUALITY_OFFICE_REVIEW",
                 "TOOL_OOS_SPECIALIZATION_EVIDENCE",
                 "SEGMENTED_TOOL_PERFORMANCE_EVIDENCE",
+                "INVENTION_REGISTERED",
                 "INVENTION_INDEPENDENT_ASSESSMENT",
                 "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
                 "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",

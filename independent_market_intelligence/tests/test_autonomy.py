@@ -110,3 +110,15 @@ def test_nightly_autonomous_review_runs_diagnostic_inventor_and_evaluator(tmp_pa
         for cycle in report["autonomous_research_cycles"]
         for item in cycle["invention_evaluations"]
     )
+
+
+def test_autonomous_research_cycle_pauses_only_invention_on_christmas():
+    from datetime import datetime, timezone
+    paused = build_autonomous_research_cycle(
+        "SCALP", "LONDON", "TRENDING",
+        now=datetime(2026, 12, 25, 12, tzinfo=timezone.utc),
+    )
+    assert paused["cycle_status"] == "INVENTION_PAUSED_BY_RESEARCH_CALENDAR"
+    assert paused["inventions_generated"] == 0
+    assert paused["diagnostic"]["family"] == "SCALP"
+    assert paused["invention_status"]["inventor_enabled"] is False

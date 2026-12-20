@@ -25,6 +25,12 @@ class MultiplicityAssessmentRegistry:
                 input_sha256 TEXT NOT NULL, result_sha256 TEXT NOT NULL,
                 input_json TEXT NOT NULL, result_json TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_multiplicity_assessment_family ON multiplicity_assessments(family_id, created_at)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS multiplicity_assessments_no_update
+                BEFORE UPDATE ON multiplicity_assessments
+                BEGIN SELECT RAISE(ABORT, 'multiplicity assessment ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS multiplicity_assessments_no_delete
+                BEFORE DELETE ON multiplicity_assessments
+                BEGIN SELECT RAISE(ABORT, 'multiplicity assessment ledger is append-only'); END""")
 
     def append(self, family_id, family_spec_sha256, candidates, result):
         if not isinstance(family_id, str) or not family_id:
@@ -32,6 +38,7 @@ class MultiplicityAssessmentRegistry:
         for value in (family_spec_sha256,):
             if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()):
                 raise ValueError("family preregistration digest must be SHA-256")
+        family_spec_sha256 = family_spec_sha256.lower()
         input_json, result_json = _canonical(candidates), _canonical(result)
         input_digest, result_digest = _digest(candidates), _digest(result)
         assessment_id, created = str(uuid4()), datetime.now(timezone.utc).isoformat()
@@ -55,6 +62,10 @@ class MultiplicityAssessmentRegistry:
         items = []
         for row in rows:
             inputs, result = json.loads(row[6]), json.loads(row[7])
+            family_digest = row[3]
+            if (not isinstance(family_digest, str) or len(family_digest) != 64 or
+                any(char not in "0123456789abcdef" for char in family_digest)):
+                raise RuntimeError("multiplicity assessment family digest integrity failure")
             if _digest(inputs) != row[4] or _digest(result) != row[5]:
                 raise RuntimeError("multiplicity assessment ledger integrity failure")
             items.append({"assessment_id":row[0],"created_at":row[1],"family_id":row[2],

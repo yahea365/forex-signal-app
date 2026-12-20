@@ -167,6 +167,7 @@ def test_opportunity_discovery_is_automatically_preregistered_once(monkeypatch, 
         "source": "licensed-vendor", "source_license_ref": "license-1",
         "provider_dataset_id": "eurusd-m5-v1",
         "source_timestamp": "2026-01-01T10:00:00Z",
+        "candles": [{"timestamp": "2026-01-01T09:55:00Z"}],
     }
     opportunities = [
         {"family": "SCALP", "candidate_direction": "BUY",

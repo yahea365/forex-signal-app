@@ -179,6 +179,7 @@ def evaluate_scientific_evidence(
     snapshot_payload = artifact.get("snapshot_payload")
     snapshot_digest_ok = False
     snapshot_alignment_ok = False
+    snapshot_contract_ok = False
     if isinstance(snapshot_payload, dict):
         try:
             snapshot_contract_ok = snapshot_payload.get("contract_version") == "imi-evidence-snapshot-v1"
@@ -206,7 +207,9 @@ def evaluate_scientific_evidence(
         and bool(artifact["provider_dataset_id"].strip())
         and snapshot_digest_ok and snapshot_alignment_ok
     )
-    details["snapshot_contract_version"] = "imi-evidence-snapshot-v1"
+    details["verified_snapshot_contract_version"] = (
+        "imi-evidence-snapshot-v1" if snapshot_contract_ok else None
+    )
     details["snapshot_digest_verified"] = snapshot_digest_ok
     details["snapshot_return_series_alignment_verified"] = snapshot_alignment_ok
     if not snapshot_digest_ok:

@@ -552,7 +552,7 @@ def test_final_chain_blocks_provenance_attestation_created_before_snapshot():
     data["provenance"]["receipt"]["issued_at"] = "2025-12-02T11:00:00+00:00"
     result = evaluate(data)
     assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
-    assert any("attestation must be created after the frozen source snapshot" in reason
+    assert any("signed source provenance issue time predates the frozen snapshot" in reason
                for reason in result["gates"]["temporal_validity"]["reasons"])
 
 

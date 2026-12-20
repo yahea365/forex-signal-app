@@ -118,12 +118,12 @@ def test_organization_status_reports_each_family_and_real_blockers(monkeypatch, 
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     monkeypatch.delenv("IMI_MARKET_DATA_URL", raising=False)
-    organization_api.REGISTRY = OrganizationReportRegistry(str(tmp_path / "reports.sqlite3"))
-    organization_api.SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(tmp_path / "audits.sqlite3"))
-    organization_api.EXIT_REGISTRIES = {
+    monkeypatch.setattr(organization_api, "REGISTRY", OrganizationReportRegistry(str(tmp_path / "reports.sqlite3")))
+    monkeypatch.setattr(organization_api, "SELF_AUDIT_REGISTRY", OrganizationSelfAuditRegistry(str(tmp_path / "audits.sqlite3")))
+    monkeypatch.setattr(organization_api, "EXIT_REGISTRIES", {
         family: FamilyExitPlanRegistry(str(tmp_path / f"{family}.sqlite3"), family)
         for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
-    }
+    })
 
     response = TestClient(app).get("/api/research/organization/status")
     assert response.status_code == 200

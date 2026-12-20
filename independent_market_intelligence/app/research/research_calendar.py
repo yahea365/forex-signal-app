@@ -25,10 +25,12 @@ def inventor_status(now: datetime | None = None, timezone_name: str = "Europe/Be
     forced_enabled = source.get("IMI_INVENTOR_FORCE_ENABLED", "").strip().lower() in {"1", "true", "yes"}
     if forced_pause:
         enabled, reason = False, "OPERATOR_PAUSE"
+    elif (local.month, local.day) in DEFAULT_PAUSE_DATES:
+        # Holiday shutdown is a hard policy: ordinary force-enable overrides
+        # cannot restart the inventor during the Christmas/New Year pause.
+        enabled, reason = False, "RESEARCH_HOLIDAY_PAUSE"
     elif forced_enabled:
         enabled, reason = True, "OPERATOR_OVERRIDE"
-    elif (local.month, local.day) in DEFAULT_PAUSE_DATES:
-        enabled, reason = False, "RESEARCH_HOLIDAY_PAUSE"
     else:
         enabled, reason = True, "SCHEDULED_RESEARCH_DAY"
     return {
@@ -36,7 +38,7 @@ def inventor_status(now: datetime | None = None, timezone_name: str = "Europe/Be
         "reason": reason,
         "local_date": local.date().isoformat(),
         "timezone": timezone_name,
-        "holiday_policy": "PAUSE_INVENTION_ONLY; MARKET_OBSERVATION_AND_EVALUATION_CONTINUE",
+        "holiday_policy": "HARD_PAUSE_INVENTION_ONLY; FORCE_ENABLED_CANNOT_OVERRIDE; MARKET_OBSERVATION_AND_EVALUATION_CONTINUE",
         "manual_pause_env": "IMI_INVENTOR_PAUSED",
         "manual_override_env": "IMI_INVENTOR_FORCE_ENABLED",
     }

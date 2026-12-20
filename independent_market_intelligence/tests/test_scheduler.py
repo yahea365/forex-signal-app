@@ -1,3 +1,4 @@
+import json
 import pytest
 
 import app.core.scheduler as scheduler
@@ -54,15 +55,11 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
     monkeypatch.setenv("IMI_AUDIT_HOUR", "21")
     monkeypatch.setenv("IMI_AUDIT_MINUTE", "45")
     monkeypatch.setenv("IMI_TIMEZONE", "Europe/Berlin")
-
     result = scheduler.start_daily_audit(object())
-
     assert result.running is True
     assert result.timezone == "Europe/Berlin"
     assert result.jobs[0][1].kwargs == {
-        "hour": 21,
-        "minute": 45,
-        "timezone": "Europe/Berlin",
+        "hour": 21, "minute": 45, "timezone": "Europe/Berlin",
     }
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
     assert result.jobs[0][2]["max_instances"] == 1
@@ -71,12 +68,9 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("IMI_AUDIT_HOUR", "24"),
-        ("IMI_AUDIT_HOUR", "-1"),
-        ("IMI_AUDIT_MINUTE", "60"),
-        ("IMI_AUDIT_MINUTE", "nope"),
-        ("IMI_TIMEZONE", ""),
-        ("IMI_TIMEZONE", "Mars/Phobos"),
+        ("IMI_AUDIT_HOUR", "24"), ("IMI_AUDIT_HOUR", "-1"),
+        ("IMI_AUDIT_MINUTE", "60"), ("IMI_AUDIT_MINUTE", "nope"),
+        ("IMI_TIMEZONE", ""), ("IMI_TIMEZONE", "Mars/Phobos"),
     ],
 )
 def test_invalid_scheduler_configuration_fails_closed(monkeypatch, key, value):
@@ -101,3 +95,41 @@ def test_stop_scheduler_shuts_down_running_scheduler(monkeypatch):
     scheduler.stop_scheduler()
     assert result.shutdown_called is True
     assert scheduler._scheduler is None
+
+
+def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypatch):
+    calls = []
+
+    def fail_evaluation(*args, **kwargs):
+        calls.append("evaluation")
+        raise RuntimeError("snapshot registry temporarily unavailable")
+
+    def audit(*args, **kwargs):
+        calls.append("audit")
+        return {"signals_reviewed": 4, "audit_date": "2026-12-20"}
+
+    def autonomy(*args, **kwargs):
+        calls.append("autonomy")
+        return {"mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY", "inventions_persisted": 0}
+
+    def calendar(*args, **kwargs):
+        calls.append("calendar")
+        return {"inventor_enabled": False, "reason": "RESEARCH_HOLIDAY_PAUSE"}
+
+    monkeypatch.setattr(scheduler, "run_nightly_snapshot_evaluations", fail_evaluation)
+    monkeypatch.setattr(scheduler, "build_daily_audit", audit)
+    monkeypatch.setattr(scheduler, "run_autonomous_review", autonomy)
+    monkeypatch.setattr(scheduler, "inventor_status", calendar)
+
+    report = scheduler.execute_nightly_cycle(
+        object(), object(), object(), output_dir=tmp_path,
+        schedule={"hour": 22, "minute": 30, "timezone": "Europe/Berlin"},
+    )
+
+    assert calls == ["evaluation", "audit", "autonomy", "calendar"]
+    assert report["stage_status"] == "PARTIAL_FAILURE"
+    assert report["failed_stages"] == ["MARKET_DATA_EVALUATION"]
+    assert report["promotion"] == "DISABLED"
+    saved = json.loads((tmp_path / "nightly_research_report.json").read_text())
+    assert saved["run_id"] == report["run_id"]
+    assert saved["stages"][1]["status"] == "SUCCESS"

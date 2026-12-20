@@ -160,6 +160,11 @@ class SignalInput(BaseModel):
     source:str|None=None
     source_timestamp:str|None=None
     snapshot_id:str|None=None
+    session:str|None=None
+    regime:str|None=None
+    event_context:str|None=None
+    event_type:str|None=Field(default=None,max_length=64)
+    tool_id:str|None=Field(default=None,max_length=128)
 
 class MultiplicityFamilyInput(BaseModel):
     specification:dict

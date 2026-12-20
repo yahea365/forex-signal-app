@@ -175,4 +175,47 @@ def test_nightly_inventor_keeps_session_regime_and_event_types_separate(tmp_path
         ("NEW_YORK", "HIGH_VOLATILITY", "RELEASE", "NFP"),
     }
     assert len({x["diagnostic_id"] for x in scalp}) == 2
-    assert report["inventions_persisted"] == 40
+    assert report["inventions_persisted"] == 32
+    assert sum(x["inventor_budget_allocated"] for x in scalp) == 1
+    assert sum(x["inventions_generated"] for x in scalp) == 8
+
+
+
+def test_segment_invention_budget_is_bounded_and_diagnostics_are_retained(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [
+                {"family": "SCALP", "status": "HIT_TP", "session": "LONDON",
+                 "regime": "TRENDING", "event_context": "PRE_RELEASE", "event_type": f"INDICATOR_{i}"}
+                for i in range(20)
+            ]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+    )
+    segments = report["family_reviews"]["SCALP"]["segment_reviews"]
+    assert len(segments) == 20
+    assert sum(item["inventions_generated"] for item in segments) == 8
+    assert sum(item["inventor_budget_allocated"] for item in segments) == 1
+    assert report["inventions_persisted"] <= 32
+
+
+def test_diagnostic_only_segment_budget_does_not_invent():
+    from app.research.autonomy import build_autonomous_research_cycle
+
+    result = build_autonomous_research_cycle(
+        "SCALP", "LONDON", "TRENDING",
+        event_context="RELEASE", event_type="CPI", invention_limit=0,
+    )
+    assert result["cycle_status"] == "DIAGNOSTIC_ONLY_SEGMENT_BUDGET"
+    assert result["diagnostic"]["event_type"] == "CPI"
+    assert result["inventions_generated"] == 0
+    assert result["inventions"] == []

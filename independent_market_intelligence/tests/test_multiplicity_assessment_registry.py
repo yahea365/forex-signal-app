@@ -28,11 +28,15 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
         "artifact_sha256":"1"*64,"preregistration_sha256":"a"*64,
         "status":"RESEARCH_ONLY_BLOCKED","gates":gates,
         "registered_preregistration_id":"registered-h1","primary_hypothesis_id":"h1",
+        "multiplicity_family_preregistration_id":family["family_id"],
+        "multiplicity_family_preregistration_sha256":family["spec_sha256"],
         "details":{"raw_p_value_one_sided":0.01}})
     second = main.SCIENTIFIC_ASSESSMENTS.append({
         "artifact_sha256":"2"*64,"preregistration_sha256":"b"*64,
         "status":"RESEARCH_ONLY_BLOCKED","gates":gates,
         "registered_preregistration_id":"registered-h2","primary_hypothesis_id":"h2",
+        "multiplicity_family_preregistration_id":family["family_id"],
+        "multiplicity_family_preregistration_sha256":family["spec_sha256"],
         "details":{"raw_p_value_one_sided":0.4}})
     candidates = [
         {"hypothesis_id":"h1","p_value":0.01,"evidence_sha256":"1"*64,

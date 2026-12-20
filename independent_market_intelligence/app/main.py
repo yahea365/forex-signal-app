@@ -20,6 +20,7 @@ from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
 from app.research.opportunity_intelligence import discover_opportunities, invent_hypotheses
 from app.research.signal_capacity import daily_signal_targets
+from app.research.turning_point_engine import detect_turning_point_candidates
 from app.research.research_calendar import inventor_status
 from app.research.event_intelligence import validate_event_calendar, evaluate_pre_release_analogs
 from app.research.invention_registry import InventionRegistry
@@ -423,6 +424,30 @@ def discover_and_invent_opportunities(
             },
             "evidence_warning":"A snapshot can discover conditions, not prove profitability. Caller-provided booleans are not accepted as empirical proof.",
         }
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/intelligence/turning-points/{snapshot_id}")
+def discover_turning_point_opportunities(
+    snapshot_id:str,
+    authorization:str|None=Header(default=None),
+):
+    """Detect research-only BUY-near-floor / SELL-near-ceiling reversal candidates."""
+    authorize(authorization)
+    payload=SNAPSHOTS.get(snapshot_id)
+    if payload is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    snapshot=MarketSnapshot(
+        symbol=payload["symbol"],timeframe=payload["timeframe"],
+        candles=tuple(payload["candles"]),source=payload["source"],
+        source_timestamp=payload["source_timestamp"],
+        snapshot_id=payload["snapshot_id"],status="VALID")
+    try:
+        result=detect_turning_point_candidates(snapshot)
+        result["evidence_status"]="DIAGNOSTIC_ONLY_REQUIRES_PREREGISTERED_OOS_AND_FIVE_GATES"
+        result["promotion_status"]="FORBIDDEN_PENDING_INDEPENDENT_VALIDATION"
+        return result
     except (ValueError,KeyError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

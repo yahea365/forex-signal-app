@@ -66,11 +66,11 @@ def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
         }
         ledger.events.append({
             "event_type": "CANDIDATE_REGISTERED", "candidate_id": candidate_id,
-            "created_at": "2026-12-19T15:00:00+00:00", "payload": candidate,
+            "created_at": "2026-11-30T15:00:00+00:00", "payload": candidate,
         })
         ledger.events.append({
             "event_type": "OUTCOME_RESOLVED", "candidate_id": candidate_id,
-            "created_at": "2026-12-19T15:01:00+00:00", "payload": outcome,
+            "created_at": "2026-11-30T15:01:00+00:00", "payload": outcome,
         })
 
 
@@ -221,3 +221,21 @@ def test_discovery_candidate_freezes_historical_baseline_when_evidence_is_ready(
     assert forecast["training_sample_count"] == 200
     assert forecast["calibration_status"] == "NOT_CALIBRATED"
     assert saved["payload"]["signal_emission"] == "DISABLED"
+
+
+
+def test_baseline_model_version_is_frozen_within_utc_month():
+    ledger = FakeLedger()
+    _seed(ledger)
+    first = build_historical_probability_forecast(
+        ledger, family="SCALP", symbol="EURUSD", session="LONDON",
+        decision_time="2026-12-20T10:00:00+00:00",
+    )
+    later = build_historical_probability_forecast(
+        ledger, family="SCALP", symbol="EURUSD", session="LONDON",
+        decision_time="2026-12-25T10:00:00+00:00",
+    )
+    assert first["model_version"] == later["model_version"]
+    assert first["training_data_sha256"] == later["training_data_sha256"]
+    assert first["training_cutoff"] == "2026-12-01T00:00:00+00:00"
+    assert first["generated_at"] != later["generated_at"]

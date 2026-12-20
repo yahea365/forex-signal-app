@@ -128,6 +128,8 @@ def evaluate_final_chain(
         global_reasons.append("registered invention and immutable scientific preregistration are both required")
     else:
         spec = preregistration.get("specification", {})
+        if scientific_assessment is not None and scientific_assessment.get("preregistration_sha256") != preregistration.get("preregistration_sha256"):
+            global_reasons.append("scientific assessment preregistration digest mismatch")
         if spec.get("invention_id") != invention.get("invention_id"):
             global_reasons.append("preregistration invention reference mismatch")
         if spec.get("family") != invention.get("family"):
@@ -307,7 +309,10 @@ def evaluate_final_chain(
     )
 
     all_five_pass = all(gates[name]["status"] == "PASS" for name in GATE_NAMES)
-    overall = "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS" else "BLOCKED"
+    overall = (
+        "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS"
+        and not global_reasons else "BLOCKED"
+    )
     return {
         "contract_version": CONTRACT_VERSION,
         "references": references,

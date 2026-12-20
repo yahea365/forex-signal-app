@@ -197,3 +197,44 @@ def test_final_chain_registry_rejects_promotion_enabled_result(tmp_path):
     registry = FinalChainEvaluationRegistry(str(tmp_path / "forbidden.sqlite3"))
     with pytest.raises(ValueError, match="cannot enable promotion"):
         registry.append(data["references"], result)
+
+
+def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    data = fixtures()
+
+    class FakeRegistry:
+        def __init__(self, value):
+            self.value = value
+        def get(self, record_id, *args):
+            if self.value is None:
+                return None
+            expected = self.value.get("invention_id") or self.value.get("preregistration_id") or self.value.get("snapshot_id") or self.value.get("run_id") or self.value.get("family_id") or self.value.get("assessment_id") or self.value.get("receipt_id") or self.value.get("attestation_id")
+            return self.value if expected is None or record_id == expected else None
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "INVENTIONS", FakeRegistry(data["invention"]))
+    monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS", FakeRegistry(data["prereg"]))
+    monkeypatch.setattr(main, "SNAPSHOTS", FakeRegistry(data["snapshot"]))
+    monkeypatch.setattr(main, "SANDBOX_RUNS", FakeRegistry(data["sandbox"]))
+    monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES", FakeRegistry(data["family"]))
+    monkeypatch.setattr(main, "MULTIPLICITY_ASSESSMENTS", FakeRegistry(data["multiplicity"]))
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS", FakeRegistry(data["scientific"]))
+    monkeypatch.setattr(main, "MATH_VERIFICATIONS", FakeRegistry(data["math_receipt"]))
+    monkeypatch.setattr(main, "PROVENANCE_ATTESTATIONS", FakeRegistry(data["provenance"]))
+    monkeypatch.setattr(main, "_verify_sandbox_run_references", lambda record: record)
+    monkeypatch.setattr(
+        main, "FINAL_CHAIN_EVALUATIONS",
+        FinalChainEvaluationRegistry(str(tmp_path / "api-final-chain.sqlite3")),
+    )
+    client = TestClient(main.app)
+    response = client.post("/api/research/final-chain/evaluate", json=data["references"])
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert created["evaluation"]["overall_status"] == "BLOCKED"
+    fetched = client.get("/api/research/final-chain/evaluations/" + created["evaluation_id"])
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["current_reference_evaluation"]["overall_status"] == "BLOCKED"

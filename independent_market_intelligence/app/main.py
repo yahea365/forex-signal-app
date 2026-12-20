@@ -123,7 +123,6 @@ class SpecialistPanelInput(BaseModel):
     horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     evidence_refs:list[dict]
     roles:list[str]=Field(default_factory=lambda:sorted(ROLES),min_length=1,max_length=12)
-    output:dict
 
 class ScientificPreregistrationInput(BaseModel):
     specification:dict

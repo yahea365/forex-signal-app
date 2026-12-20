@@ -122,3 +122,26 @@ def test_autonomous_research_cycle_pauses_only_invention_on_christmas():
     assert paused["inventions_generated"] == 0
     assert paused["diagnostic"]["family"] == "SCALP"
     assert paused["invention_status"]["inventor_enabled"] is False
+
+
+def test_nightly_review_keeps_auditing_but_pauses_all_invention_on_christmas(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [{"family": "SCALP", "status": "HIT_TP"}]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 25, 20, 0, tzinfo=timezone.utc),
+    )
+    assert report["mode"] == "AUTONOMOUS_RESEARCH_REVIEW_ONLY"
+    assert report["invention_status"]["inventor_enabled"] is False
+    assert report["inventions_persisted"] == 0
+    assert report["family_reviews"]["SCALP"]["signals"] == 1
+    assert report["proposals"] == []

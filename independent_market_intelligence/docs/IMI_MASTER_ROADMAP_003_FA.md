@@ -388,3 +388,14 @@
 - گزارش شبانه اکنون coverage forecast، forecastهای pending، گزارش‌های calibration به تفکیک مدل/نسخه/family/symbol/session و وضعیت ممیزی را در فایل `nightly_research_report.json` نگه می‌دارد.
 - CI شمارهٔ ۲۰۵۲، run ID `50648634000`، روی commit کد `511d3007db17592e2d3af14f518a9431341a6f59` موفق شد: **۶۵۸ passed، ۰ failed، ۱ warning**؛ `compileall`، JavaScript syntax و source-package نیز موفق بودند.
 - این مرحله ارزیابی و گزارش‌دهی را خودکار می‌کند؛ هیچ calibration fitting، model promotion، signal authorization یا معامله‌ای انجام نمی‌دهد.
+
+## الحاقیهٔ پیشرفت — احتمال تاریخی و نگاشت رویدادهای دفترکل (۲۰۲۶-۱۲-۲۰)
+
+- قرارداد forecast تاریخی سخت‌گیرانه شد: provenance کامل، estimator مجاز، حداقل نمونه و حداقل هر دو کلاس، حداقل خوشه‌های زمانی، hash داده، cutoff ماهانهٔ UTC و انطباق مقدار احتمال با شمارش‌های Beta(1,1).
+- forecastهای ناقص یا فاقد provenance منجمد، probabilityهای نامنطبق با شمارش، و ادعاهای کالیبراسیون/تأیید علمی برای baseline رد می‌شوند.
+- مسیر خواندن داده برای forecaster از اسکن کامل event list به query پیوندی Candidate/Outcome تغییر کرد؛ فقط زوج‌های دارای ترتیب صحیح رویدادها به مسیر آموزش می‌رسند.
+- کنترل chronology در forecaster سخت‌تر شد تا candidate قبل از decision ثبت نشده باشد و خروج/resolve پس از ثبت candidate رخ دهد؛ timestamp خراب از نمونهٔ آموزشی کنار گذاشته می‌شود.
+- آزمون‌های تکمیلی برای اعتبارسنجی provenance، شمارش کلاس‌ها، نگاشت رویدادها و fixtureهای API اضافه/اصلاح شدند.
+- وضعیت علمی همچنان `RESEARCH_BASELINE_ONLY` و `NOT_CALIBRATED` است. این کار هیچ مدل تأییدشده، win rate تضمین‌شده یا سیگنال عملیاتی ایجاد نمی‌کند.
+- CI نهایی روی آخرین commit هنوز اجرا/تأیید نشده است؛ بنابراین این الحاقیه صرفاً پیشرفت کد و آزمون‌های نوشته‌شده را ثبت می‌کند، نه تأیید کامل کیفیت اجرا.
+

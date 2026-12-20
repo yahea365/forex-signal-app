@@ -189,9 +189,9 @@ class ParameterCandidateEvidenceRegistry:
         if row is None:
             return None
         try:
-            record = json.loads(row[3])
-        except (TypeError, json.JSONDecodeError) as exc:
-            raise RuntimeError("candidate evidence ledger contains invalid JSON") from exc
+            record = self.validate(json.loads(row[3]))
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
         if _digest(record) != row[2]:
             raise RuntimeError("candidate evidence ledger integrity failure")
         return {"evidence_id": row[0], "created_at": row[1],
@@ -204,7 +204,10 @@ class ParameterCandidateEvidenceRegistry:
                 (grid_id, hypothesis_id)).fetchone()
         if row is None:
             return None
-        record = json.loads(row[3])
+        try:
+            record = self.validate(json.loads(row[3]))
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
         if _digest(record) != row[2]:
             raise RuntimeError("candidate evidence ledger integrity failure")
         return {"evidence_id": row[0], "created_at": row[1],
@@ -217,7 +220,10 @@ class ParameterCandidateEvidenceRegistry:
                 (grid_id,)).fetchall()
         result = []
         for row in rows:
-            record = json.loads(row[3])
+            try:
+                record = self.validate(json.loads(row[3]))
+            except (TypeError,ValueError,json.JSONDecodeError) as exc:
+                raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
             if _digest(record) != row[2]:
                 raise RuntimeError("candidate evidence ledger integrity failure")
             result.append({"evidence_id": row[0], "created_at": row[1],

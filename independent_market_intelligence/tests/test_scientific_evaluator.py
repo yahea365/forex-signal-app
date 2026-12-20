@@ -27,9 +27,9 @@ def fixture():
         "costs_bps": {"spread": 0.25, "commission": 0.25,
                       "slippage": 0.25, "swap": 0.25},
         "folds": [
-            {"train_end": timestamps[19], "test_start": timestamps[20],
-             "test_end": timestamps[39], "purged": True},
-            {"train_end": timestamps[39], "test_start": timestamps[40],
+            {"train_end": timestamps[19], "test_start": timestamps[23],
+             "test_end": timestamps[42], "purged": True},
+            {"train_end": timestamps[42], "test_start": timestamps[46],
              "test_end": timestamps[59], "purged": True},
         ],
     }
@@ -56,6 +56,12 @@ def preregistration():
         "bootstrap_replicates": 1000,
         "bootstrap_block_length": 5,
         "bootstrap_seed": 20261220,
+        "temporal_split": {
+            "training_window": "initial expanding window",
+            "purge_gap": "3 bars",
+            "oos_window": "chronological folds",
+            "holdout_policy": "final untouched segment",
+        },
     }
 
 
@@ -108,6 +114,16 @@ def test_overlapping_or_unpurged_fold_fails_temporal_gate():
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["temporal_oos"] is False
+
+
+def test_temporal_gate_verifies_observed_purge_gap_not_just_boolean_claim():
+    artifact = fixture()
+    artifact["folds"][0]["test_start"] = artifact["timestamps"][20]
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["temporal_oos"] is False
+    assert result["details"]["preregistered_purge_gap_observations"] == 3
+    assert result["details"]["observed_fold_purge_gaps"][0] == 0
 
 
 def test_missing_preregistration_fails_closed():
@@ -177,10 +193,10 @@ def test_statistical_gate_rejects_insufficient_independent_date_clusters():
     ]
     artifact["folds"] = [
         {"train_end": artifact["timestamps"][19],
-         "test_start": artifact["timestamps"][20],
-         "test_end": artifact["timestamps"][39], "purged": True},
-        {"train_end": artifact["timestamps"][39],
-         "test_start": artifact["timestamps"][40],
+         "test_start": artifact["timestamps"][23],
+         "test_end": artifact["timestamps"][41], "purged": True},
+        {"train_end": artifact["timestamps"][41],
+         "test_start": artifact["timestamps"][45],
          "test_end": artifact["timestamps"][59], "purged": True},
     ]
     result = evaluate_scientific_evidence(artifact, preregistration(),

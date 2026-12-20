@@ -381,3 +381,11 @@ connected or data is currently flowing.
 - Code commits: 7045af4289e7c46491dd6b00cdbf66ee53664e18 and a1d7b8aaf596422de31732ddd77a825267bb3feb; test commits: b0aadc88c59394ca1865e60797d99213fce18a4c, 629093b9c7578afb8a4d4463e98af09e970bd932, and 2686d2188836aae0505c11aaeae09f4edd0eabb7.
 - CI run 50602242694 on the corrected code/test head: **320 passed, 1 warning**; test and source-package jobs succeeded.
 - This is a fail-closed safety measure, not completion of the new frozen-parameter-grid confirmatory workflow. The legacy endpoint remains unavailable until that evidence contract is implemented and independently reviewed.
+
+## Legacy study ledger immutability (2026-12-20)
+
+- Added SQLite BEFORE UPDATE and BEFORE DELETE triggers to both legacy study preregistration and assessment tables. Existing rows remain readable; new preregistration/assessment inserts remain supported internally.
+- The legacy caller-supplied assessment API remains disabled (HTTP 403), and adaptive walk-forward confirmatory linkage remains blocked (HTTP 422). These immutable legacy records are for audit/recordkeeping only and do not authorize a confirmatory claim.
+- Added regression coverage for update/delete rejection on both tables.
+- Latest test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509: **321 passed, 1 warning**; push CI run 50602556703 completed both test and source-package jobs successfully.
+- These SQLite triggers are application-level controls; they do not prevent privileged host/database replacement or substitute for external timestamping and independent review.

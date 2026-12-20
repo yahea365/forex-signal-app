@@ -13,6 +13,7 @@ def valid_spec():
         "contract_version": CONTRACT_VERSION,
         "method_id": "alpha-v1",
         "method_sha256": hashlib.sha256(method.encode()).hexdigest(),
+        "method_definition": method,
         "family": "SWING",
         "hypothesis": "Net expectancy after all costs is positive on the frozen OOS period.",
         "primary_metric": "mean_net_return_bps",
@@ -47,6 +48,8 @@ def test_preregistration_is_content_addressed_and_immutable(tmp_path):
 
 @pytest.mark.parametrize("field,value", [
     ("contract_version", "unversioned"),
+    ("method_definition", ""),
+    ("method_definition", "changed without updating digest"),
     ("hypothesis", ""),
     ("primary_metric", ""),
     ("alpha", 1.0),

@@ -183,49 +183,52 @@ class ParameterCandidateEvidenceRegistry:
         if not isinstance(evidence_id, str) or not evidence_id.strip():
             raise ValueError("evidence_id must be a non-empty string")
         with sqlite3.connect(self.path) as db:
-            row = db.execute("""SELECT evidence_id,created_at,evidence_sha256,evidence_json
+            row = db.execute("""SELECT evidence_id,created_at,grid_id,hypothesis_id,evidence_sha256,evidence_json
                 FROM parameter_candidate_evidence WHERE evidence_id=?""",
                 (evidence_id,)).fetchone()
         if row is None:
             return None
         try:
-            record = self.validate(json.loads(row[3]))
+            record = self.validate(json.loads(row[5]))
         except (TypeError,ValueError,json.JSONDecodeError) as exc:
             raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-        if _digest(record) != row[2]:
-            raise RuntimeError("candidate evidence ledger integrity failure")
+        if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
+                or _digest(record) != row[4]):
+            raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
         return {"evidence_id": row[0], "created_at": row[1],
-                "evidence_sha256": row[2], "record": record, "immutable": True}
+                "evidence_sha256": row[4], "record": record, "immutable": True}
 
     def get_for_hypothesis(self, grid_id: str, hypothesis_id: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
-            row = db.execute("""SELECT evidence_id,created_at,evidence_sha256,evidence_json
+            row = db.execute("""SELECT evidence_id,created_at,grid_id,hypothesis_id,evidence_sha256,evidence_json
                 FROM parameter_candidate_evidence WHERE grid_id=? AND hypothesis_id=?""",
                 (grid_id, hypothesis_id)).fetchone()
         if row is None:
             return None
         try:
-            record = self.validate(json.loads(row[3]))
+            record = self.validate(json.loads(row[5]))
         except (TypeError,ValueError,json.JSONDecodeError) as exc:
             raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-        if _digest(record) != row[2]:
-            raise RuntimeError("candidate evidence ledger integrity failure")
+        if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
+                or _digest(record) != row[4]):
+            raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
         return {"evidence_id": row[0], "created_at": row[1],
-                "evidence_sha256": row[2], "record": record, "immutable": True}
+                "evidence_sha256": row[4], "record": record, "immutable": True}
 
     def list_for_grid(self, grid_id: str) -> list[dict]:
         with sqlite3.connect(self.path) as db:
-            rows = db.execute("""SELECT evidence_id,created_at,evidence_sha256,evidence_json
+            rows = db.execute("""SELECT evidence_id,created_at,grid_id,hypothesis_id,evidence_sha256,evidence_json
                 FROM parameter_candidate_evidence WHERE grid_id=? ORDER BY created_at""",
                 (grid_id,)).fetchall()
         result = []
         for row in rows:
             try:
-                record = self.validate(json.loads(row[3]))
+                record = self.validate(json.loads(row[5]))
             except (TypeError,ValueError,json.JSONDecodeError) as exc:
                 raise RuntimeError("candidate evidence ledger schema or JSON integrity failure") from exc
-            if _digest(record) != row[2]:
-                raise RuntimeError("candidate evidence ledger integrity failure")
+            if (record.get("grid_id") != row[2] or record.get("hypothesis_id") != row[3]
+                    or _digest(record) != row[4]):
+                raise RuntimeError("candidate evidence ledger indexed metadata or digest mismatch")
             result.append({"evidence_id": row[0], "created_at": row[1],
-                           "evidence_sha256": row[2], "record": record, "immutable": True})
+                           "evidence_sha256": row[4], "record": record, "immutable": True})
         return result

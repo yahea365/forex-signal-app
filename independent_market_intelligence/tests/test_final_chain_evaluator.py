@@ -240,6 +240,7 @@ def fixtures():
         "snapshot_checksum_sha256": snapshot_sha,
         "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
         "evidence_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",
+        "receipt": {"issued_at":"2025-12-03T00:00:00+00:00"},
     }
     return locals()
 
@@ -509,6 +510,7 @@ def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verifi
             "review_scope": ["FULL_CHAIN"],
             "review_outcome": "PASS",
             "coi_status": "DECLARED_NO_KNOWN_CONFLICT",
+            "reviewed_at": "2025-12-08T00:00:00+00:00",
         },
     }
     result = evaluate_final_chain(
@@ -547,7 +549,7 @@ def test_final_chain_blocks_snapshot_without_post_preregistration_timestamp():
 
 def test_final_chain_blocks_provenance_attestation_created_before_snapshot():
     data = fixtures()
-    data["provenance"]["created_at"] = "2025-12-02T11:00:00+00:00"
+    data["provenance"]["receipt"]["issued_at"] = "2025-12-02T11:00:00+00:00"
     result = evaluate(data)
     assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
     assert any("attestation must be created after the frozen source snapshot" in reason

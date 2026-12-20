@@ -70,3 +70,16 @@
 - PR #15 همچنان Open و Draft، با 198 فایل تغییرکرده و بدون Merge باقی مانده است. هیچ deployment، broker، order-routing، live signal emission یا معامله‌ای انجام نشده است.
 
 **وضعیت: CI_GREEN_ON_CURRENT_HEAD; RESEARCH_ONLY; NOT_READY_FOR_LIVE_FEED_OR_DEMO_EXECUTION.**
+
+
+## الحاقیهٔ تکمیل چرخهٔ CI روی HEAD ثبت‌شده — اجرای ۱۹۴۵
+
+- HEAD آزموده‌شده: `68332e8e685502aac0fb4bde27f8d46d2a93000d`؛ همین commit در زمان بررسی، HEAD شاخه و PR #15 بود.
+- GitHub Actions Push workflow شمارهٔ `1945`، run ID `50637395653`، نتیجهٔ نهایی `success`؛ هر دو job یعنی `test` و `source-package` موفق شدند.
+- Job آزمون: `577 passed, 1 warning in 56.11s`. `compileall` و بررسی syntax جاوااسکریپت داشبورد نیز موفق شدند.
+- دو artifact با نام‌های `imi-test-diagnostics-68332e8e685502aac0fb4bde27f8d46d2a93000d` و `imi-research-source-68332e8e685502aac0fb4bde27f8d46d2a93000d` بارگذاری شدند. SHA-256 آرشیو گزارش JUnit: `036ca4f46af0824b4c0839e0fb6a7c17375d813ad46e6c7db7a094d6718ec13a`.
+- هشدارهای غیرمسدودکنندهٔ فعلی شامل یک هشدار pytest و deprecationهای Node.js 20 / کتابخانه‌های Node در GitHub Actions است؛ این هشدارها شکست تست محسوب نمی‌شوند، اما نیازمند به‌روزرسانی کنترل‌شدهٔ workflow و وابستگی‌های Actions در یک تغییر جداگانه‌اند.
+- بنابراین CI سبز فعلی برای commit فوق به‌طور مستقیم تأیید شد؛ این صرفاً موفقیت مهندسی/بسته‌بندی است و هیچ‌یک از B-01 تا B-08 را رفع نمی‌کند.
+- PR #15 همچنان Open و Draft است. پروژه فقط SHADOW RESEARCH است و برای feed زنده، استقرار، دمو سفارش یا معامله آماده نیست.
+
+**وضعیت: CI_GREEN_577_TESTS_ON_68332E8; EXTERNAL_SCIENTIFIC_DATA_AND_AUTHORIZATION_BLOCKERS_REMAIN.**

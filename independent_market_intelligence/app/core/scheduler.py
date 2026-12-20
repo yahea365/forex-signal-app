@@ -91,7 +91,7 @@ def _run_stage(name, operation):
 def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=None,
                           output_dir=None, schedule=None, now=None,
                           invention_registry=None, assessment_registry=None,
-                          outcome_ledger=None):
+                          outcome_ledger=None, tool_evidence_registry=None):
     """Run all nightly stages independently and persist one health summary."""
     now = now or datetime.now(timezone.utc)
     schedule = schedule or {"hour": 22, "minute": 30, "timezone": "Europe/Berlin"}
@@ -118,6 +118,10 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         lambda: build_daily_audit(
             signal_store, now=now, output_dir=output,
             experiment_store=experiment_store, scheduled_local_time=scheduled_time,
+            tool_evidence_registry=tool_evidence_registry,
+            invention_registry=invention_registry,
+            outcome_ledger=outcome_ledger,
+            tool_evidence_registry=tool_evidence_registry,
         ),
     ))
     stages.append(_run_stage(
@@ -156,7 +160,7 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
 
 def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
                       invention_registry=None, assessment_registry=None,
-                      outcome_ledger=None):
+                      outcome_ledger=None, tool_evidence_registry=None):
     global _scheduler
     schedule = _scheduler_config()
     if schedule is None:

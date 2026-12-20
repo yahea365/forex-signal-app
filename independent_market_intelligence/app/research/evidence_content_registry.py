@@ -138,11 +138,20 @@ class EvidenceContentVerificationRegistry:
                 raise ValueError("evidence verification content digest mismatch")
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("evidence content verification integrity failure") from exc
-        if (record.get("expected_sha256") != record.get("observed_sha256")
-                or record.get("status") != "HASH_MATCHED_TO_SIGNED_CLAIM"
-                or record.get("raw_content_retained") is not False
-                or not isinstance(record.get("content_size_bytes"),int)
-                or not 1 <= record["content_size_bytes"] <= MAX_EVIDENCE_BYTES):
+        size=record.get("content_size_bytes")
+        attestation_type=record.get("attestation_type")
+        evidence_role=record.get("evidence_role")
+        if (
+            record.get("expected_sha256") != record.get("observed_sha256")
+            or not isinstance(record.get("expected_sha256"),str)
+            or not _SHA256.fullmatch(record["expected_sha256"])
+            or record.get("status") != "HASH_MATCHED_TO_SIGNED_CLAIM"
+            or record.get("raw_content_retained") is not False
+            or isinstance(size,bool) or not isinstance(size,int)
+            or not 1 <= size <= MAX_EVIDENCE_BYTES
+            or attestation_type not in _ALLOWED
+            or evidence_role not in _ALLOWED.get(attestation_type,set())
+        ):
             raise RuntimeError("evidence content verification semantic integrity mismatch")
         if (
             record.get("attestation_type") != row["attestation_type"]

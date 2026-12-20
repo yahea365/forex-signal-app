@@ -59,7 +59,9 @@ def build_historical_probability_forecast(
 
     events = ledger.all_events()
     candidates: dict[str, dict] = {}
+    candidate_events: dict[str, dict] = {}
     outcomes: dict[str, dict] = {}
+    outcome_events: dict[str, dict] = {}
     for event in events:
         event_type = event.get("event_type")
         candidate_id = event.get("candidate_id")
@@ -70,10 +72,12 @@ def build_historical_probability_forecast(
             if candidate_id in candidates:
                 raise RuntimeError("duplicate candidate registration")
             candidates[candidate_id] = payload
+            candidate_events[candidate_id] = event
         elif event_type == "OUTCOME_RESOLVED":
             if candidate_id in outcomes:
                 raise RuntimeError("duplicate outcome resolution")
             outcomes[candidate_id] = payload
+            outcome_events[candidate_id] = event
         else:
             raise RuntimeError("unsupported outcome event type")
 
@@ -91,14 +95,13 @@ def build_historical_probability_forecast(
         if (outcome.get("outcome_data_provenance") or {}).get("status") != APPROVED_PROVENANCE:
             continue
         candidate_time = _time(candidate.get("decision_time"), "training candidate decision_time")
+        registered_at = _time(candidate_events[candidate_id].get("created_at"),
+                              "candidate event created_at")
         exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
-        outcome_event = next((item for item in events
-                              if item.get("event_type") == "OUTCOME_RESOLVED"
-                              and item.get("candidate_id") == candidate_id), None)
-        if outcome_event is None:
-            raise RuntimeError("resolved outcome event is missing")
-        resolved_at = _time(outcome_event.get("created_at"), "outcome event created_at")
-        if candidate_time >= cutoff or exit_time >= cutoff or resolved_at >= cutoff:
+        resolved_at = _time(outcome_events[candidate_id].get("created_at"),
+                            "outcome event created_at")
+        if (candidate_time >= cutoff or registered_at >= cutoff
+                or exit_time >= cutoff or resolved_at >= cutoff):
             continue
         net = outcome.get("net_return_bps")
         if isinstance(net, bool) or not isinstance(net, (int, float)) or not math.isfinite(float(net)):

@@ -154,6 +154,8 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         "data_integrity_note": "A successful scheduler run is not evidence of market-data validity or strategy profitability.",
     }
     _atomic_json_write(output / "nightly_research_report.json", report)
+    archive_name = f"nightly_{now.strftime('%Y%m%dT%H%M%SZ')}_{report['run_id']}.json"
+    _atomic_json_write(output / archive_name, report)
     return report
 
 

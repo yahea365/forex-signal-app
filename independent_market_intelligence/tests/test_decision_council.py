@@ -179,3 +179,16 @@ def test_event_type_falls_back_to_published_indicator_title_for_segment_isolatio
         news=[event], news_feed_verified=True,
     )
     assert result["market_context"]["event_type"] == "US CPI"
+
+
+def test_risk_exit_specialist_is_advisory_and_does_not_veto_horizon_candidate():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": _passed_evidence()},
+        news_feed_verified=False, macro_feed_verified=False,
+    )
+    lane = result["family_lanes"]["SCALP"]
+    assert lane["candidate_direction"] in {"BUY", "SELL"}
+    assert lane["risk_exit_plan"]["engine_id"] == "RISK-EXIT-ENGINE-001"
+    assert "Risk & Exit Engineer" not in lane["failed_critical_specialists"]
+    assert lane["final_direction"] in {"BUY", "SELL"}
+    assert "OPPOSING_DIRECTIONS_ARE_ALLOWED" in result["cross_horizon_policy"]

@@ -28,6 +28,7 @@ from app.research.power_registry import PowerRegistry
 from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
+from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigured, ProviderContractError
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -99,6 +100,11 @@ class SignalInput(BaseModel):
     source:str|None=None
     source_timestamp:str|None=None
     snapshot_id:str|None=None
+
+class ProviderSnapshotRequest(BaseModel):
+    symbol:str=Field(min_length=3,max_length=32)
+    timeframe:str=Field(min_length=2,max_length=8)
+
 
 class SnapshotInput(BaseModel):
     symbol:str
@@ -678,6 +684,35 @@ def _confirmatory_assessment(study_id,look_number,comparison):
 def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
+
+@app.post("/api/data/provider/snapshot")
+def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
+                                      authorization:str|None=Header(default=None)):
+    """Fetch a configured licensed HTTPS feed; fail closed if unavailable."""
+    authorize(authorization)
+    try:
+        snapshot=fetch_provider_snapshot(body.symbol,body.timeframe)
+        approved={item.strip().casefold() for item in
+                  os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        if snapshot["source"].casefold() not in approved:
+            raise HTTPException(status_code=403,
+                detail="Configured market-data provider is not in the server-approved source allowlist")
+        stored=SNAPSHOTS.save(snapshot)
+        return {**stored,"provider_id":snapshot["source"],
+                "provider_dataset_id":snapshot["provider_dataset_id"],
+                "source_license_ref":snapshot["source_license_ref"],
+                "data_origin":"CONFIGURED_EXTERNAL_PROVIDER",
+                "synthetic_data":"NOT_USED","promotion":"FORBIDDEN",
+                "signal_emission":"DISABLED"}
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderContractError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except SnapshotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
 
 @app.post("/api/research/snapshots")
 def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):

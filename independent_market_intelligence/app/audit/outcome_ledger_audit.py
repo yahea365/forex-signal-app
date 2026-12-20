@@ -162,6 +162,7 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
         "pending_candidates": unresolved,
         "orphan_outcomes": sorted(set(outcomes) - set(candidates)),
         "per_family": per_family,
+        "observations": rows,
         "symbol_session_regime_event_segments": render(segments),
         "tool_attribution": render(tool_segments, with_tool=True),
         "decision_dispositions": _count_dispositions(rows),

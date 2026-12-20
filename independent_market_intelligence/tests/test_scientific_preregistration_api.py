@@ -47,11 +47,25 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
         "timestamps": [], "gross_returns_bps": [], "net_returns_bps": [],
         "costs_bps": {"spread": 0.25, "commission": 0.25,
                       "slippage": 0.25, "swap": 0.25}, "folds": [],
+        "temporal_protocol": {"training_window": "2022-2023", "purge_gap": "3 bars",
+                              "oos_window": "2024", "holdout_policy": "sealed"},
     }
     wrong = dict(artifact, method_id="different-method")
     rejected = client.post("/api/research/scientific-assessments/registered",
         json={"preregistration_id": prereg_id, "artifact": wrong})
     assert rejected.status_code == 422
+    mismatched_cost = dict(artifact, costs_bps={**artifact["costs_bps"], "spread": 9.0})
+    response = client.post("/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": mismatched_cost})
+    assert response.status_code == 422
+    mismatched_source = dict(artifact, source="unregistered-feed")
+    response = client.post("/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": mismatched_source})
+    assert response.status_code == 422
+    mismatched_temporal = dict(artifact, temporal_protocol={**artifact["temporal_protocol"], "purge_gap": "0"})
+    response = client.post("/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": mismatched_temporal})
+    assert response.status_code == 422
     accepted = client.post("/api/research/scientific-assessments/registered",
         json={"preregistration_id": prereg_id, "artifact": artifact})
     assert accepted.status_code == 200, accepted.text

@@ -162,6 +162,9 @@ class FinalChainEvaluationRegistry:
             or evaluation.get("global_reasons")
         ):
             raise ValueError("overall PASS requires every scientific and review gate to PASS without global blockers")
+        if (evaluation.get("overall_status")=="PASS"
+                and implementation.get("independent_equivalence_verified") is not True):
+            raise ValueError("overall PASS requires independently verified method-to-program equivalence")
 
         manifest_by_identity={(entry["role"],entry["record_id"]):entry for entry in entries}
         def aware_timestamp(value):

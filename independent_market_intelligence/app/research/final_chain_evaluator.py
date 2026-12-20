@@ -393,6 +393,7 @@ def evaluate_final_chain(
     )
 
     statistical_reasons: list[str] = []
+    expected_hypotheses: list[str] = []
     if not multiplicity_assessment or not multiplicity_family or not preregistration or not scientific_assessment:
         statistical_reasons.append("registered multiplicity family, its complete assessment, preregistration and scientific assessment are required")
     else:
@@ -552,8 +553,8 @@ def evaluate_final_chain(
     gates["statistical_validity"] = _gate(
         "PASS" if not statistical_reasons else "BLOCKED", statistical_reasons,
         {"multiplicity_assessment_id": references.get("multiplicity_assessment_id"),
-         "family_size":len(expected_hypotheses) if "expected_hypotheses" in locals() else 0,
-         "hypothesis_ids":expected_hypotheses if "expected_hypotheses" in locals() else []},
+         "family_size":len(expected_hypotheses),
+         "hypothesis_ids":expected_hypotheses},
     )
 
     oos_reasons: list[str] = []

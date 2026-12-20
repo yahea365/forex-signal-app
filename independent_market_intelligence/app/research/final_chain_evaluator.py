@@ -44,6 +44,75 @@ def _gate(status: str, reasons: list[str], evidence: dict[str, Any] | None = Non
     return {"status": status, "reasons": reasons, "evidence": evidence or {}}
 
 
+
+TIMESTAMP_MANIFEST_VERSION = "imi-final-chain-timestamp-manifest-v1"
+
+
+def _build_timestamp_manifest(
+    *, invention, preregistration, snapshot, sandbox_run, parameter_grid,
+    candidate_evidence, invention_assessment, multiplicity_family,
+    multiplicity_assessment, scientific_assessment, mathematical_receipt,
+    provenance_attestation, independent_review, multiplicity_candidate_chains,
+) -> dict[str, Any]:
+    entries: dict[tuple[str,str],dict[str,Any]] = {}
+
+    def add(role, record, id_field, digest_field, time_field="created_at", event_time=None):
+        if not isinstance(record,dict):
+            return
+        record_id=record.get(id_field)
+        if not isinstance(record_id,str) or not record_id:
+            return
+        entry={
+            "role":role,
+            "record_id":record_id,
+            "created_at":record.get(time_field),
+            "event_time":event_time,
+            "content_digest":record.get(digest_field),
+        }
+        key=(role,record_id)
+        previous=entries.get(key)
+        if previous is not None and previous!=entry:
+            raise ValueError("conflicting timestamp manifest entries for one immutable reference")
+        entries[key]=entry
+
+    add("invention",invention,"invention_id","invention_id")
+    add("scientific_preregistration",preregistration,"preregistration_id","preregistration_sha256")
+    add("source_snapshot",snapshot,"snapshot_id","checksum_sha256")
+    add("sandbox_oos_run",sandbox_run,"run_id","run_id")
+    add("parameter_grid",parameter_grid,"grid_id","grid_sha256")
+    add("candidate_evidence",candidate_evidence,"evidence_id","evidence_sha256")
+    add("invention_assessment",invention_assessment,"assessment_id","evidence_sha256","assessed_at")
+    add("multiplicity_family",multiplicity_family,"family_id","spec_sha256")
+    add("multiplicity_assessment",multiplicity_assessment,"assessment_id","result_sha256")
+    add("scientific_assessment",scientific_assessment,"assessment_id","assessment_sha256")
+    add("mathematical_receipt",mathematical_receipt,"receipt_id","receipt_sha256")
+    provenance_receipt=(provenance_attestation.get("receipt",{})
+                        if isinstance(provenance_attestation,dict) else {})
+    review_receipt=(independent_review.get("receipt",{})
+                    if isinstance(independent_review,dict) else {})
+    add("source_provenance_attestation",provenance_attestation,"attestation_id","attestation_id",
+        event_time=provenance_receipt.get("issued_at"))
+    add("independent_review",independent_review,"review_id","review_id",
+        event_time=review_receipt.get("reviewed_at"))
+
+    for chain in multiplicity_candidate_chains or []:
+        if not isinstance(chain,dict):
+            continue
+        candidate=chain.get("candidate",{})
+        hypothesis=(candidate.get("hypothesis_id") if isinstance(candidate,dict) else None)
+        for role,record,id_field,digest_field in (
+            ("multiplicity_member_assessment",chain.get("scientific_assessment"),"assessment_id","assessment_sha256"),
+            ("multiplicity_member_evidence",chain.get("candidate_evidence"),"evidence_id","evidence_sha256"),
+            ("multiplicity_member_grid",chain.get("parameter_grid"),"grid_id","grid_sha256"),
+        ):
+            if isinstance(record,dict):
+                add(f"{role}:{hypothesis}",record,id_field,digest_field)
+
+    ordered=sorted(entries.values(),key=lambda item:(item["role"],item["record_id"]))
+    payload={"contract_version":TIMESTAMP_MANIFEST_VERSION,"entries":ordered}
+    return {**payload,"manifest_sha256":digest(payload)}
+
+
 def _parse_aware(value: Any) -> float | None:
     if not isinstance(value, str) or not value:
         return None
@@ -691,6 +760,15 @@ def evaluate_final_chain(
         {"independent_review_id": references.get("independent_review_id")},
     )
 
+    timestamp_manifest=_build_timestamp_manifest(
+        invention=invention,preregistration=preregistration,snapshot=snapshot,
+        sandbox_run=sandbox_run,parameter_grid=parameter_grid,
+        candidate_evidence=candidate_evidence,invention_assessment=invention_assessment,
+        multiplicity_family=multiplicity_family,multiplicity_assessment=multiplicity_assessment,
+        scientific_assessment=scientific_assessment,mathematical_receipt=mathematical_receipt,
+        provenance_attestation=provenance_attestation,independent_review=independent_review,
+        multiplicity_candidate_chains=multiplicity_candidate_chains,
+    )
     all_five_pass = all(gates[name]["status"] == "PASS" for name in GATE_NAMES)
     overall = (
         "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS"
@@ -699,6 +777,7 @@ def evaluate_final_chain(
     return {
         "contract_version": CONTRACT_VERSION,
         "references": references,
+        "timestamp_manifest": timestamp_manifest,
         "gates": gates,
         "overall_status": overall,
         "promotion": "FORBIDDEN",

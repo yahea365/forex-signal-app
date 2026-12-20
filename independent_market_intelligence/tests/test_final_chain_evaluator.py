@@ -301,8 +301,9 @@ def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verifi
     result = evaluate_final_chain(
         references=data["references"], invention=data["invention"],
         preregistration=data["prereg"], snapshot=data["snapshot"],
-        sandbox_run=data["sandbox"], multiplicity_family=data["family"],
-        multiplicity_assessment=data["multiplicity"],
+        sandbox_run=data["sandbox"], parameter_grid=data["grid"],
+        candidate_evidence=data["candidate_evidence"], invention_assessment=None,
+        multiplicity_family=data["family"], multiplicity_assessment=data["multiplicity"],
         scientific_assessment=data["scientific"],
         mathematical_receipt=data["math_receipt"],
         provenance_attestation=data["provenance"],

@@ -339,3 +339,13 @@ connected or data is currently flowing.
 - Signal creation and signal lifecycle mutation routes return 403; historical signal listing remains read-only.
 - Latest tested commit: `836157325b4bbe75bc6908c17afe308b41b1e04c`; CI run `50600801951`: **310 passed, 1 warning**, both test and source-package jobs successful.
 - No application-level rate limiter is installed; rate limiting and TLS/host policy must be enforced at the deployment edge before any staging deployment. No staging deployment is currently authorized.
+
+## Market-data provider transport hardening (2026-12-20)
+
+- Provider URL configuration now parses and validates the HTTPS authority instead of relying on a string-prefix check. It requires a hostname and rejects malformed ports, embedded username/password credentials, query strings and fragments.
+- The owned production HTTP client disables automatic redirects. Provider credentials therefore are not automatically forwarded to a redirect target; a redirect response is treated as an HTTP error and fails closed.
+- The adapter continues to require exact configured provider, dataset and licence-reference identity, requested symbol/timeframe matching, and the existing normalized OHLC/timestamp snapshot contract. Request or response failures do not fall back to synthetic candles.
+- Added regression cases for credential-bearing URLs, query strings, fragments, missing hosts and malformed ports.
+- This is transport/configuration hardening only. It does not configure a real vendor, verify the commercial licence, establish provider authenticity, or enable market-data ingestion by default. The provider remains disabled until all operator configuration and independent vendor checks are completed.
+- Code commit: `dfa8e315bc3e24424643c39666b21a9577c059a6`; regression-test commit: `d543aeba08b46ae4fc76206cd0ad7226cd104fab`.
+- Push CI run `50601020063`: **315 passed, 1 warning**; test and source-package jobs succeeded. The corresponding pull-request workflow is being checked separately; the documentation follow-up must also pass CI before this note is considered fully validated.

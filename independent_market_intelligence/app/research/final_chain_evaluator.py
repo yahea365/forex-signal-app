@@ -211,7 +211,11 @@ def evaluate_final_chain(
         result_digest = result.get("assessment_sha256")
         digest_payload = dict(result)
         digest_payload.pop("assessment_sha256", None)
-        if not isinstance(result_digest, str) or digest(digest_payload) != result_digest:
+        observed_result_digest = hashlib.sha256(
+            json.dumps(digest_payload,sort_keys=True,separators=(",",":"),
+                       allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        if not isinstance(result_digest, str) or observed_result_digest != result_digest:
             statistical_reasons.append("multiplicity result internal content digest is invalid")
         linked_details = scientific_assessment.get("details", {}).get("multiplicity_assessment", {})
         if linked_details.get("assessment_id") != multiplicity_assessment.get("assessment_id"):

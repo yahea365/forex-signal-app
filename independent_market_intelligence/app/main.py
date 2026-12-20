@@ -629,6 +629,28 @@ def list_invention_evaluations(invention_id:str,
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
 
 
+def _verify_sandbox_run_references(record:dict):
+    """Re-resolve external immutable references whenever a run is read."""
+    payload=record["payload"]
+    invention=INVENTIONS.get(payload["invention_id"])
+    if invention is None:
+        raise RuntimeError("sandbox run invention reference no longer resolves")
+    snapshot=SNAPSHOTS.get(payload["snapshot_id"])
+    if (snapshot is None
+            or snapshot.get("snapshot_id") != payload["snapshot_id"]
+            or snapshot.get("checksum_sha256") != payload["snapshot_checksum_sha256"]):
+        raise RuntimeError("sandbox run snapshot reference is missing or its checksum changed")
+    preregistration_id=payload.get("preregistration_id")
+    if preregistration_id is not None:
+        preregistration=SCIENTIFIC_PREREGISTRATIONS.get(preregistration_id)
+        if (preregistration is None
+                or preregistration.get("preregistration_sha256") != payload.get("preregistration_sha256")
+                or preregistration["specification"].get("invention_id") != payload["invention_id"]
+                or preregistration["specification"].get("family") != invention["family"]):
+            raise RuntimeError("sandbox run preregistration reference is missing or mismatched")
+    return record
+
+
 @app.get("/api/research/inventions/{invention_id}/sandbox-runs")
 def list_invention_sandbox_runs(invention_id:str,
                                 limit:int=Query(default=100,ge=1,le=500),
@@ -638,7 +660,8 @@ def list_invention_sandbox_runs(invention_id:str,
     if item is None:
         raise HTTPException(status_code=404,detail="Invention not found")
     try:
-        return {"items":SANDBOX_RUNS.list(invention_id,limit)}
+        return {"items":[_verify_sandbox_run_references(item)
+                         for item in SANDBOX_RUNS.list(invention_id,limit)]}
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -656,7 +679,10 @@ def get_sandbox_run(run_id:str,authorization:str|None=Header(default=None)):
         raise HTTPException(status_code=500,detail="Sandbox OOS run ledger integrity verification failed") from exc
     if record is None:
         raise HTTPException(status_code=404,detail="Sandbox OOS run not found")
-    return record
+    try:
+        return _verify_sandbox_run_references(record)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
 
 
 @app.get("/api/research/inventions/{invention_id}/evaluations/{assessment_id}")

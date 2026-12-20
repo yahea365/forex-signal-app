@@ -134,6 +134,21 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
             registered.append({"candidate_id": candidate_id, "family": family,
                                "status": "ALREADY_RECORDED"})
             continue
+        prediction_payload = {
+            "direction": "ABSTAIN" if direction == "WAIT" else direction,
+            "diagnostic_priority_score": opportunity.get("diagnostic_priority_score"),
+            "score_semantics": "HEURISTIC_PRIORITY_NOT_PROBABILITY",
+            "research_thesis": opportunity.get("research_thesis"),
+        }
+        if prediction_payload["direction"] in {"BUY", "SELL"}:
+            probability_forecast = build_historical_probability_forecast(
+                LEDGER, family=family, symbol=str(snapshot_payload["symbol"]),
+                session="UNKNOWN", decision_time=decision_time,
+            )
+            if probability_forecast is not None:
+                prediction_payload["probability_forecast"] = _validate_probability_forecast(
+                    probability_forecast, decision_time, prediction_payload["direction"],
+                )
         candidate = {
             "candidate_id": candidate_id,
             "idempotency_key": idempotency_key,
@@ -147,12 +162,7 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
             "decision_time": decision_time,
             "horizon_bars": horizons[family],
             "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
-            "prediction": {
-                "direction": "ABSTAIN" if direction == "WAIT" else direction,
-                "diagnostic_priority_score": opportunity.get("diagnostic_priority_score"),
-                "score_semantics": "HEURISTIC_PRIORITY_NOT_PROBABILITY",
-                "research_thesis": opportunity.get("research_thesis"),
-            },
+            "prediction": prediction_payload,
             "cost_model_bps": costs,
             "engine_version": "opportunity-discovery-v1",
             "scanner_version": "momentum-volatility-diagnostics-v1",

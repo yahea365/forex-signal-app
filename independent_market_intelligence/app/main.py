@@ -14,6 +14,7 @@ from app.research.comparison import compare_research_families, compare_aligned_r
 from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
+from app.research.opportunity_intelligence import discover_opportunities, invent_hypotheses
 from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
@@ -337,6 +338,50 @@ def list_research_inventions(
 ):
     authorize(authorization)
     return {"items":INVENTIONS.list(family,limit)}
+
+
+@app.post("/api/research/intelligence/discover/{snapshot_id}")
+def discover_and_invent_opportunities(
+    snapshot_id:str,
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]|None=Query(default=None),
+    limit:int=Query(default=24,ge=1,le=48),
+    authorization:str|None=Header(default=None),
+):
+    """Discover market-state candidates and synthesize bounded hypotheses; never emit signals."""
+    authorize(authorization)
+    payload=SNAPSHOTS.get(snapshot_id)
+    if payload is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    snapshot=MarketSnapshot(
+        symbol=payload["symbol"],timeframe=payload["timeframe"],
+        candles=tuple(payload["candles"]),source=payload["source"],
+        source_timestamp=payload["source_timestamp"],
+        snapshot_id=payload["snapshot_id"],status="VALID")
+    try:
+        discovery=discover_opportunities(snapshot)
+        proposals=invent_hypotheses(snapshot,family=family,limit=limit)
+        stored=INVENTIONS.add_many(proposals)
+        return {
+            "discovery":discovery,
+            "inventor":{
+                "grammar_version":"imi-discovery-invention-grammar-v1",
+                "generated":len(stored),
+                "items":stored,
+                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE",
+            },
+            "evaluator":{
+                "status":"AWAITING_PREREGISTERED_OOS_EVIDENCE",
+                "probability_estimation":"NOT_AVAILABLE_FROM_A_SINGLE_MARKET_SNAPSHOT",
+            },
+            "chief_decision":{
+                "status":"RESEARCH_PRIORITIZATION_ONLY",
+                "signal_emission":"DISABLED",
+                "production_execution":"DISABLED",
+            },
+            "evidence_warning":"A snapshot can discover conditions, not prove profitability. Caller-provided booleans are not accepted as empirical proof.",
+        }
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/autonomy/cycle")

@@ -238,3 +238,9 @@
 - Added adapter tests using httpx MockTransport and API tests for allowlist, persistence, no-provider 503; no real external call or credentials used.
 - Commits: provider adapter 09568df6d0b2ba8c3bbcc968e9f06842c3486402; adapter tests 44fd69f3e5caa2aff615f5ec4c5b25f24ba7371e; API route cda8723d5ac2dcdc830036f208e5db5d52d839b2; API tests d016f52c6093b6676eff941638621d2566eeae70; README e921516e82ec428abf81b9ec1d1ccb4d5533b2c4.
 - CI run 50582771400 queued for provider API commit at last poll; not final yet. No real provider configured, no feed connection or live operation.
+
+
+### Additional CI failure analysis and exact correction path
+- Run 50582712164 checked out b68f40b and reported 191 passed, 1 failed. The remaining failure was a test asserting snapshot digest verified; its hand-written digest serialization differed from the evaluator canonical helper in that run's fixture. Test now calls evaluator's `_artifact_fingerprint` helper for the same canonical rule (commit 1fe0dfe84decdd1d1574eed6d693971f0fe6d91a).
+- Provider CI run 50582771400 checked out cda8723 and reported 201 passed, 1 failed, same older digest test mismatch; adapter tests themselves did not fail. Current CI run 50582840878 is queued/in progress for evaluator commit 4d46ceae568727d2379a6d3217f35460c9d61a8a, which includes the canonical helper test correction; awaiting final result.
+- The current code still has no provider configured and must remain research-only. The latest CI must pass before this work is described as validated.

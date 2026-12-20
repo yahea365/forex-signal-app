@@ -34,6 +34,7 @@ from app.core.scheduler import start_daily_audit, stop_scheduler
 from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
+from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -49,6 +50,7 @@ INVENTIONS=InventionRegistry(str(DATA_DIR/"inventions.sqlite3"))
 INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assessments.sqlite3"))
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
+SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -73,6 +75,13 @@ app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
 class ScientificEvidenceInput(BaseModel):
     artifact:dict
     preregistration:dict
+
+class ScientificPreregistrationInput(BaseModel):
+    specification:dict
+
+class RegisteredScientificEvidenceInput(BaseModel):
+    preregistration_id:str=Field(min_length=1,max_length=128)
+    artifact:dict
 
 class SignalInput(BaseModel):
     family:str
@@ -788,6 +797,60 @@ def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=He
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     if result is None:raise HTTPException(status_code=404,detail="Signal not found")
     return result
+
+
+@app.post("/api/research/scientific-preregistrations")
+def create_scientific_preregistration(body:ScientificPreregistrationInput,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return SCIENTIFIC_PREREGISTRATIONS.append(body.specification)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/scientific-preregistrations")
+def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SCIENTIFIC_PREREGISTRATIONS.list(limit)}
+
+
+@app.post("/api/research/scientific-assessments/registered")
+def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput,
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    registered=SCIENTIFIC_PREREGISTRATIONS.get(body.preregistration_id)
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Scientific preregistration not found")
+    spec=registered["specification"]
+    if body.artifact.get("method_id") != spec["method_id"] or body.artifact.get("method_sha256") != spec["method_sha256"]:
+        raise HTTPException(status_code=422,detail="artifact method identity does not match frozen preregistration")
+    prereg={
+        "family":spec["family"],
+        "minimum_effective_observations":spec["minimum_observations"],
+        "minimum_independent_date_clusters":spec["minimum_independent_clusters"],
+        "alpha":spec["alpha"],
+        "minimum_net_expectancy_bps":spec.get("minimum_net_expectancy_bps",0.0),
+        "planned_holding_period_bars":spec.get("planned_holding_period_bars",1),
+        "planned_looks":spec["planned_looks"],
+        "preregistration_id":registered["preregistration_id"],
+        "preregistration_sha256":registered["preregistration_sha256"],
+        "multiple_testing":spec["multiple_testing"],
+        "cost_model":spec["cost_model"],
+        "data_plan":spec["data_plan"],
+        "temporal_split":spec["temporal_split"],
+    }
+    approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+    try:
+        result=evaluate_scientific_evidence(body.artifact,prereg,approved_sources)
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {**persisted,"preregistration_id":registered["preregistration_id"],
+            "preregistration_sha256":registered["preregistration_sha256"],
+            "evaluation_scope":"RESEARCH_SCREEN_ONLY","production_promotion":"FORBIDDEN",
+            "signal_emission":"DISABLED","artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
 
 
 @app.post("/api/research/scientific-assessments")

@@ -74,6 +74,13 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
         outcome = outcomes.get(candidate_id)
         prediction = candidate.get("prediction") or {}
         context = candidate.get("market_context") or {}
+        manager_evidence = candidate.get("family_manager_evidence") or {}
+        if not isinstance(prediction, dict):
+            prediction = {}
+        if not isinstance(context, dict):
+            context = {}
+        if not isinstance(manager_evidence, dict):
+            manager_evidence = {}
         direction = prediction.get("direction")
         if direction not in {"BUY", "SELL", "ABSTAIN"}:
             direction = "UNKNOWN"
@@ -90,8 +97,10 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
             "engine_version": candidate.get("engine_version", "UNKNOWN"),
             "scanner_version": candidate.get("scanner_version", "UNKNOWN"),
             "policy_version": candidate.get("policy_version", "UNKNOWN"),
-            "tool_ids": (candidate.get("family_manager_evidence") or {}).get(
-                "tool_ids", candidate.get("tool_ids", [])
+            "tool_ids": (
+                manager_evidence.get("tool_ids", candidate.get("tool_ids", []))
+                if isinstance(manager_evidence.get("tool_ids", candidate.get("tool_ids", [])), list)
+                else []
             ),
             "prediction_direction": direction,
             "outcome_status": (

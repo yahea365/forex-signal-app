@@ -90,3 +90,13 @@ def test_candidate_evidence_sqlite_ledger_is_append_only(tmp_path):
     with sqlite3.connect(path) as db:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM parameter_candidate_evidence")
+
+
+def test_candidate_evidence_can_be_resolved_by_immutable_id(tmp_path):
+    registry = ParameterCandidateEvidenceRegistry(str(tmp_path / "evidence.sqlite"))
+    created = registry.append(valid_record())
+    loaded = registry.get(created["evidence_id"])
+    assert loaded["evidence_id"] == created["evidence_id"]
+    assert loaded["evidence_sha256"] == created["evidence_sha256"]
+    assert loaded["record"] == valid_record()
+    assert registry.get("missing-evidence") is None

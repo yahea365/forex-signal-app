@@ -415,6 +415,11 @@ def test_final_chain_blocks_temporal_overlap_and_unverified_provenance():
 def test_final_chain_registry_is_content_addressed_append_only_and_replayable(tmp_path):
     data = fixtures()
     result = evaluate(data)
+    math_entry = next(item for item in result["timestamp_manifest"]["entries"]
+                      if item["role"] == "mathematical_receipt")
+    assert math_entry["content_digest"] == data["math_receipt"]["receipt_sha256"], {
+        "manifest":math_entry,"receipt":data["math_receipt"],
+    }
     registry = FinalChainEvaluationRegistry(str(tmp_path / "final-chain.sqlite3"))
     first = registry.append(data["references"], result)
     replay = registry.append(data["references"], result)

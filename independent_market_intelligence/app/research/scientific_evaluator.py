@@ -12,6 +12,8 @@ import math
 from statistics import mean, stdev
 from typing import Any
 from app.research.artifact_contract import validate_method_identity
+from app.research.dependence import dependence_diagnostics
+from statistics import NormalDist
 
 GATE_NAMES = (
     "mathematical_validity",
@@ -226,20 +228,39 @@ def evaluate_scientific_evidence(
         )
 
     statistical_ok = False
-    if n >= 2 and valid_prereg:
+    if n >= 2 and valid_prereg and temporal_ok:
         avg = mean(net)
-        se = stdev(net) / math.sqrt(n)
-        # Conservative normal approximation is explicitly a screening diagnostic;
-        # dependence-aware/confirmatory inference must be supplied separately.
-        z = (avg - float(target)) / se if se > 0 else (math.inf if avg > target else 0.0)
-        statistical_ok = n >= prereg_n and z >= 1.959963984540054
-        details.update({"observations": n, "mean_net_bps": avg,
-                        "iid_standard_error_bps": se,
-                        "screening_z_vs_preregistered_target": z,
-                        "inference_warning": "IID normal screen only; serial dependence and multiplicity require separate confirmatory analysis"})
+        date_clusters = [str(int(epoch // 86400)) for epoch in epochs]
+        diagnostics = dependence_diagnostics(net, date_clusters)
+        robust_se = diagnostics["conservative_robust_standard_error"]
+        effective_n = diagnostics["effective_sample_size"]
+        critical_value = NormalDist().inv_cdf(1.0 - float(alpha))
+        if robust_se > 0:
+            z = (avg - float(target)) / robust_se
+        else:
+            z = 999999.0 if avg > float(target) else 0.0
+        statistical_ok = (
+            effective_n >= prereg_n
+            and diagnostics["cluster_count"] >= prereg_clusters
+            and z >= critical_value
+        )
+        details.update({
+            "observations": n,
+            "independent_date_clusters": diagnostics["cluster_count"],
+            "mean_net_bps": avg,
+            "effective_sample_size": effective_n,
+            "hac_standard_error_bps": diagnostics["hac_standard_error"],
+            "cluster_robust_standard_error_bps": diagnostics["cluster_robust_standard_error"],
+            "conservative_dependence_aware_standard_error_bps": robust_se,
+            "dependence_design_effect": diagnostics["combined_design_effect"],
+            "screening_z_vs_preregistered_target": z,
+            "one_sided_critical_value": critical_value,
+            "preregistered_alpha": float(alpha),
+            "inference_warning": "HAC/cluster robust screen with conservative maximum variance; still requires registered block-bootstrap confirmatory analysis and familywise multiplicity control",
+        })
     if not statistical_ok:
         reasons["statistical_validity"].append(
-            "sample size and preregistered-target uncertainty screen not satisfied"
+            "effective sample size, independent date clusters and dependence-aware preregistered-target uncertainty screen not satisfied"
         )
 
     gates = {name: not reasons[name] for name in GATE_NAMES}

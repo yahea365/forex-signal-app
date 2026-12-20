@@ -73,8 +73,14 @@ def test_future_timestamped_news_or_macro_blocks_feed_validation():
     assert result["family_lanes"]["SCALP"]["final_direction"] in {"BUY", "SELL"}
 
 
-def test_session_classification_is_explicitly_utc():
+def test_session_classification_uses_iana_timezones_and_daylight_saving():
     assert classify_session("2026-01-01T08:00:00+00:00") == "LONDON"
+    assert classify_session("2026-01-01T12:30:00+00:00") == "LONDON"
+    assert classify_session("2026-01-01T13:00:00+00:00") == "OVERLAP"
+    assert classify_session("2026-07-01T11:00:00+00:00") == "LONDON"
+    assert classify_session("2026-07-01T12:00:00+00:00") == "OVERLAP"
+    assert classify_session("2026-01-01T00:00:00+00:00") == "ASIA"
+    assert classify_session("2026-01-01T22:30:00+00:00") == "OFF_HOURS"
     assert classify_session("invalid") == "UNKNOWN"
 
 

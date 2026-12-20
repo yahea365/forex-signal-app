@@ -97,6 +97,12 @@ class ToolEvidenceRegistry:
             if value:
                 clauses.append(f"{field}=?")
                 params.append(value.upper())
+        if event_context:
+            expected = event_context.upper()
+            if expected not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
+                raise ValueError("event_context is invalid")
+            clauses.append("COALESCE(json_extract(evidence_json, '$.event_context'), 'UNKNOWN')=?")
+            params.append(expected)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         limit = min(max(int(limit), 1), 500)
         with sqlite3.connect(self.path) as db:
@@ -105,14 +111,7 @@ class ToolEvidenceRegistry:
                 "FROM tool_evidence" + where + " ORDER BY recorded_at DESC LIMIT ?",
                 (*params, limit),
             ).fetchall()
-        result = [{"evidence_id": row[0], "recorded_at": row[1],
-                   "evidence_fingerprint": row[2], "evidence": json.loads(row[3]),
-                   "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
-                   "promotion": "FORBIDDEN"} for row in rows]
-        if event_context:
-            expected = event_context.upper()
-            if expected not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
-                raise ValueError("event_context is invalid")
-            result = [item for item in result
-                      if item["evidence"].get("event_context", "UNKNOWN") == expected]
-        return result
+        return [{"evidence_id": row[0], "recorded_at": row[1],
+                 "evidence_fingerprint": row[2], "evidence": json.loads(row[3]),
+                 "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
+                 "promotion": "FORBIDDEN"} for row in rows]

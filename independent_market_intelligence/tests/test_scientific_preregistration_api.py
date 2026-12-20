@@ -77,6 +77,14 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
         "temporal_protocol": {"training_window": "2022-2023", "purge_gap": "3 bars",
                               "oos_window": "2024", "holdout_policy": "sealed"},
     }
+    pre_assessment = client.post(
+        "/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": artifact},
+    )
+    assert pre_assessment.status_code == 200, pre_assessment.text
+    assert pre_assessment.json()["registered_preregistration_id"] == prereg_id
+    assert pre_assessment.json()["primary_hypothesis_id"] == "alpha-primary"
+    assert pre_assessment.json()["gates"]["statistical_validity"] is False
     primary_digest = _artifact_fingerprint(artifact)
     candidate_gates = {"mathematical_validity": True, "data_sufficiency": True,
                        "temporal_oos": True, "net_economic_validity": True,

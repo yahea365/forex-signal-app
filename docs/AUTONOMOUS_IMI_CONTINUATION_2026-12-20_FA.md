@@ -166,3 +166,11 @@
 - CI for code commit 93dcbf61 was queued then in progress at last check (run 50581677392); no final result yet. README-only follow-up is newer, so re-check branch HEAD and workflow before calling this change verified.
 - No merge, deploy, provider connection, live signal or trading operation.
 - Next: check run 50581677392; fix any failure; add schema for immutable preregistration and evidence snapshot provenance, then harden temporal and statistical inference (the evaluator currently labels its IID normal screen as a diagnostic, not confirmatory inference).
+
+
+### Follow-up hardening later on 2026-12-20
+- Temporal gate now checks each fold's train-end/test-start/test-end against the artifact's timestamp series and rejects OOS test windows that overlap or are out of order. Added tests for overlap and a boundary timestamp not present in the sample. This is structural checking, not a proof of absence of every possible leakage source.
+- Code commits: d4074bf95632b7049c833300276313176afe646a (temporal evaluator), d892bfa1a854e8103dc0f24ff20112ef0da517cc (tests).
+- README update commit: 6a87732757f0606702e0668c4f21cc18932cb22a.
+- Workflow run 50581727852 was queued/in progress for the code change at last poll; no final CI result is confirmed yet. The earlier run 50581677392 was also still queued/in progress. Do not mark the new evaluator/tests as CI-verified until a successful run on the current code HEAD is confirmed.
+- Latest code HEAD at this update: d892bfa1a854e8103dc0f24ff20112ef0da517cc; branch remains independent-market-intelligence/bootstrap, PR #15 open Draft; no merge or deploy.

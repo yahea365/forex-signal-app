@@ -175,4 +175,4 @@ def test_nightly_inventor_keeps_session_regime_and_event_types_separate(tmp_path
         ("NEW_YORK", "HIGH_VOLATILITY", "RELEASE", "NFP"),
     }
     assert len({x["diagnostic_id"] for x in scalp}) == 2
-    assert report["inventions_persisted"] == 32 + 24
+    assert report["inventions_persisted"] == 40

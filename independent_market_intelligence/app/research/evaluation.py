@@ -156,9 +156,28 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         raise ValueError("Parameter candidate set must not contain duplicates")
     candidate_oos={params:[] for params in grid}
     regime_diagnostics=[]
+    temporal_fold_boundaries=[]
     for fold in range(folds):
         train_end=block*(fold+2); test_start=train_end; test_end=min(test_start+block,n)
         if test_end-test_start<=hold+10:continue
+        latest_train_signal_origin=train_end-hold-1
+        latest_train_label_end_index=latest_train_signal_origin+hold
+        first_oos_signal_origin=test_start
+        first_oos_entry_index=test_start+1
+        purge_gap_origins=first_oos_signal_origin-latest_train_signal_origin-1
+        if latest_train_label_end_index>=first_oos_signal_origin or purge_gap_origins<hold:
+            raise ValueError("walk-forward training labels overlap OOS or purge gap is insufficient")
+        temporal_fold_boundaries.append({
+            "fold":fold,
+            "train_end_index_exclusive":train_end,
+            "latest_possible_train_signal_origin":latest_train_signal_origin,
+            "latest_train_label_end_index":latest_train_label_end_index,
+            "first_oos_signal_origin":first_oos_signal_origin,
+            "first_oos_entry_index":first_oos_entry_index,
+            "purge_gap_observations":purge_gap_origins,
+            "label_overlap":False,
+            "verified":True,
+        })
         # Fit the hidden-state model on training returns only. Its posterior is
         # diagnostic context and never votes on or blocks the strategy result.
         training_returns_all=[
@@ -312,6 +331,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     out.update({"source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
                 "dependence_diagnostics":dependence,
+                "temporal_fold_boundaries":temporal_fold_boundaries,
                 "markov_regime_research":{"status":"RESEARCH_ONLY","folds":regime_diagnostics,
                     "fit_scope":"latest contiguous training window only; no OOS observations enter parameter fitting",
                     "maximum_fit_window_observations":10000,

@@ -159,3 +159,55 @@ def test_independent_review_registry_append_only_and_tamper_detection(tmp_path):
                     stored["review_id"]))
     with pytest.raises(RuntimeError, match="integrity verification failed"):
         registry.get(stored["review_id"], keys)
+
+
+def test_independent_review_api_resolves_math_receipt_and_reviewer_claim(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
+
+    private, keys = reviewer_keys()
+    math_registry = MathematicalVerificationRegistry(str(tmp_path / "math.sqlite3"))
+    verifier_receipt = {
+        "verifier_id": "imi-restricted-math-verifier",
+        "verifier_version": "1.0.0",
+        "proof_contract_version": "imi-math-proof-v1",
+        "verified": False,
+        "theorem_id": None,
+        "method_sha256": None,
+        "proof_sha256": None,
+        "observations": 0,
+        "max_absolute_error": None,
+        "absolute_tolerance": 1e-10,
+        "limitations": ["restricted allowlisted theorem; not a general theorem prover"],
+        "reason": "unsupported theorem",
+        "promotion": "FORBIDDEN",
+        "signal_emission": "DISABLED",
+    }
+    subject = math_registry.append("b" * 64, verifier_receipt)
+    reviews = IndependentReviewRegistry(str(tmp_path / "reviews.sqlite3"))
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "MATH_VERIFICATIONS", math_registry)
+    monkeypatch.setattr(main, "INDEPENDENT_REVIEWS", reviews)
+    monkeypatch.setattr(main, "REVIEW_TRUSTED_KEYS", keys)
+    signed = receipt(private, subject_type="MATHEMATICAL_RECEIPT",
+                     subject_id=subject["receipt_id"])
+    client = TestClient(main.app)
+    response = client.post("/api/research/independent-reviews", json={"receipt": signed})
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert created["status"] == "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY"
+    fetched = client.get("/api/research/independent-reviews/" + created["review_id"])
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["receipt"]["subject_id"] == subject["receipt_id"]
+    listed = client.get(
+        "/api/research/subjects/MATHEMATICAL_RECEIPT/" + subject["receipt_id"] +
+        "/independent-reviews")
+    assert listed.status_code == 200, listed.text
+    assert len(listed.json()["items"]) == 1
+    missing = client.post("/api/research/independent-reviews", json={
+        "receipt": receipt(private, subject_type="MATHEMATICAL_RECEIPT",
+                           subject_id="f" * 64),
+    })
+    assert missing.status_code == 404

@@ -35,8 +35,16 @@ def reset_scheduler(monkeypatch):
     scheduler.stop_scheduler()
 
 
-def test_scheduler_is_disabled_by_default(monkeypatch):
+def test_scheduler_runs_nightly_by_default(monkeypatch):
     monkeypatch.delenv("IMI_ENABLE_SCHEDULER", raising=False)
+    result = scheduler.start_daily_audit(object())
+    assert result.running is True
+    assert result.timezone == "Europe/Berlin"
+    assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
+
+
+def test_scheduler_can_be_disabled_explicitly(monkeypatch):
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "false")
     assert scheduler.start_daily_audit(object()) is None
     assert scheduler._scheduler is None
 

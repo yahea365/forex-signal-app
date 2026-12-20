@@ -31,7 +31,16 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app tests
-      - run: pytest -q tests
+      - name: Run tests and retain detailed JUnit diagnostics
+        run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
+      - name: Upload test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-test-diagnostics-${{ github.sha }}
+          path: independent_market_intelligence/test-results.xml
+          if-no-files-found: warn
+          retention-days: 7
 
   source-package:
     runs-on: ubuntu-latest

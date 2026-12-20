@@ -52,5 +52,9 @@ def test_chief_decision_includes_imaging_report_without_bypassing_scientific_gat
     result = ChiefDecisionEngineer().decide(_snapshot())
     assert result["market_scan"]["status"] == "COMPLETED"
     assert result["market_scan"]["snapshot_id"] == "imaging-test-snapshot"
+    assert result["multi_timeframe_scan"]["status"] == "COMPLETED"
+    assert all(len(lane["diagnostic_scanners"]) == 6 for lane in result["family_lanes"].values())
+    assert all(lane["multi_timeframe_context"]["scanner_id"] == "IMI-MULTI-TIMEFRAME-001"
+               for lane in result["family_lanes"].values())
     assert result["production_execution"] == "DISABLED"
     assert result["final_count"] == 0

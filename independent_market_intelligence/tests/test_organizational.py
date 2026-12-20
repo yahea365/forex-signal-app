@@ -434,7 +434,7 @@ def test_family_dispatch_profiles_encode_different_analysis_depths_without_claim
     assert families["MULTI_DAY"]["dispatch_profile"]["analysis_depth"] == "DEEP_MULTI_TIMEFRAME_AND_MACRO"
     assert families["FUTURE_TURNING_POINT"]["dispatch_profile"]["analysis_depth"] == "DEEP_ADVERSARIAL_STRUCTURAL_RESEARCH"
     assert all(
-        item["dispatch_profile"]["profile_enforcement"] == "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED"
+        item["dispatch_profile"]["profile_enforcement"] == "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE"
         for item in families.values()
     )
 

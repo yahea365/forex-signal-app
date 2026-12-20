@@ -4,7 +4,8 @@ from app.research.historical_probability_forecaster import (
     MIN_TRAINING_OBSERVATIONS,
     build_historical_probability_forecast,
 )
-from app.research.outcome_api import _validate_probability_forecast
+from app.research.outcome_api import _validate_probability_forecast, register_discovery_candidates
+from app.data.snapshot_registry import SnapshotRegistry
 
 
 APPROVED = "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
@@ -17,8 +18,25 @@ class FakeLedger:
     def verify(self):
         return {"valid": True}
 
-    def all_events(self):
-        return list(self.events)
+    def all_events(self, event_type=None):
+        return [event for event in self.events
+                if event_type is None or event["event_type"] == event_type]
+
+    def get_candidate(self, candidate_id):
+        return next((event for event in self.events
+                     if event["event_type"] == "CANDIDATE_REGISTERED"
+                     and event["candidate_id"] == candidate_id), None)
+
+    def append(self, event_type, candidate_id, payload):
+        if self.get_candidate(candidate_id) is not None:
+            return {"status": "ALREADY_RECORDED"}
+        event = {
+            "event_type": event_type, "candidate_id": candidate_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "payload": payload,
+        }
+        self.events.append(event)
+        return {"status": "RECORDED", **event}
 
 
 def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
@@ -48,11 +66,11 @@ def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
         }
         ledger.events.append({
             "event_type": "CANDIDATE_REGISTERED", "candidate_id": candidate_id,
-            "created_at": "2026-12-20T15:00:00+00:00", "payload": candidate,
+            "created_at": "2026-12-19T15:00:00+00:00", "payload": candidate,
         })
         ledger.events.append({
             "event_type": "OUTCOME_RESOLVED", "candidate_id": candidate_id,
-            "created_at": "2026-12-20T15:01:00+00:00", "payload": outcome,
+            "created_at": "2026-12-19T15:01:00+00:00", "payload": outcome,
         })
 
 
@@ -151,3 +169,55 @@ def test_forecast_validation_rejects_incomplete_or_future_training_provenance():
         assert "cannot follow generation" in str(exc)
     else:
         raise AssertionError("future training cutoff must be rejected")
+
+
+
+def test_discovery_candidate_freezes_historical_baseline_when_evidence_is_ready(monkeypatch):
+    from app.research import outcome_api
+
+    ledger = FakeLedger()
+    _seed(ledger)
+    monkeypatch.setattr(outcome_api, "LEDGER", ledger)
+    for key, value in {
+        "IMI_SPREAD_BPS": "1",
+        "IMI_COMMISSION_BPS": "0.5",
+        "IMI_SLIPPAGE_BPS": "0.5",
+        "IMI_SWAP_BPS": "0",
+        "IMI_APPROVED_DATA_SOURCES": "licensed-test-vendor",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    start = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    candles = []
+    price = 1.1
+    for index in range(120):
+        close = price + 0.00001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * index)).isoformat(),
+            "open": price, "high": close + 0.0001,
+            "low": price - 0.0001, "close": close,
+        })
+        price = close
+    raw_snapshot = {
+        "snapshot_id": "forecast-discovery-snapshot",
+        "symbol": "EURUSD", "timeframe": "M5",
+        "source": "licensed-test-vendor",
+        "source_timestamp": candles[-1]["timestamp"],
+        "source_license_ref": "license-v1",
+        "provider_dataset_id": "eurusd-m5-test-v1",
+        "candles": candles,
+    }
+    normalized, digest, _ = SnapshotRegistry.normalize_and_validate(raw_snapshot)
+    snapshot = {**normalized, "checksum_sha256": digest}
+    result = register_discovery_candidates(snapshot, [{
+        "family": "SCALP", "candidate_direction": "BUY",
+        "diagnostic_priority_score": 0.8,
+        "research_thesis": "diagnostic only",
+    }])
+    assert result["registered"] == 1
+    saved = ledger.get_candidate(result["items"][0]["candidate_id"])
+    forecast = saved["payload"]["prediction"]["probability_forecast"]
+    assert forecast["target"] == "NET_PROFIT"
+    assert forecast["training_sample_count"] == 200
+    assert forecast["calibration_status"] == "NOT_CALIBRATED"
+    assert saved["payload"]["signal_emission"] == "DISABLED"

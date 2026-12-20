@@ -75,6 +75,7 @@ from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 from app.research.outcome_api import (router as outcome_router, register_discovery_candidates,
     register_family_manager_candidate, LEDGER as OUTCOME_LEDGER)
+from app.research.paper_trading_api import router as paper_trading_router
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -134,6 +135,7 @@ app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
 app.include_router(tool_specialization_router)
 app.include_router(organizational_router)
 app.include_router(outcome_router)
+app.include_router(paper_trading_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

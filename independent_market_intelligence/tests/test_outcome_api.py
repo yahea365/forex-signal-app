@@ -161,14 +161,23 @@ def test_opportunity_discovery_is_automatically_preregistered_once(monkeypatch, 
         "IMI_APPROVED_DATA_SOURCES": "licensed-vendor",
     }.items():
         monkeypatch.setenv(key, value)
-    snapshot = {
-        "snapshot_id": "discovery-snapshot-1", "checksum_sha256": "b" * 64,
-        "symbol": "EURUSD", "timeframe": "M5",
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    price = 1.1
+    for index in range(120):
+        close = price + 0.00001
+        candles.append({"timestamp": (start + timedelta(minutes=5*index)).isoformat(),
+                        "open": price, "high": close + 0.0001,
+                        "low": price - 0.0001, "close": close})
+        price = close
+    raw_snapshot = {
+        "snapshot_id": "discovery-snapshot-1", "symbol": "EURUSD", "timeframe": "M5",
         "source": "licensed-vendor", "source_license_ref": "license-1",
         "provider_dataset_id": "eurusd-m5-v1",
-        "source_timestamp": "2026-01-01T10:00:00Z",
-        "candles": [{"timestamp": "2026-01-01T09:55:00Z"}],
+        "source_timestamp": "2026-01-01T10:00:00Z", "candles": candles,
     }
+    normalized, digest, _ = SnapshotRegistry.normalize_and_validate(raw_snapshot)
+    snapshot = {**normalized, "checksum_sha256": digest}
     opportunities = [
         {"family": "SCALP", "candidate_direction": "BUY",
          "diagnostic_priority_score": 0.7, "research_thesis": "test"},

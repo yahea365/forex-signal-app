@@ -104,3 +104,27 @@ def test_candidate_registration_requires_complete_cost_model(monkeypatch, tmp_pa
     })
     assert response.status_code == 422
     assert "exactly" in response.json()["detail"]
+
+
+def test_candidate_registration_is_idempotent_when_key_is_reused(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("decision-idempotent", 120, "2026-01-01T10:00:00Z"))
+    payload = {
+        "family": "SCALP", "snapshot_id": "decision-idempotent",
+        "idempotency_key": "client-request-0001",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 2,
+        "prediction": {"direction": "BUY"},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    }
+    first = client.post("/api/research/outcomes/candidates", json=payload)
+    second = client.post("/api/research/outcomes/candidates", json=payload)
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["candidate_id"] == second.json()["candidate_id"]
+    assert second.json()["status"] == "ALREADY_RECORDED"
+
+    changed = {**payload, "prediction": {"direction": "SELL"}}
+    conflict = client.post("/api/research/outcomes/candidates", json=changed)
+    assert conflict.status_code == 409

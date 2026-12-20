@@ -43,3 +43,16 @@ def test_audit_history_returns_empty_when_no_reports_exist(monkeypatch, tmp_path
     response = TestClient(main.app).get("/api/audit/history")
     assert response.status_code == 200
     assert response.json()["items"] == []
+
+
+def test_dashboard_exposes_three_project_pages_and_colored_signal_levels():
+    html = TestClient(main.app).get("/").text
+    assert 'id="page-project"' in html
+    assert 'id="page-history"' in html
+    assert 'id="page-reports"' in html
+    assert 'id="projectTimeline"' in html
+    assert 'id="nightlyReports"' in html
+    assert 'id="weeklyReports"' in html
+    assert 'class="price-box entry"' in html
+    assert 'class="price-box stop"' in html
+    assert 'class="price-box target targets"' in html

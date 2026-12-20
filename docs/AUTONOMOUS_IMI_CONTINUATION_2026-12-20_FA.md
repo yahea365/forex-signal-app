@@ -416,3 +416,11 @@
 - The specialist input manifest explicitly sets `numeric_confidence_allowed=false`.
 - A specialist cannot label confidence as CALIBRATED merely by attaching an arbitrary scientific-assessment digest. The API currently supplies no verified calibration-report references, so calibrated numeric confidence is rejected.
 - Uncalibrated specialist output must use `confidence=null` and `calibration_ref=null`. A future calibration-report registry and independent calibration review are required before numeric confidence can be accepted.
+
+
+### 2026-12-20 — Final specialist/family hardening CI verified
+
+- Exact code/test commit `9a8d23af168f53aea3eb4733245f2b7aa0f05111` passed CI run `50607418032`: **372 passed, 1 warning** in 27.13 seconds. Python compileall, dashboard JavaScript validation and source-package creation succeeded; both `test` and `source-package` jobs are green.
+- This run includes: complete-family assessment from stored candidate records; candidate evidence digest binding; consistency checks across repeated candidate assessments; source-indexed temporal validation; exact-host market/context provider egress; specialist input/output contract; append-only specialist ledger; readiness reporting; and fail-closed specialist calibration.
+- External specialist numeric confidence is disabled until a dedicated verified calibration-report registry exists. Current accepted specialist responses must be UNCALIBRATED with null confidence, and remain advisory/unverified.
+- This is the latest exact-head code validation. Documentation-only commits after this SHA do not change executable code.

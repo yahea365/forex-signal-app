@@ -67,7 +67,7 @@ def load_trusted_ed25519_keys(raw: str | None) -> dict[str, str]:
         issuer_role = entry["issuer_role"]
         if not isinstance(encoded, str) or not isinstance(issuer_id, str) or not issuer_id.strip():
             raise ValueError(f"trusted key {key_id} has invalid public key or issuer identity")
-        if issuer_role not in {"INDEPENDENT_AUDITOR", "PROVIDER", "LICENSOR"}:
+        if issuer_role not in {"INDEPENDENT_AUDITOR", "INDEPENDENT_REVIEWER", "PROVIDER", "LICENSOR"}:
             raise ValueError(f"trusted key {key_id} has an unsupported issuer role")
         try:
             key_bytes = base64.b64decode(encoded, validate=True)
@@ -152,7 +152,7 @@ def _verify_signature(receipt: dict[str, Any], trusted_keys: dict[str, dict[str,
     except (ValueError, TypeError, InvalidSignature) as exc:
         raise ValueError("attestation signature does not verify against the configured trust anchor") from exc
     key_digest = hashlib.sha256(public_bytes).hexdigest()
-    if receipt["issuer_role"] == "INDEPENDENT_AUDITOR":
+    if receipt["issuer_role"] in {"INDEPENDENT_AUDITOR", "INDEPENDENT_REVIEWER"}:
         return INDEPENDENT_STATUS, key_digest
     return NONINDEPENDENT_STATUS, key_digest
 

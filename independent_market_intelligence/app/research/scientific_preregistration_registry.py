@@ -1,0 +1,153 @@
+"""Append-only, content-addressed scientific preregistration ledger.
+
+This stores the planned hypothesis and method/data/cost/analysis specification
+before the results are submitted. It cannot prove the study was truly
+preregistered externally or that provider evidence is authentic.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from datetime import datetime, timezone
+from uuid import uuid4
+
+CONTRACT_VERSION = "imi-preregistration-v1"
+REQUIRED_FAMILIES = {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
+
+
+def canonical_json(value: dict) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("preregistration must be finite canonical JSON") from exc
+
+
+def fingerprint(value: dict) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+class ScientificPreregistrationRegistry:
+    def __init__(self, path: str):
+        self.path = path
+        with sqlite3.connect(path) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS scientific_preregistrations(
+                preregistration_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                preregistration_sha256 TEXT NOT NULL UNIQUE,
+                method_id TEXT NOT NULL,
+                method_sha256 TEXT NOT NULL,
+                family TEXT NOT NULL,
+                preregistration_json TEXT NOT NULL)""")
+
+    @staticmethod
+    def validate(spec: dict) -> dict:
+        if not isinstance(spec, dict):
+            raise ValueError("preregistration specification must be an object")
+        if spec.get("contract_version") != CONTRACT_VERSION:
+            raise ValueError(f"contract_version must be {CONTRACT_VERSION}")
+        method_id = spec.get("method_id")
+        method_sha = spec.get("method_sha256")
+        family = spec.get("family")
+        if not isinstance(method_id, str) or not method_id.strip():
+            raise ValueError("method_id must be a stable non-empty ID")
+        if not isinstance(method_sha, str) or len(method_sha) != 64 or any(
+            c not in "0123456789abcdef" for c in method_sha.lower()
+        ):
+            raise ValueError("method_sha256 must be a 64-character hexadecimal digest")
+        if family not in REQUIRED_FAMILIES:
+            raise ValueError("family must be one of the four research horizons")
+        hypothesis = spec.get("hypothesis")
+        if not isinstance(hypothesis, str) or not hypothesis.strip() or len(hypothesis) > 2000:
+            raise ValueError("a falsifiable, bounded hypothesis is required")
+        metrics = spec.get("primary_metric")
+        if not isinstance(metrics, str) or not metrics.strip() or len(metrics) > 160:
+            raise ValueError("one primary metric must be declared")
+        alpha = spec.get("alpha")
+        if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0 < alpha < 0.5:
+            raise ValueError("alpha must be in (0, 0.5)")
+        minimum_n = spec.get("minimum_observations")
+        minimum_clusters = spec.get("minimum_independent_clusters")
+        if any(isinstance(v, bool) or not isinstance(v, int) or v < 2
+               for v in (minimum_n, minimum_clusters)):
+            raise ValueError("minimum observations and independent clusters must be integers >= 2")
+        looks = spec.get("planned_looks")
+        if isinstance(looks, bool) or not isinstance(looks, int) or not 1 <= looks <= 100:
+            raise ValueError("planned_looks must be between 1 and 100")
+        costs = spec.get("cost_model")
+        cost_keys = {"spread_bps", "commission_bps", "slippage_bps", "swap_bps"}
+        if not isinstance(costs, dict) or set(costs) != cost_keys:
+            raise ValueError("all four explicit transaction-cost assumptions are required")
+        for value in costs.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise ValueError("transaction costs must be finite non-negative numbers")
+        if any(not __import__("math").isfinite(float(v)) for v in costs.values()):
+            raise ValueError("transaction costs must be finite")
+        data = spec.get("data_plan")
+        if not isinstance(data, dict) or not all(
+            isinstance(data.get(key), str) and data[key].strip()
+            for key in ("provider", "license_reference", "dataset_version", "snapshot_policy")
+        ):
+            raise ValueError("provider, license, dataset version and immutable snapshot policy must be declared")
+        split = spec.get("temporal_split")
+        if not isinstance(split, dict) or not all(
+            isinstance(split.get(key), str) and split[key].strip()
+            for key in ("training_window", "purge_gap", "oos_window", "holdout_policy")
+        ):
+            raise ValueError("training, purge, OOS and holdout policy must be declared")
+        multiple = spec.get("multiple_testing")
+        if not isinstance(multiple, dict) or not all(
+            isinstance(multiple.get(key), str) and multiple[key].strip()
+            for key in ("method", "hypothesis_family")
+        ):
+            raise ValueError("multiple-testing method and hypothesis family must be declared")
+        return spec
+
+    def append(self, specification: dict) -> dict:
+        spec = self.validate(specification)
+        encoded = canonical_json(spec)
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        record_id = str(uuid4())
+        created_at = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.path) as db:
+            try:
+                db.execute("INSERT INTO scientific_preregistrations VALUES(?,?,?,?,?,?,?)",
+                    (record_id, created_at, digest, spec["method_id"],
+                     spec["method_sha256"], spec["family"], encoded))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("identical preregistration already exists; records are immutable") from exc
+        return {"preregistration_id": record_id, "created_at": created_at,
+                "preregistration_sha256": digest, "specification": spec,
+                "immutable": True, "status": "PREREGISTERED_RESEARCH_ONLY",
+                "promotion": "FORBIDDEN", "signal_emission": "DISABLED"}
+
+    def get(self, record_id: str) -> dict | None:
+        with sqlite3.connect(self.path) as db:
+            row = db.execute("SELECT preregistration_id,created_at,preregistration_sha256,preregistration_json FROM scientific_preregistrations WHERE preregistration_id=?",
+                             (record_id,)).fetchone()
+        if row is None:
+            return None
+        spec = json.loads(row[3])
+        if fingerprint(spec) != row[2]:
+            raise RuntimeError("stored preregistration digest integrity failure")
+        return {"preregistration_id": row[0], "created_at": row[1],
+                "preregistration_sha256": row[2], "specification": spec,
+                "immutable": True}
+
+    def list(self, limit: int = 100) -> list[dict]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute("SELECT preregistration_id,created_at,preregistration_sha256,preregistration_json FROM scientific_preregistrations ORDER BY created_at DESC LIMIT ?",
+                              (limit,)).fetchall()
+        result = []
+        for row in rows:
+            spec = json.loads(row[3])
+            if fingerprint(spec) != row[2]:
+                raise RuntimeError("stored preregistration digest integrity failure")
+            result.append({"preregistration_id": row[0], "created_at": row[1],
+                           "preregistration_sha256": row[2], "specification": spec,
+                           "immutable": True})
+        return result

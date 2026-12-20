@@ -60,10 +60,10 @@ Operator controls:
 
 ## Nightly review
 
-When `IMI_ENABLE_SCHEDULER=true`, the scheduler runs in `IMI_TIMEZONE` at `IMI_AUDIT_HOUR:IMI_AUDIT_MINUTE` (default 22:30 Europe/Berlin). It:
+The scheduler runs nightly by default in `IMI_TIMEZONE` at `IMI_AUDIT_HOUR:IMI_AUDIT_MINUTE` (default 22:30 Europe/Berlin). Set `IMI_ENABLE_SCHEDULER=false` to disable it. It:
 
 - re-evaluates eligible stored snapshots for all four families when all four cost components are configured;
-- audits recorded signal outcomes by family;
+- audits recorded signal outcomes by family and, when metadata exists, by session, regime, event context and tool ID;
 - diagnoses missing research capabilities;
 - runs the inventor only when the research calendar permits;
 - writes `data/audits/nightly_research_report.json` and `nightly_snapshot_evaluation.json`.

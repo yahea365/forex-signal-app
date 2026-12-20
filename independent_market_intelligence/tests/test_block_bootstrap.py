@@ -44,3 +44,14 @@ def test_bootstrap_rejects_nonfinite_observations():
             values, target_bps=0.0, alpha=0.05,
             replicates=1000, block_length=5, seed=7,
         )
+
+
+def test_bootstrap_uses_centered_null_test_and_reports_p_value():
+    result = circular_block_bootstrap_mean(
+        [2.0 + (i % 3) * 0.1 for i in range(120)],
+        target_bps=0.1, alpha=0.05, replicates=1000,
+        block_length=5, seed=55,
+    )
+    assert 0.0 <= result["centered_null_one_sided_p_value"] <= 1.0
+    assert result["reject_null_at_alpha"] is True
+    assert result["null_hypothesis"] == "mean_net_return_bps <= preregistered_target_bps"

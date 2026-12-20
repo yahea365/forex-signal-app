@@ -275,7 +275,7 @@ def replay_registered_signals(body: SignalPortfolioReplayInput,
             raise SimulationInputError("overlapping trades are not supported by this sequential simulator")
         result["portfolio_model"] = "SEQUENTIAL_FIXED_0_01_LOT"
         result["signal_ids"] = [item["trade_id"].split(":", 1)[0] for item in prepared]
-        result["assumptions"].append("Every signal is replayed once, in chronological order, against a later snapshot with identical source/dataset/license identity.")
+        result["limitations"].append("Every signal is replayed once, in chronological order, against a later snapshot with identical source/dataset/license identity.")
         return _store(result)
     except (SimulationInputError, TypeError, ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

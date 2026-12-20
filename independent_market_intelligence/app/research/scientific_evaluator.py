@@ -83,6 +83,7 @@ def evaluate_scientific_evidence(
         raise ValueError("artifact and preregistration must be objects")
     reasons: dict[str, list[str]] = {name: [] for name in GATE_NAMES}
     details: dict[str, Any] = {}
+    artifact_fingerprint = _artifact_fingerprint(artifact)
 
     checks = artifact.get("mathematical_checks")
     identity_ok, identity_reasons = validate_method_identity(artifact)
@@ -355,17 +356,82 @@ def evaluate_scientific_evidence(
             "block_bootstrap": bootstrap,
             "inference_warning": "Dependence-aware HAC/cluster screen plus fixed-seed circular block-bootstrap percentile lower bound; cross-method familywise multiplicity control still requires a separate complete preregistered family assessment",
         })
+    # Confirmatory statistical PASS also requires a server-retrieved, immutable
+    # assessment of the complete frozen multiplicity family. Direct caller fields
+    # are not sufficient; the API supplies this object only after ledger lookup.
+    multiple = preregistration.get("multiple_testing")
+    linked = preregistration.get("multiplicity_assessment")
+    multiplicity_ok = False
+    multiplicity_reason = "linked complete-family multiplicity assessment is missing"
+    if isinstance(multiple, dict) and isinstance(linked, dict):
+        family_result = linked.get("result")
+        if isinstance(family_result, dict):
+            primary_id = multiple.get("primary_hypothesis_id")
+            family_ids = family_result.get("hypotheses")
+            results = family_result.get("results")
+            primary_result = next(
+                (item for item in results if isinstance(item, dict)
+                 and item.get("hypothesis_id") == primary_id),
+                None,
+            ) if isinstance(results, list) else None
+            adjusted_p = primary_result.get("adjusted_p_value") if primary_result else None
+            family_alpha = family_result.get("family_alpha")
+            identity_matches = (
+                linked.get("family_id") == multiple.get("family_preregistration_id")
+                and linked.get("family_spec_sha256") == multiple.get("family_preregistration_sha256")
+                and isinstance(linked.get("result_sha256"), str)
+                and len(linked["result_sha256"]) == 64
+                and family_result.get("family_complete") is True
+                and family_result.get("correction_method") == str(multiple.get("method", "")).lower()
+                and family_result.get("promotion") == "FORBIDDEN"
+                and family_result.get("signal_emission") == "DISABLED"
+                and isinstance(family_ids, list) and primary_id in family_ids
+                and family_result.get("registered_family_size") == len(family_ids)
+                and family_alpha == alpha
+            )
+            primary_evidence_matches = (
+                isinstance(primary_result, dict)
+                and primary_result.get("evidence_sha256") == artifact_fingerprint
+            )
+            adjusted_p_valid = (
+                isinstance(adjusted_p, (int, float)) and not isinstance(adjusted_p, bool)
+                and math.isfinite(adjusted_p) and 0 <= adjusted_p <= 1
+                and adjusted_p <= family_alpha
+                and primary_result.get("reject_null_at_family_alpha") is True
+            ) if primary_result and isinstance(family_alpha, (int, float)) else False
+            multiplicity_ok = identity_matches and primary_evidence_matches and adjusted_p_valid
+            if not identity_matches:
+                multiplicity_reason = "linked multiplicity assessment does not match the frozen family contract"
+            elif not primary_evidence_matches:
+                multiplicity_reason = "primary hypothesis evidence digest does not match the assessed artifact"
+            elif not adjusted_p_valid:
+                multiplicity_reason = "primary hypothesis does not pass the preregistered family-adjusted alpha"
+            if multiplicity_ok:
+                details["multiplicity_assessment"] = {
+                    "assessment_id": linked.get("assessment_id"),
+                    "family_id": linked.get("family_id"),
+                    "family_spec_sha256": linked.get("family_spec_sha256"),
+                    "result_sha256": linked.get("result_sha256"),
+                    "primary_hypothesis_id": primary_id,
+                    "primary_adjusted_p_value": adjusted_p,
+                    "family_alpha": family_alpha,
+                    "family_size": len(family_ids),
+                    "family_complete": True,
+                    "evidence_matches_artifact": True,
+                }
+    if not multiplicity_ok:
+        statistical_ok = False
+        reasons["statistical_validity"].append(multiplicity_reason)
     if not statistical_ok:
         reasons["statistical_validity"].append(
-            "effective sample size, independent date clusters and dependence-aware preregistered-target uncertainty screen not satisfied"
+            "effective sample size, independent date clusters, dependence-aware uncertainty and complete-family multiplicity requirements not all satisfied"
         )
 
     gates = {name: not reasons[name] for name in GATE_NAMES}
     passed = all(gates.values())
-    fingerprint = _artifact_fingerprint(artifact)
     return {
         "assessment_version": "imi-five-gate-evidence-v1",
-        "artifact_sha256": fingerprint,
+        "artifact_sha256": artifact_fingerprint,
         "preregistration_sha256": _artifact_fingerprint(preregistration),
         "family": family if valid_prereg else None,
         "gates": gates,

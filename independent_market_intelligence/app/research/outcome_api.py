@@ -14,6 +14,7 @@ from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
 from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
 from app.research.walk_forward import build_walk_forward_folds
+from app.research.outcome_walk_forward import evaluate_candidate_walk_forward
 from app.research.outcome_ledger import (
     OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome, _aware_epoch,
 )
@@ -555,6 +556,46 @@ def walk_forward_partitions(
             "scientific_status": "RESEARCH_ONLY",
             "automatic_promotion": "DISABLED",
             "signal_emission": "DISABLED"}
+
+
+@router.get("/walk-forward/performance")
+def walk_forward_performance(
+    n_splits: int = Query(default=3, ge=1, le=20),
+    min_train_size: int = Query(default=30, ge=1, le=100000),
+    test_size: int = Query(default=10, ge=1, le=100000),
+    embargo_seconds: float = Query(default=0, ge=0, le=2678400),
+    min_eligible_outcomes: int = Query(default=30, ge=1, le=100000),
+    min_independent_date_clusters: int = Query(default=10, ge=1, le=100000),
+    authorization: str | None = Header(default=None),
+):
+    """Evaluate immutable preregistered outcomes only inside their temporal test folds."""
+    _authorize(authorization)
+    _ensure_integrity()
+    candidates = LEDGER.all_events("CANDIDATE_REGISTERED")
+    outcomes = {
+        event["candidate_id"]: event["payload"]
+        for event in LEDGER.all_events("OUTCOME_RESOLVED")
+    }
+    samples = [
+        {"candidate": event["payload"], "outcome": outcomes.get(event["candidate_id"])}
+        for event in candidates
+    ]
+    try:
+        result = evaluate_candidate_walk_forward(
+            samples, n_splits=n_splits, min_train_size=min_train_size,
+            test_size=test_size, embargo_seconds=embargo_seconds,
+            min_eligible_outcomes=min_eligible_outcomes,
+            min_independent_date_clusters=min_independent_date_clusters,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "ledger_integrity": LEDGER.verify(),
+            "evaluation_scope": "IMMUTABLE_LEDGER_CANDIDATES_TEMPORAL_TEST_FOLDS",
+            "performance_evaluation": "DESCRIPTIVE_ONLY",
+            "scientific_status": "RESEARCH_ONLY",
+            "automatic_promotion": "DISABLED",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED"}
 
 
 @router.get("/ledger/verify")

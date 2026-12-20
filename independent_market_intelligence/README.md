@@ -432,3 +432,12 @@ connected or data is currently flowing.
 - The scanner suite and timeframe stack are additive. Existing event intelligence, wave research, statistical models, specialist contracts, invention/evaluation registries, four family lanes, and nightly audit remain in place.
 - These additions do not connect a vendor feed or external AI model. The provider remains disabled by default; real multi-timeframe coverage, DXY/index context, point-in-time news and macro feeds, and independent model providers require operator-approved licensed sources and credentials. No actual win rate or profitability claim follows from scanner count or CI success.
 - CI must pass on the final branch head before this addition is considered validated. No merge, deployment, signal execution, or trading is authorized.
+
+
+## Independent horizon hypotheses and risk/exit specialist
+
+- SCALP, SWING and MULTI_DAY are separate horizon hypotheses. A short-horizon BUY can coexist with a multi-day SELL when the evidence describes a countertrend correction; neither direction is automatically vetoed by the other. The chief records disagreement as attention/context for review, not as a majority vote or universal blocker. Each horizon still requires its own data, cost-aware OOS evidence and acceptance gates.
+- `RISK-EXIT-ENGINE-001` is a deterministic, research-only specialist. It estimates ATR from validated OHLC candles, places a provisional invalidation beyond the recent structural extreme with a volatility buffer, applies family-specific ATR search bounds, and checks whether observed opposing structure can support a minimum reward/risk geometry.
+- The current family ATR bounds and reward/risk thresholds are explicitly unvalidated research parameters. They must be preregistered and compared in chronological walk-forward/OOS tests, including spread, commission, slippage, swap, gaps and event conditions, before any scientific approval.
+- If the structural stop is outside the family volatility bound, the opposing structure cannot support the minimum reward/risk, or OHLC history is insufficient, the planner returns no valid geometry rather than forcing an artificially tight stop or distant target.
+- The specialist is advisory and does not yet veto a research candidate. Position sizing and order execution remain disabled; pip value, quote-currency conversion, account risk budget and broker contract specifications must be independently verified before sizing can be computed.

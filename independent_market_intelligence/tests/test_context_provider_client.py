@@ -11,7 +11,8 @@ def config():
             "IMI_CONTEXT_PROVIDER_TOKEN":"secret-token",
             "IMI_CONTEXT_PROVIDER_ID":"approved-vendor",
             "IMI_CONTEXT_PROVIDER_LICENSE_REF":"licence-ref",
-            "IMI_CONTEXT_PROVIDER_DATASET_ID":"dataset-id"}
+            "IMI_CONTEXT_PROVIDER_DATASET_ID":"dataset-id",
+            "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS":"news.example.test"}
 
 
 def test_provider_client_fetches_requested_kind_and_checks_identity():
@@ -80,6 +81,16 @@ def test_context_provider_rejects_credentials_query_and_fragment():
             "IMI_CONTEXT_PROVIDER_ID": "feed",
             "IMI_CONTEXT_PROVIDER_LICENSE_REF": "license",
             "IMI_CONTEXT_PROVIDER_DATASET_ID": "dataset",
+            "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "news.example.test",
         }
         with pytest.raises(ContextProviderContractError):
             provider_config(env)
+
+
+
+def test_context_provider_egress_requires_exact_host_and_public_destination():
+    with pytest.raises(ContextProviderContractError, match="allowlist"):
+        provider_config({**config(), "IMI_CONTEXT_PROVIDER_URL":"https://other.example.test"})
+    with pytest.raises(ContextProviderContractError, match="non-public"):
+        provider_config({**config(), "IMI_CONTEXT_PROVIDER_URL":"https://127.0.0.1",
+                         "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS":"127.0.0.1"})

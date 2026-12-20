@@ -29,8 +29,7 @@ def _parse_time(value: Any) -> datetime | None:
 
 
 def _report_digest(report: dict[str, Any]) -> str:
-    return canonical_sha256({k: v for k, v in report.items()
-                             if k not in {"report_id", "report_sha256", "recorded_at"}})
+    return canonical_sha256(report)
 
 
 def _score_family(family: str, reports: list[dict[str, Any]],

@@ -54,6 +54,8 @@ from app.research.candidate_evidence_artifact import build_registered_candidate_
 from app.research.mathematical_verifier import verifier_manifest
 from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
 from app.research.independent_review_registry import IndependentReviewRegistry
+from app.research.final_chain_evaluator import evaluate_final_chain
+from app.research.final_chain_registry import FinalChainEvaluationRegistry
 from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
@@ -98,6 +100,7 @@ SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 INDEPENDENT_REVIEWS=IndependentReviewRegistry(str(DATA_DIR/"independent_reviews.sqlite3"))
 REVIEW_TRUSTED_KEYS=load_trusted_ed25519_keys(os.getenv("IMI_REVIEW_TRUSTED_ED25519_KEYS"))
+FINAL_CHAIN_EVALUATIONS=FinalChainEvaluationRegistry(str(DATA_DIR/"final_chain_evaluations.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
                           organization_registry=ORGANIZATION_REGISTRY,
@@ -218,6 +221,19 @@ class ProvenanceAttestationInput(BaseModel):
 
 class IndependentReviewInput(BaseModel):
     receipt:dict
+
+
+class FinalChainEvaluationInput(BaseModel):
+    invention_id:str=Field(min_length=64,max_length=64)
+    preregistration_id:str=Field(min_length=1,max_length=128)
+    snapshot_id:str=Field(min_length=1,max_length=128)
+    sandbox_run_id:str=Field(min_length=64,max_length=64)
+    multiplicity_family_id:str|None=Field(default=None,min_length=1,max_length=128)
+    multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
+    scientific_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
+    mathematical_receipt_id:str|None=Field(default=None,min_length=1,max_length=128)
+    provenance_attestation_id:str|None=Field(default=None,min_length=64,max_length=64)
+    independent_review_id:str|None=Field(default=None,min_length=64,max_length=64)
 
 
 class ProviderSnapshotRequest(BaseModel):
@@ -2260,6 +2276,115 @@ def _resolve_independent_review_subject(subject_type:str,subject_id:str):
             raise RuntimeError("review subject provenance attestation snapshot reference is invalid")
         return record
     raise ValueError("unsupported independent review subject type")
+
+
+def _resolve_final_chain_references(references:dict):
+    invention=INVENTIONS.get(references["invention_id"])
+    preregistration=SCIENTIFIC_PREREGISTRATIONS.get(references["preregistration_id"])
+    snapshot=SNAPSHOTS.get(references["snapshot_id"])
+    sandbox_run=SANDBOX_RUNS.get(references["sandbox_run_id"])
+    if sandbox_run is not None:
+        _verify_sandbox_run_references(sandbox_run)
+    multiplicity_family=(
+        MULTIPLICITY_FAMILIES.get(references["multiplicity_family_id"])
+        if references.get("multiplicity_family_id") else None
+    )
+    multiplicity_assessment=(
+        MULTIPLICITY_ASSESSMENTS.get(references["multiplicity_assessment_id"])
+        if references.get("multiplicity_assessment_id") else None
+    )
+    scientific_assessment=(
+        SCIENTIFIC_ASSESSMENTS.get(references["scientific_assessment_id"])
+        if references.get("scientific_assessment_id") else None
+    )
+    mathematical_receipt=(
+        MATH_VERIFICATIONS.get(references["mathematical_receipt_id"])
+        if references.get("mathematical_receipt_id") else None
+    )
+    provenance_attestation=(
+        PROVENANCE_ATTESTATIONS.get(
+            references["provenance_attestation_id"],PROVENANCE_TRUSTED_KEYS)
+        if references.get("provenance_attestation_id") else None
+    )
+    independent_review=(
+        INDEPENDENT_REVIEWS.get(references["independent_review_id"],REVIEW_TRUSTED_KEYS)
+        if references.get("independent_review_id") else None
+    )
+    if references.get("independent_review_id") and independent_review is not None:
+        review_receipt=independent_review["receipt"]
+        if (review_receipt.get("subject_type") != "SANDBOX_OOS_RUN"
+                or review_receipt.get("subject_id") != references["sandbox_run_id"]):
+            raise ValueError("independent review does not refer to the requested sandbox OOS run")
+    return evaluate_final_chain(
+        references=references,
+        invention=invention,
+        preregistration=preregistration,
+        snapshot=snapshot,
+        sandbox_run=sandbox_run,
+        multiplicity_family=multiplicity_family,
+        multiplicity_assessment=multiplicity_assessment,
+        scientific_assessment=scientific_assessment,
+        mathematical_receipt=mathematical_receipt,
+        provenance_attestation=provenance_attestation,
+        independent_review=independent_review,
+    )
+
+
+@app.post("/api/research/final-chain/evaluate")
+def create_final_chain_evaluation(body:FinalChainEvaluationInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    references={
+        "invention_id":body.invention_id,
+        "preregistration_id":body.preregistration_id,
+        "snapshot_id":body.snapshot_id,
+        "sandbox_run_id":body.sandbox_run_id,
+        "multiplicity_family_id":body.multiplicity_family_id,
+        "multiplicity_assessment_id":body.multiplicity_assessment_id,
+        "scientific_assessment_id":body.scientific_assessment_id,
+        "mathematical_receipt_id":body.mathematical_receipt_id,
+        "provenance_attestation_id":body.provenance_attestation_id,
+        "independent_review_id":body.independent_review_id,
+    }
+    try:
+        for field in ("invention_id","preregistration_id","snapshot_id","sandbox_run_id"):
+            if field in references and references[field] is not None:
+                if field == "invention_id":
+                    exists=INVENTIONS.get(references[field])
+                elif field == "preregistration_id":
+                    exists=SCIENTIFIC_PREREGISTRATIONS.get(references[field])
+                elif field == "snapshot_id":
+                    exists=SNAPSHOTS.get(references[field])
+                else:
+                    exists=SANDBOX_RUNS.get(references[field])
+                if exists is None:
+                    raise HTTPException(status_code=404,detail=f"{field} reference not found")
+        evaluation=_resolve_final_chain_references(references)
+        return FINAL_CHAIN_EVALUATIONS.append(references,evaluation)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Final scientific chain reference or ledger integrity failure") from exc
+
+
+@app.get("/api/research/final-chain/evaluations/{evaluation_id}")
+def get_final_chain_evaluation(evaluation_id:str,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=FINAL_CHAIN_EVALUATIONS.get(evaluation_id)
+        if record is None:
+            raise HTTPException(status_code=404,detail="Final chain evaluation not found")
+        current=_resolve_final_chain_references(record["references"])
+        return {**record,"current_reference_evaluation":current}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Final chain reference or ledger integrity failure") from exc
 
 
 @app.post("/api/research/independent-reviews")

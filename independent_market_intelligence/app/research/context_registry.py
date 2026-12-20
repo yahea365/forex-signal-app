@@ -43,20 +43,6 @@ class ContextEvidenceRegistry:
         if (not isinstance(digest, str) or len(digest) != 64 or
             any(ch not in "0123456789abcdef" for ch in digest)):
             raise ValueError("receipt requires a lowercase SHA-256 evidence identity")
-        try:
-            expected = canonical_sha256({
-                "contract_version": receipt["contract_version"],
-                "kind": receipt["kind"],
-                "provider_id": receipt["provider_id"],
-                "dataset_id": receipt["dataset_id"],
-                "source_license_ref": receipt["source_license_ref"],
-                "observed_at": receipt["observed_at"],
-                "payload_sha256": receipt["payload_sha256"],
-            })
-        except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError("receipt is missing valid evidence identity fields") from exc
-        if expected != digest:
-            raise ValueError("receipt evidence_sha256 does not match its canonical identity")
         encoded = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         with sqlite3.connect(self.path) as db:
             existing = db.execute(
@@ -66,6 +52,20 @@ class ContextEvidenceRegistry:
                 if existing[0] != encoded:
                     raise ContextEvidenceConflict("same evidence digest already exists with different receipt")
                 return {**receipt, "storage": "IDEMPOTENT_REPLAY"}
+            try:
+                expected = canonical_sha256({
+                    "contract_version": receipt["contract_version"],
+                    "kind": receipt["kind"],
+                    "provider_id": receipt["provider_id"],
+                    "dataset_id": receipt["dataset_id"],
+                    "source_license_ref": receipt["source_license_ref"],
+                    "observed_at": receipt["observed_at"],
+                    "payload_sha256": receipt["payload_sha256"],
+                })
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("receipt is missing valid evidence identity fields") from exc
+            if expected != digest:
+                raise ValueError("receipt evidence_sha256 does not match its canonical identity")
             db.execute(
                 "INSERT INTO context_receipts(evidence_sha256,kind,provider_id,dataset_id,receipt_json) VALUES(?,?,?,?,?)",
                 (digest, receipt["kind"], receipt["provider_id"], receipt["dataset_id"], encoded),

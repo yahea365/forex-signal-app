@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
+from app.core.request_limits import RequestSizeLimitMiddleware
 from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
@@ -85,6 +86,7 @@ async def lifespan(app):
 app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
     description="Independent shadow research. No broker connection and no trade execution.",
     lifespan=lifespan)
+app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

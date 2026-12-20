@@ -248,11 +248,16 @@ class ScientificPreregistrationRegistry:
         result = []
         for row in rows:
             try:
-                spec = self.validate(json.loads(row[3]))
+                stored_spec = json.loads(row[3])
+                actual = fingerprint(stored_spec)
             except (TypeError,ValueError,json.JSONDecodeError) as exc:
                 raise RuntimeError("stored preregistration schema or JSON integrity failure") from exc
-            if fingerprint(spec) != row[2]:
+            if actual != row[2]:
                 raise RuntimeError("stored preregistration digest integrity failure")
+            try:
+                spec = self.validate(stored_spec)
+            except (TypeError,ValueError) as exc:
+                raise RuntimeError("stored preregistration schema integrity failure") from exc
             result.append({"preregistration_id": row[0], "created_at": row[1],
                            "preregistration_sha256": row[2], "specification": spec,
                            "immutable": True})

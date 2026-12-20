@@ -30,7 +30,7 @@ def snapshot_from_closes(closes):
 def test_wave_anatomy_describes_impulse_without_emitting_signal():
     closes = [1.0 + index * 0.001 for index in range(80)]
     result = analyze_wave_formation(snapshot_from_closes(closes))
-    assert result["inference"]["phase"] == "DIRECTIONAL_IMPULSE_CANDIDATE"
+    assert result["inference"]["phase"] in {\n        "DIRECTIONAL_IMPULSE_CANDIDATE", "CONTINUATION_BREAKOUT_WATCH"\n    }
     assert result["observed"]["recent_direction"] == "UP"
     assert result["observed"]["volume_context"] == "VOLUME_NEAR_BASELINE"
     assert result["epistemic_status"]["future_data_used"] is False

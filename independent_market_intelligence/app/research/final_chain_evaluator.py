@@ -371,7 +371,8 @@ def evaluate_final_chain(
             candidate_gates = candidate_assessment.get("gates",{})
             candidate_raw_p = candidate_details.get("raw_p_value_one_sided")
             candidate_id = stored_candidate.get("scientific_assessment_id")
-            if (candidate_assessment.get("assessment_id") != candidate_id
+            if (not isinstance(parameter_grid,dict)
+                    or candidate_assessment.get("assessment_id") != candidate_id
                     or candidate_assessment.get("primary_hypothesis_id") != hypothesis_id
                     or candidate_assessment.get("artifact_sha256") != stored_candidate.get("evidence_sha256")
                     or candidate_assessment.get("registered_preregistration_id") != preregistration.get("preregistration_id")

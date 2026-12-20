@@ -142,3 +142,10 @@ oversized, or digest-mismatched method definitions fail that gate closed.
 This verifies artifact identity/integrity within the submitted payload only. It
 does not authenticate who authored the method, prove its mathematical claims,
 verify provider data or licensing, or replace independent scientific review.
+
+
+The temporal OOS gate additionally requires every fold's train/test boundary
+timestamps to exist in the artifact's observed timestamp series and test folds
+to be strictly ordered and non-overlapping. A claimed fold outside the submitted
+sample timeline fails closed. This is a structural chronology check; it does not
+independently prove that the underlying training procedure avoided all leakage.

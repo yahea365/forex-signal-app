@@ -7,7 +7,7 @@ from app.core.request_limits import RequestSizeLimitMiddleware
 from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
-from app.research.specialization_api import router as tool_specialization_router
+from app.research.specialization_api import router as tool_specialization_router, REGISTRY as TOOL_SPECIALIZATION_REGISTRY
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
@@ -223,6 +223,7 @@ class DecisionPreviewInput(BaseModel):
     macro_feed_verified:bool=False
     context_snapshot_ids:list[str]=Field(default_factory=list,max_length=8)
     expected_context_timeframes:list[str]=Field(default_factory=list,max_length=8)
+    pair_families:list[str]=Field(default_factory=list,max_length=16)
 
 class AdaptiveToolSelectionInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
@@ -733,6 +734,17 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
                 [item["evidence"] for item in records],
                 event_context=context["event_context"],event_type=context["event_type"])
             lane["adaptive_tool_evidence_ids"]=[item["evidence_id"] for item in records]
+            lane["specialized_tool_selection"]=TOOL_SPECIALIZATION_REGISTRY.select({
+                "symbol":snapshot.symbol,
+                "pair_families":body.pair_families,
+                "family":family,
+                "horizon":family,
+                "session":context["session_utc_approximation"],
+                "regime":context["regime_diagnostic"],
+                "event_context":context["event_context"],
+                "event_type":context["event_type"],
+            })
+            lane["specialized_tool_selection"]["selection_use"]="RESEARCH_ROUTING_ONLY"
         return decision
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))

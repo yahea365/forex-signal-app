@@ -268,3 +268,80 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
         return {"items": QUALITY_OFFICE_REGISTRY.list(limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
+
+
+@router.get("/chief/inbox")
+def chief_decision_inbox(
+    limit: int = Query(default=200, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    """Unified read-only inbox: family reports, independent audits and weekly quality findings."""
+    _authorize(authorization)
+    try:
+        events = []
+        for report in REGISTRY.list(None, limit):
+            events.append({
+                "event_type": "FAMILY_MANAGER_REPORT",
+                "event_id": report.get("report_id"),
+                "recorded_at": report.get("recorded_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": report.get("family"),
+                "priority": "HIGH" if report.get("manager_status") not in {"REVIEW_COMPLETE"} else "NORMAL",
+                "summary": {
+                    "manager_status": report.get("manager_status"),
+                    "manager_recommendation": report.get("manager_recommendation"),
+                    "candidate": report.get("candidate"),
+                    "scanner_review": report.get("scanner_review"),
+                    "tool_recommendations": report.get("tool_recommendations", []),
+                    "invention_feedback": report.get("invention_feedback", []),
+                    "research_needs": report.get("research_needs", []),
+                    "specialist_dissent": report.get("specialist_dissent", []),
+                    "risk_exit_review": report.get("risk_exit_review"),
+                    "gate_result": report.get("gate_result"),
+                },
+                "source_ref": report.get("report_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for audit in SELF_AUDIT_REGISTRY.list(limit):
+            events.append({
+                "event_type": "INDEPENDENT_ORGANIZATION_AUDIT",
+                "event_id": audit.get("audit_id"),
+                "recorded_at": audit.get("recorded_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": audit.get("family"),
+                "priority": "HIGH" if audit.get("status") == "NOT_READY_BLOCKING_FINDINGS" else "NORMAL",
+                "summary": audit,
+                "source_ref": audit.get("audit_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for quality in QUALITY_OFFICE_REGISTRY.list(limit):
+            events.append({
+                "event_type": "WEEKLY_QUALITY_OFFICE_REVIEW",
+                "event_id": quality.get("report_id"),
+                "recorded_at": quality.get("generated_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": None,
+                "priority": "HIGH" if (quality.get("management_summary") or {}).get("families_requiring_correction", 0) else "NORMAL",
+                "summary": quality,
+                "source_ref": quality.get("report_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
+        return {
+            "inbox_id": "IMI-CHIEF-INBOX-001",
+            "recipient": "CHIEF-DECISION-ENGINEER-001",
+            "also_visible_to": "PROJECT_OWNER",
+            "items": events[:limit],
+            "total_observed_before_limit": len(events),
+            "event_types": [
+                "FAMILY_MANAGER_REPORT",
+                "INDEPENDENT_ORGANIZATION_AUDIT",
+                "WEEKLY_QUALITY_OFFICE_REVIEW",
+            ],
+            "delivery_semantics": "AUTHENTICATED_PULL_INBOX_NOT_PUSH_EMAIL_OR_CHAT",
+            "read_state": "NOT_TRACKED",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+    except (ValueError, RuntimeError, OSError, TypeError, KeyError, AttributeError) as exc:
+        raise HTTPException(status_code=500, detail="Chief decision inbox failed closed") from exc

@@ -51,11 +51,13 @@ def test_configured_generic_https_adapters_are_reported_but_not_treated_as_verif
         "IMI_PROVIDER_ID": "provider-a",
         "IMI_PROVIDER_LICENSE_REF": "licence-a",
         "IMI_PROVIDER_DATASET_ID": "dataset-a",
+        "IMI_ALLOWED_PROVIDER_HOSTS": "market.example",
         "IMI_CONTEXT_PROVIDER_URL": "https://context.example",
         "IMI_CONTEXT_PROVIDER_TOKEN": "context-secret",
         "IMI_CONTEXT_PROVIDER_ID": "provider-a",
         "IMI_CONTEXT_PROVIDER_LICENSE_REF": "licence-a",
         "IMI_CONTEXT_PROVIDER_DATASET_ID": "context-a",
+        "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "context.example",
     }
     result = operational_readiness(env)
     assert result["configured"]["generic_market_data_adapter_configured"] is True
@@ -66,3 +68,34 @@ def test_configured_generic_https_adapters_are_reported_but_not_treated_as_verif
     assert any("vendor licence" in item for item in result["blockers"])
     assert "market-secret" not in str(result)
     assert "context-secret" not in str(result)
+
+
+
+def test_readiness_requires_exact_host_allowlists_for_provider_configuration():
+    env = {
+        "IMI_MARKET_DATA_URL": "https://market.example",
+        "IMI_MARKET_DATA_TOKEN": "token",
+        "IMI_PROVIDER_ID": "provider-a",
+        "IMI_PROVIDER_LICENSE_REF": "license-a",
+        "IMI_PROVIDER_DATASET_ID": "dataset-a",
+        "IMI_CONTEXT_PROVIDER_URL": "https://context.example",
+        "IMI_CONTEXT_PROVIDER_TOKEN": "token",
+        "IMI_CONTEXT_PROVIDER_ID": "provider-a",
+        "IMI_CONTEXT_PROVIDER_LICENSE_REF": "license-a",
+        "IMI_CONTEXT_PROVIDER_DATASET_ID": "context-a",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["generic_market_data_adapter_configured"] is False
+    assert result["configured"]["generic_context_adapter_configured"] is False
+    env["IMI_ALLOWED_PROVIDER_HOSTS"] = "other.example"
+    env["IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS"] = "context.example"
+    result = operational_readiness(env)
+    assert result["configured"]["generic_market_data_adapter_configured"] is False
+    assert result["configured"]["generic_context_adapter_configured"] is True
+
+
+def test_readiness_reports_specialist_allowlist_without_claiming_connection():
+    result = operational_readiness({"IMI_APPROVED_SPECIALIST_PROVIDERS": "vendor-a"})
+    assert result["configured"]["allowlisted_specialist_providers"] == ["vendor-a"]
+    assert result["configured"]["external_specialist_contract_configured"] is True
+    assert result["external_ai_specialists"] == "NOT_CONNECTED"

@@ -234,12 +234,12 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
                 allow_nan=False).encode()).hexdigest()
             return data
 
-    main.MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(tmp_path/"families.sqlite"))
-    main.SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(tmp_path/"prereg.sqlite"))
-    main.INVENTIONS=FakeInventions()
-    main.SNAPSHOTS=FakeSnapshots()
-    main.INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(tmp_path/"assessments.sqlite"))
-    main.SANDBOX_RUNS=SandboxRunRegistry(str(tmp_path/"runs.sqlite"))
+    monkeypatch.setattr(main,"MULTIPLICITY_FAMILIES",MultiplicityFamilyRegistry(str(tmp_path/"families.sqlite")))
+    monkeypatch.setattr(main,"SCIENTIFIC_PREREGISTRATIONS",ScientificPreregistrationRegistry(str(tmp_path/"prereg.sqlite")))
+    monkeypatch.setattr(main,"INVENTIONS",FakeInventions())
+    monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
+    monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",InventionEvaluationRegistry(str(tmp_path/"assessments.sqlite")))
+    monkeypatch.setattr(main,"SANDBOX_RUNS",SandboxRunRegistry(str(tmp_path/"runs.sqlite")))
 
     family=main.MULTIPLICITY_FAMILIES.append({
         "contract_version":"imi-multiplicity-prereg-v1",

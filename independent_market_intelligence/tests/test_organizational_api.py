@@ -50,3 +50,30 @@ def test_family_exit_plan_api_keeps_ledgers_separate(monkeypatch):
     assert swing.json()["family"] == "SWING"
     assert all(item["family"] == "SCALP" for item in scalp.json()["items"])
     assert all(item["family"] == "SWING" for item in swing.json()["items"])
+
+
+
+def test_family_team_endpoint_returns_distinct_advisory_rosters(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    client = TestClient(app)
+    scalp = client.get("/api/research/organization/families/SCALP/team")
+    multi = client.get("/api/research/organization/families/MULTI_DAY/team")
+    assert scalp.status_code == multi.status_code == 200
+    assert scalp.json()["family"] == "SCALP"
+    assert multi.json()["family"] == "MULTI_DAY"
+    assert {item["role"] for item in scalp.json()["specialist_roles"]} != {
+        item["role"] for item in multi.json()["specialist_roles"]
+    }
+    assert all(item["provider_status"] == "NOT_CONFIGURED"
+               for item in scalp.json()["specialist_roles"])
+    assert scalp.json()["signal_emission"] == "DISABLED"
+
+
+def test_family_team_endpoint_requires_auth_and_rejects_unknown_family(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    client = TestClient(app)
+    assert client.get("/api/research/organization/families/SCALP/team").status_code == 401
+    monkeypatch.setenv("IMI_ENV", "development")
+    assert client.get("/api/research/organization/families/UNKNOWN/team").status_code == 404

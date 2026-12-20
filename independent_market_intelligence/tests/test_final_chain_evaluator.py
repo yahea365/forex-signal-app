@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 
 import pytest
 
@@ -252,6 +253,58 @@ def test_final_chain_fails_closed_and_reports_each_scientific_gate():
     assert result["signal_emission"] == "DISABLED"
 
 
+def test_final_chain_blocks_missing_scientific_assessment_without_crashing():
+    data = fixtures()
+    result = evaluate_final_chain(
+        references=data["references"], invention=data["invention"],
+        preregistration=data["prereg"], snapshot=data["snapshot"],
+        sandbox_run=data["sandbox"], parameter_grid=data["grid"],
+        candidate_evidence=data["candidate_evidence"], invention_assessment=None,
+        multiplicity_family=data["family"], multiplicity_assessment=data["multiplicity"],
+        scientific_assessment=None, mathematical_receipt=data["math_receipt"],
+        provenance_attestation=data["provenance"], independent_review=None,
+    )
+    assert result["overall_status"] == "BLOCKED"
+    assert any("scientific assessment is required" in reason
+               for reason in result["global_reasons"])
+
+
+def test_final_chain_blocks_reconstructed_artifact_digest_mismatch():
+    data = fixtures()
+    result = evaluate_final_chain(
+        references=data["references"], invention=data["invention"],
+        preregistration=data["prereg"], snapshot=data["snapshot"],
+        sandbox_run=data["sandbox"], parameter_grid=data["grid"],
+        candidate_evidence=data["candidate_evidence"], invention_assessment=None,
+        multiplicity_family=data["family"], multiplicity_assessment=data["multiplicity"],
+        scientific_assessment=data["scientific"], mathematical_receipt=data["math_receipt"],
+        provenance_attestation=data["provenance"], independent_review=None,
+        candidate_artifact_sha256="0" * 64,
+        multiplicity_candidate_chains=data["multiplicity_candidate_chains"],
+    )
+    assert result["overall_status"] == "BLOCKED"
+    assert any("reconstructed candidate scientific artifact digest" in reason
+               for reason in result["global_reasons"])
+
+
+def test_final_chain_recomputes_candidate_sample_size_and_dependence_metrics():
+    data = fixtures()
+    data["scientific"]["details"]["effective_sample_size"] = 1.0
+    result = evaluate(data)
+    assert result["gates"]["oos_information_validity"]["status"] == "BLOCKED"
+    assert any("effective sample size does not match" in reason
+               for reason in result["gates"]["oos_information_validity"]["reasons"])
+
+
+def test_final_chain_blocks_incomplete_or_unreproducible_multiplicity_member():
+    data = fixtures()
+    data["multiplicity_candidate_chains"][1]["reconstructed_artifact_sha256"] = "0" * 64
+    result = evaluate(data)
+    assert result["gates"]["statistical_validity"]["status"] == "BLOCKED"
+    assert any("scientific assessment/evidence linkage is invalid" in reason
+               for reason in result["gates"]["statistical_validity"]["reasons"])
+
+
 def test_final_chain_blocks_mismatched_multiplicity_family_and_math_receipt():
     data = fixtures()
     data["family"]["spec_sha256"] = "9" * 64
@@ -280,6 +333,26 @@ def test_final_chain_registry_is_content_addressed_append_only_and_replayable(tm
     assert replay["idempotent_replay"] is True
     assert registry.get(first["evaluation_id"])["integrity_status"] == "VERIFIED"
     assert len(registry.list()) == 1
+
+
+def test_final_chain_registry_enforces_append_only_and_detects_database_tampering(tmp_path):
+    data = fixtures()
+    result = evaluate(data)
+    path = tmp_path / "tamper-final-chain.sqlite3"
+    registry = FinalChainEvaluationRegistry(str(path))
+    stored = registry.append(data["references"], result)
+    with sqlite3.connect(path) as db:
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE final_chain_evaluations SET evaluation_json='{}' WHERE evaluation_id=?",
+                       (stored["evaluation_id"],))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM final_chain_evaluations WHERE evaluation_id=?",
+                       (stored["evaluation_id"],))
+        db.execute("DROP TRIGGER final_chain_evaluations_no_update")
+        db.execute("UPDATE final_chain_evaluations SET evaluation_json='{}' WHERE evaluation_id=?",
+                   (stored["evaluation_id"],))
+    with pytest.raises(RuntimeError, match="integrity verification failed"):
+        registry.get(stored["evaluation_id"])
 
 
 def test_final_chain_registry_rejects_promotion_enabled_result(tmp_path):

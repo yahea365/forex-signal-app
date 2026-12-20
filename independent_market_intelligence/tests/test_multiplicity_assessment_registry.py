@@ -62,12 +62,31 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
 
 
 
+def valid_assessment_payload(family_id="family-1", family_sha="a"*64):
+    from app.research.multiple_testing import evaluate_preregistered_family
+    candidates = [
+        {"hypothesis_id":"h1","evidence_sha256":"1"*64,
+         "scientific_assessment_id":"assessment-h1","p_value":0.01},
+        {"hypothesis_id":"h2","evidence_sha256":"2"*64,
+         "scientific_assessment_id":"assessment-h2","p_value":0.4},
+    ]
+    result = evaluate_preregistered_family(
+        [{"hypothesis_id":item["hypothesis_id"],
+          "evidence_sha256":item["evidence_sha256"],
+          "p_value":item["p_value"]} for item in candidates],
+        method="holm",alpha=0.05,expected_family_ids=["h1","h2"])
+    result["family_preregistration_id"] = family_id
+    result["family_preregistration_sha256"] = family_sha
+    result["assessment_scope"] = "RESEARCH_MULTIPLICITY_SCREEN_ONLY"
+    return candidates,result
+
+
 def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
     import sqlite3
     from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
     ledger = MultiplicityAssessmentRegistry(str(tmp_path / "ledger.sqlite"))
-    result = {"promotion":"FORBIDDEN","signal_emission":"DISABLED"}
-    receipt = ledger.append("family-1","a"*64,[{"id":"candidate"}],result)
+    candidates,result = valid_assessment_payload()
+    receipt = ledger.append("family-1","a"*64,candidates,result)
     with sqlite3.connect(ledger.path) as db:
         try:
             db.execute("UPDATE multiplicity_assessments SET result_json=? WHERE assessment_id=?",
@@ -90,10 +109,8 @@ def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
 def test_multiplicity_assessment_get_returns_only_integrity_verified_record(tmp_path):
     from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
     ledger = MultiplicityAssessmentRegistry(str(tmp_path / "lookup.sqlite"))
-    result = {"family_complete": True, "promotion": "FORBIDDEN",
-              "signal_emission": "DISABLED"}
-    stored = ledger.append("family-1", "c" * 64,
-                           [{"hypothesis_id": "h1"}, {"hypothesis_id": "h2"}], result)
+    candidates,result = valid_assessment_payload("family-2","c"*64)
+    stored = ledger.append("family-2","c"*64,candidates,result)
     loaded = ledger.get(stored["assessment_id"])
     assert loaded["result_sha256"] == stored["result_sha256"]
     assert loaded["family_spec_sha256"] == "c" * 64

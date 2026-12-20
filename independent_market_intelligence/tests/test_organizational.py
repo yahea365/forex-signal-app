@@ -282,3 +282,17 @@ def test_super_trader_does_not_call_buy_plus_wait_full_alignment():
         reports.append(FamilyManager(family).review(snapshot, lane, persist=False))
     synthesis = OpportunitySynthesizer().synthesize(reports, symbol="EURUSD")
     assert synthesis["alignment_state"] == "MIXED_DIRECTIONAL_AND_WAIT"
+
+
+
+def test_replaying_identical_family_review_does_not_duplicate_ledgers(tmp_path):
+    report_ledger = OrganizationReportRegistry(str(tmp_path / "reports.sqlite3"))
+    exit_ledger = FamilyExitPlanRegistry(str(tmp_path / "scalp-exit.sqlite3"), "SCALP")
+    manager = FamilyManager("SCALP", report_registry=report_ledger, exit_registry=exit_ledger)
+    snapshot = _snapshot()
+    first = manager.review(snapshot, _lane(), persist=True)
+    second = manager.review(snapshot, _lane(), persist=True)
+    assert first["report_id"] == second["report_id"]
+    assert second["idempotent_replay"] is True
+    assert len(report_ledger.list("SCALP")) == 1
+    assert len(exit_ledger.list()) == 1

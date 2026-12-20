@@ -266,3 +266,11 @@ connected or data is currently flowing.
 - The scientific evaluator verifies method-definition identity with SHA-256, but this is not mathematical proof. Caller-supplied `mathematical_checks` are declarations only. Until a trusted server-side mathematical verifier is implemented and registered, the `mathematical_validity` gate remains BLOCKED for every submitted method.
 - The dependence-aware HAC/date-cluster and circular block-bootstrap calculations are research screening diagnostics. Cross-method confirmatory inference still requires a complete immutable multiplicity-family preregistration and a linked family assessment; no profitability or production-readiness claim follows from a screening result.
 - Latest verified code/test HEAD at this audit: `df42439f2d0582163c23ab8cd937b6b507b5925d`; CI run `50597639951`: **278 passed, 1 warning**, with both test and source-package jobs successful. Later documentation-only updates do not alter this tested code.
+
+
+## Secure-by-default API environment (2026-12-20)
+
+- Runtime default is `IMI_ENV=production`. If no API token is configured, protected API routes return HTTP 401.
+- The unauthenticated local-development bypass exists only when the operator explicitly sets `IMI_ENV=development` and leaves `IMI_API_TOKEN` empty. Never expose development mode to a public network.
+- The committed `.env.example` now defaults to production. Test-only development mode is isolated in `tests/conftest.py`; production-auth behavior is covered by dedicated security tests.
+- Readiness remains `NOT_READY_FOR_LIVE_OPERATION` until all external data, licence, independent-review and repository-isolation blockers are resolved.

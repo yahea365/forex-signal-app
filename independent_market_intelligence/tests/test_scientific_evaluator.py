@@ -72,13 +72,45 @@ def test_math_gate_stays_blocked_without_trusted_server_verifier():
     assert result["details"]["method_identity_verified_by_digest"] is True
     assert result["details"]["preregistered_purge_gap_observations"] == 3
     assert result["details"]["observed_fold_purge_gaps"] == [3, 3]
-    assert result["details"]["mathematical_verifier"] == "NOT_CONFIGURED"
+    assert result["details"]["mathematical_verifier"] == "imi-restricted-math-verifier"
     assert result["details"]["mathematical_claims_independently_verified"] is False
     assert result["status"] == "RESEARCH_ONLY_BLOCKED"
     assert result["promotion"] == "FORBIDDEN"
     assert result["signal_emission"] == "DISABLED"
-    assert any("no trusted server-side mathematical verifier" in item
+    assert any("exact server-registered theorem definition" in item
                for item in result["gate_reasons"]["mathematical_validity"])
+
+
+def test_server_registered_log_return_theorem_can_pass_math_gate():
+    import math
+    from app.research.mathematical_verifier import (
+        LOG_RETURN_METHOD_DEFINITION, LOG_RETURN_METHOD_ID, LOG_RETURN_THEOREM_ID,
+        PROOF_CONTRACT_VERSION,
+    )
+    artifact = fixture()
+    definition = LOG_RETURN_METHOD_DEFINITION
+    digest = hashlib.sha256(definition.encode("utf-8")).hexdigest()
+    prices = [100.0, 101.0, 99.5, 105.0]
+    artifact.update({
+        "method_id": LOG_RETURN_METHOD_ID,
+        "method_definition": definition,
+        "method_sha256": digest,
+        "mathematical_proof": {
+            "contract_version": PROOF_CONTRACT_VERSION,
+            "theorem_id": LOG_RETURN_THEOREM_ID,
+            "method_sha256": digest,
+            "prices": prices,
+            "log_returns": [math.log(prices[i]) - math.log(prices[i-1])
+                            for i in range(1, len(prices))],
+        },
+    })
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["mathematical_validity"] is True
+    assert result["details"]["mathematical_claims_independently_verified"] is True
+    assert result["details"]["mathematical_verification_receipt"]["verified"] is True
+    assert result["promotion"] == "FORBIDDEN"
+    assert result["signal_emission"] == "DISABLED"
 
 
 def test_caller_supplied_gate_booleans_and_math_assertions_cannot_pass():

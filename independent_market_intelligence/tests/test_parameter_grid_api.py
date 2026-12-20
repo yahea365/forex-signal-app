@@ -4,7 +4,7 @@ import hashlib
 from fastapi.testclient import TestClient
 
 from app.data.snapshot_registry import SnapshotRegistry
-from app.research.experiment_registry import ExperimentRegistry
+from app.research.registry import ExperimentRegistry
 from app.research.parameter_grid_registry import (
     CONTRACT_VERSION as GRID_CONTRACT,
     SELECTION_RULE,

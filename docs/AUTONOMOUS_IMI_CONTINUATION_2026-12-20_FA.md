@@ -209,3 +209,9 @@
 - Evaluator commit: 610b19f551ef29c156b9ac013b6ccdd8c1432c06; test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; README commit 7e436ca162a31b79cce052a23422198926d0bdf0.
 - CI run 50582519142 was in progress for evaluator commit 610b19f at last poll; newest snapshot tests and README are later commits. Current branch HEAD/CI must be checked for final validation.
 - Boundary: hash alignment establishes payload consistency only; it does not authenticate the vendor, license, real OHLC history, or source calculation. Remains SHADOW/Research only.
+
+
+### CI failure diagnosis and correction-in-progress
+- Run 50582519142 checked out commit 610b19f551ef29c156b9ac013b6ccdd8c1432c06 and reported **188 passed, 1 failed**. Failure: baseline evaluator test expected data gate pass but that checkout's fixture did not yet include the newly required content-addressed `snapshot_payload`; evaluator's fail-closed behavior was correct, test fixture was behind the new contract.
+- Added canonical snapshot payload + hash construction and provenance-tampering/alignment tests in later test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; added explicit snapshot contract version in evaluator commit bde5d53d39551fdfb8763b2697f58a4c2fee7f7b.
+- The failing run did not include these later fixture/test corrections. No green CI yet for the current branch HEAD after these changes. Must get a fresh CI run on current code and tests, then inspect logs and fix further failures; do not mark as resolved until successful.

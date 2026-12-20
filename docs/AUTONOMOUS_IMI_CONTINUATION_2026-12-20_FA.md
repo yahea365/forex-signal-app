@@ -222,3 +222,5 @@
 - Commits: 5394a7074e954e7ca950544f148c0056e4a7a47b (enforce version), 476704ece420d0115a5bb6e1394b864bf839b65a (tests), a77737dfbd499ad95238548cbd4359c171087fb0 (README), 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c (report only verified version).
 - CI run 50582614514 was in progress for code commit 5394a707 at last poll; its checkout predates the new explicit-version test update, so it may not cover the final fixture. Await/inspect its result and obtain CI on current HEAD.
 - Current CI history is mixed: 50582462091 succeeded on earlier HAC/cluster code (187 passed, 1 warning); 50582519142 failed on older snapshot-gate commit (188 passed, 1 failed because the fixture lacked snapshot_payload); later fixture and envelope-version corrections are committed but not yet confirmed green.
+
+- Latest evaluator audit refinement: commit 410ce39be6132cc262d730598b52b7e92ea35d2c reports the canonical snapshot payload byte length in the assessment details for reproducible payload-size auditing.

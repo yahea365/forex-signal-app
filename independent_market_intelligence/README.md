@@ -345,6 +345,13 @@ connected or data is currently flowing.
 - Latest tested commit: `836157325b4bbe75bc6908c17afe308b41b1e04c`; CI run `50600801951`: **310 passed, 1 warning**, both test and source-package jobs successful.
 - No application-level rate limiter is installed; rate limiting and TLS/host policy must be enforced at the deployment edge before any staging deployment. No staging deployment is currently authorized.
 
+## Provider exact-host egress allowlist (2026-12-20)
+
+- Market-data provider configuration additionally requires `IMI_ALLOWED_PROVIDER_HOSTS`, a comma-separated exact hostname allowlist. NEWS/MACRO provider configuration additionally requires `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`.
+- Provider URLs must be HTTPS origins on port 443, with no embedded credentials, query, fragment or path prefix. The hostname must exactly match the operator allowlist. Local/internal hostnames and non-public IP literals are rejected.
+- This is an application-layer destination guard, not a complete network firewall: DNS resolution can still change after validation. Before configuring a real provider, enforce outbound DNS/IP egress rules at the deployment/network layer and pin/monitor the vendor's published endpoints. Do not treat hostname allowlisting as vendor authentication or licence verification.
+- No allowlist or provider credential is currently configured; provider fetching remains disabled/fail-closed.
+
 ## Market-data provider transport hardening (2026-12-20)
 
 - Provider URL configuration now parses and validates the HTTPS authority instead of relying on a string-prefix check. It requires a hostname and rejects malformed ports, embedded username/password credentials, query strings and fragments.

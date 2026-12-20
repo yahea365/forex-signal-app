@@ -2,3 +2,5 @@
 import os
 
 os.environ["IMI_ENV"] = "development"
+
+os.environ["IMI_ENABLE_SCHEDULER"] = "false"

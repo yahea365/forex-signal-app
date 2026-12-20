@@ -107,3 +107,19 @@ def test_parameter_grid_table_rejects_update_and_delete(tmp_path):
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM parameter_grid_preregistrations WHERE grid_id=?",
                        (item["grid_id"],))
+
+
+def test_parameter_grid_read_rejects_schema_invalid_record_even_if_digest_is_recomputed(tmp_path):
+    path = tmp_path / "schema-tamper.sqlite"
+    registry = ParameterGridPreregistrationRegistry(str(path))
+    item = registry.append(valid_spec())
+    malformed = {"contract_version":CONTRACT_VERSION}
+    encoded = json.dumps(malformed,sort_keys=True,separators=(",",":"),
+                         ensure_ascii=False,allow_nan=False)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER parameter_grid_no_update")
+        db.execute("UPDATE parameter_grid_preregistrations SET specification_json=?,grid_sha256=? WHERE grid_id=?",
+                   (encoded,digest,item["grid_id"]))
+    with pytest.raises(RuntimeError, match="schema"):
+        registry.get(item["grid_id"])

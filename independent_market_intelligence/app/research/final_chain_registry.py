@@ -83,6 +83,29 @@ class FinalChainEvaluationRegistry:
             raise ValueError("final chain references do not match the versioned reference contract")
         if evaluation.get("contract_version") != CONTRACT_VERSION:
             raise ValueError("unsupported final chain evaluation contract")
+        manifest=evaluation.get("timestamp_manifest")
+        if not isinstance(manifest,dict) or set(manifest)!={"contract_version","entries","manifest_sha256"}:
+            raise ValueError("final chain timestamp manifest is missing or malformed")
+        if manifest.get("contract_version")!="imi-final-chain-timestamp-manifest-v1" or not isinstance(manifest.get("entries"),list):
+            raise ValueError("unsupported final chain timestamp manifest contract")
+        entries=manifest["entries"]
+        seen=set()
+        for entry in entries:
+            if not isinstance(entry,dict) or set(entry)!={"role","record_id","created_at","event_time","content_digest"}:
+                raise ValueError("final chain timestamp manifest entry is malformed")
+            if (not isinstance(entry["role"],str) or not entry["role"]
+                    or not isinstance(entry["record_id"],str) or not entry["record_id"]
+                    or (entry["created_at"] is not None and not isinstance(entry["created_at"],str))
+                    or (entry["event_time"] is not None and not isinstance(entry["event_time"],str))
+                    or (entry["content_digest"] is not None and not isinstance(entry["content_digest"],str))):
+                raise ValueError("final chain timestamp manifest entry values are invalid")
+            identity=(entry["role"],entry["record_id"])
+            if identity in seen:
+                raise ValueError("final chain timestamp manifest contains duplicate references")
+            seen.add(identity)
+        manifest_payload={"contract_version":manifest["contract_version"],"entries":entries}
+        if FinalChainEvaluationRegistry._sha(manifest_payload)!=manifest.get("manifest_sha256"):
+            raise ValueError("final chain timestamp manifest digest mismatch")
         gates = evaluation.get("gates")
         required_gates = {
             "mathematical_validity", "statistical_validity",

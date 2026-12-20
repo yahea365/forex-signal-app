@@ -160,7 +160,11 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
                 "provider_dataset_id": dataset_id, "status": provenance_status,
             },
             "feature_provenance": feature_manifest,
-            "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
+            "market_context": {
+            key: value for key, value in (manager_report.get("market_context") or {}).items()
+            if key in {"session", "regime", "event_context", "event_type"}
+        } or {"regime": "UNKNOWN", "session": "UNKNOWN",
+              "event_context": "UNKNOWN", "event_type": "UNKNOWN"},
             "gate_status": {
                 "mathematical_validity": "NOT_EVALUATED",
                 "statistical_validity": "NOT_EVALUATED",
@@ -275,9 +279,13 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
         "family_manager_evidence": {
             "report_id": report_id, "report_sha256": report_sha256,
             "manager_status": manager_report.get("manager_status"),
+            "manager_recommendation": manager_report.get("manager_recommendation"),
             "scanner_payload_sha256": scanner_review.get("scanner_payload_sha256"),
             "risk_exit_plan_id": risk_review.get("plan_id"),
+            "tool_ids": manager_report.get("tool_ids", []),
         },
+        "decision_disposition": manager_report.get("manager_recommendation", "UNCLASSIFIED"),
+        "tool_id": scanner_review.get("suite_id") or "UNKNOWN_SCANNER_SUITE",
         "data_provenance": {
             "source": source, "source_license_ref": license_ref,
             "provider_dataset_id": dataset_id, "status": provenance_status,

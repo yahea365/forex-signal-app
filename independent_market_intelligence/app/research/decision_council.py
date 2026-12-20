@@ -258,7 +258,8 @@ class ChiefDecisionEngineer:
                macro_feed_verified: bool = False,
                specialist_evidence: list[dict[str, Any]] | None = None,
                context_snapshots: list[Any] | None = None,
-               expected_context_timeframes: list[str] | None = None) -> dict[str, Any]:
+               expected_context_timeframes: list[str] | None = None,
+               specialist_scans: dict[str, Any] | None = None) -> dict[str, Any]:
         snapshot.validate()
         evidence_by_family = evidence_by_family or {}
         snapshot_time = snapshot.source_timestamp
@@ -288,7 +289,13 @@ class ChiefDecisionEngineer:
         else:
             event_context = "NO_EVENT" if news_valid else "UNKNOWN"
             event_type = "NO_EVENT" if news_valid else "UNKNOWN"
-        specialist_scans = run_specialist_scanners(snapshot)
+        if specialist_scans is None:
+            specialist_scans = run_specialist_scanners(snapshot)
+        elif (
+            not isinstance(specialist_scans, dict)
+            or specialist_scans.get("snapshot_id") != snapshot.snapshot_id
+        ):
+            raise ValueError("family-manager scanner suite must match the exact decision snapshot")
         multi_timeframe_scan = scan_timeframe_stack(
             snapshot, context_snapshots, expected_timeframes=expected_context_timeframes
         )

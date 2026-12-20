@@ -83,6 +83,18 @@ class FinalChainEvaluationRegistry:
             raise ValueError("final chain references do not match the versioned reference contract")
         if evaluation.get("contract_version") != CONTRACT_VERSION:
             raise ValueError("unsupported final chain evaluation contract")
+        implementation=evaluation.get("method_implementation_binding")
+        required_implementation_keys={"status","relation","method_id","method_sha256","program_sha256","invention_assessment_id","independent_equivalence_verified"}
+        if (not isinstance(implementation,dict)
+                or set(implementation)!=required_implementation_keys
+                or implementation.get("status") not in {"UNBOUND","DECLARED_PENDING_INDEPENDENT_REVIEW"}
+                or implementation.get("independent_equivalence_verified") is not False):
+            raise ValueError("method implementation binding must remain explicitly unverified pending independent review")
+        if implementation["status"]=="DECLARED_PENDING_INDEPENDENT_REVIEW":
+            if (not isinstance(implementation.get("relation"),str)
+                    or not isinstance(implementation.get("method_id"),str)
+                    or not isinstance(implementation.get("method_sha256"),str)):
+                raise ValueError("declared method implementation binding requires frozen method identity")
         manifest=evaluation.get("timestamp_manifest")
         if not isinstance(manifest,dict) or set(manifest)!={"contract_version","entries","manifest_sha256"}:
             raise ValueError("final chain timestamp manifest is missing or malformed")

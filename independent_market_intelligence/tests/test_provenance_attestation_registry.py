@@ -146,3 +146,68 @@ def test_provenance_registry_requires_https_evidence_and_trust_keys_are_strict()
         load_trusted_ed25519_keys("[]")
     with pytest.raises(ValueError, match="32 bytes"):
         load_trusted_ed25519_keys(json.dumps({"bad": base64.b64encode(b"x").decode()}))
+
+
+def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.data.snapshot_registry import SnapshotRegistry
+
+    private, public = keypair()
+    snapshots = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    candles = []
+    price = 1.1
+    for index in range(120):
+        close = price * 1.0001
+        candles.append({
+            "timestamp": f"2026-01-01T{index // 12:02d}:{(index % 12) * 5:02d}:00+00:00",
+            "open": price, "high": close * 1.0001,
+            "low": price * 0.9999, "close": close,
+        })
+        price = close
+    snapshot_payload = {
+        "snapshot_id": "api-snapshot-001", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "provider-api-001", "source_timestamp": "2026-01-02T00:00:00+00:00",
+        "source_license_ref": "license-api-001", "provider_dataset_id": "dataset-api-001",
+        "candles": candles,
+    }
+    saved = snapshots.save(snapshot_payload)
+    stored = snapshots.get(saved["snapshot_id"])
+    registry = ProvenanceAttestationRegistry(str(tmp_path / "api-provenance.sqlite3"))
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SNAPSHOTS", snapshots)
+    monkeypatch.setattr(main, "PROVENANCE_ATTESTATIONS", registry)
+    monkeypatch.setattr(main, "PROVENANCE_TRUSTED_KEYS", {"trusted-auditor-key-1": public})
+    claim = {
+        "contract_version": CONTRACT_VERSION,
+        "attestation_scope": "SNAPSHOT_SOURCE_AND_LICENSE_REFERENCE",
+        "snapshot_id": stored["snapshot_id"],
+        "snapshot_checksum_sha256": stored["checksum_sha256"],
+        "provider_id": stored["source"],
+        "dataset_id": stored["provider_dataset_id"],
+        "license_reference": stored["source_license_ref"],
+        "source_timestamp": stored["source_timestamp"],
+        "evidence_uri": "https://evidence.example.org/api-license.pdf",
+        "evidence_sha256": hashlib.sha256(b"api license document").hexdigest(),
+        "issuer_id": "auditor-api-001",
+        "issuer_role": "INDEPENDENT_AUDITOR",
+        "issued_at": datetime.now(timezone.utc).isoformat(),
+        "key_id": "trusted-auditor-key-1",
+    }
+    claim["signature"] = base64.b64encode(
+        private.sign(canonical_json(claim).encode("utf-8"))
+    ).decode("ascii")
+    client = TestClient(main.app)
+    response = client.post("/api/research/provenance/attestations", json={
+        "snapshot_id": stored["snapshot_id"], "receipt": claim,
+    })
+    assert response.status_code == 200, response.text
+    created = response.json()
+    assert created["status"] == INDEPENDENT_STATUS
+    fetched = client.get("/api/research/provenance/attestations/" + created["attestation_id"])
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["attestation_id"] == created["attestation_id"]
+    listed = client.get("/api/research/snapshots/" + stored["snapshot_id"] + "/provenance-attestations")
+    assert listed.status_code == 200, listed.text
+    assert len(listed.json()["items"]) == 1

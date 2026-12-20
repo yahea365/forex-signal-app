@@ -84,7 +84,7 @@ def build_historical_probability_forecast(
     rows = []
     for candidate_id, candidate in candidates.items():
         outcome = outcomes.get(candidate_id)
-        if outcome is None:
+        if outcome is None or outcome.get("status") != "RESOLVED":
             continue
         if candidate.get("family") != family or candidate.get("symbol") != symbol:
             continue

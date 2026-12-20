@@ -171,6 +171,14 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
     candidate_event = LEDGER.get_candidate(candidate_id)
     if candidate_event is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
+    candidate = candidate_event["payload"]
+    decision_snapshot = SNAPSHOTS.get(candidate["snapshot_id"])
+    if decision_snapshot is None:
+        raise HTTPException(status_code=409, detail="Original decision snapshot is no longer available")
+    if (decision_snapshot.get("checksum_sha256") != candidate.get("snapshot_sha256") or
+        decision_snapshot.get("symbol") != candidate.get("symbol") or
+        decision_snapshot.get("timeframe") != candidate.get("timeframe")):
+        raise HTTPException(status_code=409, detail="Original decision snapshot identity or checksum changed")
     existing = LEDGER.get_outcome(candidate_id)
     if existing is not None:
         return {**existing, "status": "ALREADY_RESOLVED"}

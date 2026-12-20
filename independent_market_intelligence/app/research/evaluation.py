@@ -130,7 +130,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                           include_return_samples:bool=False)->dict:
     family=family.upper()
     if family not in FAMILIES:raise ValueError("Unknown research family")
-    if not isinstance(cost_bps,(int,float)) or cost_bps<0 or cost_bps>400:
+    if isinstance(cost_bps,bool) or not isinstance(cost_bps,(int,float)) or not isfinite(cost_bps) or cost_bps<0 or cost_bps>400:
         raise ValueError("total cost_bps must be between 0 and 400")
     if not isinstance(folds,int) or folds<2 or folds>8:
         raise ValueError("folds must be between 2 and 8")
@@ -329,9 +329,18 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                         dependence["cluster_inference_available"] and
                         robust_t is not None and robust_t>=2.8 and bootstrap_screen)
     required_costs=("spread_bps","commission_bps","slippage_bps","swap_bps")
-    costs_complete=(cost_components is not None and all(
-        key in cost_components and isinstance(cost_components[key],(int,float)) and cost_components[key]>=0
-        for key in required_costs))
+    costs_complete=(
+        isinstance(cost_components,dict)
+        and all(
+            key in cost_components
+            and not isinstance(cost_components[key],bool)
+            and isinstance(cost_components[key],(int,float))
+            and isfinite(cost_components[key])
+            and 0 <= cost_components[key] <= 100
+            for key in required_costs
+        )
+        and abs(sum(float(cost_components[key]) for key in required_costs)-float(cost_bps)) <= 1e-9
+    )
     source_label=str(snapshot["source"]).strip()
     source_key=source_label.casefold()
     approved_sources={item.strip().casefold() for item in

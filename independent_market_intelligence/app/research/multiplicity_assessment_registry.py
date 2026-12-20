@@ -180,12 +180,12 @@ class MultiplicityAssessmentRegistry:
         if (not isinstance(family_digest, str) or len(family_digest) != 64 or
             any(char not in "0123456789abcdef" for char in family_digest)):
             raise RuntimeError("multiplicity assessment family digest integrity failure")
+        if _digest(candidates) != row[4] or _digest(result) != row[5]:
+            raise RuntimeError("multiplicity assessment ledger digest integrity failure")
         try:
             self._validate_payload(candidates,result,row[2],row[3])
         except (TypeError,ValueError) as exc:
             raise RuntimeError("multiplicity assessment schema or semantic integrity failure") from exc
-        if _digest(candidates) != row[4] or _digest(result) != row[5]:
-            raise RuntimeError("multiplicity assessment ledger integrity failure")
         return {
             "assessment_id": row[0], "created_at": row[1], "family_id": row[2],
             "family_spec_sha256": row[3], "input_sha256": row[4],
@@ -211,12 +211,12 @@ class MultiplicityAssessmentRegistry:
             if (not isinstance(family_digest, str) or len(family_digest) != 64 or
                 any(char not in "0123456789abcdef" for char in family_digest)):
                 raise RuntimeError("multiplicity assessment family digest integrity failure")
+            if _digest(inputs) != row[4] or _digest(result) != row[5]:
+                raise RuntimeError("multiplicity assessment ledger digest integrity failure")
             try:
                 self._validate_payload(inputs,result,row[2],row[3])
             except (TypeError,ValueError) as exc:
                 raise RuntimeError("multiplicity assessment schema or semantic integrity failure") from exc
-            if _digest(inputs) != row[4] or _digest(result) != row[5]:
-                raise RuntimeError("multiplicity assessment ledger integrity failure")
             items.append({"assessment_id":row[0],"created_at":row[1],"family_id":row[2],
                 "family_spec_sha256":row[3],"input_sha256":row[4],"result_sha256":row[5],
                 "result":result,"immutable":True})

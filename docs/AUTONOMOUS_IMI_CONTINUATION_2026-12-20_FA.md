@@ -174,3 +174,15 @@
 - README update commit: 6a87732757f0606702e0668c4f21cc18932cb22a.
 - Workflow run 50581727852 was queued/in progress for the code change at last poll; no final CI result is confirmed yet. The earlier run 50581677392 was also still queued/in progress. Do not mark the new evaluator/tests as CI-verified until a successful run on the current code HEAD is confirmed.
 - Latest code HEAD at this update: d892bfa1a854e8103dc0f24ff20112ef0da517cc; branch remains independent-market-intelligence/bootstrap, PR #15 open Draft; no merge or deploy.
+
+
+### 2026-12-20 — Immutable preregistration ledger and linked assessment API
+- Confirmed run 50581727852 (commit d4074bf95632b7049c833300276313176afe646a): both test and source-package jobs succeeded. This includes the method digest and OOS fold-alignment changes. The test job completed compileall and pytest successfully.
+- Added `app/research/scientific_preregistration_registry.py`: append-only SQLite registry, canonical JSON SHA-256, read-time digest integrity check, duplicate plan rejection, and fail-closed validation of method identity, family, hypothesis, metric, alpha, minimum samples/clusters, planned looks, full cost assumptions, source/license/dataset/snapshot plan, temporal split/purge/holdout and multiple-testing plan.
+- Added `POST/GET /api/research/scientific-preregistrations` and `POST /api/research/scientific-assessments/registered`. Registered assessment checks submitted method ID/hash against frozen plan; output remains research-only, promotion forbidden, signal emission disabled.
+- Added registry tests and API binding tests. README documents boundaries.
+- Commits: registry 174e96aafd9263c1191c79c71d20615b70276418; registry tests dc3c24a2365ce85ed8fb84e607ff8394da0ad9ec; API/routes 118ff6a254d25b2d7db4125ce74d5d1cd01bb0fc; API tests 4c63ce9ec27a33799c2459bf5af0ea33bf1b6803; README 40d6a4ee23f06e43f0b53621a2fb4426e6d3dc7c.
+- CI run 50582376005 was queued at last poll for the API commit; no final result yet. Check CI on latest branch HEAD before claiming validation.
+- Limit: local content-addressed append-only records are not an external timestamping service and do not authenticate data vendor or author. Existing unregistered screen endpoint remains for exploratory research; only the registered route binds to a frozen plan.
+- No merge, deploy, provider connection, live signal or trading operation.
+- Next: CI verify; fix issues; strengthen statistical inference beyond IID normal diagnostic (dependence-aware confidence intervals and preregistered multiple-testing integration), then verify the entire API and security surface.

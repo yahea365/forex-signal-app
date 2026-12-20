@@ -18,6 +18,11 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
     program_sha256 = hashlib.sha256(json.dumps(
         program,sort_keys=True,separators=(",",":"),ensure_ascii=False,
         allow_nan=False).encode("utf-8")).hexdigest()
+    attestation_id = "e" * 64 if preregistration_id is not None else None
+    provenance_status = (
+        "INDEPENDENT_ATTESTATION_VERIFIED_CLAIM_ONLY" if attestation_id is not None
+        else "UNVERIFIED_NO_INDEPENDENT_ATTESTATION"
+    )
     report = {
         "status": "SANDBOX_EXECUTED_RESEARCH_ONLY",
         "invention_id": invention_id,
@@ -30,6 +35,9 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
             "DECLARED_PENDING_INDEPENDENT_REVIEW" if preregistration_id is not None
             else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
         ),
+        "provenance_attestation_id": attestation_id,
+        "provenance_attestation_sha256": attestation_id,
+        "provenance_attestation_status": provenance_status,
         "trade_count": 2,
         "oos_start_timestamp": "2026-01-01T00:00:00+00:00",
         "oos_end_timestamp": "2026-01-01T03:00:00+00:00",
@@ -61,6 +69,9 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
             "DECLARED_PENDING_INDEPENDENT_REVIEW" if preregistration_id is not None
             else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
         ),
+        "provenance_attestation_id": attestation_id,
+        "provenance_attestation_sha256": attestation_id,
+        "provenance_attestation_status": provenance_status,
         "source_provider": "licensed-provider",
         "source_timestamp": "2026-01-02T00:00:00+00:00",
         "source_license_ref": "license-reference-001",

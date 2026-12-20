@@ -673,39 +673,18 @@ def list_studies(limit:int=Query(default=100,ge=1,le=500),
 def assess_study(study_id:str,body:StudyAssessmentInput,
                  authorization:str|None=Header(default=None)):
     authorize(authorization)
-    try:
-        return STUDIES.assess(study_id,look_number=body.look_number,
-                              p_values=body.p_values)
-    except KeyError:
-        raise HTTPException(status_code=404,detail="Study preregistration not found")
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc))
+    raise HTTPException(status_code=403,
+        detail="Caller-supplied p-values are not accepted; evidence-bound confirmatory assessment is not implemented for this legacy study route.")
+
+
 
 def _confirmatory_assessment(study_id,look_number,comparison):
     if study_id is None and look_number is None:
         return None
-    if study_id is None or look_number is None:
-        raise HTTPException(status_code=422,
-            detail="confirmatory_study_id and confirmatory_look_number must be supplied together")
-    if comparison.get("status")!="RESEARCH_ONLY":
-        raise HTTPException(status_code=422,
-            detail="family comparison is unavailable; confirmatory assessment was not recorded")
-    study=STUDIES.get(study_id)
-    if study is None:
-        raise HTTPException(status_code=404,detail="Study preregistration not found")
-    expected_ids=[f'{pair["family_a"]}__VS__{pair["family_b"]}'
-                  for pair in comparison["pairwise_comparisons"]]
-    assumptions=study["assumptions"]
-    if (assumptions["hypothesis_count"]!=len(expected_ids) or
-        assumptions["hypothesis_ids"]!=expected_ids):
-        raise HTTPException(status_code=422,
-            detail="study hypotheses must exactly match the six ordered family-pair comparisons")
-    try:
-        return STUDIES.assess(study_id,look_number=look_number,
-            p_values=[pair["two_sided_bootstrap_p_value"]
-                      for pair in comparison["pairwise_comparisons"]])
-    except ValueError as exc:
-        raise HTTPException(status_code=422,detail=str(exc))
+    raise HTTPException(status_code=422,
+        detail=("Confirmatory assessment is blocked on legacy walk-forward endpoints: "
+                "the adaptive parameter-generation grid is not frozen and bound to the "
+                "study preregistration. Use the evidence-bound scientific assessment path."))
 
 
 @app.post("/api/research/run")

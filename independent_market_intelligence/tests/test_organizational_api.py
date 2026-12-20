@@ -148,3 +148,43 @@ def test_organization_status_requires_authentication(monkeypatch):
     monkeypatch.setenv("IMI_ENV", "production")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     assert TestClient(app).get("/api/research/organization/status").status_code == 401
+
+
+
+def test_weekly_quality_office_api_returns_owner_and_chief_report(monkeypatch):
+    from app.research import organizational_api
+
+    class EmptyReportRegistry:
+        def list(self, family=None, limit=100):
+            return []
+
+    class EmptyAuditRegistry:
+        def append(self, receipt):
+            return {"audit_id": receipt["audit_id"]}
+
+    class EmptyQualityRegistry:
+        def append(self, report):
+            return {"report_id": "weekly-test-id", "report_sha256": "b" * 64}
+
+        def list(self, limit=52):
+            return []
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr(organizational_api, "REGISTRY", EmptyReportRegistry())
+    monkeypatch.setattr(organizational_api, "SELF_AUDIT_REGISTRY", EmptyAuditRegistry())
+    monkeypatch.setattr(organizational_api, "QUALITY_OFFICE_REGISTRY", EmptyQualityRegistry())
+    response = TestClient(app).post("/api/research/organization/quality-office/weekly/run")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["report_id"] == "weekly-test-id"
+    assert payload["organization_status"] == "SHADOW_RESEARCH_ONLY"
+    assert payload["management_summary"]["predictive_accuracy_assessed"] is False
+    assert payload["families"]["SCALP"]["status"] == "NO_WEEKLY_EVIDENCE"
+
+
+def test_weekly_quality_office_api_requires_authentication(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    response = TestClient(app).post("/api/research/organization/quality-office/weekly/run")
+    assert response.status_code == 401

@@ -153,3 +153,31 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 2. Connect a complete immutable multiplicity-family assessment to the scientific assessment. The current multiplicity endpoint is a separate research screen; it is not yet a mandatory dependency of the five-gate assessment.
 3. Continue the feature/label/train pipeline leakage audit and security/provenance checks.
 4. Keep external data, repository migration, specialist services and staging behind their explicit approval prerequisites.
+
+
+## 2026-12-20 — Multiplicity assessment integrated into the scientific statistical gate
+
+### Frozen family binding
+- Scientific preregistration now requires the family preregistration ID and SHA-256, correction method, and primary hypothesis ID. API creation verifies that the referenced immutable family exists and matches the scientific preregistration alpha and correction method.
+- The family itself remains a separately registered complete list of hypothesis IDs and a frozen selection protocol.
+
+### Evidence-derived candidate p-values
+- The registered scientific assessment endpoint now has a preliminary mode (omit `multiplicity_assessment_id`). It records the preregistered candidate's raw one-sided p-value, method identity, family identity and primary hypothesis identity. It intentionally cannot pass the statistical gate without the family assessment.
+- The multiplicity-family assessment endpoint now requires each candidate to reference a stored scientific assessment. It checks the artifact SHA-256, server-computed raw p-value, and that mathematical, data, temporal and net-economic gates passed. Candidate records must be bound to the exact same frozen family and primary hypothesis.
+- Scientific assessment records are now append-only and content-addressed. Reads verify the stored digest and indexed metadata. Existing records are migrated to canonical JSON before their digest is backfilled.
+- The final registered scientific assessment requires a stored multiplicity assessment ID. It verifies the complete family, frozen family digest, correction method, alpha, primary hypothesis, evidence digest, server-computed raw p-value and family-adjusted p-value.
+- The unregistered direct assessment route explicitly discards any caller-supplied multiplicity receipt. A caller cannot pass a fabricated family assessment through request JSON.
+- One-sided normal p-values are computed using `0.5 * erfc(z / sqrt(2))`, avoiding loss of tail precision from subtracting a CDF from one.
+
+### Tests and CI
+- Added coverage for stored-assessment candidate requirements, p-value/evidence binding, family identity binding, pre-multiplicity candidate assessment, caller-forged receipt rejection, immutable scientific assessment storage and tamper detection.
+- Latest code/test commit: `65b0e35bb155a4f2ee6e16d66dbe7dd40a90aa15`.
+- CI run `50600032861`: **300 passed, 1 warning**; Python compileall, dashboard JavaScript syntax, test job and source-package job all succeeded.
+
+### Remaining limitations and next work
+1. The multiplicity gate is a research screen, not proof of vendor authenticity or independent study conduct. External independent review remains mandatory.
+2. Expand the restricted mathematical verifier only through individually specified, reviewed theorem contracts; unsupported methods remain blocked.
+3. Audit feature generation, label construction, training boundaries, look-ahead and survivorship leakage end-to-end.
+4. Continue API route/error-code, authorization, immutable provenance and replay audits.
+5. Keep real providers disabled until vendor, credentials, dataset identity and licence are verified.
+6. Maintain no merge, deploy, broker, signal emission or real-money execution.

@@ -13,6 +13,7 @@ from statistics import mean
 from typing import Any
 from app.research.artifact_contract import validate_method_identity
 from app.research.dependence import dependence_diagnostics
+from app.research.block_bootstrap import circular_block_bootstrap_mean
 from statistics import NormalDist
 
 GATE_NAMES = (
@@ -280,10 +281,28 @@ def evaluate_scientific_evidence(
             z = (avg - float(target)) / robust_se
         else:
             z = 999999.0 if avg > float(target) else 0.0
+        bootstrap_replicates = preregistration.get("bootstrap_replicates")
+        bootstrap_block_length = preregistration.get("bootstrap_block_length")
+        bootstrap_seed = preregistration.get("bootstrap_seed")
+        bootstrap = None
+        try:
+            bootstrap = circular_block_bootstrap_mean(
+                net, target_bps=float(target), alpha=float(alpha),
+                replicates=bootstrap_replicates,
+                block_length=bootstrap_block_length, seed=bootstrap_seed,
+            )
+        except (ValueError, TypeError):
+            reasons["statistical_validity"].append(
+                "valid preregistered circular block-bootstrap parameters and evidence are required"
+            )
+        bootstrap_ok = bool(
+            bootstrap and bootstrap["target_exceeded_by_lower_bound"]
+        )
         statistical_ok = (
             effective_n >= prereg_n
             and diagnostics["cluster_count"] >= prereg_clusters
             and z >= critical_value
+            and bootstrap_ok
         )
         details.update({
             "observations": n,
@@ -297,7 +316,8 @@ def evaluate_scientific_evidence(
             "screening_z_vs_preregistered_target": z,
             "one_sided_critical_value": critical_value,
             "preregistered_alpha": float(alpha),
-            "inference_warning": "HAC/cluster robust screen with conservative maximum variance; still requires registered block-bootstrap confirmatory analysis and familywise multiplicity control",
+            "block_bootstrap": bootstrap,
+            "inference_warning": "Dependence-aware HAC/cluster screen plus fixed-seed circular block-bootstrap percentile lower bound; cross-method familywise multiplicity still requires separate preregistered control",
         })
     if not statistical_ok:
         reasons["statistical_validity"].append(

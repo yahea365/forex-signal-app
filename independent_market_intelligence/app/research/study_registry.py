@@ -64,7 +64,9 @@ class StudyRegistry:
                  json.dumps(assumptions,sort_keys=True,separators=(",",":"))))
         return {"study_id":study_id,"created_at":created_at,
                 "assumptions":assumptions,"immutable":True,
-                "status":"PREREGISTERED_NOT_YET_ASSESSED"}
+                "status":"PREREGISTERED_BUT_ASSESSMENT_BLOCKED_PENDING_EVIDENCE_BINDING",
+                "assessment_api_enabled":False,
+                "assessment_block_reason":"Caller-supplied p-values and adaptive parameter grids are not accepted."}
 
     def get(self, study_id: str) -> dict | None:
         with sqlite3.connect(self.path) as db:

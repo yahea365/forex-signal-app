@@ -112,3 +112,70 @@ def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path
     for family in FAMILIES:
         assert len(exit_registries[family].list()) == 1
         assert exit_registries[family].list()[0]["family"] == family
+
+
+def test_director_preregisters_each_family_report_when_snapshot_and_costs_are_available(
+    monkeypatch, tmp_path
+):
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research import outcome_api
+    from app.research.outcome_ledger import OutcomeLedger
+
+    class CapturableSnapshot(Snapshot):
+        def __init__(self, symbol, timeframe):
+            super().__init__(symbol, timeframe)
+            start = 1_797_600_000
+            rows = []
+            price = 1.1000
+            for index in range(150):
+                close = price + 0.00001
+                rows.append({
+                    "timestamp": start + index * 300,
+                    "open": price, "high": close + 0.0001,
+                    "low": price - 0.0001, "close": close,
+                })
+                price = close
+            self.candles = rows
+            self.source_timestamp = "2026-12-19T02:00:00Z"
+
+    class CapturableProvider:
+        def latest(self, symbol, timeframe):
+            return CapturableSnapshot(symbol, timeframe)
+
+    ledger = OutcomeLedger(str(tmp_path / "outcomes.sqlite3"))
+    snapshots = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    reports = OrganizationReportRegistry(str(tmp_path / "reports.sqlite3"))
+    exits = {
+        family: FamilyExitPlanRegistry(str(tmp_path / f"exit_{family.lower()}.sqlite3"), family)
+        for family in FAMILIES
+    }
+    monkeypatch.setattr(outcome_api, "LEDGER", ledger)
+    for key, value in {
+        "IMI_SPREAD_BPS": "1", "IMI_COMMISSION_BPS": "0.5",
+        "IMI_SLIPPAGE_BPS": "0.5", "IMI_SWAP_BPS": "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    director = ResearchDirector(
+        provider=CapturableProvider(),
+        chief_engineer=Chief(),
+        organization_registry=reports,
+        family_exit_registries=exits,
+        snapshot_registry=snapshots,
+        outcome_candidate_capture=outcome_api.register_family_manager_candidate,
+    )
+    result = director.run(
+        symbols=("EURUSD",),
+        family_context_timeframes={family: [] for family in FAMILIES},
+    )
+
+    assert len(result["items"]) == 4
+    assert all(item["outcome_capture"]["status"] == "RECORDED"
+               for item in result["items"])
+    candidates = ledger.list(limit=10, event_type="CANDIDATE_REGISTERED")
+    assert len(candidates) == 4
+    assert {item["payload"]["family"] for item in candidates} == set(FAMILIES)
+    assert all(item["payload"]["origin"] == "FAMILY_MANAGER_REPORT"
+               for item in candidates)
+    assert all(item["payload"]["gate_status"]["statistical_validity"] == "NOT_EVALUATED"
+               for item in candidates)

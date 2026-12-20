@@ -1208,9 +1208,10 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
         raise HTTPException(status_code=404,detail="Multiplicity family preregistration not found")
     spec=registered["specification"]
     try:
+        derived_candidates=[]
         for candidate in body.candidates:
-            if not isinstance(candidate,dict):
-                raise HTTPException(status_code=422,detail="each multiplicity candidate must be an object")
+            if not isinstance(candidate,dict) or set(candidate)!={"hypothesis_id","evidence_sha256","scientific_assessment_id"}:
+                raise HTTPException(status_code=422,detail="each multiplicity candidate must contain only hypothesis_id, evidence_sha256 and scientific_assessment_id; p-values are derived server-side")
             candidate_assessment_id=candidate.get("scientific_assessment_id")
             try:
                 candidate_assessment=SCIENTIFIC_ASSESSMENTS.get(candidate_assessment_id)
@@ -1226,17 +1227,20 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
             candidate_gates=candidate_assessment.get("gates",{})
             candidate_details=candidate_assessment.get("details",{})
             raw_p=candidate_details.get("raw_p_value_one_sided")
-            supplied_p=candidate.get("p_value")
             if (candidate_assessment.get("artifact_sha256") != candidate.get("evidence_sha256") or
                 not all(candidate_gates.get(name) is True for name in
                         ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")) or
                 not isinstance(raw_p,(int,float)) or isinstance(raw_p,bool) or
-                not isinstance(supplied_p,(int,float)) or isinstance(supplied_p,bool) or
-                not math.isfinite(raw_p) or not math.isfinite(supplied_p) or
-                abs(float(raw_p)-float(supplied_p)) > 1e-12):
-                raise HTTPException(status_code=422,detail="multiplicity candidate p-value and evidence must match a stored, independently screened scientific artifact")
+                not math.isfinite(raw_p) or not 0 <= float(raw_p) <= 1):
+                raise HTTPException(status_code=422,detail="multiplicity candidates must match stored, independently screened scientific evidence with a server-computed p-value")
+            derived_candidates.append({
+                "hypothesis_id":candidate["hypothesis_id"],
+                "evidence_sha256":candidate["evidence_sha256"],
+                "scientific_assessment_id":candidate_assessment_id,
+                "p_value":float(raw_p),
+            })
         result=evaluate_preregistered_family(
-            body.candidates, method=spec["correction_method"], alpha=spec["alpha"],
+            derived_candidates, method=spec["correction_method"], alpha=spec["alpha"],
             expected_family_ids=spec["hypothesis_ids"])
         result["family_preregistration_id"]=registered["family_id"]
         result["family_preregistration_sha256"]=registered["spec_sha256"]

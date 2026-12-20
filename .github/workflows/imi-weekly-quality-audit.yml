@@ -1,0 +1,62 @@
+name: IMI weekly quality office audit
+
+on:
+  schedule:
+    - cron: "0 20 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-weekly-quality-office
+  cancel-in-progress: false
+
+jobs:
+  weekly-quality-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required secret configuration
+        shell: bash
+        env:
+          IMI_ORGANIZATION_API_URL: ${{ secrets.IMI_ORGANIZATION_API_URL }}
+          IMI_API_TOKEN: ${{ secrets.IMI_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$IMI_ORGANIZATION_API_URL" || { echo "Missing IMI_ORGANIZATION_API_URL secret"; exit 1; }
+          test -n "$IMI_API_TOKEN" || { echo "Missing IMI_API_TOKEN secret"; exit 1; }
+          case "$IMI_ORGANIZATION_API_URL" in
+            https://*) ;;
+            *) echo "IMI_ORGANIZATION_API_URL must use HTTPS"; exit 1 ;;
+          esac
+
+      - name: Run and persist weekly quality report
+        shell: bash
+        env:
+          IMI_ORGANIZATION_API_URL: ${{ secrets.IMI_ORGANIZATION_API_URL }}
+          IMI_API_TOKEN: ${{ secrets.IMI_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            "${IMI_ORGANIZATION_API_URL%/}/api/research/organization/quality-office/weekly/run" \
+            --header "Authorization: Bearer ${IMI_API_TOKEN}" \
+            --header "Accept: application/json" \
+            --output weekly-quality-report.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("weekly-quality-report.json").read_text())
+          required = ("report_id", "period_start", "period_end", "families", "management_summary")
+          missing = [key for key in required if key not in report]
+          if missing:
+              raise SystemExit(f"Quality Office response missing required fields: {missing}")
+          print(json.dumps({
+              "report_id": report["report_id"],
+              "period_start": report["period_start"],
+              "period_end": report["period_end"],
+              "organization_process_quality_score": report.get("organization_process_quality_score"),
+              "families_scored": report["management_summary"].get("families_scored"),
+          }, ensure_ascii=False))
+          PY

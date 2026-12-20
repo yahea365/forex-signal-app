@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from statistics import mean, stdev
+from statistics import mean
 from typing import Any
 from app.research.artifact_contract import validate_method_identity
 from app.research.dependence import dependence_diagnostics

@@ -307,6 +307,7 @@ def evaluate_scientific_evidence(
         )
 
     statistical_ok = False
+    computed_raw_p_value = None
     if n >= 2 and valid_prereg and temporal_ok:
         avg = mean(net)
         date_clusters = [str(int(epoch // 86400)) for epoch in epochs]
@@ -318,6 +319,7 @@ def evaluate_scientific_evidence(
             z = (avg - float(target)) / robust_se
         else:
             z = 999999.0 if avg > float(target) else 0.0
+        computed_raw_p_value = max(0.0, min(1.0, 1.0 - NormalDist().cdf(z)))
         bootstrap_replicates = preregistration.get("bootstrap_replicates")
         bootstrap_block_length = preregistration.get("bootstrap_block_length")
         bootstrap_seed = preregistration.get("bootstrap_seed")
@@ -351,6 +353,7 @@ def evaluate_scientific_evidence(
             "conservative_dependence_aware_standard_error_bps": robust_se,
             "dependence_design_effect": diagnostics["combined_design_effect"],
             "screening_z_vs_preregistered_target": z,
+            "raw_p_value_one_sided": computed_raw_p_value,
             "one_sided_critical_value": critical_value,
             "preregistered_alpha": float(alpha),
             "block_bootstrap": bootstrap,
@@ -393,11 +396,18 @@ def evaluate_scientific_evidence(
                 isinstance(primary_result, dict)
                 and primary_result.get("evidence_sha256") == artifact_fingerprint
             )
+            primary_raw_p = primary_result.get("raw_p_value") if primary_result else None
+            raw_p_matches = (
+                isinstance(primary_raw_p, (int, float)) and not isinstance(primary_raw_p, bool)
+                and math.isfinite(primary_raw_p) and computed_raw_p_value is not None
+                and abs(primary_raw_p - computed_raw_p_value) <= 1e-12
+            )
             adjusted_p_valid = (
                 isinstance(adjusted_p, (int, float)) and not isinstance(adjusted_p, bool)
                 and math.isfinite(adjusted_p) and 0 <= adjusted_p <= 1
                 and adjusted_p <= family_alpha
                 and primary_result.get("reject_null_at_family_alpha") is True
+                and raw_p_matches
             ) if primary_result and isinstance(family_alpha, (int, float)) else False
             multiplicity_ok = identity_matches and primary_evidence_matches and adjusted_p_valid
             if not identity_matches:
@@ -405,7 +415,7 @@ def evaluate_scientific_evidence(
             elif not primary_evidence_matches:
                 multiplicity_reason = "primary hypothesis evidence digest does not match the assessed artifact"
             elif not adjusted_p_valid:
-                multiplicity_reason = "primary hypothesis does not pass the preregistered family-adjusted alpha"
+                multiplicity_reason = "primary raw p-value does not match server-computed evidence or does not pass the family-adjusted alpha"
             if multiplicity_ok:
                 details["multiplicity_assessment"] = {
                     "assessment_id": linked.get("assessment_id"),
@@ -414,6 +424,8 @@ def evaluate_scientific_evidence(
                     "result_sha256": linked.get("result_sha256"),
                     "primary_hypothesis_id": primary_id,
                     "primary_adjusted_p_value": adjusted_p,
+                    "primary_raw_p_value": primary_raw_p,
+                    "server_computed_raw_p_value": computed_raw_p_value,
                     "family_alpha": family_alpha,
                     "family_size": len(family_ids),
                     "family_complete": True,

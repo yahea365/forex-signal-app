@@ -246,10 +246,6 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
     )
     scanner_review = manager_report.get("scanner_review") or {}
     risk_review = manager_report.get("risk_exit_review") or {}
-    bracket_fields = ("stop_loss_price" in prediction, "take_profit_price" in prediction)
-    if bracket_fields[0] != bracket_fields[1]:
-        raise HTTPException(status_code=422, detail="stop_loss_price and take_profit_price must be supplied together")
-    evaluation_protocol = "OHLC_BRACKET_CONSERVATIVE_V1" if all(bracket_fields) else "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"
     candidate = {
         "candidate_id": candidate_id,
         "idempotency_key": idempotency_key,
@@ -349,6 +345,10 @@ def register_candidate(body: CandidateRegistrationInput,
         if isinstance(probability, bool) or not isinstance(probability, (int, float)) or not 0 <= probability <= 1:
             raise HTTPException(status_code=422, detail="prediction.probability must be between 0 and 1")
     costs = _validate_costs(body.cost_model_bps)
+    bracket_fields = ("stop_loss_price" in prediction, "take_profit_price" in prediction)
+    if bracket_fields[0] != bracket_fields[1]:
+        raise HTTPException(status_code=422, detail="stop_loss_price and take_profit_price must be supplied together")
+    evaluation_protocol = "OHLC_BRACKET_CONSERVATIVE_V1" if all(bracket_fields) else "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"
     candidate_id = (str(uuid.uuid5(uuid.NAMESPACE_URL, "imi-outcome-candidate:" + body.idempotency_key))
                     if body.idempotency_key else str(uuid.uuid4()))
     approved_sources = {

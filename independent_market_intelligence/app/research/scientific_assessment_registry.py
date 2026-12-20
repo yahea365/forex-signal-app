@@ -74,18 +74,19 @@ class ScientificAssessmentRegistry:
     def get(self, assessment_id: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute(
-                "SELECT assessment_json,assessment_sha256,artifact_sha256,preregistration_sha256,status "
+                "SELECT assessment_id,created_at,assessment_json,assessment_sha256,artifact_sha256,preregistration_sha256,status "
                 "FROM scientific_assessments WHERE assessment_id=?",
                 (assessment_id,),
             ).fetchone()
         if row is None:
             return None
         try:
-            stored = json.loads(row[0])
+            stored = json.loads(row[2])
         except (TypeError, json.JSONDecodeError) as exc:
             raise RuntimeError("scientific assessment ledger contains invalid JSON") from exc
         actual = hashlib.sha256(_canonical(stored).encode("utf-8")).hexdigest()
-        if (actual != row[1] or stored.get("artifact_sha256") != row[2] or
-            stored.get("preregistration_sha256") != row[3] or stored.get("status") != row[4]):
-            raise RuntimeError("scientific assessment ledger integrity failure")
+        if (stored.get("assessment_id") != row[0] or stored.get("created_at") != row[1]
+                or actual != row[3] or stored.get("artifact_sha256") != row[4]
+                or stored.get("preregistration_sha256") != row[5] or stored.get("status") != row[6]):
+            raise RuntimeError("scientific assessment ledger indexed metadata or content integrity failure")
         return stored

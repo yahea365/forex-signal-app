@@ -1,4 +1,4 @@
-"""Append-only, integrity-checked evidence ledger for invented hypotheses."""
+"""Append-only, replayable evidence ledger for invented hypotheses."""
 from __future__ import annotations
 
 import hashlib
@@ -27,9 +27,17 @@ class InventionEvaluationRegistry:
                     invention_id TEXT NOT NULL,
                     assessed_at TEXT NOT NULL,
                     evidence_sha256 TEXT NOT NULL,
-                    assessment_json TEXT NOT NULL
+                    assessment_json TEXT NOT NULL,
+                    evidence_json TEXT
                 )
             """)
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(invention_assessments)"
+            ).fetchall()}
+            # Existing rows cannot be reconstructed: preserve them as explicitly
+            # legacy/unverifiable rather than inventing evidence payloads.
+            if "evidence_json" not in columns:
+                db.execute("ALTER TABLE invention_assessments ADD COLUMN evidence_json TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS idx_invention_assessment_id ON invention_assessments(invention_id, assessed_at)")
             db.execute("""CREATE TRIGGER IF NOT EXISTS invention_assessments_no_update
                 BEFORE UPDATE ON invention_assessments
@@ -73,6 +81,10 @@ class InventionEvaluationRegistry:
         if assessment.get("invention_id") != invention_id:
             raise ValueError("assessment invention_id does not match the registry key")
 
+    @staticmethod
+    def _evidence_hash(evidence_json: str) -> str:
+        return hashlib.sha256(evidence_json.encode("utf-8")).hexdigest()
+
     def record(self, invention_id: str, evidence: dict[str, Any],
                assessment: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(invention_id, str) or not re.fullmatch(r"[0-9a-f]{64}", invention_id):
@@ -81,12 +93,13 @@ class InventionEvaluationRegistry:
             raise ValueError("evidence must be an object")
         self._validate_assessment(assessment, invention_id)
         evidence_json = self._canonical(evidence)
-        evidence_hash = hashlib.sha256(evidence_json.encode("utf-8")).hexdigest()
+        evidence_hash = self._evidence_hash(evidence_json)
         payload = self._canonical(assessment)
         assessment_id = assessment["assessment_id"]
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             existing = db.execute(
-                "SELECT invention_id, assessed_at, evidence_sha256, assessment_json "
+                "SELECT invention_id, assessed_at, evidence_sha256, assessment_json, evidence_json "
                 "FROM invention_assessments WHERE assessment_id=?", (assessment_id,)
             ).fetchone()
             if existing is not None:
@@ -98,25 +111,36 @@ class InventionEvaluationRegistry:
                     raise InventionAssessmentConflict(
                         "assessment_id already exists with different evidence or content"
                     )
+                legacy = existing["evidence_json"] is None
+                if not legacy and existing["evidence_json"] != evidence_json:
+                    raise InventionAssessmentConflict(
+                        "assessment_id already exists with different retained evidence"
+                    )
                 return {
                     "assessment_id": assessment_id,
                     "invention_id": invention_id,
                     "assessed_at": existing["assessed_at"],
                     "evidence_sha256": evidence_hash,
+                    "evidence": None if legacy else evidence,
+                    "evidence_integrity_status": "LEGACY_NOT_RETAINED" if legacy else "VERIFIED",
                     "assessment": assessment,
                     "idempotent_replay": True,
                 }
 
             assessed_at = datetime.now(timezone.utc).isoformat()
             db.execute(
-                "INSERT INTO invention_assessments VALUES (?, ?, ?, ?, ?)",
-                (assessment_id, invention_id, assessed_at, evidence_hash, payload),
+                "INSERT INTO invention_assessments "
+                "(assessment_id, invention_id, assessed_at, evidence_sha256, assessment_json, evidence_json) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (assessment_id, invention_id, assessed_at, evidence_hash, payload, evidence_json),
             )
         return {
             "assessment_id": assessment_id,
             "invention_id": invention_id,
             "assessed_at": assessed_at,
             "evidence_sha256": evidence_hash,
+            "evidence": evidence,
+            "evidence_integrity_status": "VERIFIED",
             "assessment": assessment,
             "idempotent_replay": False,
         }
@@ -128,7 +152,7 @@ class InventionEvaluationRegistry:
             raise ValueError("limit must be between 1 and 500")
         with self._connect() as db:
             rows = db.execute(
-                "SELECT assessment_id, invention_id, assessed_at, evidence_sha256, assessment_json "
+                "SELECT assessment_id, invention_id, assessed_at, evidence_sha256, assessment_json, evidence_json "
                 "FROM invention_assessments WHERE invention_id=? ORDER BY assessed_at DESC LIMIT ?",
                 (invention_id, limit),
             ).fetchall()
@@ -144,11 +168,26 @@ class InventionEvaluationRegistry:
                 or not re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"] or "")
             ):
                 raise RuntimeError("invention assessment ledger indexed metadata mismatch")
+            evidence = None
+            evidence_status = "LEGACY_NOT_RETAINED"
+            if row["evidence_json"] is not None:
+                try:
+                    evidence = json.loads(row["evidence_json"])
+                    if not isinstance(evidence, dict):
+                        raise ValueError("evidence payload must be an object")
+                    observed_hash = self._evidence_hash(self._canonical(evidence))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("invention assessment evidence integrity check failed") from exc
+                if observed_hash != row["evidence_sha256"]:
+                    raise RuntimeError("invention assessment evidence digest mismatch")
+                evidence_status = "VERIFIED"
             results.append({
                 "assessment_id": row["assessment_id"],
                 "invention_id": row["invention_id"],
                 "assessed_at": row["assessed_at"],
                 "evidence_sha256": row["evidence_sha256"],
+                "evidence": evidence,
+                "evidence_integrity_status": evidence_status,
                 "assessment": assessment,
             })
         return results

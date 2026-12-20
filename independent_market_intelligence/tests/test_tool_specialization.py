@@ -158,7 +158,7 @@ def test_duplicate_profile_evidence_is_not_double_counted():
     p = normalize_profile(profile())
     result = select_specialized_tools(CONTEXT, [p], [evidence(p), evidence(p)])
     assert len(result["selected_tools"]) == 0
-    assert "duplicate_evidence_record" in result["rejected_evidence"][0]["reasons"]
+    assert "duplicate_evidence_source_references" in result["rejected_evidence"][0]["reasons"]
 
 
 def test_authenticated_specialization_api_registers_and_selects_without_execution(monkeypatch, tmp_path):

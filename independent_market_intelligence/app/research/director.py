@@ -1,7 +1,7 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
 from app.research.decision_council import ChiefDecisionEngineer
-from app.research.organizational import FAMILY_MANAGERS, FamilyManager, FAMILIES
+from app.research.organizational import FamilyManager, FAMILIES, OpportunitySynthesizer
 
 
 FAMILY_TIMEFRAMES = {
@@ -28,6 +28,7 @@ class ResearchDirector:
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
         self.specialist_evidence_registry = specialist_evidence_registry
         self.organization_registry = organization_registry
+        self.super_trader = OpportunitySynthesizer()
         self.family_managers = {
             family: FamilyManager(family, report_registry=organization_registry)
             for family in FAMILIES
@@ -70,7 +71,9 @@ class ResearchDirector:
 
         results = []
         decisions = []
+        super_trader_syntheses = []
         for symbol in symbols:
+            symbol_manager_reports = []
             for family in ENGINES:
                 requested_timeframe = mapping[family]
                 expected_context = [item for item in context_mapping[family] if item != requested_timeframe]
@@ -129,6 +132,7 @@ class ResearchDirector:
                         scanner_suite=decision.get("specialist_scans"),
                         persist=True,
                     )
+                    symbol_manager_reports.append(manager_report)
                     decisions.append({
                         "family": family,
                         "requested_timeframe": requested_timeframe,
@@ -161,6 +165,9 @@ class ResearchDirector:
                         "rationale": "Snapshot rejected: " + str(exc),
                         "reviews": [], "decision": "BLOCKED_INVALID_SNAPSHOT",
                     })
+            super_trader_syntheses.append(
+                self.super_trader.synthesize(symbol_manager_reports, symbol=symbol)
+            )
         return {
             "mode": "CHIEF_ENGINEER_SHADOW_RESEARCH",
             "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",
@@ -171,6 +178,7 @@ class ResearchDirector:
             "trading": "DISABLED",
             "items": results,
             "decisions": decisions,
+            "super_trader_syntheses": super_trader_syntheses,
             "timeframe_policy": (
                 "Each family requires its own timeframe-specific snapshot. "
                 "No silent fallback or cross-family snapshot borrowing. Context snapshots are point-in-time checked."

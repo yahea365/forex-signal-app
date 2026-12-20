@@ -48,6 +48,8 @@ from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
 from app.research.context_evidence import validate_context_evidence
 from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
+from app.research.specialist_contract import build_input_manifest, validate_specialist_output
+from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -69,6 +71,7 @@ PARAMETER_CANDIDATE_EVIDENCE=ParameterCandidateEvidenceRegistry(str(DATA_DIR/"pa
 MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
 MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplicity_assessments.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
+SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence.sqlite3"))
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
@@ -95,6 +98,19 @@ app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
 class ScientificEvidenceInput(BaseModel):
     artifact:dict
     preregistration:dict
+
+class SpecialistInputManifestInput(BaseModel):
+    snapshot_id:str=Field(min_length=1,max_length=128)
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    evidence_refs:list[dict]
+
+class SpecialistEvidenceInput(BaseModel):
+    snapshot_id:str=Field(min_length=1,max_length=128)
+    family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
+    evidence_refs:list[dict]
+    output:dict
 
 class ScientificPreregistrationInput(BaseModel):
     specification:dict
@@ -1042,6 +1058,67 @@ def list_parameter_grid_preregistrations(limit:int=Query(default=100,ge=1,le=500
     except (ValueError,RuntimeError,TypeError) as exc:
         raise HTTPException(status_code=500,detail="Parameter-grid preregistration ledger integrity error") from exc
 
+
+def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,evidence_refs:list[dict]):
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Stored market snapshot not found")
+    try:
+        manifest=build_input_manifest(snapshot,family,horizon,evidence_refs)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    for reference in manifest["evidence_refs"]:
+        kind=reference["kind"]
+        if kind=="MARKET_SNAPSHOT":
+            continue
+        if kind=="CONTEXT_EVIDENCE":
+            receipt=CONTEXT_EVIDENCE.get(reference["reference"])
+            if receipt is None or receipt.get("evidence_sha256")!=reference["sha256"]:
+                raise HTTPException(status_code=422,detail="Specialist context evidence reference is not present in the verified ledger")
+        elif kind=="SCIENTIFIC_ASSESSMENT":
+            assessment=SCIENTIFIC_ASSESSMENTS.get(reference["reference"])
+            if assessment is None or assessment.get("assessment_sha256")!=reference["sha256"]:
+                raise HTTPException(status_code=422,detail="Specialist scientific assessment reference is not present in the verified ledger")
+    return snapshot,manifest
+
+
+@app.post("/api/research/specialists/input-manifest")
+def create_specialist_input_manifest(body:SpecialistInputManifestInput,
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    _,manifest=_build_verified_specialist_manifest(body.snapshot_id,body.family,body.horizon,body.evidence_refs)
+    return {"manifest":manifest,"external_provider_connected":False,
+            "source_trust":"INPUT_CONTRACT_ONLY","decision_authority":"NONE",
+            "promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+
+
+@app.post("/api/research/specialists/evidence")
+def append_external_specialist_evidence(body:SpecialistEvidenceInput,
+                                        authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    approved={item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS","").split(",") if item.strip()}
+    if not approved:
+        raise HTTPException(status_code=503,detail="No external specialist provider is operator-approved")
+    _,manifest=_build_verified_specialist_manifest(body.snapshot_id,body.family,body.horizon,body.evidence_refs)
+    try:
+        output=validate_specialist_output(body.output,manifest,approved)
+        persisted=SPECIALIST_EVIDENCE.append(manifest,output)
+        return persisted
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.get("/api/research/specialists/evidence")
+def list_external_specialist_evidence(snapshot_id:str|None=None,family:str|None=None,
+                                      role:str|None=None,limit:int=100,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return {"items":SPECIALIST_EVIDENCE.list(snapshot_id=snapshot_id,family=family,role=role,limit=limit),
+                "decision_authority":"ADVISORY_EVIDENCE_NOT_A_VOTE",
+                "promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Specialist evidence ledger integrity or query error") from exc
 
 @app.post("/api/research/snapshots/{snapshot_id}/evaluate-preregistered-grid")
 def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEvaluationInput,

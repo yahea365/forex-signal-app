@@ -58,7 +58,7 @@ def test_candidate_registration_and_server_side_outcome_resolution(monkeypatch, 
     })
     assert response.status_code == 201
     candidate_id = response.json()["candidate_id"]
-    assert response.json()["payload"]["feature_provenance"]["status"] == "POINT_IN_TIME_VALIDATED"
+    assert response.json()["payload"]["feature_provenance"]["status"] == "TEMPORAL_ORDER_VALIDATED"
     outcome_api.SNAPSHOTS.save(outcome_snapshot)
 
     resolved = client.post(
@@ -191,7 +191,7 @@ def test_opportunity_discovery_is_automatically_preregistered_once(monkeypatch, 
     assert abstain["prediction"]["direction"] == "ABSTAIN"
     assert abstain["gate_status"]["statistical_validity"] == "NOT_EVALUATED"
     assert abstain["data_provenance"]["status"] == "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
-    assert abstain["feature_provenance"]["status"] == "POINT_IN_TIME_VALIDATED"
+    assert abstain["feature_provenance"]["status"] == "TEMPORAL_ORDER_VALIDATED"
 
 
 def test_opportunity_discovery_does_not_register_without_complete_costs(monkeypatch, tmp_path):

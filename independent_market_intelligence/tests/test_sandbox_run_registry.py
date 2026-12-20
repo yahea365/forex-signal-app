@@ -31,6 +31,8 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
             else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
         ),
         "trade_count": 2,
+        "oos_start_timestamp": "2026-01-01T00:00:00+00:00",
+        "oos_end_timestamp": "2026-01-01T03:00:00+00:00",
         "fold_count": 2,
         "fold_summaries": [
             {"fold": 1, "start_timestamp": "2026-01-01T00:00:00+00:00",

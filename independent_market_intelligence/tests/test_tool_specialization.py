@@ -241,3 +241,66 @@ def test_selector_rejects_same_source_refs_even_if_metrics_are_changed():
         "duplicate_evidence_source_references" in item["reasons"]
         for item in result["rejected_evidence"]
     )
+
+
+def test_chief_decision_api_uses_pair_family_specialization_as_non_veto_diagnostics(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    import uuid
+    import app.main as main
+    from fastapi.testclient import TestClient
+
+    registry = ToolSpecializationRegistry(str(tmp_path / "decision-specialization.sqlite3"))
+    monkeypatch.setattr(main, "TOOL_SPECIALIZATION_REGISTRY", registry)
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+
+    snapshot_id = "specialization-" + uuid.uuid4().hex
+    start = datetime(2026, 1, 1, 2, 0, tzinfo=timezone.utc)
+    candles = []
+    price = 1.1
+    for index in range(120):
+        close = price * 1.0001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * index)).isoformat(),
+            "open": price, "high": close * 1.0001,
+            "low": price * 0.9999, "close": close,
+        })
+        price = close
+    snapshot = {
+        "snapshot_id": snapshot_id, "symbol": "EURUSD", "timeframe": "M5",
+        "source": "test-provider", "source_timestamp": "2026-01-01T12:00:00Z",
+        "source_license_ref": "test-license", "provider_dataset_id": "test-dataset",
+        "candles": candles,
+    }
+
+    profile_record = {
+        "tool_id": "TOOL-EURUSD-LONDON-001", "symbol": "EURUSD",
+        "pair_families": ["G10_MAJOR"], "family": "SCALP", "horizon": "SCALP",
+        "session": "LONDON", "regime": "TRENDING",
+        "event_context": "UNKNOWN", "event_type": "UNKNOWN",
+    }
+    registered = registry.register_profile(profile_record)
+    context = {
+        "symbol": "EURUSD",
+        "pair_families": [
+            "G10_MAJOR", "EUR_PAIR", "EUROPEAN_CURRENCY_PAIR", "USD_QUOTE",
+        ],
+        "family": "SCALP", "horizon": "SCALP", "session": "LONDON",
+        "regime": "TRENDING", "event_context": "UNKNOWN", "event_type": "UNKNOWN",
+    }
+    registry.append_evidence(evidence(registered, context=context))
+
+    client = TestClient(main.app)
+    stored = client.post("/api/research/snapshots", json=snapshot)
+    assert stored.status_code == 200
+    response = client.post(f"/api/research/decision/{snapshot_id}", json={})
+    assert response.status_code == 200
+    decision = response.json()
+    lane = decision["family_lanes"]["SCALP"]
+    assert lane["specialized_tool_selection"]["eligible_tool_ids"] == [
+        "TOOL-EURUSD-LONDON-001"
+    ]
+    assert "G10_MAJOR" in lane["specialized_tool_selection"]["context"]["pair_families"]
+    assert lane["specialized_tool_selection"]["selection_use"] == "RESEARCH_ROUTING_ONLY"
+    assert lane["final_direction"] == "WAIT"
+    assert decision["production_execution"] == "DISABLED"

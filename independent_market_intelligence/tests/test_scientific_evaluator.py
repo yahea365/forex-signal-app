@@ -328,6 +328,10 @@ def test_source_indexed_candidate_artifact_verifies_oos_fold_geometry():
 
     artifact = fixture()
     market_timestamps = list(artifact["timestamps"])
+    last_market_time = datetime.fromisoformat(market_timestamps[-1])
+    market_timestamps.extend(
+        (last_market_time + timedelta(days=i + 1)).isoformat() for i in range(60)
+    )
     bar_indices = list(range(21, 41)) + list(range(44, 58))
     timestamps = [market_timestamps[index] for index in bar_indices]
     gross = [2.0] * len(bar_indices)

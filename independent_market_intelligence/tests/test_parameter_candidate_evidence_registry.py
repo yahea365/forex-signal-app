@@ -63,7 +63,7 @@ def test_candidate_evidence_rejects_gross_net_cost_mismatch(tmp_path):
 def test_candidate_evidence_rejects_observation_outside_oos_fold(tmp_path):
     registry = ParameterCandidateEvidenceRegistry(str(tmp_path / "evidence.sqlite"))
     record = valid_record()
-    record["observations"][0]["bar_index"] = 8
+    record["observations"][0]["bar_index"] = 5
     with pytest.raises(ValueError, match="outside"):
         registry.append(record)
 

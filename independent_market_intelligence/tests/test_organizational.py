@@ -11,6 +11,7 @@ from app.research.organizational import (
     FamilyManager,
     FamilyRiskExitUnit,
     OrganizationReportRegistry,
+    OpportunitySynthesizer,
     build_organization_manifest,
 )
 
@@ -185,3 +186,44 @@ def test_report_registry_detects_manual_content_tampering(tmp_path):
         )
     with pytest.raises(RuntimeError, match="integrity"):
         registry.get(stored["report_id"])
+
+
+
+def test_super_trader_synthesizes_scenarios_without_majority_voting():
+    snapshot = _snapshot()
+    reports = []
+    for family in FAMILIES:
+        lane = _lane(family)
+        if family == "FUTURE_TURNING_POINT":
+            lane["candidate_direction"] = "SELL"
+        reports.append(FamilyManager(family).review(snapshot, lane, persist=False))
+
+    synthesis = OpportunitySynthesizer().synthesize(reports, symbol="EURUSD")
+    assert synthesis["status"] == "COMPLETE"
+    assert synthesis["family_coverage"] == 4
+    assert synthesis["alignment_state"] == "HORIZON_DIVERGENCE"
+    assert synthesis["signal_emission"] == "DISABLED"
+    assert synthesis["trading"] == "DISABLED"
+    assert len(synthesis["family_scenarios"]) == 4
+    assert synthesis["cross_family_price_comparison"].startswith("NOT_PERFORMED")
+    assert synthesis["decision_authority"] == "CHIEF_DECISION_ENGINEER_ONLY"
+
+
+def test_super_trader_marks_missing_family_as_partial_not_consensus():
+    report = FamilyManager("SCALP").review(_snapshot(), _lane(), persist=False)
+    synthesis = OpportunitySynthesizer().synthesize([report], symbol="EURUSD")
+    assert synthesis["status"] == "PARTIAL"
+    assert synthesis["family_coverage"] == 1
+    assert set(synthesis["missing_families"]) == set(FAMILIES) - {"SCALP"}
+    assert synthesis["alignment_state"] == "INSUFFICIENT_CROSS_FAMILY_COVERAGE"
+
+
+def test_super_trader_rejects_duplicate_or_cross_symbol_reports():
+    snapshot = _snapshot()
+    report = FamilyManager("SCALP").review(snapshot, _lane(), persist=False)
+    with pytest.raises(ValueError, match="duplicate family"):
+        OpportunitySynthesizer().synthesize([report, report])
+    other = FamilyManager("SWING").review(snapshot, _lane("SWING"), persist=False)
+    other["snapshot"] = {**other["snapshot"], "symbol": "GBPUSD"}
+    with pytest.raises(ValueError, match="different symbols"):
+        OpportunitySynthesizer().synthesize([report, other])

@@ -143,6 +143,67 @@ CENTRAL_ROLES = (
 )
 
 
+# External-model role assignments are deliberately family-scoped. A role
+# appears only where its evidence is relevant; central roles remain advisory.
+FAMILY_AI_ROLE_ASSIGNMENTS: dict[str, tuple[str, ...]] = {
+    "SCALP": (
+        "DATA_STEWARD", "TREND_STRUCTURE", "VOLATILITY", "NEWS",
+        "MICROSTRUCTURE", "SESSION", "QUANT_STATISTICIAN",
+        "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
+    ),
+    "SWING": (
+        "DATA_STEWARD", "TREND_STRUCTURE", "VOLATILITY", "NEWS",
+        "MACRO", "CROSS_ASSET", "QUANT_STATISTICIAN",
+        "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
+    ),
+    "MULTI_DAY": (
+        "DATA_STEWARD", "TREND_STRUCTURE", "VOLATILITY", "MACRO",
+        "CROSS_ASSET", "NEWS", "QUANT_STATISTICIAN",
+        "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
+    ),
+    "FUTURE_TURNING_POINT": (
+        "DATA_STEWARD", "TREND_STRUCTURE", "VOLATILITY", "REVERSAL",
+        "MACRO", "CROSS_ASSET", "QUANT_STATISTICIAN",
+        "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
+    ),
+}
+
+
+def build_family_team_manifest(family: str, configured_provider_ids: set[str] | None = None) -> dict[str, Any]:
+    """Describe the independent team and honestly report provider connectivity."""
+    key = str(family).strip().upper()
+    if key not in FAMILY_SPECS:
+        raise ValueError("unknown research family")
+    configured = set(configured_provider_ids or ())
+    return {
+        "organization_id": ORGANIZATION_ID,
+        "family": key,
+        "manager": FAMILY_SPECS[key]["manager_id"],
+        "manager_authority": "FAMILY_REVIEW_AND_REPORT_ONLY",
+        "specialist_roles": [
+            {
+                "role": role,
+                "scope": key,
+                "independent_evidence": True,
+                "provider_status": "CONFIGURED" if configured else "NOT_CONFIGURED",
+                "provider_ids": sorted(configured),
+                "authority": "ADVISORY_EVIDENCE_NO_VOTE_NO_VETO",
+                "numeric_confidence": "REQUIRES_INDEPENDENT_CALIBRATION",
+            }
+            for role in FAMILY_AI_ROLE_ASSIGNMENTS[key]
+        ],
+        "central_support": [
+            "NEWS", "MACRO", "CROSS_ASSET", "QUANT_STATISTICIAN",
+            "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
+        ],
+        "evidence_isolation": "FAMILY_AND_SNAPSHOT_SCOPED",
+        "cross_family_evidence_borrowing": "FORBIDDEN",
+        "missing_provider_behavior": "ABSTAIN_AND_RECORD_GAP",
+        "signal_emission": "DISABLED",
+        "production_promotion": "FORBIDDEN",
+    }
+
+
 def build_organization_manifest() -> dict[str, Any]:
     families: dict[str, Any] = {}
     for family in FAMILIES:
@@ -158,6 +219,7 @@ def build_organization_manifest() -> dict[str, Any]:
             "analysis_mode": spec["analysis_mode"],
             "dispatch_profile": dict(spec["dispatch_profile"]),
             "specialists": list(spec["specialists"]),
+            "ai_specialist_roles": list(FAMILY_AI_ROLE_ASSIGNMENTS[family]),
             "risk_exit_unit": {
                 "unit_id": spec["exit_unit_id"],
                 "policy_version": spec["exit_policy_version"],

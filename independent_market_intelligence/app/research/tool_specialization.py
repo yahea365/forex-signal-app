@@ -219,6 +219,7 @@ class ToolSpecializationRegistry:
                 )
             """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_specialization_profile ON tool_specialization_evidence(profile_id, recorded_at)")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_specialization_evidence_digest ON tool_specialization_evidence(evidence_sha256)")
             for table in ("tool_profiles", "tool_specialization_evidence"):
                 db.execute(f"""CREATE TRIGGER IF NOT EXISTS {table}_no_update
                     BEFORE UPDATE ON {table} BEGIN SELECT RAISE(ABORT, 'append-only registry'); END""")
@@ -273,11 +274,26 @@ class ToolSpecializationRegistry:
         evidence_id = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path) as db:
+            existing = db.execute(
+                "SELECT evidence_id,recorded_at,evidence_json FROM tool_specialization_evidence WHERE evidence_sha256=?",
+                (digest,),
+            ).fetchone()
+            if existing:
+                if existing[2] != encoded:
+                    raise ValueError("specialization evidence digest collision")
+                return {
+                    "evidence_id": existing[0], "profile_id": profile["profile_id"],
+                    "evidence_sha256": digest, "recorded_at": existing[1],
+                    "evidence": clean, "idempotent_replay": True,
+                    "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
+                    "promotion": "FORBIDDEN",
+                }
             db.execute("INSERT INTO tool_specialization_evidence VALUES(?,?,?,?,?,?)",
                        (evidence_id, profile["profile_id"], canonical_sha256(clean["context"]), digest, encoded, now))
         return {
             "evidence_id": evidence_id, "profile_id": profile["profile_id"],
             "evidence_sha256": digest, "recorded_at": now, "evidence": clean,
+            "idempotent_replay": False,
             "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
             "promotion": "FORBIDDEN",
         }
@@ -333,17 +349,20 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
         if profile_matches(profile, observed):
             matched_profiles.append(profile)
     profile_map = {p["profile_id"]: p for p in matched_profiles}
-    eligible, rejected = [], []
-    profile_counts: dict[str, int] = {}
+    eligible_by_profile: dict[str, dict[str, Any]] = {}
+    rejected = []
+    evidence_counts: dict[str, int] = {}
     for candidate in evidence_records:
-        if not isinstance(candidate, dict) or not isinstance(candidate.get("profile_id"), str):
+        if not isinstance(candidate, dict):
             continue
         try:
             candidate_context = normalize_context(candidate.get("context", {}))
+            if candidate_context == observed:
+                digest = canonical_sha256(candidate)
+                evidence_counts[digest] = evidence_counts.get(digest, 0) + 1
         except (TypeError, ValueError):
             continue
-        if candidate_context == observed:
-            profile_counts[candidate["profile_id"]] = profile_counts.get(candidate["profile_id"], 0) + 1
+
     for item in evidence_records:
         if not isinstance(item, dict):
             rejected.append({"profile_id": None, "reasons": ["malformed_evidence_record"]})
@@ -359,16 +378,21 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
             continue
         if candidate_context != observed:
             continue
-        reasons = []
-        if profile_counts.get(pid, 0) > 1:
+        try:
+            raw_digest = canonical_sha256(item)
+        except (TypeError, ValueError):
+            rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:non_canonical_payload"]})
+            continue
+        if evidence_counts.get(raw_digest, 0) > 1:
             rejected.append({"profile_id": pid, "tool_id": profile["tool_id"],
-                             "reasons": ["duplicate_profile_evidence_record"]})
+                             "reasons": ["duplicate_evidence_record"]})
             continue
         try:
             clean = _validate_evidence(item, profile)
         except (TypeError, ValueError) as exc:
             rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:" + str(exc)]})
             continue
+        reasons = []
         if clean["effective_oos_n"] < min_effective_n:
             reasons.append("insufficient_effective_oos_sample")
         if clean["independent_date_clusters"] < min_date_clusters:
@@ -388,14 +412,26 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
             rejected.append({"profile_id": pid, "tool_id": profile["tool_id"], "reasons": reasons})
         else:
             specificity = sum(profile[d] != ANY for d in DIMENSIONS) + (profile["pair_families"] != [ANY])
-            eligible.append({
+            candidate = {
                 "tool_id": profile["tool_id"], "profile_id": pid,
                 "profile_label": profile["profile_label"], "specificity": specificity,
                 "effective_oos_n": clean["effective_oos_n"],
                 "independent_date_clusters": clean["independent_date_clusters"],
                 "net_expectancy_lcb_bps": clean["net_expectancy_lcb_bps"],
                 "evidence_refs": clean["evidence_refs"],
-            })
+                "evidence_sha256": canonical_sha256(clean),
+            }
+            rank = (specificity, candidate["net_expectancy_lcb_bps"],
+                    candidate["effective_oos_n"], candidate["independent_date_clusters"])
+            previous = eligible_by_profile.get(pid)
+            previous_rank = (
+                previous["specificity"], previous["net_expectancy_lcb_bps"],
+                previous["effective_oos_n"], previous["independent_date_clusters"]
+            ) if previous else None
+            if previous_rank is None or rank > previous_rank:
+                eligible_by_profile[pid] = candidate
+
+    eligible = list(eligible_by_profile.values())
     eligible.sort(key=lambda x: (x["specificity"], x["net_expectancy_lcb_bps"],
                                  x["effective_oos_n"], x["tool_id"], x["profile_id"]), reverse=True)
     return {

@@ -138,10 +138,22 @@ def test_artifact_builder_rejects_timestamp_not_in_snapshot():
 def test_artifact_carries_optional_invention_reference_without_inventing_one():
     record, grid, snapshot, prereg = fixture_chain()
     prereg["specification"]["invention_id"] = "a" * 64
+    mapping = "Research variant only; no semantic equivalence is asserted."
+    prereg["specification"]["invention_method_binding"] = {
+        "contract_version": "imi-invention-method-binding-v1",
+        "invention_id": "a" * 64,
+        "method_id": prereg["specification"]["method_id"],
+        "method_sha256": prereg["specification"]["method_sha256"],
+        "relation": "RESEARCH_VARIANT",
+        "mapping_statement": mapping,
+        "mapping_sha256": hashlib.sha256(mapping.encode()).hexdigest(),
+        "limitations": ["Pending independent review."],
+    }
     artifact = build_registered_candidate_artifact(
         "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
     assert artifact["invention_id"] == "a" * 64
     assert artifact["invention_linkage_status"] == "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW"
+    assert artifact["method_binding_status"] == "DECLARED_PENDING_INDEPENDENT_REVIEW"
 
     prereg["specification"].pop("invention_id")
     artifact = build_registered_candidate_artifact(

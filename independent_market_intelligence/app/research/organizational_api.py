@@ -7,6 +7,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Query
 
+from app.core.readiness import operational_readiness
+
 from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
 )
@@ -138,6 +140,54 @@ def get_family_manager_report(report_id: str, authorization: str | None = Header
         raise HTTPException(status_code=404, detail="Family-manager report not found")
     return report
 
+
+
+@router.get("/status")
+def organization_operational_status(authorization: str | None = Header(default=None)):
+    """Live inventory of family activity and hard operational blockers; read-only."""
+    _authorize(authorization)
+    try:
+        readiness = operational_readiness()
+        family_status = {}
+        for family in FAMILIES:
+            reports = REGISTRY.list(family, limit=1)
+            exit_plans = EXIT_REGISTRIES[family].list(limit=1)
+            latest = reports[0] if reports else None
+            family_status[family] = {
+                "manager_id": FAMILY_SPECS[family]["manager_id"],
+                "primary_timeframe": FAMILY_SPECS[family]["primary_timeframe"],
+                "manager_reports_total": len(REGISTRY.list(family, limit=2000)),
+                "latest_report_id": latest.get("report_id") if latest else None,
+                "latest_report_at": latest.get("recorded_at") if latest else None,
+                "latest_manager_status": latest.get("manager_status") if latest else "NO_REPORT_YET",
+                "exit_plans_total": len(EXIT_REGISTRIES[family].list(limit=2000)),
+                "latest_exit_plan_id": exit_plans[0].get("plan_id") if exit_plans else None,
+                "exit_policy_validation": "UNVALIDATED_RESEARCH_POLICY",
+                "external_specialists": "NOT_CONNECTED",
+            }
+        audits = SELF_AUDIT_REGISTRY.list(limit=1)
+        total_reports = sum(item["manager_reports_total"] for item in family_status.values())
+        return {
+            "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",
+            "organization_state": "SHADOW_RESEARCH_ONLY",
+            "operational_state": (
+                "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"
+                if not readiness["configured"]["generic_market_data_adapter_configured"]
+                else "SHADOW_RESEARCH_CONFIGURED_NOT_SCIENTIFICALLY_VALIDATED"
+            ),
+            "families": family_status,
+            "family_reports_total": total_reports,
+            "latest_self_audit_id": audits[0].get("audit_id") if audits else None,
+            "readiness": readiness,
+            "execution": {
+                "signal_emission": "DISABLED",
+                "broker_and_order_routing": "DISABLED",
+                "automatic_promotion": "FORBIDDEN",
+            },
+            "status_is_diagnostic_only": True,
+        }
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Organization status inventory failed closed") from exc
 
 
 @router.post("/self-audits/run")

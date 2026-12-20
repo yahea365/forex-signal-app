@@ -634,3 +634,12 @@ def test_final_chain_registry_rejects_gate_without_structured_reasons_or_evidenc
     broken["gates"]["statistical_validity"]["reasons"] = []
     with pytest.raises(ValueError, match="non-PASS gate"):
         registry.append(data["references"], broken)
+
+
+def test_final_chain_registry_rejects_method_binding_without_program_digest(tmp_path):
+    registry = FinalChainEvaluationRegistry(str(tmp_path / "method-binding.sqlite3"))
+    data = fixtures()
+    evaluation = evaluate(data)
+    evaluation["method_implementation_binding"]["program_sha256"] = None
+    with pytest.raises(ValueError, match="method and sandbox program SHA-256"):
+        registry.append(data["references"], evaluation)

@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.research.probability_calibration import evaluate_probability_calibration
+from app.research.probability_calibration import (\n    evaluate_probability_calibration, evaluate_ledger_probability_calibration,\n)\nfrom app.research.outcome_ledger import OutcomeLedger
 
 
 def _observations(n=240):
@@ -74,3 +74,78 @@ def test_invalid_bins_and_model_identity_are_rejected():
         evaluate_probability_calibration(rows, model_id="test", model_version="v1", bins=1)
     with pytest.raises(ValueError, match="model_id"):
         evaluate_probability_calibration(rows, model_id="", model_version="v1")
+
+
+
+def test_ledger_calibration_joins_only_frozen_forecasts_to_resolved_net_outcomes(tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "probability-ledger.sqlite3"))
+    start = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    for index in range(30):
+        decision = start + timedelta(days=index)
+        candidate_id = f"forecast-{index}"
+        ledger.append("CANDIDATE_REGISTERED", candidate_id, {
+            "candidate_id": candidate_id,
+            "family": "SCALP",
+            "symbol": "EURUSD",
+            "decision_time": decision.isoformat(),
+            "market_context": {"session": "LONDON"},
+            "prediction": {
+                "direction": "BUY",
+                "probability_forecast": {
+                    "probability": 0.65,
+                    "model_id": "scalp-eurusd",
+                    "model_version": "v1",
+                    "target": "NET_PROFIT",
+                    "generated_at": decision.isoformat(),
+                },
+            },
+        })
+        exit_time = decision + timedelta(hours=1)
+        ledger.append("OUTCOME_RESOLVED", candidate_id, {
+            "candidate_id": candidate_id,
+            "net_return_bps": 2.0 if index % 2 == 0 else -1.0,
+            "exit_timestamp": exit_time.isoformat(),
+        })
+    pending_id = "forecast-pending"
+    decision = start + timedelta(days=31)
+    ledger.append("CANDIDATE_REGISTERED", pending_id, {
+        "candidate_id": pending_id, "family": "SCALP", "symbol": "EURUSD",
+        "decision_time": decision.isoformat(),
+        "market_context": {"session": "LONDON"},
+        "prediction": {
+            "direction": "BUY",
+            "probability_forecast": {
+                "probability": 0.7, "model_id": "scalp-eurusd",
+                "model_version": "v1", "target": "NET_PROFIT",
+                "generated_at": decision.isoformat(),
+            },
+        },
+    })
+    result = evaluate_ledger_probability_calibration(ledger)
+    assert result["forecast_records_seen"] == 31
+    assert result["forecast_records_pending"] == 1
+    assert len(result["model_context_reports"]) == 1
+    report = result["model_context_reports"][0]
+    assert report["model_id"] == "scalp-eurusd"
+    assert report["observations"] == 30
+    assert report["evidence_status"] == "INSUFFICIENT_SAMPLE_FOR_CALIBRATION_ASSESSMENT"
+    assert result["signal_authorization"] == "DISABLED"
+
+
+def test_ledger_calibration_rejects_forecast_generated_after_decision(tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "invalid-forecast-ledger.sqlite3"))
+    decision = datetime(2026, 3, 1, tzinfo=timezone.utc)
+    ledger.append("CANDIDATE_REGISTERED", "bad-forecast", {
+        "candidate_id": "bad-forecast", "family": "SWING", "symbol": "GBPUSD",
+        "decision_time": decision.isoformat(),
+        "prediction": {
+            "direction": "BUY",
+            "probability_forecast": {
+                "probability": 0.8, "model_id": "swing-gbpusd",
+                "model_version": "v1", "target": "NET_PROFIT",
+                "generated_at": (decision + timedelta(seconds=1)).isoformat(),
+            },
+        },
+    })
+    with pytest.raises(RuntimeError, match="after candidate decision"):
+        evaluate_ledger_probability_calibration(ledger)

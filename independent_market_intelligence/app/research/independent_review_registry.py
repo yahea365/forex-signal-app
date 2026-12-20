@@ -6,6 +6,7 @@ of conflicts beyond the reviewer's own signed declaration.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -80,7 +81,7 @@ def _validate_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"{field} must be an HTTPS URL without embedded credentials")
     _aware_timestamp(receipt["reviewed_at"], "reviewed_at")
     try:
-        signature = __import__("base64").b64decode(receipt["signature"], validate=True)
+        signature = base64.b64decode(receipt["signature"], validate=True)
     except (ValueError, TypeError) as exc:
         raise ValueError("review signature must be base64-encoded Ed25519 bytes") from exc
     if len(signature) != 64:

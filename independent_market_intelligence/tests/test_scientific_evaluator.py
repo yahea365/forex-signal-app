@@ -65,7 +65,7 @@ def preregistration():
     }
 
 
-def test_math_gate_stays_blocked_without_trusted_server_verifier():
+def test_math_gate_stays_blocked_for_unregistered_theorem():
     result = evaluate_scientific_evidence(fixture(), preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is False

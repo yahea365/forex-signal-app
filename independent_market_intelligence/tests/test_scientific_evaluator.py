@@ -237,7 +237,7 @@ def test_statistical_gate_reports_reproducible_block_bootstrap():
     result = evaluate_scientific_evidence(fixture(), preregistration(),
                                           {"licensed-provider"})
     bootstrap = result["details"]["block_bootstrap"]
-    assert bootstrap["method"] == "circular_moving_block_bootstrap_percentile_lower_bound"
+    assert bootstrap["method"] == "circular_moving_block_bootstrap_percentile_lower_bound_and_centered_null_test"
     assert bootstrap["seed"] == 20261220
     assert bootstrap["bootstrap_replicates"] == 1000
     assert bootstrap["target_exceeded_by_lower_bound"] is True

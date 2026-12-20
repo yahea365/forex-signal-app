@@ -14,6 +14,7 @@ from app.research.organizational import (
     OrganizationReportRegistry,
     OpportunitySynthesizer,
     build_organization_manifest,
+    arbitrate_family_reports,
 )
 
 
@@ -296,3 +297,46 @@ def test_replaying_identical_family_review_does_not_duplicate_ledgers(tmp_path):
     assert second["idempotent_replay"] is True
     assert len(report_ledger.list("SCALP")) == 1
     assert len(exit_ledger.list()) == 1
+
+
+
+def test_chief_arbitrates_each_family_independently_without_majority_vote():
+    snapshot = _snapshot()
+    reports = []
+    for family in FAMILIES:
+        lane = _lane(family)
+        if family == "FUTURE_TURNING_POINT":
+            lane["candidate_direction"] = "SELL"
+        report = FamilyManager(family).review(snapshot, lane, persist=False)
+        report["manager_status"] = "REVIEW_COMPLETE"
+        report["gate_result"] = {"approved": True, "failed": []}
+        report["risk_exit_review"] = {
+            "status": "RESEARCH_PLAN_AVAILABLE",
+            "plan_id": "FEP-" + family + "-TEST",
+        }
+        report["candidate"]["chief_preliminary_direction"] = lane["candidate_direction"]
+        reports.append(report)
+
+    synthesis = OpportunitySynthesizer().synthesize(reports, symbol="EURUSD")
+    result = arbitrate_family_reports(reports, synthesis)
+    by_family = {item["family"]: item for item in result["family_decisions"]}
+    assert by_family["SCALP"]["shadow_direction"] == "BUY"
+    assert by_family["SWING"]["shadow_direction"] == "BUY"
+    assert by_family["MULTI_DAY"]["shadow_direction"] == "BUY"
+    assert by_family["FUTURE_TURNING_POINT"]["shadow_direction"] == "SELL"
+    assert synthesis["alignment_state"] == "HORIZON_DIVERGENCE"
+    assert result["signal_emission"] == "DISABLED"
+    assert result["trading"] == "DISABLED"
+
+
+def test_chief_never_accepts_manager_report_when_scientific_gates_are_incomplete():
+    snapshot = _snapshot()
+    reports = [
+        FamilyManager(family).review(snapshot, _lane(family), persist=False)
+        for family in FAMILIES
+    ]
+    synthesis = OpportunitySynthesizer().synthesize(reports, symbol="EURUSD")
+    result = arbitrate_family_reports(reports, synthesis)
+    assert all(item["shadow_direction"] == "WAIT" for item in result["family_decisions"])
+    assert all("Scientific or critical evidence gates" in " ".join(item["reasons"])
+               for item in result["family_decisions"])

@@ -181,12 +181,13 @@ def evaluate_scientific_evidence(
     snapshot_alignment_ok = False
     if isinstance(snapshot_payload, dict):
         try:
+            snapshot_contract_ok = snapshot_payload.get("contract_version") == "imi-evidence-snapshot-v1"
             snapshot_digest = _artifact_fingerprint(snapshot_payload)
             snapshot_digest_ok = (
                 isinstance(artifact.get("snapshot_sha256"), str)
                 and artifact["snapshot_sha256"] == snapshot_digest
             )
-            snapshot_alignment_ok = (
+            snapshot_alignment_ok = snapshot_contract_ok and (
                 snapshot_payload.get("timestamps") == timestamps
                 and snapshot_payload.get("gross_returns_bps") == artifact.get("gross_returns_bps")
                 and snapshot_payload.get("net_returns_bps") == artifact.get("net_returns_bps")

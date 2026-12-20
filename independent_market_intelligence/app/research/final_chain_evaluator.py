@@ -731,6 +731,12 @@ def evaluate_final_chain(
                 review_time=_parse_aware(review_receipt.get("reviewed_at"))
                 if review_time is None or review_time < run_time:
                     temporal_reasons.append("signed independent review time must be after the sandbox OOS run")
+                for verification_key in ("credential_content_verification","review_evidence_content_verification"):
+                    verification=independent_review.get(verification_key)
+                    verification_time=recorded_time(verification)
+                    if (not isinstance(verification,dict) or verification_time is None
+                            or review_time is None or verification_time < review_time):
+                        temporal_reasons.append(f"{verification_key} must be verified and timestamped after the signed review receipt")
             if provenance_time < snapshot_time:
                 temporal_reasons.append("signed source provenance issue time predates the frozen snapshot")
     gates["temporal_validity"] = _gate(

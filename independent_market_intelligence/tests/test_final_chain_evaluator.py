@@ -305,6 +305,25 @@ def test_final_chain_blocks_incomplete_or_unreproducible_multiplicity_member():
                for reason in result["gates"]["statistical_validity"]["reasons"])
 
 
+def test_final_chain_links_post_adjustment_primary_to_original_family_member():
+    data = fixtures()
+    reassessed = {**data["scientific"], "assessment_id":"6" * 64}
+    references = {**data["references"], "scientific_assessment_id":reassessed["assessment_id"]}
+    result = evaluate_final_chain(
+        references=references, invention=data["invention"],
+        preregistration=data["prereg"], snapshot=data["snapshot"],
+        sandbox_run=data["sandbox"], parameter_grid=data["grid"],
+        candidate_evidence=data["candidate_evidence"], invention_assessment=None,
+        multiplicity_family=data["family"], multiplicity_assessment=data["multiplicity"],
+        scientific_assessment=reassessed, mathematical_receipt=data["math_receipt"],
+        provenance_attestation=data["provenance"], independent_review=None,
+        candidate_artifact_sha256=reassessed["artifact_sha256"],
+        multiplicity_candidate_chains=data["multiplicity_candidate_chains"],
+    )
+    assert result["gates"]["statistical_validity"]["status"] == "PASS"
+    assert result["overall_status"] == "BLOCKED"
+
+
 def test_final_chain_blocks_mismatched_multiplicity_family_and_math_receipt():
     data = fixtures()
     data["family"]["spec_sha256"] = "9" * 64

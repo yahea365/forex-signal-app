@@ -379,3 +379,12 @@
 - تست اتصال discovery، حداقل نمونه، عدم pooling بین خانواده/نماد، fallback محدود درون family/symbol، حذف دادهٔ آینده، ثبات نسخهٔ ماهانه و اعتبارسنجی provenance اضافه و پذیرفته شد.
 - اجرای CI شمارهٔ ۲۰۴۸ (run ID `50648353761`) روی HEAD کد `f4ec54b5388b93dca711194b9c5dd59e8f2bd2e7` موفق شد: **۶۵۸ passed، ۰ failed، ۱ warning**؛ `compileall`، JavaScript syntax و `source-package` نیز موفق شدند.
 - forecast baseline همچنان `NOT_CALIBRATED` و `RESEARCH_BASELINE_ONLY` است. این مرحله اتصال نرم‌افزاری را تکمیل می‌کند، نه اعتبار علمی/سودآوری یا مجوز سیگنال و معامله.
+
+## اتصال ممیزی کالیبراسیون به چرخهٔ شبانه — ۲۰۲۶-۱۲-۲۰
+
+- مرحلهٔ مستقل `PROBABILITY_CALIBRATION_AUDIT` به `execute_nightly_cycle` افزوده شد؛ این مرحله خروجی‌های frozen probability را با outcomeهای بعدی و net return واقعی ارزیابی می‌کند.
+- در startup برنامه، همان `OUTCOME_LEDGER` مشترک API به scheduler تزریق می‌شود؛ بنابراین ممیزی شبانه از ledger دیگری یا دادهٔ موقت استفاده نمی‌کند.
+- اگر ledger تزریق نشده باشد، مرحله صریحاً `SKIPPED_OUTCOME_LEDGER_NOT_CONFIGURED` گزارش می‌کند؛ شکست این مرحله نیز به‌دلیل جداسازی stageها سایر ممیزی‌های شبانه را متوقف نمی‌کند.
+- گزارش شبانه اکنون coverage forecast، forecastهای pending، گزارش‌های calibration به تفکیک مدل/نسخه/family/symbol/session و وضعیت ممیزی را در فایل `nightly_research_report.json` نگه می‌دارد.
+- CI شمارهٔ ۲۰۵۲، run ID `50648634000`، روی commit کد `511d3007db17592e2d3af14f518a9431341a6f59` موفق شد: **۶۵۸ passed، ۰ failed، ۱ warning**؛ `compileall`، JavaScript syntax و source-package نیز موفق بودند.
+- این مرحله ارزیابی و گزارش‌دهی را خودکار می‌کند؛ هیچ calibration fitting، model promotion، signal authorization یا معامله‌ای انجام نمی‌دهد.

@@ -128,8 +128,12 @@ def validate_specialist_output(output: dict, manifest: dict,
     if calibration_status == "CALIBRATED":
         if (isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or
             not math.isfinite(confidence) or not 0 <= confidence <= 1 or
-            not isinstance(calibration_ref, str) or not calibration_ref.strip()):
-            raise ValueError("calibrated confidence requires a finite probability and calibration reference")
+            not isinstance(calibration_ref, str) or not calibration_ref.strip() or
+            calibration_ref not in {
+                item["sha256"] for item in manifest["evidence_refs"]
+                if item["kind"] == "SCIENTIFIC_ASSESSMENT"
+            }):
+            raise ValueError("calibrated confidence requires a finite probability and verified scientific-assessment calibration reference")
     elif calibration_status == "UNCALIBRATED":
         if confidence is not None or calibration_ref is not None:
             raise ValueError("uncalibrated specialist output must not publish numeric confidence")

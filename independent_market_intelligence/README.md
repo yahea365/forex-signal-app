@@ -149,3 +149,25 @@ timestamps to exist in the artifact's observed timestamp series and test folds
 to be strictly ordered and non-overlapping. A claimed fold outside the submitted
 sample timeline fails closed. This is a structural chronology check; it does not
 independently prove that the underlying training procedure avoided all leakage.
+
+
+### Immutable scientific preregistration contract (2026-12-20)
+
+New append-only registry: `app/research/scientific_preregistration_registry.py`,
+with content-addressed `imi-preregistration-v1` records. A plan must freeze the
+method ID/hash, research family, falsifiable hypothesis, primary metric,
+alpha, minimum observations and independent clusters, planned looks, complete
+spread/commission/slippage/swap assumptions, provider/license/dataset/snapshot
+policy, temporal split/purge/holdout policy, and multiple-testing plan.
+Duplicate identical plans are rejected; reads verify the stored digest.
+
+API:
+- `POST /api/research/scientific-preregistrations`
+- `GET /api/research/scientific-preregistrations`
+- `POST /api/research/scientific-assessments/registered`
+
+The registered-assessment endpoint requires the submitted artifact method ID
+and digest to match the frozen preregistration. This is a local append-only
+record and digest check, not an external timestamped preregistration service or
+proof of provider authenticity. All results remain research-screen only;
+promotion and signal emission are forbidden.

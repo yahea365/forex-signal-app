@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
 from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
+from app.research.walk_forward import build_walk_forward_folds
 from app.research.outcome_ledger import (
     OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome, _aware_epoch,
 )
@@ -521,6 +522,40 @@ def resolve_bracket_candidate(candidate_id: str, body: OutcomeResolutionInput,
         raise HTTPException(status_code=409, detail=str(exc))
     except (ValueError, TypeError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+@router.get("/walk-forward")
+def walk_forward_partitions(
+    n_splits: int = Query(default=3, ge=1, le=20),
+    min_train_size: int = Query(default=30, ge=1, le=100000),
+    test_size: int = Query(default=10, ge=1, le=100000),
+    embargo_seconds: float = Query(default=0, ge=0, le=2678400),
+    authorization: str | None = Header(default=None),
+):
+    """Build auditable temporal partitions; this endpoint does not calculate metrics."""
+    _authorize(authorization)
+    _ensure_integrity()
+    candidates = LEDGER.all_events("CANDIDATE_REGISTERED")
+    outcomes = {
+        event["candidate_id"]: event["payload"]
+        for event in LEDGER.all_events("OUTCOME_RESOLVED")
+    }
+    samples = [
+        {"candidate": event["payload"], "outcome": outcomes.get(event["candidate_id"])}
+        for event in candidates
+    ]
+    try:
+        result = build_walk_forward_folds(
+            samples, n_splits=n_splits, min_train_size=min_train_size,
+            test_size=test_size, embargo=timedelta(seconds=embargo_seconds),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {**result, "ledger_integrity": LEDGER.verify(),
+            "performance_evaluation": "NOT_PERFORMED",
+            "scientific_status": "RESEARCH_ONLY",
+            "automatic_promotion": "DISABLED",
+            "signal_emission": "DISABLED"}
+
 
 @router.get("/ledger/verify")
 def verify_outcome_ledger(authorization: str | None = Header(default=None)):

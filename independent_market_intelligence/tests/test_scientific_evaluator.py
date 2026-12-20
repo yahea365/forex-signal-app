@@ -10,7 +10,7 @@ def fixture():
     start = datetime(2024, 1, 1, tzinfo=timezone.utc)
     timestamps = [(start + timedelta(days=i)).isoformat() for i in range(60)]
     method_definition = "method_id=demo-method-v1\\nformula=close[t]-close[t-1]\\nlookahead=false"
-    return {
+    artifact = {
         "artifact_contract_version": "imi-method-artifact-v1",
         "method_id": "demo-method-v1",
         "method_definition": method_definition,
@@ -20,7 +20,7 @@ def fixture():
         "source": "licensed-provider",
         "source_license_ref": "licence:dataset-123",
         "provider_dataset_id": "dataset-123",
-        "snapshot_sha256": "b" * 64,
+        "snapshot_sha256": "",
         "timestamps": timestamps,
         "gross_returns_bps": [2.0] * 60,
         "net_returns_bps": [1.0] * 60,
@@ -33,6 +33,18 @@ def fixture():
              "test_end": timestamps[59], "purged": True},
         ],
     }
+    artifact["snapshot_payload"] = {
+        "provider_dataset_id": artifact["provider_dataset_id"],
+        "timestamps": artifact["timestamps"],
+        "gross_returns_bps": artifact["gross_returns_bps"],
+        "net_returns_bps": artifact["net_returns_bps"],
+        "costs_bps": artifact["costs_bps"],
+    }
+    artifact["snapshot_sha256"] = hashlib.sha256(
+        __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
+            separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    return artifact
 
 
 def preregistration():
@@ -175,3 +187,26 @@ def test_statistical_gate_rejects_insufficient_independent_date_clusters():
                                           {"licensed-provider"})
     assert result["gates"]["statistical_validity"] is False
     assert result["gates"]["data_sufficiency"] is False
+
+
+def test_snapshot_digest_must_match_canonical_payload():
+    artifact = fixture()
+    artifact["snapshot_payload"]["net_returns_bps"][0] = 999.0
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["data_sufficiency"] is False
+    assert result["details"]["snapshot_digest_verified"] is False
+
+
+def test_snapshot_payload_must_align_with_assessed_return_series():
+    artifact = fixture()
+    artifact["snapshot_sha256"] = hashlib.sha256(
+        __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
+            separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    artifact["snapshot_payload"]["net_returns_bps"][0] = 999.0
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["data_sufficiency"] is False
+    assert result["details"]["snapshot_digest_verified"] is True
+    assert result["details"]["snapshot_return_series_alignment_verified"] is False

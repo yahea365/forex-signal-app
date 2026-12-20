@@ -37,11 +37,11 @@ def test_api_preregisters_complete_family_and_assesses_only_registered_members(m
         for digest, p in (("a" * 64, 0.001), ("b" * 64, 0.02), ("c" * 64, 0.15))
     ]
     results = [
-        {"hypothesis_id": "m1", "p_value": 0.001, "evidence_sha256": "a" * 64,
+        {"hypothesis_id": "m1", "evidence_sha256": "a" * 64,
          "scientific_assessment_id": stored[0]["assessment_id"]},
-        {"hypothesis_id": "m2", "p_value": 0.02, "evidence_sha256": "b" * 64,
+        {"hypothesis_id": "m2", "evidence_sha256": "b" * 64,
          "scientific_assessment_id": stored[1]["assessment_id"]},
-        {"hypothesis_id": "m3", "p_value": 0.15, "evidence_sha256": "c" * 64,
+        {"hypothesis_id": "m3", "evidence_sha256": "c" * 64,
          "scientific_assessment_id": stored[2]["assessment_id"]},
     ]
     assessed = client.post("/api/research/multiplicity-families/assess",
@@ -62,8 +62,8 @@ def test_multiplicity_family_api_rejects_unknown_preregistration(monkeypatch, tm
     client = TestClient(main.app)
     response = client.post("/api/research/multiplicity-families/assess",
         json={"family_id": "unknown", "candidates": [
-            {"hypothesis_id": "m1", "p_value": 0.01, "evidence_sha256": "a" * 64},
-            {"hypothesis_id": "m2", "p_value": 0.02, "evidence_sha256": "b" * 64},
+            {"hypothesis_id": "m1", "evidence_sha256": "a" * 64},
+            {"hypothesis_id": "m2", "evidence_sha256": "b" * 64},
         ]})
     assert response.status_code == 404
 

@@ -73,7 +73,7 @@ def test_snapshot_feature_manifest_uses_snapshot_hash_and_availability():
     manifest = validate_feature_manifest(snapshot_feature_manifest(snapshot),
                                          "2026-01-01T11:00:00Z")
     assert manifest["status"] == "TEMPORAL_ORDER_VALIDATED"
-    assert manifest["features"][0]["source_sha256"] == HASH
+    assert manifest["features"][0]["source_sha256"] == snapshot["checksum_sha256"]
     assert manifest["features"][0]["source_integrity_status"] == "SNAPSHOT_REGISTRY_CHECKSUM_VERIFIED"
 
 

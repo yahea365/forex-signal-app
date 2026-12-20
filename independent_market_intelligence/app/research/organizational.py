@@ -322,6 +322,7 @@ class FamilyManager:
         scanner_meta = _scanner_manifest(scanner_suite)
         dissent = _dissent_manifest(lane.get("specialists", []))
         data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"
+        scanner_complete = scanner_meta["suite_status"] == "COMPLETED"
         risk_available = risk_plan.get("status") == "RESEARCH_PLAN_AVAILABLE"
         if not data_complete:
             manager_status = "PARTIAL_INPUT"
@@ -329,6 +330,9 @@ class FamilyManager:
         elif candidate_direction not in {"BUY", "SELL"}:
             manager_status = "NO_SETUP"
             recommendation = "WAIT_FOR_VALID_CANDIDATE"
+        elif not scanner_complete:
+            manager_status = "PARTIAL_SPECIALIST_COVERAGE"
+            recommendation = "ESCALATE_MISSING_SPECIALIST_SCANS"
         elif not risk_available:
             manager_status = "RISK_GEOMETRY_UNAVAILABLE"
             recommendation = "RETAIN_CANDIDATE_BUT_ESCALATE_RISK_GAP"

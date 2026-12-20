@@ -39,3 +39,19 @@ def test_scientific_assessment_ledger_is_append_only_and_detects_tampering(tmp_p
                    (stored["assessment_id"],))
     with pytest.raises(RuntimeError, match="integrity"):
         registry.get(stored["assessment_id"])
+
+
+def test_scientific_assessment_read_checks_row_identity_and_timestamp(tmp_path):
+    import sqlite3
+    registry = ScientificAssessmentRegistry(str(tmp_path / "row-metadata.sqlite"))
+    stored = registry.append({
+        "artifact_sha256":"e"*64,"preregistration_sha256":"f"*64,
+        "status":"RESEARCH_ONLY_BLOCKED","gates":{},"details":{},
+    })
+    forged_id = "1" * 64
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER scientific_assessments_no_update")
+        db.execute("UPDATE scientific_assessments SET assessment_id=? WHERE assessment_id=?",
+                   (forged_id,stored["assessment_id"]))
+    with pytest.raises(RuntimeError,match="indexed metadata"):
+        registry.get(forged_id)

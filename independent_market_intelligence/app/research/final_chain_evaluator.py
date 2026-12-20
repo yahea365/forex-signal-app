@@ -161,8 +161,10 @@ def evaluate_final_chain(
             global_reasons.append("scientific assessment family differs from frozen preregistration")
         if scientific_assessment.get("promotion") != "FORBIDDEN" or scientific_assessment.get("signal_emission") != "DISABLED":
             global_reasons.append("scientific assessment must remain research-only with promotion and signal emission disabled")
-        if not isinstance(scientific_gates,dict) or set(scientific_gates) != required_scientific_gates:
-            global_reasons.append("scientific assessment does not contain the complete five-gate contract")
+        if (not isinstance(scientific_gates,dict)
+                or set(scientific_gates) != required_scientific_gates
+                or any(not isinstance(value,bool) for value in scientific_gates.values())):
+            global_reasons.append("scientific assessment does not contain the complete boolean five-gate contract")
         else:
             expected_scientific_status=(
                 "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
@@ -414,6 +416,7 @@ def evaluate_final_chain(
                     or candidate_assessment.get("signal_emission") != "DISABLED"
                     or not isinstance(candidate_gates,dict)
                     or set(candidate_gates) != candidate_gate_set
+                    or any(not isinstance(value,bool) for value in candidate_gates.values())
                     or candidate_assessment.get("status") != (
                         "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
                         if all(value is True for value in candidate_gates.values())

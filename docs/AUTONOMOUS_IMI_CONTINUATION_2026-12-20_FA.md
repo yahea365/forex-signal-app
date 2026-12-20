@@ -354,3 +354,12 @@
 - Added tests for candidate evidence idempotency, append-only/tamper detection, gross/net/cost reconciliation, OOS index bounds, purge geometry, source-indexed evaluator chronology, and candidate API assessment. Test runs before the final test-fixture adjustment exposed and led to fixes for legacy p-value fixtures, OOS boundary assertions and the minimum full-snapshot index size.
 - Candidate scientific screens intentionally remain blocked where the frozen method has no independently verified mathematical proof, the data provider is not approved/licensed, the required sample/cluster counts are not met, or the complete multiplicity family is not assessed. No performance claim, method approval, promotion or signal is inferred from ledger persistence.
 - Latest validation run at this documentation point is still pending; see the exact-head CI run for the final outcome before marking this series green.
+
+
+### 2026-12-20 — Complete-family orchestration and primary linkage
+
+- Added `POST /api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family`. It loads the immutable grid, scientific preregistration and multiplicity family; checks exact hypothesis-set equality; requires stored evidence and scientific assessments for every hypothesis; verifies the candidate evidence digest and family provenance; requires mathematical, data, temporal and net-economic screens to pass; and derives raw p-values only from stored assessment details.
+- The complete-family route persists the Holm/Bonferroni/etc. result in the append-only multiplicity assessment ledger. No caller-supplied p-value or candidate list is accepted by this orchestration endpoint.
+- Candidate scientific assessment can optionally receive a `multiplicity_assessment_id`; this is allowed only for the preregistered primary hypothesis and only when the stored receipt matches the complete frozen family. The scientific evaluator then verifies the primary evidence digest, server-computed raw p-value and family-adjusted decision.
+- Candidate evidence timestamp validation now parses timezone-aware ISO-8601 values, enforces increasing UTC instants and source-bar indices, and verifies that the date-cluster label matches the UTC observation date.
+- This orchestration intentionally fails closed if any candidate has missing evidence, missing assessment, unapproved/unlicensed data, insufficient sample/cluster counts, or an unverified mathematical method. A family-adjusted result is not available until all gates required for family inclusion are met.

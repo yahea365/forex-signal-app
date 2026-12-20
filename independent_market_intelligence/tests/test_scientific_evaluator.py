@@ -104,7 +104,9 @@ def test_server_registered_log_return_theorem_can_pass_math_gate():
                             for i in range(1, len(prices))],
         },
     })
-    result = evaluate_scientific_evidence(artifact, preregistration(),
+    plan = preregistration()
+    plan.update({"method_id": LOG_RETURN_METHOD_ID, "method_sha256": digest})
+    result = evaluate_scientific_evidence(artifact, plan,
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is True
     assert result["details"]["mathematical_claims_independently_verified"] is True
@@ -137,7 +139,9 @@ def test_verified_theorem_does_not_depend_on_caller_boolean_declarations():
         },
     })
     artifact.pop("mathematical_checks", None)
-    result = evaluate_scientific_evidence(artifact, preregistration(),
+    plan = preregistration()
+    plan.update({"method_id": LOG_RETURN_METHOD_ID, "method_sha256": digest})
+    result = evaluate_scientific_evidence(artifact, plan,
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is True
 

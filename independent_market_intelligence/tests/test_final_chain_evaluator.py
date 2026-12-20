@@ -148,6 +148,9 @@ def fixtures():
     scientific = {
         "assessment_id": references["scientific_assessment_id"],
         "created_at":"2025-12-07T00:01:00+00:00",
+        "assessment_version":"imi-five-gate-evidence-v1",
+        "family":"SCALP","status":"RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW",
+        "promotion":"FORBIDDEN","signal_emission":"DISABLED",
         "artifact_sha256": artifact_sha, "preregistration_sha256": prereg_sha,
         "registered_preregistration_id": prereg_id,
         "primary_hypothesis_id": "h1",
@@ -183,6 +186,7 @@ def fixtures():
         "assessment_id": "7" * 64,
         "created_at":"2025-12-05T00:00:00+00:00",
         "gates": {**scientific["gates"], "statistical_validity": False},
+        "status":"RESEARCH_ONLY_BLOCKED",
         "details": {key:value for key,value in scientific["details"].items()
                     if key != "multiplicity_assessment"},
     }

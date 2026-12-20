@@ -349,3 +349,12 @@ connected or data is currently flowing.
 - This is transport/configuration hardening only. It does not configure a real vendor, verify the commercial licence, establish provider authenticity, or enable market-data ingestion by default. The provider remains disabled until all operator configuration and independent vendor checks are completed.
 - Code commit: `dfa8e315bc3e24424643c39666b21a9577c059a6`; regression-test commit: `d543aeba08b46ae4fc76206cd0ad7226cd104fab`.
 - Push CI run `50601020063`: **315 passed, 1 warning**; test and source-package jobs succeeded. The corresponding pull-request workflow is being checked separately; the documentation follow-up must also pass CI before this note is considered fully validated.
+
+## News/macro provider URL hardening and CI follow-up (2026-12-20)
+
+- The configurable NEWS/MACRO context-provider adapter now validates parsed HTTPS authority, requires a hostname, rejects malformed ports, embedded credentials, query strings and fragments, and disables automatic redirects on its owned HTTP client.
+- The market-data and context-provider adapters both fail closed on transport/contract errors; neither falls back to synthetic or fabricated observations. Operator-supplied provider IDs, dataset IDs and licence references remain attestations, not independent vendor authentication or proof of contractual rights.
+- Added malformed-URL regression coverage for credentials, query, fragment, missing host and invalid port. The first test commit exposed a test-only NameError because provider_config was not imported; the import was corrected in commit 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Latest code/test CI on that commit: run 50601144568, 316 passed, 1 warning, with test and source-package jobs successful. Matching PR workflow 50601148834 also completed successfully with both jobs green.
+- Documentation commit e2325c849507267a018fceaab62ed38c5031c489 was validated on the corrected branch head by those push and PR workflows.
+- No real market/news/macro provider is configured or connected. Host/IP egress allowlisting, DNS pinning, TLS/host policy and edge rate limiting remain infrastructure responsibilities. No merge, deployment, signal emission, broker or trading execution is authorized.

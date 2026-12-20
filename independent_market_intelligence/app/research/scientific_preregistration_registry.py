@@ -76,6 +76,15 @@ class ScientificPreregistrationRegistry:
         looks = spec.get("planned_looks")
         if isinstance(looks, bool) or not isinstance(looks, int) or not 1 <= looks <= 100:
             raise ValueError("planned_looks must be between 1 and 100")
+        bootstrap_replicates = spec.get("bootstrap_replicates")
+        if isinstance(bootstrap_replicates, bool) or not isinstance(bootstrap_replicates, int) or bootstrap_replicates < 1000:
+            raise ValueError("bootstrap_replicates must be preregistered as an integer >= 1000")
+        bootstrap_block_length = spec.get("bootstrap_block_length")
+        if isinstance(bootstrap_block_length, bool) or not isinstance(bootstrap_block_length, int) or bootstrap_block_length < 2:
+            raise ValueError("bootstrap_block_length must be a preregistered integer >= 2")
+        bootstrap_seed = spec.get("bootstrap_seed")
+        if isinstance(bootstrap_seed, bool) or not isinstance(bootstrap_seed, int):
+            raise ValueError("bootstrap_seed must be a preregistered integer for reproducibility")
         costs = spec.get("cost_model")
         cost_keys = {"spread_bps", "commission_bps", "slippage_bps", "swap_bps"}
         if not isinstance(costs, dict) or set(costs) != cost_keys:

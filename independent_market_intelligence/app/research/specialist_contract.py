@@ -36,6 +36,56 @@ def canonical_sha256(value: dict) -> str:
         allow_nan=False).encode("utf-8")).hexdigest()
 
 
+def _feature_bundle(snapshot: dict) -> dict:
+    """Expose derived, non-price features to models without exporting raw candles."""
+    candles = snapshot.get("candles")
+    if not isinstance(candles, (list, tuple)) or len(candles) < 30:
+        return {"schema_version": "imi-feature-bundle-v1", "status": "UNAVAILABLE"}
+    try:
+        closes = [float(item["close"]) for item in candles]
+        highs = [float(item["high"]) for item in candles]
+        lows = [float(item["low"]) for item in candles]
+        if any(not math.isfinite(x) or x <= 0 for x in closes + highs + lows):
+            raise ValueError("invalid candle values")
+        returns = [(closes[i] / closes[i-1] - 1.0) * 10000.0
+                   for i in range(1, len(closes))]
+        def vol(window):
+            values = returns[-window:]
+            mean = sum(values) / len(values)
+            variance = sum((x-mean)**2 for x in values) / max(1, len(values)-1)
+            return round(math.sqrt(max(0.0, variance)), 6)
+        def momentum(window):
+            return round((closes[-1] / closes[-window-1] - 1.0) * 10000.0, 6)
+        def efficiency(window):
+            section = closes[-window-1:]
+            path = sum(abs(section[i]-section[i-1]) for i in range(1, len(section)))
+            return round(abs(section[-1]-section[0])/path, 6) if path else 0.0
+        high20, low20 = max(highs[-20:]), min(lows[-20:])
+        range_position = (closes[-1]-low20)/(high20-low20) if high20 > low20 else 0.5
+        return {
+            "schema_version": "imi-feature-bundle-v1",
+            "status": "DERIVED_FEATURES_AVAILABLE",
+            "bar_count": len(candles),
+            "last_bar_timestamp": candles[-1].get("timestamp"),
+            "momentum_bps": {
+                str(window): momentum(window)
+                for window in (5, 20, 60) if len(closes) > window
+            },
+            "realized_volatility_bps": {
+                str(window): vol(window)
+                for window in (20, 60) if len(returns) >= window
+            },
+            "trend_efficiency_ratio": {
+                str(window): efficiency(window)
+                for window in (20, 60) if len(closes) > window
+            },
+            "range_position_20": round(max(0.0, min(1.0, range_position)), 6),
+            "raw_prices_included": False,
+        }
+    except (KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):
+        return {"schema_version": "imi-feature-bundle-v1", "status": "INVALID_SOURCE_FEATURES"}
+
+
 def build_input_manifest(snapshot: dict, family: str, horizon: str,
                          evidence_refs: list[dict]) -> dict:
     family, horizon = str(family).upper(), str(horizon).upper()
@@ -77,6 +127,7 @@ def build_input_manifest(snapshot: dict, family: str, horizon: str,
         "family": family,
         "horizon": horizon,
         "evidence_refs": refs,
+        "feature_bundle": _feature_bundle(snapshot),
         "constraints": {
             "evidence_only": True,
             "no_signal_or_order_output": True,

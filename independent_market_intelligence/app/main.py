@@ -1130,6 +1130,9 @@ def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvide
         folds=[{
             "fold":item["fold"],
             "train_end_index_exclusive":item["train_end_index_exclusive"],
+            "latest_possible_train_signal_origin":item["latest_possible_train_signal_origin"],
+            "latest_train_label_end_index":item["latest_train_label_end_index"],
+            "first_oos_signal_origin":item["first_oos_signal_origin"],
             "first_oos_entry_index":item["first_oos_entry_index"],
             "test_end_index_exclusive":item["test_end_index_exclusive"],
             "purge_gap_observations":item["purge_gap_observations"],

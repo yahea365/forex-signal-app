@@ -295,3 +295,25 @@ def test_candidate_rejects_partial_bracket_definition(monkeypatch, tmp_path):
     })
     assert response.status_code == 422
     assert "must be supplied together" in response.json()["detail"]
+
+
+def test_bracket_candidate_cannot_be_resolved_through_fixed_horizon_endpoint(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("bracket-fixed-guard", 120, "2026-01-01T10:00:00Z"))
+    registered = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "bracket-fixed-guard",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 2,
+        "prediction": {"direction": "BUY", "stop_loss_price": 1.099,
+                       "take_profit_price": 1.102},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    assert registered.status_code == 201
+    candidate_id = registered.json()["candidate_id"]
+    response = client.post(
+        f"/api/research/outcomes/candidates/{candidate_id}/resolve",
+        json={"outcome_snapshot_id": "bracket-fixed-guard"},
+    )
+    assert response.status_code == 409
+    assert "resolve-bracket" in response.json()["detail"]

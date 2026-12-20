@@ -437,3 +437,30 @@ def test_family_dispatch_profiles_encode_different_analysis_depths_without_claim
         item["dispatch_profile"]["profile_enforcement"] == "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED"
         for item in families.values()
     )
+
+
+
+def test_family_manager_quarantines_late_results_from_chief_acceptance():
+    report = FamilyManager("SCALP").review(
+        _snapshot(),
+        _lane("SCALP"),
+        scanner_suite={
+            "suite_id": "scanner-suite-late",
+            "suite_status": "COMPLETED",
+            "scanner_count": 1,
+            "completed_scanners": 1,
+            "unavailable_scanners": 0,
+            "scanners": [{"scanner_id": "MOMENTUM", "status": "COMPLETED"}],
+            "deadline_status": "LATE",
+            "dispatch_priority": 0,
+            "deadline_budget_seconds": 0.001,
+            "elapsed_seconds_before_manager_review": 0.01,
+        },
+        persist=False,
+    )
+    assert report["manager_status"] == "LATE_RESEARCH_ONLY"
+    assert report["manager_recommendation"] == "RETAIN_LATE_RESULT_FOR_RESEARCH_ONLY"
+    assert report["scanner_review"]["deadline_status"] == "LATE"
+    decision = arbitrate_family_reports([report])["family_decisions"][0]
+    assert decision["shadow_direction"] == "WAIT"
+    assert "did not complete a review" in " ".join(decision["reasons"])

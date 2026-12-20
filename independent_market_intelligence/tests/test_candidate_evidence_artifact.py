@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 
 import pytest
 
@@ -15,15 +17,19 @@ def fixture_chain():
         "close": 1.0005 + i / 10000,
     } for i in range(60)]
     snapshot = {
-        "snapshot_id": "snapshot-1", "checksum_sha256": "c" * 64,
-        "source": "licensed-feed", "source_license_ref": "license-v1",
-        "provider_dataset_id": "EURUSD-M5-v1", "candles": candles,
+        "snapshot_id": "snapshot-1", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "licensed-feed", "source_timestamp": candles[-1]["timestamp"],
+        "source_license_ref": "license-v1", "provider_dataset_id": "EURUSD-M5-v1",
+        "candles": candles,
     }
+    snapshot_encoded = json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
+                                  ensure_ascii=False, allow_nan=False)
+    snapshot["checksum_sha256"] = hashlib.sha256(snapshot_encoded.encode("utf-8")).hexdigest()
     method = "method_id=alpha-v1\\nformula=close[t]-close[t-1]"
     prereg = {
         "preregistration_id": "science-1", "preregistration_sha256": "b" * 64,
         "specification": {
-            "method_id": "alpha-v1", "method_sha256": "a" * 64,
+            "method_id": "alpha-v1", "method_sha256": hashlib.sha256(method.encode()).hexdigest(),
             "method_definition": method, "family": "SWING",
             "data_plan": {"provider": "licensed-feed", "license_reference": "license-v1",
                           "dataset_version": "EURUSD-M5-v1"},
@@ -39,7 +45,7 @@ def fixture_chain():
         "specification": {
             "scientific_preregistration_id": "science-1",
             "scientific_preregistration_sha256": "b" * 64,
-            "snapshot_id": "snapshot-1", "snapshot_sha256": "c" * 64,
+            "snapshot_id": "snapshot-1", "snapshot_sha256": snapshot["checksum_sha256"],
             "family": "SWING", "hold_bars": 3, "purge_gap_bars": 3,
             "cost_model": {"spread_bps": 0.2, "commission_bps": 0.1,
                            "slippage_bps": 0.2, "swap_bps": 0.1},
@@ -83,13 +89,13 @@ def test_artifact_is_derived_from_fully_linked_server_records():
     artifact = build_registered_candidate_artifact(
         "evidence-1", "e" * 64, record, grid, snapshot, prereg)
     assert artifact["source_snapshot_id"] == "snapshot-1"
-    assert artifact["source_snapshot_sha256"] == "c" * 64
+    assert artifact["source_snapshot_sha256"] == snapshot["checksum_sha256"]
     assert artifact["candidate_evidence_id"] == "evidence-1"
     assert artifact["bar_indices"] == [12, 32]
     assert artifact["observation_fold_ids"] == [0, 1]
     assert artifact["gross_returns_bps"] == [1.0, 2.0]
     assert artifact["net_returns_bps"] == [0.5, 1.5]
-    assert artifact["snapshot_payload"]["source_snapshot_sha256"] == "c" * 64
+    assert artifact["snapshot_payload"]["source_snapshot_sha256"] == snapshot["checksum_sha256"]
 
 
 @pytest.mark.parametrize("mutation", ["snapshot", "provider", "license", "dataset", "costs", "purge"])

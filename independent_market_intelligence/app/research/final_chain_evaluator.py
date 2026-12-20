@@ -806,6 +806,21 @@ def evaluate_final_chain(
         provenance_attestation=provenance_attestation,independent_review=independent_review,
         multiplicity_candidate_chains=multiplicity_candidate_chains,
     )
+    prereg_spec = preregistration.get("specification",{}) if isinstance(preregistration,dict) else {}
+    method_binding = prereg_spec.get("invention_method_binding")
+    sandbox_program = (
+        sandbox_run.get("payload",{}).get("evidence",{}).get("program",{})
+        if isinstance(sandbox_run,dict) else {}
+    )
+    method_implementation_binding = {
+        "status": "DECLARED_PENDING_INDEPENDENT_REVIEW" if isinstance(method_binding,dict) else "UNBOUND",
+        "relation": method_binding.get("relation") if isinstance(method_binding,dict) else None,
+        "method_id": prereg_spec.get("method_id"),
+        "method_sha256": prereg_spec.get("method_sha256"),
+        "program_sha256": sandbox_program.get("program_sha256") if isinstance(sandbox_program,dict) else None,
+        "invention_assessment_id": required_invention_assessment_id,
+        "independent_equivalence_verified": False,
+    }
     all_five_pass = all(gates[name]["status"] == "PASS" for name in GATE_NAMES)
     overall = (
         "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS"
@@ -815,12 +830,14 @@ def evaluate_final_chain(
         "contract_version": CONTRACT_VERSION,
         "references": references,
         "timestamp_manifest": timestamp_manifest,
+        "method_implementation_binding": method_implementation_binding,
         "gates": gates,
         "overall_status": overall,
         "promotion": "FORBIDDEN",
         "signal_emission": "DISABLED",
         "limitations": [
             "The current sandbox is a restricted experimental DSL and not a general method executor.",
+            "Candidate OOS evidence is produced by the server-side walk-forward evaluator; the declared method text and restricted sandbox program are not yet independently proven algorithmically equivalent.",
             "A PASS is an evidence-contract result, not a guarantee of future performance.",
             "An economic gate PASS covers arithmetic under the frozen four-component modelled cost schedule; actual broker fills and market-impact realization remain unverified.",
             "An OOS information gate PASS requires immutable candidate observations and preregistered independent date-cluster minima; it is not a guarantee of future information stability.",

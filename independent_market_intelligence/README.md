@@ -241,3 +241,10 @@ connected or data is currently flowing.
 - `GET /api/research/context-evidence/{evidence_sha256}` retrieves a receipt and recomputes its evidence identity before returning it; tampering returns an integrity error.
 - API requires the existing authorization guard outside local development. Unapproved provider IDs and invalid payloads return 422; immutable receipt conflicts return 409; no data is used as a signal, forecast or promotion input.
 - API and registry tests added. CI run 50583356649 completed Python tests and compileall successfully on commit 037c31599b8dfed9bff03295b5ba3cadb1235ad6; source-package job was queued at the time checked. Later API/registry commits require a new CI confirmation.
+
+
+### Configurable real news/macro provider adapter (integration boundary)
+- `POST /api/data/provider/context?kind=NEWS` or `kind=MACRO` calls the configured provider adapter, validates the returned envelope against the operator-approved source list, and stores the immutable receipt.
+- Required server environment: `IMI_CONTEXT_PROVIDER_URL` (HTTPS only), `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, and `IMI_CONTEXT_PROVIDER_DATASET_ID`. Never place provider secrets in client-side code or repository files.
+- Provider contract: GET `{base_url}/v1/context/snapshot?kind=NEWS|MACRO`, Bearer token, JSON evidence envelope matching `app/research/context_evidence.py`. Response provider/license/dataset IDs must match configured values; redirects are disabled, errors fail closed, and no fabricated fallback is used.
+- Missing configuration returns 503; HTTP/contract mismatch returns 502; source not allowlisted or malformed evidence returns 422; immutable receipt conflict returns 409. This is a generic adapter contract, not an already-connected commercial feed. No vendor URL, credentials or real data are configured. News/macro remains context only and cannot generate/promote trades.

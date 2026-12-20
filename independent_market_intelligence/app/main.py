@@ -2394,12 +2394,39 @@ def _resolve_final_chain_references(references:dict):
         SCIENTIFIC_ASSESSMENTS.get(references["scientific_assessment_id"])
         if references.get("scientific_assessment_id") else None
     )
+    if preregistration is not None:
+        prereg_multiple=preregistration.get("specification",{}).get("multiple_testing",{})
+        references["multiplicity_family_id"]=(
+            references.get("multiplicity_family_id")
+            or prereg_multiple.get("family_preregistration_id")
+        )
     if scientific_assessment is not None:
         references["parameter_grid_id"]=(
             references.get("parameter_grid_id") or scientific_assessment.get("parameter_grid_id")
         )
         references["candidate_evidence_id"]=(
             references.get("candidate_evidence_id") or scientific_assessment.get("parameter_candidate_evidence_id")
+        )
+        references["multiplicity_family_id"]=(
+            references.get("multiplicity_family_id")
+            or scientific_assessment.get("multiplicity_family_preregistration_id")
+        )
+        assessment_details=scientific_assessment.get("details",{})
+        multiplicity_detail=assessment_details.get("multiplicity_assessment",{})
+        math_detail=assessment_details.get("mathematical_verification_audit",{})
+        references["multiplicity_assessment_id"]=(
+            references.get("multiplicity_assessment_id")
+            or multiplicity_detail.get("assessment_id")
+        )
+        references["mathematical_receipt_id"]=(
+            references.get("mathematical_receipt_id")
+            or math_detail.get("receipt_id")
+        )
+    if sandbox_run is not None:
+        sandbox_evidence=sandbox_run.get("payload",{}).get("evidence",{})
+        references["provenance_attestation_id"]=(
+            references.get("provenance_attestation_id")
+            or sandbox_evidence.get("provenance_attestation_id")
         )
     parameter_grid=(
         PARAMETER_GRIDS.get(references["parameter_grid_id"])

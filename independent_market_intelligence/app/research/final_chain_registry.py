@@ -69,8 +69,13 @@ class FinalChainEvaluationRegistry:
         if evaluation.get("contract_version") != CONTRACT_VERSION:
             raise ValueError("unsupported final chain evaluation contract")
         gates = evaluation.get("gates")
-        if not isinstance(gates, dict) or not gates:
-            raise ValueError("final chain evaluation must contain explicit gates")
+        required_gates = {
+            "mathematical_validity", "statistical_validity",
+            "oos_information_validity", "temporal_validity",
+            "economic_validity", "independent_review",
+        }
+        if not isinstance(gates, dict) or set(gates) != required_gates:
+            raise ValueError("final chain evaluation must contain all five scientific gates and independent review")
         if evaluation.get("promotion") != "FORBIDDEN" or evaluation.get("signal_emission") != "DISABLED":
             raise ValueError("final chain evaluation cannot enable promotion or signal emission")
         if evaluation.get("overall_status") not in {"PASS", "BLOCKED"}:
@@ -80,6 +85,11 @@ class FinalChainEvaluationRegistry:
         for gate in gates.values():
             if not isinstance(gate, dict) or gate.get("status") not in {"PASS", "FAIL", "BLOCKED", "LEGACY"}:
                 raise ValueError("every final chain gate requires an explicit status")
+        if evaluation.get("overall_status") == "PASS" and (
+            any(gate["status"] != "PASS" for gate in gates.values())
+            or evaluation.get("global_reasons")
+        ):
+            raise ValueError("overall PASS requires every scientific and review gate to PASS without global blockers")
 
     def append(self, references: dict[str, Any], evaluation: dict[str, Any]) -> dict[str, Any]:
         self._validate(references, evaluation)

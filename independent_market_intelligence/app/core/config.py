@@ -8,7 +8,7 @@ load_dotenv()
 
 @dataclass(frozen=True)
 class Settings:
-    environment: str = os.getenv("IMI_ENV", "development")
+    environment: str = os.getenv("IMI_ENV", "production")
     api_token: str = os.getenv("IMI_API_TOKEN", "")
     database_path: str = os.getenv("IMI_DATABASE_PATH", "./data/imi.sqlite3")
     timezone: str = os.getenv("IMI_TIMEZONE", "Europe/Berlin")

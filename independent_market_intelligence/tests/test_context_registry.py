@@ -56,5 +56,35 @@ def test_read_detects_database_receipt_tampering(tmp_path):
     with sqlite3.connect(store.path) as db:
         db.execute("UPDATE context_receipts SET receipt_json=? WHERE evidence_sha256=?",
                    ('{"kind":"NEWS"}', item["evidence_sha256"]))
-    with pytest.raises(KeyError):
+    with pytest.raises(RuntimeError, match="malformed|checksum"):
         store.get(item["evidence_sha256"])
+
+
+def test_context_ledger_rejects_forged_digest_and_is_append_only(tmp_path):
+    import sqlite3
+    store = ContextEvidenceRegistry(str(tmp_path / "immutable-context.sqlite3"))
+    item = receipt()
+    forged = {**item, "dataset_id": "forged-dataset"}
+    with pytest.raises(ValueError, match="does not match"):
+        store.append(forged)
+    store.append(item)
+    with sqlite3.connect(store.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE context_receipts SET kind='MACRO' WHERE evidence_sha256=?",
+                       (item["evidence_sha256"],))
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM context_receipts WHERE evidence_sha256=?",
+                       (item["evidence_sha256"],))
+
+
+def test_context_ledger_list_verifies_each_receipt(tmp_path):
+    import sqlite3
+    store = ContextEvidenceRegistry(str(tmp_path / "list-context.sqlite3"))
+    item = receipt()
+    store.append(item)
+    with sqlite3.connect(store.path) as db:
+        db.execute("DROP TRIGGER context_receipts_no_update")
+        db.execute("UPDATE context_receipts SET receipt_json=? WHERE evidence_sha256=?",
+                   ('{"kind":"NEWS"}', item["evidence_sha256"]))
+    with pytest.raises(RuntimeError):
+        store.list()

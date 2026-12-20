@@ -50,6 +50,13 @@ Final chain دیگر فقط به اعداد ذخیره‌شده در scientific 
 - digest داخلی نتیجه و digest کل رکورد نیز جداگانه بررسی می‌شوند.
 - اگر primary assessment پس از اعمال multiplicity دوباره ساخته شده باشد، لازم نیست ID آن با assessment اولیهٔ عضو خانواده یکسان باشد؛ اما باید artifact digest، preregistration، grid، candidate evidence و raw p-value دقیقاً با عضو اولیهٔ همان hypothesis برابر باشند و به همان multiplicity assessment ارجاع دهد. این تفکیک، ترتیب واقعی «ارزیابی خام ← اصلاح خانواده ← ارزیابی نهایی primary» را حفظ می‌کند.
 
+### ۲.۵ پیوند verification بایت‌های سند به timestamp manifest
+
+- helperهای `_with_provenance_content_status` و `_with_review_content_status` اکنون رکورد کامل Evidence Content Verification را نیز نگه می‌دارند، نه فقط status و ID.
+- manifest برای SOURCE_LICENSE_DOCUMENT، REVIEWER_CREDENTIAL و REVIEW_EVIDENCE در صورت وجود verification record، ID، digest و created_at آن را ثبت می‌کند.
+- temporal gate بررسی می‌کند verification سند منبع پس از signed attestation و پیش از sandbox execution باشد؛ verification credential/evidence بازبین نیز باید پس از signed review receipt ثبت شده باشد.
+- نبود یا جابه‌جایی زمانی این verificationها به blocker تبدیل می‌شود. raw bytes در رجیستری نگهداری نمی‌شوند؛ فقط digest، اندازه و metadata ممیزی ثبت می‌شود.
+
 ### ۲.۴ پیوند اختراع و sandbox
 
 اگر preregistration به invention assessment اشاره کند، final chain این موارد را تطبیق می‌دهد:
@@ -78,7 +85,9 @@ Temporal gate علاوه بر ترتیب foldها، timestampهای timezone-awa
 
 timestamp نامعتبر یا مفقود، ترتیب معکوس یا هم‌پوشانی foldها باعث BLOCKED شدن temporal gate می‌شود.
 
-**محدودیت timestamp:** timestampهای `created_at` فعلاً timestampهای application/SQLite هستند و با یک trusted timestamp authority خارجی امضا نشده‌اند. append-only triggerها مانع تغییر عادی از مسیر برنامه می‌شوند، اما مدیر دارای دسترسی مستقیم به فایل پایگاه داده می‌تواند با دور زدن triggerها timestamp را تغییر دهد. برای اثبات مستقل زمان ثبت، مرحلهٔ بعد باید event receiptهای امضاشده و anchor خارجی/زمان‌سنج مورد اعتماد اضافه کند. بنابراین chronology فعلی audit‌شده در سطح برنامه است، نه گواهی زمان مستقل.
+**Timestamp manifest و محدودیت آن:** قرارداد `imi-final-chain-timestamp-manifest-v1` اکنون نقش، record ID، زمان ثبت یا event time و content digest رکوردهای منبع را در یک manifest canonical گردآوری می‌کند. manifest شامل source provenance و رکوردهای جداگانهٔ verification برای فایل مجوز منبع، credential reviewer و review evidence نیز می‌شود. digest manifest داخل evaluation ثبت و با digest دفترکل final-chain قفل می‌شود. در GET، تمام مراجع دوباره resolve می‌شوند؛ اگر manifest فعلی با manifest ذخیره‌شده فرق کند، temporal gate در ارزیابی جاری BLOCKED و `timestamp_manifest_integrity=MISMATCH` برگردانده می‌شود. بنابراین تغییر پس از ثبت final-chain در timestamp یا content identity قابل تشخیص است.
+
+با این حال، timestampهای اولیه هنوز timestampهای application/SQLite یا event time امضاشدهٔ صادرکننده هستند و به یک trusted timestamp authority خارجی متصل نشده‌اند. manifest تغییر بعد از ثبت را آشکار می‌کند، اما به‌تنهایی ثابت نمی‌کند timestamp اولیه پیش از اولین ثبت درست بوده است؛ مدیر دارای دسترسی مستقیم به پایگاه داده می‌تواند قبل از ایجاد final-chain یا با بازسازی کامل دفترکل محلی، تاریخچهٔ اولیه را جعل کند. برای اثبات مستقل زمان ثبت، event receiptهای امضاشده و anchor خارجی/زمان‌سنج مورد اعتماد همچنان لازم است. بنابراین chronology فعلی tamper-evident پس از ثبت final-chain است، نه گواهی زمان مستقل.
 
 ## ۴. سخت‌سازی رجیستری‌ها و read path
 

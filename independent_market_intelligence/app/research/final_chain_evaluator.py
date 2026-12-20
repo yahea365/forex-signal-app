@@ -524,6 +524,70 @@ def evaluate_final_chain(
             temporal_reasons.extend(temporal_errors)
         if not scientific_assessment or scientific_assessment.get("gates", {}).get("temporal_oos") is not True:
             temporal_reasons.append("scientific assessment temporal OOS gate is not PASS")
+
+        def recorded_time(record: dict[str, Any] | None, field: str = "created_at") -> float | None:
+            return _parse_aware(record.get(field)) if isinstance(record,dict) else None
+
+        family_time=recorded_time(multiplicity_family)
+        prereg_time=recorded_time(preregistration)
+        grid_time=recorded_time(parameter_grid)
+        evidence_time=recorded_time(candidate_evidence)
+        run_time=recorded_time(sandbox_run)
+        assessment_time=recorded_time(scientific_assessment)
+        multiplicity_time=recorded_time(multiplicity_assessment)
+        math_time=recorded_time(mathematical_receipt)
+        provenance_time=recorded_time(provenance_attestation)
+        required_times={
+            "multiplicity family preregistration":family_time,
+            "scientific preregistration":prereg_time,
+            "parameter grid":grid_time,
+            "candidate evidence":evidence_time,
+            "sandbox OOS run":run_time,
+            "scientific assessment":assessment_time,
+            "multiplicity assessment":multiplicity_time,
+            "mathematical verification receipt":math_time,
+            "source provenance attestation":provenance_time,
+        }
+        for label,value in required_times.items():
+            if value is None:
+                temporal_reasons.append(f"{label} lacks a valid timezone-aware immutable creation timestamp")
+        if all(value is not None for value in required_times.values()):
+            if family_time > prereg_time:
+                temporal_reasons.append("multiplicity family was registered after the scientific preregistration")
+            if prereg_time >= grid_time or prereg_time >= evidence_time or prereg_time >= run_time:
+                temporal_reasons.append("parameter grid, candidate evidence and sandbox execution must post-date scientific preregistration")
+            if grid_time > evidence_time:
+                temporal_reasons.append("candidate evidence predates its frozen parameter grid")
+            if evidence_time > assessment_time:
+                temporal_reasons.append("scientific assessment predates its immutable candidate evidence")
+            if provenance_time > run_time:
+                temporal_reasons.append("source provenance attestation was created after the sandbox OOS run")
+            if math_time > assessment_time:
+                temporal_reasons.append("mathematical verification receipt was created after its scientific assessment")
+            if multiplicity_time >= assessment_time:
+                temporal_reasons.append("primary scientific assessment must be created after the complete family correction")
+
+            for hypothesis_id,chain in chain_by_hypothesis.items() if "chain_by_hypothesis" in locals() else []:
+                member_assessment=chain.get("scientific_assessment") if isinstance(chain,dict) else None
+                member_evidence=chain.get("candidate_evidence") if isinstance(chain,dict) else None
+                member_assessment_time=recorded_time(member_assessment)
+                member_evidence_time=recorded_time(member_evidence)
+                if member_assessment_time is None or member_evidence_time is None:
+                    temporal_reasons.append(f"multiplicity hypothesis {hypothesis_id} lacks immutable assessment/evidence timestamps")
+                    continue
+                if not prereg_time < member_assessment_time <= multiplicity_time:
+                    temporal_reasons.append(f"multiplicity hypothesis {hypothesis_id} assessment is not chronologically between preregistration and family correction")
+                if not grid_time <= member_evidence_time <= member_assessment_time:
+                    temporal_reasons.append(f"multiplicity hypothesis {hypothesis_id} evidence is not chronologically after its grid and before assessment")
+
+            if invention_assessment is not None:
+                invention_time=recorded_time(invention_assessment,"assessed_at")
+                if invention_time is None or invention_time < run_time:
+                    temporal_reasons.append("linked invention assessment timestamp is missing or predates its sandbox run")
+            if independent_review is not None:
+                review_time=recorded_time(independent_review)
+                if review_time is None or review_time < run_time:
+                    temporal_reasons.append("independent review must be timestamped after the sandbox OOS run")
     gates["temporal_validity"] = _gate(
         "PASS" if not temporal_reasons else "BLOCKED", temporal_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id")},

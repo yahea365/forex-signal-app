@@ -15,6 +15,8 @@ from app.research.dependence import power_analysis, dependence_diagnostics
 from app.research.bootstrap_power import bootstrap_power_analysis
 from app.research.invention import generate_inventions
 from app.research.opportunity_intelligence import discover_opportunities, invent_hypotheses
+from app.research.research_calendar import inventor_status
+from app.research.event_intelligence import validate_event_calendar, evaluate_pre_release_analogs
 from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.autonomy import build_autonomous_research_cycle, evaluate_invention_readiness
@@ -312,6 +314,9 @@ def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
 def create_research_inventions(body:InventionGenerationInput,
                                authorization:str|None=Header(default=None)):
     authorize(authorization)
+    calendar=inventor_status()
+    if not calendar["inventor_enabled"]:
+        raise HTTPException(status_code=423,detail=calendar)
     try:
         specifications=generate_inventions(body.family,body.limit)
         items=INVENTIONS.add_many(specifications)
@@ -359,15 +364,17 @@ def discover_and_invent_opportunities(
         snapshot_id=payload["snapshot_id"],status="VALID")
     try:
         discovery=discover_opportunities(snapshot)
-        proposals=invent_hypotheses(snapshot,family=family,limit=limit)
-        stored=INVENTIONS.add_many(proposals)
+        calendar=inventor_status()
+        proposals=invent_hypotheses(snapshot,family=family,limit=limit) if calendar["inventor_enabled"] else []
+        stored=INVENTIONS.add_many(proposals) if proposals else []
         return {
             "discovery":discovery,
             "inventor":{
+                "calendar_status":inventor_status(),
                 "grammar_version":"imi-discovery-invention-grammar-v1",
                 "generated":len(stored),
                 "items":stored,
-                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE",
+                "execution_status":"SPECIFICATION_ONLY_NOT_EXECUTABLE" if calendar["inventor_enabled"] else "PAUSED_BY_RESEARCH_CALENDAR",
             },
             "evaluator":{
                 "status":"AWAITING_PREREGISTERED_OOS_EVIDENCE",
@@ -505,6 +512,22 @@ class NewsFeedValidationInput(BaseModel):
     licence_reference:str|None=None
 
 
+class EventCalendarInput(BaseModel):
+    events:list[dict]=Field(default_factory=list,max_length=5000)
+    as_of:str=Field(min_length=1,max_length=64)
+    feed_complete:bool=False
+    provider_id:str|None=None
+    dataset_id:str|None=None
+    licence_reference:str|None=None
+
+
+class PreReleaseAnalogInput(BaseModel):
+    current_event:dict
+    historical_events:list[dict]=Field(default_factory=list,max_length=20000)
+    as_of:str=Field(min_length=1,max_length=64)
+    top_k:int=Field(default=100,ge=10,le=500)
+
+
 class NewsWindowInput(BaseModel):
     events:list[dict]=Field(default_factory=list,max_length=5000)
     now_timestamp:str=Field(min_length=1,max_length=64)
@@ -526,6 +549,29 @@ class SegmentedAttributionInput(BaseModel):
 
 class ToolEvidenceInput(BaseModel):
     evidence:dict=Field(default_factory=dict)
+
+
+@app.post("/api/research/news/calendar/validate")
+def validate_point_in_time_event_calendar(body:EventCalendarInput,
+                                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return validate_event_calendar(body.events,body.as_of,body.provider_id,
+                                       body.dataset_id,body.licence_reference,
+                                       body.feed_complete)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/news/pre-release-analogs")
+def pre_release_event_analogs(body:PreReleaseAnalogInput,
+                              authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return evaluate_pre_release_analogs(body.current_event,body.historical_events,
+                                            body.as_of,body.top_k)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/news/validate")

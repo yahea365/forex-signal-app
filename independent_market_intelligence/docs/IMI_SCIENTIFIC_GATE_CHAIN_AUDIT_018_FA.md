@@ -377,3 +377,53 @@
   - source-package موفق
 
 **تصمیم:** دفترکل امضاشدهٔ provenance/license claim و اتصال اجباری آن به preregistered OOS run پیاده‌سازی شد. این مرحله تأیید حقوقی license یا صحت بایت‌های سند را ادعا نمی‌کند. گام بعد طبق ممیزی، تکمیل mathematical receipt نسخه‌دار و سپس independent-review/COI ledger است. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.
+
+
+## مرحلهٔ Mathematical Receipt نسخه‌دار و دفترکل Independent Review/COI — ۲۰۲۶-۱۲-۲۰
+
+### Mathematical Verification Receipt
+
+1. قرارداد `imi-math-verification-receipt-v1` به رجیستری ریاضی افزوده شد. receipt اکنون envelope صریحی دارد که `artifact_sha256`، نسخهٔ قرارداد و خروجی کامل verifier را به هم متصل می‌کند.
+2. شناسهٔ receipt از canonical content شامل artifact digest و envelope محاسبه می‌شود؛ ثبت تکراری همان محتوا idempotent است و receipt ID جدید تصادفی ساخته نمی‌شود.
+3. ثبت با `BEGIN IMMEDIATE`، append-only triggers و digest validation در read path محافظت می‌شود.
+4. رجیستری فقط هویت/version و proof contract allow-list شدهٔ `imi-restricted-math-verifier@1.0.0` را می‌پذیرد؛ receipt باید schema کامل، finite numeric values، method/proof digest، تعداد observations، residual و tolerance را داشته باشد.
+5. receiptهای قدیمی بدون contract جدید حذف یا جعل نمی‌شوند؛ با وضعیت `LEGACY_UNVERSIONED` قابل مشاهده می‌مانند و به قرارداد جدید ارتقا داده نمی‌شوند.
+6. API بازیابی تکی اضافه شد: `GET /api/research/math-verification-receipts/{receipt_id}`.
+7. دامنهٔ verifier همچنان محدود به theorem هویت log-return تلسکوپی است؛ این registry یا verifier یک theorem prover عمومی نیست.
+
+### Independent Reviewer و COI Ledger
+
+1. ماژول `app/research/independent_review_registry.py` و جدول append-only `independent_reviews` اضافه شد.
+2. قرارداد `imi-independent-review-v1` reviewer ID و role، subject type/ID/digest، scope بررسی، credential reference و digest، COI declaration، outcome، review statement، limitations، evidence reference/digest، timestamp و امضای Ed25519 را ثبت می‌کند.
+3. trust anchorها از متغیر محیطی `IMI_REVIEW_TRUSTED_ED25519_KEYS` و با همان ساختار identity-bound key object بارگذاری می‌شوند؛ نقش مجاز برای این دفترکل `INDEPENDENT_REVIEWER` است.
+4. subjectهای پشتیبانی‌شده در API عبارت‌اند از `SANDBOX_OOS_RUN`، `MATHEMATICAL_RECEIPT` و `PROVENANCE_ATTESTATION`. پیش از ثبت و هنگام بازیابی، subject از دفترکل اصلی resolve می‌شود.
+5. وضعیت امضای معتبر با COI اظهارشدهٔ بدون تعارض `INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY` است. اگر تعارض اعلام شود یا COI ارزیابی نشده باشد، وضعیت `CONFLICT_DISCLOSED_OR_NOT_ASSESSED` خواهد بود. کلید ناموجود به `PENDING_TRUST_ANCHOR` منجر می‌شود.
+6. outcomeهای `PASS/FAIL/INCONCLUSIVE/CONDITIONAL` فقط نتیجهٔ امضاشدهٔ reviewer هستند؛ حتی `PASS` به معنی عبور خودکار از gate علمی یا اجازهٔ promotion نیست.
+7. reviewer credential و evidence URI در این مرحله دانلود و با بایت‌های واقعی تطبیق داده نمی‌شوند؛ وضعیت آن‌ها صریحاً `NOT_FETCHED_OR_VERIFIED` است. COI نیز اظهارنامهٔ امضاشدهٔ خود reviewer است، نه کشف مستقل تعارض.
+8. APIها اضافه شدند:
+   - `POST /api/research/independent-reviews`
+   - `GET /api/research/independent-reviews/{review_id}`
+   - `GET /api/research/subjects/{subject_type}/{subject_id}/independent-reviews`
+
+### تست و CI
+
+- تست‌های receipt نسخه‌دار، artifact binding، content-addressed identity، idempotent replay، allow-list verifier، tampering و API lookup اضافه شدند.
+- تست‌های review signature، identity-bound reviewer key، COI conflict، pending trust anchor، subject resolution، append-only، tampering و APIها اضافه شدند.
+- CI روی commit کد `38034200b36209c5bb1d499b67dbea0f1ea07c46`، workflow run `50657480993` / run number `2181`:
+  - **717 passed**
+  - **0 failed**
+  - 1 warning
+  - compileall موفق
+  - بررسی syntax جاوااسکریپت موفق
+  - source-package موفق
+
+### وضعیت زنجیره و محدودیت‌های باقی‌مانده
+
+- چهار لایهٔ ثبت‌شده اکنون referenceهای immutable دارند: invention/preregistration، snapshot و sandbox OOS run، source/license attestation claim، mathematical receipt و reviewer/COI declaration.
+- استقلال reviewer در این نسخه بر پایهٔ trust anchor کلید و امضای ادعا است؛ صلاحیت واقعی، اعتبار credential، وابستگی سازمانی و نبود تعارض منافع هنوز از منبع مستقل راستی‌آزمایی نشده‌اند.
+- evidence URIهای provenance و reviewer هنوز دانلود نشده‌اند؛ هش ثبت‌شده صرفاً claim امضاشده است، نه هش محاسبه‌شده از فایل دریافت‌شده.
+- mathematical verifier فقط theorem allow-list شده را بررسی می‌کند. هیچ روش دیگر با این receiptها به‌صورت خودکار اثبات نمی‌شود.
+- نتیجهٔ reviewer یا verifier به‌تنهایی پنج gate کامل ریاضی/آماری/OOS-اطلاعاتی/زمانی/اقتصادی را پاس نمی‌کند.
+- `promotion=FORBIDDEN` و `signal_emission=DISABLED` همچنان برقرارند.
+
+**گام بعد:** ساخت final chain evaluator که referenceهای preregistration، invention، snapshot، sandbox run، multiplicity assessment، mathematical receipt، provenance attestation و independent review را با یکدیگر resolve کند و برای هر یک از پنج gate وضعیت مستقل PASS/FAIL/BLOCKED/LEGACY ارائه دهد؛ بدون هیچ promotion خودکار. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.

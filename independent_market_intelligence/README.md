@@ -349,7 +349,7 @@ connected or data is currently flowing.
 
 - Market-data provider configuration additionally requires `IMI_ALLOWED_PROVIDER_HOSTS`, a comma-separated exact hostname allowlist. NEWS/MACRO provider configuration additionally requires `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`.
 - Provider URLs must be HTTPS origins on port 443, with no embedded credentials, query, fragment or path prefix. The hostname must exactly match the operator allowlist. Local/internal hostnames and non-public IP literals are rejected.
-- This is an application-layer destination guard, not a complete network firewall: DNS resolution can still change after validation. Before configuring a real provider, enforce outbound DNS/IP egress rules at the deployment/network layer and pin/monitor the vendor's published endpoints. Do not treat hostname allowlisting as vendor authentication or licence verification.
+- This is an application-layer destination guard, not a complete network firewall: DNS resolution can still change after validation. The market-data provider requires `IMI_MARKET_DATA_URL`, `IMI_MARKET_DATA_TOKEN`, `IMI_PROVIDER_ID`, `IMI_PROVIDER_LICENSE_REF`, `IMI_PROVIDER_DATASET_ID` and `IMI_ALLOWED_PROVIDER_HOSTS`; the NEWS/MACRO provider requires the matching `IMI_CONTEXT_PROVIDER_*` values plus `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`. Before configuring a real provider, enforce outbound DNS/IP egress rules at the deployment/network layer and pin/monitor the vendor's published endpoints. Do not treat hostname allowlisting as vendor authentication or licence verification.
 - No allowlist or provider credential is currently configured; provider fetching remains disabled/fail-closed.
 
 ## Market-data provider transport hardening (2026-12-20)

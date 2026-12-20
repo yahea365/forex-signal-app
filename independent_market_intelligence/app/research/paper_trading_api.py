@@ -187,10 +187,19 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
     identity = ("symbol", "timeframe", "source", "source_license_ref", "provider_dataset_id")
     if any(initial_snapshot.get(key) != outcome_snapshot.get(key) for key in identity):
         raise SimulationInputError(f"trade {index} signal and outcome snapshots have different data identity/provenance")
+    approved_sources = {value.strip().casefold() for value in
+                        os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if value.strip()}
+    if outcome_snapshot["source"].casefold() not in approved_sources:
+        raise SimulationInputError(f"trade {index} source is not on IMI_APPROVED_DATA_SOURCES allowlist")
+    if signal.get("source") and signal["source"] != initial_snapshot["source"]:
+        raise SimulationInputError(f"trade {index} signal source does not match its stored snapshot")
     if str(signal.get("symbol", "")).upper() != outcome_snapshot["symbol"]:
         raise SimulationInputError(f"trade {index} signal symbol differs from outcome snapshot")
     issued = _timestamp(signal["created_at"], "signal created_at")
+    initial_observed = _timestamp(initial_snapshot["source_timestamp"], "signal snapshot source_timestamp")
     observed = _timestamp(outcome_snapshot["source_timestamp"], "outcome source_timestamp")
+    if initial_observed > issued:
+        raise SimulationInputError(f"trade {index} signal snapshot contains data newer than signal creation")
     if observed <= issued:
         raise SimulationInputError(f"trade {index} outcome snapshot is not later than signal creation")
     entry = signal.get("reference_price")

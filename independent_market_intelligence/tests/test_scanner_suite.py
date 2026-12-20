@@ -1,0 +1,47 @@
+from types import SimpleNamespace
+
+from app.research.scanner_suite import run_specialist_scanners
+
+
+def _snapshot(count=150):
+    candles = []
+    for i in range(count):
+        close = 1.1 + i * 0.0001 + (i % 7) * 0.000003
+        candles.append({
+            "timestamp": i + 1,
+            "open": close - 0.00002,
+            "high": close + 0.00005,
+            "low": close - 0.00005,
+            "close": close,
+            "volume": 100 + i,
+        })
+    return SimpleNamespace(
+        symbol="EURUSD", timeframe="M5", candles=tuple(candles),
+        source="licensed-provider",
+        source_timestamp="2026-01-01T12:30:00+00:00",
+        snapshot_id="specialist-suite-test",
+        validate=lambda: None,
+    )
+
+
+def test_specialist_scanner_suite_runs_independent_sciences_and_preserves_partial_status():
+    result = run_specialist_scanners(_snapshot())
+    assert result["suite_id"] == "IMI-SPECIALIST-SCANNER-SUITE-001"
+    assert result["scanner_count"] == 6
+    assert "IMI-CANDLE-IMAGING-001" in result["completed_scanners"]
+    assert "IMI-WAVE-ANATOMY-001" in result["completed_scanners"]
+    assert "IMI-SPECTRAL-001" in result["completed_scanners"]
+    assert "IMI-CHANGEPOINT-001" in result["completed_scanners"]
+    assert "IMI-GARCH-VOLATILITY-001" in result["completed_scanners"]
+    assert "IMI-STATE-SPACE-001" in result["completed_scanners"]
+    assert result["signal_emission"] == "DISABLED"
+    assert result["decision_authority"] == "CHIEF_DECISION_ENGINEER_ONLY"
+
+
+def test_specialist_scanner_suite_keeps_scanner_available_when_wave_needs_more_bars():
+    result = run_specialist_scanners(_snapshot(count=40))
+    assert "IMI-CANDLE-IMAGING-001" in result["completed_scanners"]
+    assert "IMI-WAVE-ANATOMY-001" in result["unavailable_scanners"]
+    assert "IMI-CHANGEPOINT-001" in result["completed_scanners"]
+    assert result["suite_status"] == "PARTIAL"
+    assert result["signal_emission"] == "DISABLED"

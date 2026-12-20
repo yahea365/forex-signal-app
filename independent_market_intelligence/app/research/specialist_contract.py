@@ -82,6 +82,7 @@ def build_input_manifest(snapshot: dict, family: str, horizon: str,
             "no_signal_or_order_output": True,
             "abstain_allowed": True,
             "hard_veto_authority": False,
+            "numeric_confidence_allowed": False,
             "raw_market_data_must_not_be_repeated": True,
         },
     }

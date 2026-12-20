@@ -81,7 +81,7 @@ def test_context_provider_rejects_credentials_query_and_fragment():
             "IMI_CONTEXT_PROVIDER_ID": "feed",
             "IMI_CONTEXT_PROVIDER_LICENSE_REF": "license",
             "IMI_CONTEXT_PROVIDER_DATASET_ID": "dataset",
-            "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "news.example.test",
+            "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "feed.example.test",
         }
         with pytest.raises(ContextProviderContractError):
             provider_config(env)

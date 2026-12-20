@@ -644,7 +644,11 @@ def evaluate_final_chain(
         assessment_time=recorded_time(scientific_assessment)
         multiplicity_time=recorded_time(multiplicity_assessment)
         math_time=recorded_time(mathematical_receipt)
-        provenance_time=recorded_time(provenance_attestation)
+        provenance_receipt=(
+            provenance_attestation.get("receipt",{})
+            if isinstance(provenance_attestation,dict) else {}
+        )
+        provenance_time=_parse_aware(provenance_receipt.get("issued_at"))
         required_times={
             "multiplicity family preregistration":family_time,
             "scientific preregistration":prereg_time,
@@ -706,14 +710,7 @@ def evaluate_final_chain(
                 review_time=_parse_aware(review_receipt.get("reviewed_at"))
                 if review_time is None or review_time < run_time:
                     temporal_reasons.append("signed independent review time must be after the sandbox OOS run")
-            provenance_receipt=(
-                provenance_attestation.get("receipt",{})
-                if isinstance(provenance_attestation,dict) else {}
-            )
-            signed_provenance_time=_parse_aware(provenance_receipt.get("issued_at"))
-            if signed_provenance_time is None:
-                temporal_reasons.append("signed source provenance issue time is missing or invalid")
-            elif signed_provenance_time < snapshot_time:
+            if provenance_time < snapshot_time:
                 temporal_reasons.append("signed source provenance issue time predates the frozen snapshot")
     gates["temporal_validity"] = _gate(
         "PASS" if not temporal_reasons else "BLOCKED", temporal_reasons,

@@ -123,11 +123,22 @@ class ScientificPreregistrationRegistry:
                 "purge_gap must be a positive integer number of bars, candles or observations"
             )
         multiple = spec.get("multiple_testing")
+        required_multiple = ("method", "hypothesis_family",
+                             "family_preregistration_id",
+                             "family_preregistration_sha256",
+                             "primary_hypothesis_id")
         if not isinstance(multiple, dict) or not all(
             isinstance(multiple.get(key), str) and multiple[key].strip()
-            for key in ("method", "hypothesis_family")
+            for key in required_multiple
         ):
-            raise ValueError("multiple-testing method and hypothesis family must be declared")
+            raise ValueError("multiple-testing method, family identity and primary hypothesis must be frozen")
+        family_digest = multiple["family_preregistration_sha256"]
+        if len(family_digest) != 64 or any(
+            char not in "0123456789abcdef" for char in family_digest.lower()
+        ):
+            raise ValueError("multiple-testing family preregistration digest must be SHA-256")
+        if multiple["method"].lower() not in {"holm", "bonferroni", "benjamini-hochberg"}:
+            raise ValueError("unsupported preregistered multiple-testing correction")
         return spec
 
     def append(self, specification: dict) -> dict:

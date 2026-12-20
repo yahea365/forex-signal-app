@@ -24,7 +24,11 @@ def test_math_verifier_manifest_and_receipts_api(monkeypatch, tmp_path):
     listed = client.get("/api/research/math-verification-receipts")
     assert listed.status_code == 200
     assert listed.json()["items"][0]["receipt_id"] == receipt_id
-    assert listed.json()["items"][0]["receipt"]["verified"] is False
+    assert listed.json()["items"][0]["verifier_receipt"]["verified"] is False
+    assert listed.json()["items"][0]["receipt_contract_version"] == "imi-math-verification-receipt-v1"
+    fetched = client.get("/api/research/math-verification-receipts/" + receipt_id)
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["verifier_receipt"]["verified"] is False
 
 
 def test_direct_assessment_ignores_forged_caller_multiplicity_receipt():

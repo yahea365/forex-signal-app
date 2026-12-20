@@ -165,6 +165,7 @@ def test_independent_review_api_resolves_math_receipt_and_reviewer_claim(monkeyp
     from fastapi.testclient import TestClient
     from app import main
     from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
+    from app.research.evidence_content_registry import EvidenceContentVerificationRegistry
 
     private, keys = reviewer_keys()
     math_registry = MathematicalVerificationRegistry(str(tmp_path / "math.sqlite3"))
@@ -190,6 +191,8 @@ def test_independent_review_api_resolves_math_receipt_and_reviewer_claim(monkeyp
     monkeypatch.setattr(main, "API_TOKEN", "")
     monkeypatch.setattr(main, "MATH_VERIFICATIONS", math_registry)
     monkeypatch.setattr(main, "INDEPENDENT_REVIEWS", reviews)
+    monkeypatch.setattr(main, "EVIDENCE_CONTENT_VERIFICATIONS",
+                        EvidenceContentVerificationRegistry(str(tmp_path / "review-evidence.sqlite3")))
     monkeypatch.setattr(main, "REVIEW_TRUSTED_KEYS", keys)
     signed = receipt(private, subject_type="MATHEMATICAL_RECEIPT",
                      subject_id=subject["receipt_id"])
@@ -198,9 +201,25 @@ def test_independent_review_api_resolves_math_receipt_and_reviewer_claim(monkeyp
     assert response.status_code == 200, response.text
     created = response.json()
     assert created["status"] == "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY"
+    credential_upload = client.post("/api/research/evidence-content/verify", json={
+        "attestation_type": "INDEPENDENT_REVIEW",
+        "attestation_id": created["review_id"],
+        "evidence_role": "REVIEWER_CREDENTIAL",
+        "content_base64": base64.b64encode(b"credential record").decode("ascii"),
+    })
+    assert credential_upload.status_code == 200, credential_upload.text
+    review_evidence_upload = client.post("/api/research/evidence-content/verify", json={
+        "attestation_type": "INDEPENDENT_REVIEW",
+        "attestation_id": created["review_id"],
+        "evidence_role": "REVIEW_EVIDENCE",
+        "content_base64": base64.b64encode(b"review evidence").decode("ascii"),
+    })
+    assert review_evidence_upload.status_code == 200, review_evidence_upload.text
     fetched = client.get("/api/research/independent-reviews/" + created["review_id"])
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["receipt"]["subject_id"] == subject["receipt_id"]
+    assert fetched.json()["credential_content_status"] == "HASH_MATCHED_TO_SIGNED_CLAIM"
+    assert fetched.json()["review_evidence_content_status"] == "HASH_MATCHED_TO_SIGNED_CLAIM"
     listed = client.get(
         "/api/research/subjects/MATHEMATICAL_RECEIPT/" + subject["receipt_id"] +
         "/independent-reviews")

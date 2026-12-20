@@ -150,6 +150,27 @@ def evaluate_final_chain(
     if scientific_assessment is None:
         global_reasons.append("immutable registered scientific assessment is required")
     else:
+        scientific_gates=scientific_assessment.get("gates",{})
+        required_scientific_gates={
+            "mathematical_validity","statistical_validity","data_sufficiency",
+            "temporal_oos","net_economic_validity",
+        }
+        if scientific_assessment.get("assessment_version") != "imi-five-gate-evidence-v1":
+            global_reasons.append("scientific assessment version is not the supported five-gate contract")
+        if scientific_assessment.get("family") != preregistration.get("specification",{}).get("family"):
+            global_reasons.append("scientific assessment family differs from frozen preregistration")
+        if scientific_assessment.get("promotion") != "FORBIDDEN" or scientific_assessment.get("signal_emission") != "DISABLED":
+            global_reasons.append("scientific assessment must remain research-only with promotion and signal emission disabled")
+        if not isinstance(scientific_gates,dict) or set(scientific_gates) != required_scientific_gates:
+            global_reasons.append("scientific assessment does not contain the complete five-gate contract")
+        else:
+            expected_scientific_status=(
+                "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
+                if all(value is True for value in scientific_gates.values())
+                else "RESEARCH_ONLY_BLOCKED"
+            )
+            if scientific_assessment.get("status") != expected_scientific_status:
+                global_reasons.append("scientific assessment status is inconsistent with its five gate results")
         expected_grid_id=scientific_assessment.get("parameter_grid_id")
         expected_evidence_id=scientific_assessment.get("parameter_candidate_evidence_id")
         if expected_grid_id != references.get("parameter_grid_id"):
@@ -382,7 +403,17 @@ def evaluate_final_chain(
             candidate_gates = candidate_assessment.get("gates",{})
             candidate_raw_p = candidate_details.get("raw_p_value_one_sided")
             candidate_id = stored_candidate.get("scientific_assessment_id")
+            candidate_gate_set={
+                "mathematical_validity","statistical_validity","data_sufficiency",
+                "temporal_oos","net_economic_validity",
+            }
             if (not isinstance(parameter_grid,dict)
+                    or candidate_assessment.get("assessment_version") != "imi-five-gate-evidence-v1"
+                    or candidate_assessment.get("family") != preregistration.get("specification",{}).get("family")
+                    or candidate_assessment.get("promotion") != "FORBIDDEN"
+                    or candidate_assessment.get("signal_emission") != "DISABLED"
+                    or not isinstance(candidate_gates,dict)
+                    or set(candidate_gates) != candidate_gate_set
                     or candidate_assessment.get("assessment_id") != candidate_id
                     or candidate_assessment.get("primary_hypothesis_id") != hypothesis_id
                     or candidate_assessment.get("artifact_sha256") != stored_candidate.get("evidence_sha256")

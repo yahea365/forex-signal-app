@@ -530,6 +530,7 @@ def evaluate_final_chain(
 
         family_time=recorded_time(multiplicity_family)
         prereg_time=recorded_time(preregistration)
+        snapshot_time=recorded_time(snapshot)
         grid_time=recorded_time(parameter_grid)
         evidence_time=recorded_time(candidate_evidence)
         run_time=recorded_time(sandbox_run)
@@ -540,6 +541,7 @@ def evaluate_final_chain(
         required_times={
             "multiplicity family preregistration":family_time,
             "scientific preregistration":prereg_time,
+            "immutable source snapshot":snapshot_time,
             "parameter grid":grid_time,
             "candidate evidence":evidence_time,
             "sandbox OOS run":run_time,
@@ -554,8 +556,14 @@ def evaluate_final_chain(
         if all(value is not None for value in required_times.values()):
             if family_time > prereg_time:
                 temporal_reasons.append("multiplicity family was registered after the scientific preregistration")
+            if prereg_time >= snapshot_time:
+                temporal_reasons.append("immutable source snapshot must post-date scientific preregistration")
+            if snapshot_time > grid_time or snapshot_time > evidence_time or snapshot_time > run_time:
+                temporal_reasons.append("parameter grid, candidate evidence and sandbox execution must post-date the frozen source snapshot")
             if prereg_time >= grid_time or prereg_time >= evidence_time or prereg_time >= run_time:
                 temporal_reasons.append("parameter grid, candidate evidence and sandbox execution must post-date scientific preregistration")
+            if provenance_time < snapshot_time:
+                temporal_reasons.append("source provenance attestation must be created after the frozen source snapshot")
             if grid_time > evidence_time:
                 temporal_reasons.append("candidate evidence predates its frozen parameter grid")
             if evidence_time > assessment_time:

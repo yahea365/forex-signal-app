@@ -345,12 +345,26 @@ def evaluate_final_chain(
                 or set(stored_by_hypothesis) != set(expected_hypotheses)
                 or set(chain_by_hypothesis) != set(expected_hypotheses)):
             statistical_reasons.append("multiplicity ledger does not resolve every frozen hypothesis to a stored scientific assessment")
-        if scientific_assessment.get("assessment_id") not in {
-            item.get("scientific_assessment",{}).get("assessment_id")
-            for item in chains if isinstance(item,dict)
-            and isinstance(item.get("scientific_assessment"),dict)
-        }:
-            statistical_reasons.append("primary scientific assessment is not a member of the assessed multiplicity family")
+        primary_hypothesis_id=scientific_assessment.get("primary_hypothesis_id")
+        primary_chain=chain_by_hypothesis.get(primary_hypothesis_id)
+        primary_family_assessment=(
+            primary_chain.get("scientific_assessment")
+            if isinstance(primary_chain,dict) else None
+        )
+        if not isinstance(primary_family_assessment,dict):
+            statistical_reasons.append("primary hypothesis has no resolved member assessment in the complete multiplicity family")
+        else:
+            current_details=scientific_assessment.get("details",{})
+            family_member_details=primary_family_assessment.get("details",{})
+            if (scientific_assessment.get("artifact_sha256") != primary_family_assessment.get("artifact_sha256")
+                    or scientific_assessment.get("registered_preregistration_id") != primary_family_assessment.get("registered_preregistration_id")
+                    or scientific_assessment.get("preregistration_sha256") != primary_family_assessment.get("preregistration_sha256")
+                    or scientific_assessment.get("parameter_grid_id") != primary_family_assessment.get("parameter_grid_id")
+                    or scientific_assessment.get("parameter_grid_sha256") != primary_family_assessment.get("parameter_grid_sha256")
+                    or scientific_assessment.get("parameter_candidate_evidence_id") != primary_family_assessment.get("parameter_candidate_evidence_id")
+                    or scientific_assessment.get("parameter_candidate_evidence_sha256") != primary_family_assessment.get("parameter_candidate_evidence_sha256")
+                    or current_details.get("raw_p_value_one_sided") != family_member_details.get("raw_p_value_one_sided")):
+                statistical_reasons.append("primary post-adjustment assessment does not preserve the exact pre-adjustment family evidence and raw p-value")
         recomputed_candidates = []
         for hypothesis_id in expected_hypotheses:
             stored_candidate = stored_by_hypothesis.get(hypothesis_id)
@@ -376,6 +390,9 @@ def evaluate_final_chain(
                     or candidate_assessment.get("primary_hypothesis_id") != hypothesis_id
                     or candidate_assessment.get("artifact_sha256") != stored_candidate.get("evidence_sha256")
                     or candidate_assessment.get("registered_preregistration_id") != preregistration.get("preregistration_id")
+                    or candidate_assessment.get("preregistration_sha256") != preregistration.get("preregistration_sha256")
+                    or candidate_assessment.get("source_snapshot_id") != snapshot.get("snapshot_id")
+                    or candidate_assessment.get("source_snapshot_sha256") != snapshot.get("checksum_sha256")
                     or candidate_assessment.get("multiplicity_family_preregistration_id") != family_id
                     or candidate_assessment.get("multiplicity_family_preregistration_sha256") != multiplicity_family.get("spec_sha256")
                     or candidate_assessment.get("parameter_grid_id") != candidate_grid_record.get("grid_id")

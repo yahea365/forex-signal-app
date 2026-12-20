@@ -15,7 +15,7 @@
 ## Latest verification (2026-12-20)
 - Branch head: `94c9b7a4039b62ad2d15b3a11b1da7ad705e4428`.
 - GitHub Actions run [50673266511](https://github.com/yahea365/forex-signal-app/actions/runs/50673266511) completed successfully on this exact head.
-- Both CI jobs succeeded: `test` (dependency install, Python compile, dashboard JavaScript syntax validation, test suite and diagnostics artifact) and `source-package` (clean distributable source archive validation).
+- Both CI jobs succeeded: `test` (dependency install, Python compile, dashboard JavaScript syntax validation, **792 passed, 1 warning in 36.28s**, and diagnostics artifact) and `source-package` (clean distributable source archive validation). Latest run: [50673464731](https://github.com/yahea365/forex-signal-app/actions/runs/50673464731).
 - The latest CI result validates software and packaging only. It does not validate live data, vendor licences, predictive performance, scientific claims, external AI connectivity, infrastructure egress, or production readiness.
 - PR #15 remains open and Draft. No merge or deployment was performed. The current branch remains in the shared repository.
 

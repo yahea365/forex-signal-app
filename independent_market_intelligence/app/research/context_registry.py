@@ -55,8 +55,6 @@ class ContextEvidenceRegistry:
         if not row:
             return None
         receipt = json.loads(row[0])
-        if canonical_sha256({k: v for k, v in receipt.items() if k != "evidence_sha256"}) == "":
-            raise RuntimeError("unreachable checksum guard")
         # Receipt identity includes provider metadata and the payload digest.
         expected = canonical_sha256({
             "contract_version": receipt["contract_version"],

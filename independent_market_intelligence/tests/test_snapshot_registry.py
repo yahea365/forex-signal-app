@@ -62,3 +62,30 @@ def test_snapshot_persists_license_and_provider_dataset_provenance(tmp_path):
     loaded=registry.get(data["snapshot_id"])
     assert loaded["source_license_ref"]=="contract-2026-001"
     assert loaded["provider_dataset_id"]=="eurusd-m5-history-v3"
+
+
+def test_snapshot_ledger_rejects_update_and_delete(tmp_path):
+    import sqlite3
+    registry = SnapshotRegistry(str(tmp_path / "immutable.db"))
+    registry.save(payload())
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE market_snapshots SET source='tampered' WHERE snapshot_id='snapshot-001'")
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM market_snapshots WHERE snapshot_id='snapshot-001'")
+
+
+def test_snapshot_read_detects_tampering_even_if_trigger_is_bypassed(tmp_path):
+    import json
+    import sqlite3
+    registry = SnapshotRegistry(str(tmp_path / "tamper.db"))
+    registry.save(payload())
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER market_snapshots_no_update")
+        row = db.execute("SELECT payload_json FROM market_snapshots WHERE snapshot_id='snapshot-001'").fetchone()
+        changed = json.loads(row[0])
+        changed["source"] = "tampered-provider"
+        db.execute("UPDATE market_snapshots SET payload_json=? WHERE snapshot_id='snapshot-001'",
+                   (json.dumps(changed, sort_keys=True, separators=(",", ":"), ensure_ascii=False),))
+    with pytest.raises(RuntimeError, match="checksum verification"):
+        registry.get("snapshot-001")

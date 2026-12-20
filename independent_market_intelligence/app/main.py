@@ -1,4 +1,4 @@
-import hmac, os, json, hashlib, math, uuid, re
+import hmac, os, json, hashlib, math, uuid, re, base64
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -56,6 +56,7 @@ from app.research.mathematical_verification_registry import MathematicalVerifica
 from app.research.independent_review_registry import IndependentReviewRegistry
 from app.research.final_chain_evaluator import evaluate_final_chain
 from app.research.final_chain_registry import FinalChainEvaluationRegistry
+from app.research.evidence_content_registry import EvidenceContentVerificationRegistry
 from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
@@ -101,6 +102,7 @@ MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verificat
 INDEPENDENT_REVIEWS=IndependentReviewRegistry(str(DATA_DIR/"independent_reviews.sqlite3"))
 REVIEW_TRUSTED_KEYS=load_trusted_ed25519_keys(os.getenv("IMI_REVIEW_TRUSTED_ED25519_KEYS"))
 FINAL_CHAIN_EVALUATIONS=FinalChainEvaluationRegistry(str(DATA_DIR/"final_chain_evaluations.sqlite3"))
+EVIDENCE_CONTENT_VERIFICATIONS=EvidenceContentVerificationRegistry(str(DATA_DIR/"evidence_content_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
                           organization_registry=ORGANIZATION_REGISTRY,
@@ -221,6 +223,13 @@ class ProvenanceAttestationInput(BaseModel):
 
 class IndependentReviewInput(BaseModel):
     receipt:dict
+
+
+class EvidenceContentVerificationInput(BaseModel):
+    attestation_type:Literal["PROVENANCE_ATTESTATION","INDEPENDENT_REVIEW"]
+    attestation_id:str=Field(min_length=64,max_length=64)
+    evidence_role:Literal["SOURCE_LICENSE_DOCUMENT","REVIEWER_CREDENTIAL","REVIEW_EVIDENCE"]
+    content_base64:str=Field(min_length=4,max_length=14000000)
 
 
 class FinalChainEvaluationInput(BaseModel):
@@ -1160,6 +1169,67 @@ def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
         raise HTTPException(status_code=409,detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/evidence-content/verify")
+def verify_uploaded_evidence_content(body:EvidenceContentVerificationInput,
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        content=base64.b64decode(body.content_base64,validate=True)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail="content_base64 must be valid base64") from exc
+    if len(content)>10*1024*1024:
+        raise HTTPException(status_code=413,detail="evidence content exceeds the 10 MiB verification limit")
+    if body.attestation_type=="PROVENANCE_ATTESTATION":
+        if body.evidence_role!="SOURCE_LICENSE_DOCUMENT":
+            raise HTTPException(status_code=422,detail="provenance attestation supports SOURCE_LICENSE_DOCUMENT only")
+        try:
+            attestation=PROVENANCE_ATTESTATIONS.get(
+                body.attestation_id,PROVENANCE_TRUSTED_KEYS)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
+        if attestation is None:
+            raise HTTPException(status_code=404,detail="Provenance attestation not found")
+        if attestation["status"]!=PROVENANCE_INDEPENDENT_STATUS:
+            raise HTTPException(status_code=409,detail="provenance attestation has no trusted independent signature")
+        expected=attestation["receipt"]["evidence_sha256"]
+    else:
+        if body.evidence_role not in {"REVIEWER_CREDENTIAL","REVIEW_EVIDENCE"}:
+            raise HTTPException(status_code=422,detail="independent review supports credential or review evidence only")
+        try:
+            review=INDEPENDENT_REVIEWS.get(body.attestation_id,REVIEW_TRUSTED_KEYS)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409,detail="Independent review integrity verification failed") from exc
+        if review is None:
+            raise HTTPException(status_code=404,detail="Independent review not found")
+        if review["status"]!="INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY":
+            raise HTTPException(status_code=409,detail="reviewer signature is not independently trusted")
+        expected=review["receipt"][
+            "credential_sha256" if body.evidence_role=="REVIEWER_CREDENTIAL" else "evidence_sha256"
+        ]
+    try:
+        return EVIDENCE_CONTENT_VERIFICATIONS.append(
+            body.attestation_type,body.attestation_id,body.evidence_role,expected,content)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
+
+
+@app.get("/api/research/evidence-content/{verification_id}")
+def get_evidence_content_verification(verification_id:str,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=EVIDENCE_CONTENT_VERIFICATIONS.get(verification_id)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Evidence content verification integrity failure") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Evidence content verification not found")
+    return record
 
 
 @app.post("/api/research/provenance/attestations")

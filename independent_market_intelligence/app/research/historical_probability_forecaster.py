@@ -105,7 +105,7 @@ def build_historical_probability_forecast(
         exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
         resolved_at = _time(outcome_events[candidate_id].get("created_at"),
                             "outcome event created_at")
-        if (registered_at > candidate_time or resolved_at < exit_time):
+        if resolved_at < exit_time:
             continue
         if (candidate_time >= cutoff or registered_at >= cutoff
                 or exit_time >= cutoff or resolved_at >= cutoff):

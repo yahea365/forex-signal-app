@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from app.research.paper_simulator import (
     ExecutionCosts, SimulationInputError, simulate_sequence,
 )
+from app.data.snapshot_registry import SnapshotRegistry
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -94,6 +95,24 @@ def create_paper_replay(body: PaperReplayInput, authorization: str | None = Head
             if not isinstance(item, dict):
                 raise SimulationInputError(f"trade {index} must be an object")
             data = dict(item)
+            if "candles" in data:
+                raise SimulationInputError("caller-supplied candles are forbidden; reference a stored, provenance-checked snapshot_id")
+            snapshot_id = data.pop("snapshot_id", None)
+            if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+                raise SimulationInputError(f"trade {index} must reference a stored snapshot_id")
+            snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(snapshot_id)
+            if snapshot is None:
+                raise SimulationInputError(f"trade {index} references an unknown market snapshot")
+            if str(data.get("symbol", "")).upper() != snapshot["symbol"]:
+                raise SimulationInputError(f"trade {index} symbol does not match the stored snapshot")
+            for provenance_key in ("source_license_ref", "provider_dataset_id"):
+                if not snapshot.get(provenance_key):
+                    raise SimulationInputError(f"stored snapshot is missing required {provenance_key}")
+            data["source_snapshot_id"] = snapshot["snapshot_id"]
+            data["source"] = snapshot["source"]
+            data["source_license_ref"] = snapshot["source_license_ref"]
+            data["provider_dataset_id"] = snapshot["provider_dataset_id"]
+            data["candles"] = snapshot["candles"]
             raw_costs = data.pop("costs", None)
             if not isinstance(raw_costs, dict):
                 raise SimulationInputError(f"trade {index} must provide explicit spread/slippage/commission/swap costs")

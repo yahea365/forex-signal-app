@@ -26,6 +26,18 @@ class StudyRegistry:
                 result_json TEXT NOT NULL,
                 UNIQUE(study_id,look_number),
                 FOREIGN KEY(study_id) REFERENCES study_preregistrations(study_id))""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS study_preregistrations_no_update
+                BEFORE UPDATE ON study_preregistrations
+                BEGIN SELECT RAISE(ABORT, 'study preregistration ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS study_preregistrations_no_delete
+                BEFORE DELETE ON study_preregistrations
+                BEGIN SELECT RAISE(ABORT, 'study preregistration ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS study_assessments_no_update
+                BEFORE UPDATE ON study_assessments
+                BEGIN SELECT RAISE(ABORT, 'study assessment ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS study_assessments_no_delete
+                BEFORE DELETE ON study_assessments
+                BEGIN SELECT RAISE(ABORT, 'study assessment ledger is append-only'); END""")
 
     def preregister(self, *, study_name: str, hypothesis_count: int,
                     planned_looks: int, familywise_alpha: float=0.05,

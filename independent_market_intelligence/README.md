@@ -9,6 +9,14 @@ Standalone research application code under `independent_market_intelligence/`. *
 - It explicitly lists non-configurable blockers that still require implementation or independent verification: vendor-specific licensed market-data integration and independently verified news/macro/cross-asset feeds, independent AI agents, physical repository isolation, real-market validation and external scientific review.
 - This route is diagnostic only. It never enables trading, broker execution, strategy promotion, or deployment. `/health` is a liveness check, not an operational approval.
 
+## External AI specialist evidence contract (integration boundary)
+
+- `POST /api/research/specialists/input-manifest` builds a server-side manifest from a checksum-verified stored snapshot and verified context/scientific evidence references.
+- `POST /api/research/specialists/evidence` validates an external specialist response against the exact manifest, operator-approved provider ID, model identity, role, as-of timestamp, evidence references, dissent, assumptions, latency/cost and calibration status; it stores the response in an append-only SHA-256 registry.
+- `GET /api/research/specialists/evidence` lists stored responses by snapshot/family/role. Output can be SUPPORT, CONTRADICT, NEUTRAL or ABSTAIN. Uncalibrated outputs must not publish numeric confidence; ABSTAIN requires a reason.
+- Specialist output is tagged `EXTERNAL_MODEL_OUTPUT_UNVERIFIED` and `ADVISORY_EVIDENCE_NOT_A_VOTE`. It cannot emit BUY/SELL/orders, hard-veto a family lane, approve a method, or enable promotion/trading. The decision council does not automatically consume these records.
+- Required allowlist: `IMI_APPROVED_SPECIALIST_PROVIDERS`; it is empty by default. No external AI provider is currently connected. The contract is an integration boundary, not a claim that independent agents are running.
+
 ## Run locally
 Python 3.11+:
 

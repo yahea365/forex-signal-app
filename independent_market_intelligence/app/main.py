@@ -1299,13 +1299,8 @@ def assess_complete_parameter_grid_family(grid_id:str,
             if (assessment.get("registered_preregistration_id")!=scientific["preregistration_id"] or
                 assessment.get("multiplicity_family_preregistration_id")!=family["family_id"] or
                 assessment.get("multiplicity_family_preregistration_sha256")!=family["spec_sha256"] or
-                assessment.get("artifact_sha256")!=evidence["evidence_sha256"] and
-                    assessment.get("parameter_candidate_evidence_sha256")!=evidence["evidence_sha256"]):
-                # The scientific artifact digest is distinct from the raw evidence-ledger digest.
-                if (assessment.get("registered_preregistration_id")!=scientific["preregistration_id"] or
-                    assessment.get("multiplicity_family_preregistration_id")!=family["family_id"] or
-                    assessment.get("multiplicity_family_preregistration_sha256")!=family["spec_sha256"]):
-                    raise HTTPException(status_code=422,detail="Candidate scientific assessment provenance does not match the registered family")
+                assessment.get("parameter_candidate_evidence_sha256")!=evidence["evidence_sha256"]):
+                raise HTTPException(status_code=422,detail="Candidate scientific assessment provenance does not match the registered family or evidence digest")
             if not all(gates.get(name) is True for name in
                        ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")):
                 raise HTTPException(status_code=422,detail="Every candidate must pass mathematical, data, temporal and net-economic screens before family adjustment")
@@ -1464,6 +1459,7 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         result["multiplicity_family_preregistration_sha256"]=family["spec_sha256"]
         result["parameter_grid_id"]=grid_id
         result["parameter_candidate_evidence_id"]=evidence["evidence_id"]
+        result["parameter_candidate_evidence_sha256"]=evidence["evidence_sha256"]
         math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"])
         result["details"]["mathematical_verification_audit"]={

@@ -230,3 +230,11 @@
 - CI run 50582635814 checked out 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c and failed: 180 passed, 12 failed. Root cause in evaluator: snapshot alignment referenced `costs` before the variable was initialized, raising `UnboundLocalError` across evidence evaluation tests.
 - Fixed by initializing `costs = artifact.get("costs_bps")` before snapshot validation. Fix commit: b68f40b9270ef5f3c83ea0f6fae917360172c9d3.
 - The fix is committed but no CI run for b68f40b was returned at the last poll. Must validate latest HEAD before considering this resolved.
+
+
+### 2026-12-20 — Configurable real market-data provider path
+- Added `app/data/provider_client.py`: requires HTTPS provider URL, bearer token, provider ID, license reference and dataset ID from server env; makes external request, validates provider/dataset/license identity and requested symbol/timeframe, validates candle contract through existing SnapshotRegistry, and fails closed on HTTP/network/invalid JSON/provider response. No synthetic/fallback candles.
+- Added `POST /api/data/provider/snapshot`; source must also be on `IMI_APPROVED_DATA_SOURCES` allowlist, then validated snapshot is persisted immutably. 503 missing configuration, 502 provider/contract issue, 403 unapproved source, 409 immutable snapshot conflict.
+- Added adapter tests using httpx MockTransport and API tests for allowlist, persistence, no-provider 503; no real external call or credentials used.
+- Commits: provider adapter 09568df6d0b2ba8c3bbcc968e9f06842c3486402; adapter tests 44fd69f3e5caa2aff615f5ec4c5b25f24ba7371e; API route cda8723d5ac2dcdc830036f208e5db5d52d839b2; API tests d016f52c6093b6676eff941638621d2566eeae70; README e921516e82ec428abf81b9ec1d1ccb4d5533b2c4.
+- CI run 50582771400 queued for provider API commit at last poll; not final yet. No real provider configured, no feed connection or live operation.

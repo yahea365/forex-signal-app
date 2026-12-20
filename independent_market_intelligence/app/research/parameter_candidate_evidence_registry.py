@@ -179,6 +179,24 @@ class ParameterCandidateEvidenceRegistry:
                 "confirmatory_status": "BLOCKED_PENDING_INDEPENDENT_METHOD_AND_FAMILY_REVIEW",
                 "promotion": "FORBIDDEN", "signal_emission": "DISABLED"}
 
+    def get(self, evidence_id: str) -> dict | None:
+        if not isinstance(evidence_id, str) or not evidence_id.strip():
+            raise ValueError("evidence_id must be a non-empty string")
+        with sqlite3.connect(self.path) as db:
+            row = db.execute("""SELECT evidence_id,created_at,evidence_sha256,evidence_json
+                FROM parameter_candidate_evidence WHERE evidence_id=?""",
+                (evidence_id,)).fetchone()
+        if row is None:
+            return None
+        try:
+            record = json.loads(row[3])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("candidate evidence ledger contains invalid JSON") from exc
+        if _digest(record) != row[2]:
+            raise RuntimeError("candidate evidence ledger integrity failure")
+        return {"evidence_id": row[0], "created_at": row[1],
+                "evidence_sha256": row[2], "record": record, "immutable": True}
+
     def get_for_hypothesis(self, grid_id: str, hypothesis_id: str) -> dict | None:
         with sqlite3.connect(self.path) as db:
             row = db.execute("""SELECT evidence_id,created_at,evidence_sha256,evidence_json

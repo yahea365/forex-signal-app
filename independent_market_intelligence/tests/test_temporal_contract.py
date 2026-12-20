@@ -79,7 +79,7 @@ def test_snapshot_feature_manifest_uses_snapshot_hash_and_availability():
 
 def test_snapshot_manifest_normalizes_epoch_candle_timestamps():
     snapshot = _valid_snapshot("epoch-snapshot")
-    snapshot["candles"][-1]["timestamp"] = 1767261600
+    snapshot["candles"][-1]["timestamp"] = 1767261300
     # Rebuild a registry-consistent snapshot after changing the candle timestamp.
     normalized, digest, _ = SnapshotRegistry.normalize_and_validate(snapshot)
     snapshot = {**normalized, "checksum_sha256": digest}

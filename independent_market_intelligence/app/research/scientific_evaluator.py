@@ -175,6 +175,7 @@ def evaluate_scientific_evidence(
             "strict chronology, fold timestamps aligned to observed data, non-overlapping purged OOS folds required"
         )
 
+    costs = artifact.get("costs_bps")
     source = artifact.get("source")
     snapshot_payload = artifact.get("snapshot_payload")
     snapshot_digest_ok = False

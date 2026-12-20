@@ -35,6 +35,7 @@ from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
+from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
 from app.research.multiple_testing import evaluate_preregistered_family
@@ -755,6 +756,22 @@ def get_market_snapshot(snapshot_id:str,authorization:str|None=Header(default=No
     item=SNAPSHOTS.get(snapshot_id)
     if item is None:raise HTTPException(status_code=404,detail="Snapshot not found")
     return item
+
+@app.post("/api/research/snapshots/{snapshot_id}/wave-anatomy")
+def inspect_stored_wave_anatomy(snapshot_id:str,authorization:str|None=Header(default=None)):
+    """Run causal wave-formation diagnostics on an immutable stored snapshot."""
+    authorize(authorization)
+    try:
+        snapshot=SNAPSHOTS.get(snapshot_id)
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        return analyze_wave_formation(snapshot)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
 
 @app.post("/api/research/snapshots/{snapshot_id}/evaluate")
 def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,

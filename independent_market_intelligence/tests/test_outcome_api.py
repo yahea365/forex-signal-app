@@ -317,3 +317,48 @@ def test_bracket_candidate_cannot_be_resolved_through_fixed_horizon_endpoint(mon
     )
     assert response.status_code == 409
     assert "resolve-bracket" in response.json()["detail"]
+
+
+def test_bracket_resolution_api_uses_registered_protocol_and_server_snapshot(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    decision = _snapshot("bracket-api-decision", 120, "2026-01-01T10:00:00Z")
+    outcome_api.SNAPSHOTS.save(decision)
+    registered = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "bracket-api-decision",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 3,
+        "prediction": {"direction": "BUY", "stop_loss_price": 1.105,
+                       "take_profit_price": 1.108},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    assert registered.status_code == 201
+    candidate_id = registered.json()["candidate_id"]
+
+    later = _snapshot("bracket-api-outcome", 123, "2026-01-01T10:15:00Z")
+    entry = later["candles"][121]["open"]
+    later["candles"][121] = {
+        "timestamp": later["candles"][121]["timestamp"],
+        "open": entry, "high": entry + 0.0002,
+        "low": entry - 0.0002, "close": entry + 0.0001,
+    }
+    later["candles"][122] = {
+        "timestamp": later["candles"][122]["timestamp"],
+        "open": entry + 0.0001, "high": 1.1085,
+        "low": entry + 0.00005, "close": 1.1082,
+    }
+    outcome_api.SNAPSHOTS.save(later)
+    response = client.post(
+        f"/api/research/outcomes/candidates/{candidate_id}/resolve-bracket",
+        json={"outcome_snapshot_id": "bracket-api-outcome"},
+    )
+    assert response.status_code == 200
+    assert response.json()["payload"]["status"] == "RESOLVED"
+    assert response.json()["payload"]["exit_reason"] == "TARGET_FILLED_AT_LIMIT"
+    assert response.json()["payload"]["net_return_bps"] is not None
+    repeated = client.post(
+        f"/api/research/outcomes/candidates/{candidate_id}/resolve-bracket",
+        json={"outcome_snapshot_id": "bracket-api-outcome"},
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["status"] == "ALREADY_RESOLVED"

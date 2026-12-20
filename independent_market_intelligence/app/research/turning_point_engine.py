@@ -104,8 +104,9 @@ def detect_turning_point_candidates(
     last, previous = candles[-1], candles[-2]
     close = _number(last["close"], "last.close")
     previous_close = _number(previous["close"], "previous.close")
-    previous_high = _number(previous["high"], "previous.high")
-    previous_low = _number(previous["low"], "previous.low")
+    confirmation_slice = candles[-confirmation_bars - 1:-1]
+    confirmation_high = max(_number(item["high"], "confirmation.high") for item in confirmation_slice)
+    confirmation_low = min(_number(item["low"], "confirmation.low") for item in confirmation_slice)
     candidates = []
 
     for side, direction in (("FLOOR", "BUY"), ("CEILING", "SELL")):
@@ -120,14 +121,14 @@ def detect_turning_point_candidates(
                 continue
             if side == "FLOOR":
                 confirmed = (
-                    close > previous_high
+                    close > confirmation_high
                     and close > previous_close
                     and close >= pivot_price + float(reversal_buffer_atr) * atr
                 )
                 zone = [pivot_price, pivot_price + float(reversal_buffer_atr) * atr]
             else:
                 confirmed = (
-                    close < previous_low
+                    close < confirmation_low
                     and close < previous_close
                     and close <= pivot_price - float(reversal_buffer_atr) * atr
                 )

@@ -94,12 +94,19 @@ class ParameterCandidateEvidenceRegistry:
                 raise ValueError("fold boundary must be an object")
             fid = fold.get("fold")
             train_end = fold.get("train_end_index_exclusive")
+            latest_origin = fold.get("latest_possible_train_signal_origin")
+            latest_label_end = fold.get("latest_train_label_end_index")
+            first_origin = fold.get("first_oos_signal_origin")
             start = fold.get("first_oos_entry_index")
             end = fold.get("test_end_index_exclusive")
             purge = fold.get("purge_gap_observations")
-            if any(isinstance(v, bool) or not isinstance(v, int) for v in (fid, train_end, start, end, purge)):
+            if any(isinstance(v, bool) or not isinstance(v, int) for v in
+                   (fid, train_end, latest_origin, latest_label_end, first_origin, start, end, purge)):
                 raise ValueError("fold indices and purge gap must be integers")
-            if fid in fold_by_id or not (0 <= train_end < start < end) or purge < hold or start <= previous_end:
+            if (fid in fold_by_id or not (0 <= latest_origin <= latest_label_end < first_origin < start < end)
+                or latest_label_end != latest_origin + hold
+                or first_origin - latest_origin - 1 != purge
+                or purge < hold or start != first_origin + 1 or start <= previous_end):
                 raise ValueError("fold boundaries overlap or do not satisfy the frozen purge gap")
             fold_by_id[fid] = fold
             previous_end = end

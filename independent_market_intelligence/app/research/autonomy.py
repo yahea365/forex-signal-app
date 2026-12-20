@@ -163,12 +163,15 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
                                     proposals: list[dict[str, Any]] | None = None,
                                     now: datetime | None = None,
                                     event_context: str = "UNKNOWN",
-                                    event_type: str = "UNKNOWN") -> dict[str, Any]:
+                                    event_type: str = "UNKNOWN",
+                                    invention_limit: int = 8) -> dict[str, Any]:
     """Connect diagnostic -> targeted inventor -> evidence evaluator.
 
     The invention pause never disables observation or evaluation.
     """
     from app.research.invention import generate_inventions
+    if isinstance(invention_limit, bool) or not isinstance(invention_limit, int) or not 0 <= invention_limit <= 8:
+        raise ValueError("invention_limit must be an integer between 0 and 8")
     calendar = inventor_status(now=now)
     diagnostic = diagnose_research_needs(
         family, session, regime, observed, available_tools,
@@ -186,7 +189,18 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
             "interaction": ["DIAGNOSTICS_CONTINUE", "MARKET_AND_EXISTING_EVIDENCE_EVALUATION_CONTINUE",
                             "NEW_HYPOTHESIS_INVENTION_PAUSED"],
         }
-    generated = generate_inventions(family, limit=8)
+    if invention_limit == 0:
+        return {
+            "mode": "AUTONOMOUS_RESEARCH_GOVERNANCE",
+            "cycle_status": "DIAGNOSTIC_ONLY_SEGMENT_BUDGET",
+            "invention_status": calendar,
+            "diagnostic": diagnostic,
+            "inventions_generated": 0,
+            "inventions": [],
+            "invention_evaluations": [],
+            "interaction": ["SEGMENT_DIAGNOSTICS_CONTINUE", "INVENTION_BUDGET_RESERVED_FOR_PRIORITY_SEGMENTS"],
+        }
+    generated = generate_inventions(family, limit=invention_limit)
     needs = diagnostic["needs"]
     routed = []
     for index, spec in enumerate(generated):
@@ -291,11 +305,25 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
         if not segment_rows:
             segment_rows[("UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN")] = []
 
+        # Keep full segment diagnostics, but bound nightly invention volume.
+        # One priority segment per family receives the eight-hypothesis budget;
+        # every other segment is still diagnosed and reported without creating
+        # duplicate hypotheses for sparse/noisy slices.
+        priority = sorted(
+            segment_rows.items(),
+            key=lambda entry: (
+                sum(1 for row in entry[1] if row.get("status") in {"HIT_TP", "HIT_SL"}),
+                len(entry[1]),
+                entry[0],
+            ),
+            reverse=True,
+        )[0][0]
         family_segment_reviews = []
         for (session, regime, event_context, event_type), segment_items in sorted(segment_rows.items()):
             segment_tp = sum(1 for row in segment_items if row.get("status") == "HIT_TP")
             segment_sl = sum(1 for row in segment_items if row.get("status") == "HIT_SL")
             segment_resolved = segment_tp + segment_sl
+            receives_invention_budget = (session, regime, event_context, event_type) == priority
             cycle = build_autonomous_research_cycle(
                 family=family, session=session, regime=regime,
                 event_context=event_context, event_type=event_type,
@@ -304,6 +332,7 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
                     "effective_n": 0,
                 },
                 available_tools=[], now=now,
+                invention_limit=8 if receives_invention_budget else 0,
             )
             cycle["segment"] = {
                 "family": family, "session": session, "regime": regime,
@@ -320,6 +349,7 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
                 "diagnostic_id": cycle["diagnostic"]["diagnostic_id"],
                 "research_gaps": cycle["diagnostic"]["needs"],
                 "inventions_generated": cycle["inventions_generated"],
+                "inventor_budget_allocated": receives_invention_budget and calendar["inventor_enabled"],
                 "cycle_status": cycle["cycle_status"],
             })
         family_reviews[family] = {

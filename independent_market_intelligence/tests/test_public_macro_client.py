@@ -1,3 +1,4 @@
+from fastapi.testclient import TestClient
 import httpx
 import pytest
 
@@ -69,3 +70,43 @@ def test_ecb_http_failure_fails_closed():
     with pytest.raises(PublicMacroSourceError, match="HTTP 503"):
         fetch_ecb_reference_rates(client=client, retrieved_at="2026-12-20T12:00:00Z")
     client.close()
+
+
+def test_ecb_public_reference_api_is_read_only_and_marks_no_trading(monkeypatch):
+    import app.main as main
+    monkeypatch.setattr(main, "authorize", lambda authorization: None)
+    monkeypatch.setattr(main, "fetch_ecb_reference_rates", lambda **kwargs: {
+        "dataset_id": "ECB-EXR-D.USD.EUR.SP00.A",
+        "series_id": "EURUSD_REFERENCE",
+        "frequency": "DAILY",
+        "instrument_type": "OFFICIAL_REFERENCE_RATE",
+        "unit": "USD per EUR",
+        "observations": [{"period": "2026-12-17", "value": 1.1721}],
+        "observation_count": 1,
+        "source": "ECB_SDMX",
+        "source_url": "https://data-api.ecb.europa.eu/service/data/EXR/D.USD.EUR.SP00.A",
+        "retrieved_at": kwargs["retrieved_at"],
+        "trading_use": "PROHIBITED_REFERENCE_CONTEXT_ONLY",
+        "ohlc_available": False,
+        "intraday_available": False,
+    })
+    client = TestClient(main.app)
+    response = client.get("/api/data/public-macro/ecb-reference?last_n=5")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["research_context_only"] is True
+    assert result["signal_emission"] == "DISABLED"
+    assert result["trading"] == "DISABLED"
+    assert result["promotion"] == "FORBIDDEN"
+    assert result["ohlc_available"] is False
+
+
+def test_ecb_public_reference_api_maps_provider_failure_to_502(monkeypatch):
+    import app.main as main
+    monkeypatch.setattr(main, "authorize", lambda authorization: None)
+    monkeypatch.setattr(main, "fetch_ecb_reference_rates",
+        lambda **kwargs: (_ for _ in ()).throw(PublicMacroSourceError("ECB unavailable")))
+    client = TestClient(main.app)
+    response = client.get("/api/data/public-macro/ecb-reference")
+    assert response.status_code == 502
+    assert "ECB unavailable" in response.text

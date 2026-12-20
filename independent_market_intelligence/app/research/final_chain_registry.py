@@ -127,7 +127,6 @@ class FinalChainEvaluationRegistry:
         try:
             references = json.loads(row["references_json"])
             evaluation = json.loads(row["evaluation_json"])
-            self._validate(references, evaluation)
             references_digest = self._sha(references)
             evaluation_digest = self._sha(evaluation)
             observed_id = self._identity(references, evaluation)
@@ -139,6 +138,10 @@ class FinalChainEvaluationRegistry:
             or observed_id != row["evaluation_id"]
         ):
             raise RuntimeError("final chain evaluation digest or identity mismatch")
+        try:
+            self._validate(references, evaluation)
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("final chain evaluation integrity verification failed") from exc
         return {
             "evaluation_id": row["evaluation_id"],
             "created_at": row["created_at"],

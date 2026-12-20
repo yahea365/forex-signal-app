@@ -9,8 +9,18 @@ def receipt():
     return {
         "verifier_id": "imi-restricted-math-verifier",
         "verifier_version": "1.0.0",
+        "proof_contract_version": "imi-math-proof-v1",
         "verified": False,
+        "theorem_id": None,
+        "method_sha256": None,
+        "proof_sha256": None,
+        "observations": 0,
+        "max_absolute_error": None,
+        "absolute_tolerance": 1e-10,
+        "limitations": ["restricted allowlisted theorem; not a general theorem prover"],
         "reason": "unsupported theorem",
+        "promotion": "FORBIDDEN",
+        "signal_emission": "DISABLED",
     }
 
 
@@ -19,8 +29,14 @@ def test_math_verification_registry_appends_and_verifies_receipt(tmp_path):
     stored = registry.append("a" * 64, receipt())
     loaded = registry.get(stored["receipt_id"])
     assert loaded["receipt_sha256"] == stored["receipt_sha256"]
-    assert loaded["receipt"] == receipt()
+    assert loaded["verifier_receipt"] == receipt()
+    assert loaded["receipt"]["artifact_sha256"] == "a" * 64
+    assert loaded["receipt_contract_version"] == "imi-math-verification-receipt-v1"
+    assert loaded["status"] == "NOT_VERIFIED"
     assert loaded["immutable"] is True
+    replay = registry.append("a" * 64, receipt())
+    assert replay["receipt_id"] == stored["receipt_id"]
+    assert replay["idempotent_replay"] is True
     assert len(registry.list()) == 1
 
 
@@ -61,3 +77,19 @@ def test_math_verification_registry_rejects_noncanonical_receipt_values(tmp_path
     invalid_identity = {**receipt(), "verifier_id": 123}
     with pytest.raises(ValueError, match="versioned verifier"):
         registry.append("d" * 64, invalid_identity)
+
+
+def test_math_verification_registry_uses_content_addressed_receipt_identity(tmp_path):
+    registry = MathematicalVerificationRegistry(str(tmp_path / "content-addressed.sqlite3"))
+    first = registry.append("e" * 64, receipt())
+    second = registry.append("e" * 64, receipt())
+    assert first["receipt_id"] == second["receipt_id"]
+    assert len(first["receipt_id"]) == 64
+    assert registry.get(first["receipt_id"])["status"] == "NOT_VERIFIED"
+
+
+def test_math_verification_registry_rejects_receipt_from_unallowlisted_verifier(tmp_path):
+    registry = MathematicalVerificationRegistry(str(tmp_path / "allowlist.sqlite3"))
+    invalid = {**receipt(), "verifier_id": "caller-controlled-verifier"}
+    with pytest.raises(ValueError, match="not allow-listed"):
+        registry.append("f" * 64, invalid)

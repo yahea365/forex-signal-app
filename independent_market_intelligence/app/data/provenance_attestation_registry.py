@@ -103,7 +103,7 @@ def _validate_receipt(receipt: dict[str, Any], snapshot: dict[str, Any]) -> dict
                   "source_timestamp", "evidence_uri", "issuer_id", "issuer_role", "issued_at", "key_id"):
         if not isinstance(receipt[field], str) or not receipt[field].strip():
             raise ValueError(f"{field} is required")
-    if receipt["issuer_role"] not in {"INDEPENDENT_AUDITOR", "PROVIDER", "LICENSOR"}:
+    if receipt["issuer_role"] not in {"INDEPENDENT_AUDITOR", "INDEPENDENT_REVIEWER", "PROVIDER", "LICENSOR"}:
         raise ValueError("issuer_role must be INDEPENDENT_AUDITOR, PROVIDER or LICENSOR")
     for field in ("snapshot_checksum_sha256", "evidence_sha256"):
         if not isinstance(receipt[field], str) or not _SHA256.fullmatch(receipt[field]):

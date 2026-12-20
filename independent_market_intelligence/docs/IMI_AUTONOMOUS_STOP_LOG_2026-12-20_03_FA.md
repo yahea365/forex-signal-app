@@ -54,3 +54,24 @@
 - دو شکست CI شمارهٔ ۲۰۲۷ با import صحیح تابع ledger calibration و الزام ترتیب زمانی اکیداً صعودی رفع شدند.
 - تقویم تعطیلات و کنترل اپراتور در همین اجرای کامل CI همراه با سایر آزمون‌ها اجرا و پذیرفته شدند.
 - این تأیید فقط به اعتبار کد/آزمون‌ها در شاخهٔ پژوهشی مربوط است؛ به معنی تأیید علمی مدل، تولید احتمال واقعی، سیگنال عملیاتی، معامله، merge یا deployment نیست.
+
+## ادامهٔ خودکار: اتصال baseline احتمال و ممیزی شبانه — ۲۰۲۶-۱۲-۲۰
+
+### کارهای تکمیل‌شده
+- baseline پژوهشی Beta-Binomial برای احتمال `NET_PROFIT` با استفاده از outcomeهای قبلی، حل‌شده و دارای provenance تأییدشده اضافه شد؛ حداقل ۲۰۰ نمونه، ۱۰ نتیجه در هر کلاس و ۲۰ خوشهٔ UTC لازم است.
+- آموزش درون همان family/symbol محدود است؛ session دقیق در اولویت است و fallback فقط در همان family/symbol انجام می‌شود. هیچ دادهٔ آینده یا نتیجهٔ ثبت‌نشده پیش از cutoff وارد آموزش نمی‌شود.
+- مدل در ابتدای هر ماه UTC روی dataset منجمد نسخه‌بندی می‌شود تا forecastهای همان نسخه برای ممیزی calibration قابل تجمیع باشند. hash داده و جزئیات provenance در هر forecast ثبت می‌شوند.
+- baseline به مسیر ثبت candidateهای opportunity discovery و family manager متصل شد؛ برای ABSTAIN/WAIT یا نمونهٔ ناکافی probability تولید نمی‌شود.
+- مرحلهٔ `PROBABILITY_CALIBRATION_AUDIT` به چرخهٔ شبانه متصل شد و همان immutable outcome ledger برنامه را مصرف می‌کند؛ شکست stage مستقل است و سایر ممیزی‌ها را متوقف نمی‌کند.
+
+### اعتبارسنجی
+- CI شمارهٔ ۲۰۴۸، run ID `50648353761`، روی commit `f4ec54b5388b93dca711194b9c5dd59e8f2bd2e7`: **۶۵۸ passed، ۰ failed، ۱ warning**؛ compileall، dashboard JavaScript و source-package موفق.
+- CI شمارهٔ ۲۰۵۲، run ID `50648634000`، روی commit `511d3007db17592e2d3af14f518a9431341a6f59`: **۶۵۸ passed، ۰ failed، ۱ warning**؛ compileall، dashboard JavaScript و source-package موفق.
+- مستندات به‌روزشده در commit `d9bb44981f2f65502bf75f69752f19d30bfbb4e2` و این لاگ در commit جاری ثبت می‌شوند.
+
+### مانع فعلی و توقف ایمن
+- هیچ vendor واقعیِ market/news/macro، مجوز استفادهٔ قابل راستی‌آزمایی، dataset زنده و credential مستقل در این شاخه پیکربندی نشده است. بدون این ورودی‌ها، اجرای OOS واقعی، ارزیابی فرصت زنده و اثبات عملکرد ممکن نیست؛ feed یا دادهٔ ساختگی ایجاد نشود.
+- متخصصان بیرونی AI هنوز به provider تأییدشده و credentialهای اپراتور متصل نیستند؛ نقش‌های موجود نباید به‌عنوان عامل‌های AI واقعی معرفی شوند.
+- پروژه هنوز فقط در پوشهٔ مستقل همین مخزن مشترک قرار دارد. جداسازی فیزیکی به مخزن مستقل نیازمند مجوز/قابلیت ایجاد repository است که از اتصال GitHub فعلی در دسترس نیست.
+- بنابراین ادامهٔ توسعهٔ وابسته به دادهٔ واقعی و اتصال بیرونی تا فراهم‌شدن vendor/licence/credentials و مخزن مستقل متوقف می‌ماند. هیچ merge، deployment، release، broker connection، model promotion، live signal یا trading انجام نشود.
+- PR #15 همچنان Draft و باز است؛ ELIA QUANT، ELIA98 و YK65 دست‌نخورده باقی می‌مانند.

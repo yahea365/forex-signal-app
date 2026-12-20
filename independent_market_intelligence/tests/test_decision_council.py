@@ -114,3 +114,18 @@ def test_future_scheduled_high_impact_event_is_asof_valid_and_has_dedicated_gate
     )
     assert allowed["family_lanes"]["SCALP"]["event_model_gate"]["passed"] is True
     assert allowed["family_lanes"]["SCALP"]["final_direction"] in {"BUY", "SELL"}
+
+
+def test_unverified_news_records_cannot_activate_event_gate():
+    event = {
+        "event_id": "unverified", "timestamp": "2026-01-01T11:00:00Z",
+        "published_at": "2026-01-01T11:00:00Z",
+        "scheduled_at": "2026-01-01T12:45:00Z",
+        "impact": "HIGH", "currency": "USD", "title": "CPI",
+    }
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": _passed_evidence()},
+        news=[event], news_feed_verified=False,
+    )
+    assert result["market_context"]["high_impact_event_window_active"] is False
+    assert result["family_lanes"]["SCALP"]["event_model_gate"]["required"] is False

@@ -2,7 +2,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from app.research.probability_calibration import (\n    evaluate_probability_calibration, evaluate_ledger_probability_calibration,\n)\nfrom app.research.outcome_ledger import OutcomeLedger\nfrom app.research.outcome_api import _validate_probability_forecast
+from app.research.probability_calibration import (
+    evaluate_probability_calibration, evaluate_ledger_probability_calibration,
+)
+from app.research.outcome_ledger import OutcomeLedger
+from app.research.outcome_api import _validate_probability_forecast
 
 
 def _observations(n=240):

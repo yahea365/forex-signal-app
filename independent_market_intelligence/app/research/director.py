@@ -21,9 +21,10 @@ FAMILY_CONTEXT_TIMEFRAMES = {
 class ResearchDirector:
     """One chief arbiter, with independent data lanes for each forecast horizon."""
 
-    def __init__(self, provider=None, chief_engineer=None):
+    def __init__(self, provider=None, chief_engineer=None, specialist_evidence_registry=None):
         self.provider = provider or DisabledMarketDataProvider()
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
+        self.specialist_evidence_registry = specialist_evidence_registry
 
     def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe=None,
             family_timeframes=None, family_context_timeframes=None):
@@ -105,9 +106,15 @@ class ResearchDirector:
                         except Exception:
                             # Missing context is reported by the scanner; primary evidence remains usable.
                             continue
+                    stored_specialist_evidence = (
+                        self.specialist_evidence_registry.list(
+                            snapshot_id=snapshot.snapshot_id, family=family, limit=100
+                        ) if self.specialist_evidence_registry is not None else []
+                    )
                     decision = self.chief_engineer.decide(
                         snapshot, context_snapshots=context_snapshots,
                         expected_context_timeframes=expected_context,
+                        specialist_evidence=stored_specialist_evidence,
                     )
                     lane = decision["family_lanes"][family]
                     decisions.append({

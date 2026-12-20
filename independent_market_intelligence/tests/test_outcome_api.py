@@ -444,3 +444,57 @@ def test_walk_forward_performance_endpoint_evaluates_only_test_fold_outcomes(mon
     assert group["unverified_provenance_count"] == 1
     assert payload["scientific_status"] == "RESEARCH_ONLY"
     assert payload["trading"] == "DISABLED"
+
+
+
+def test_probability_calibration_endpoint_reads_only_frozen_ledger_forecasts(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    decision = "2026-05-01T10:00:00+00:00"
+    outcome_time = "2026-05-01T11:00:00+00:00"
+    outcome_api.LEDGER.append("CANDIDATE_REGISTERED", "calibration-candidate", {
+        "candidate_id": "calibration-candidate", "family": "SCALP",
+        "symbol": "EURUSD", "decision_time": decision,
+        "market_context": {"session": "LONDON"},
+        "prediction": {
+            "direction": "BUY",
+            "probability_forecast": {
+                "probability": 0.7, "model_id": "test-model",
+                "model_version": "v1", "target": "NET_PROFIT",
+                "generated_at": decision,
+            },
+        },
+    })
+    outcome_api.LEDGER.append("OUTCOME_RESOLVED", "calibration-candidate", {
+        "candidate_id": "calibration-candidate", "net_return_bps": 3.0,
+        "exit_timestamp": outcome_time,
+    })
+    response = client.get("/api/research/outcomes/calibration")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["forecast_records_seen"] == 1
+    assert payload["model_context_reports"][0]["model_id"] == "test-model"
+    assert payload["model_context_reports"][0]["observations"] == 1
+    assert payload["model_context_reports"][0]["calibration_status"] == "NOT_CERTIFIED"
+    assert payload["trading"] == "DISABLED"
+
+
+def test_candidate_registration_rejects_probability_forecast_from_future(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("decision-probability", 120, "2026-01-01T10:00:00Z"))
+    response = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "decision-probability",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 2,
+        "prediction": {
+            "direction": "BUY",
+            "probability_forecast": {
+                "probability": 0.8, "model_id": "scalp-eurusd",
+                "model_version": "v1", "target": "NET_PROFIT",
+                "generated_at": "2026-01-01T10:00:01Z",
+            },
+        },
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    assert response.status_code == 422
+    assert "after decision_time" in response.json()["detail"]

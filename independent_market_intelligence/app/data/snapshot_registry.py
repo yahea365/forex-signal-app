@@ -102,6 +102,14 @@ class SnapshotRegistry:
         if not row: return None
         try:
             payload=json.loads(row[8])
+            serialized=json.dumps(payload,sort_keys=True,separators=(",",":"),
+                                  ensure_ascii=False,allow_nan=False)
+            stored_payload_checksum=hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("Stored snapshot schema or JSON integrity verification failed") from exc
+        if stored_payload_checksum!=row[7]:
+            raise RuntimeError("Stored snapshot indexed metadata or checksum verification failed")
+        try:
             normalized,actual,_=self.normalize_and_validate(payload)
         except (TypeError,ValueError,json.JSONDecodeError) as exc:
             raise RuntimeError("Stored snapshot schema or JSON integrity verification failed") from exc

@@ -1,4 +1,14 @@
+"""Reliable nightly research orchestration.
+
+Each audit stage is isolated so one failing subsystem cannot suppress the
+remaining checks. Reports are atomically replaced and remain research-only.
+"""
+import json
 import os
+import tempfile
+import traceback
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -18,7 +28,6 @@ def _scheduler_config():
     enabled = os.getenv("IMI_ENABLE_SCHEDULER", "true").strip().lower() in {"1", "true", "yes"}
     if not enabled:
         return None
-
     try:
         hour = int(os.getenv("IMI_AUDIT_HOUR", "22"))
         minute = int(os.getenv("IMI_AUDIT_MINUTE", "30"))
@@ -28,15 +37,103 @@ def _scheduler_config():
         raise ValueError("IMI_AUDIT_HOUR must be between 0 and 23")
     if not 0 <= minute <= 59:
         raise ValueError("IMI_AUDIT_MINUTE must be between 0 and 59")
-
-    timezone = os.getenv("IMI_TIMEZONE", "Europe/Berlin").strip()
-    if not timezone:
+    timezone_name = os.getenv("IMI_TIMEZONE", "Europe/Berlin").strip()
+    if not timezone_name:
         raise ValueError("IMI_TIMEZONE must not be empty")
     try:
-        ZoneInfo(timezone)
+        ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError as exc:
-        raise ValueError(f"IMI_TIMEZONE is not a recognized IANA timezone: {timezone}") from exc
-    return {"hour": hour, "minute": minute, "timezone": timezone}
+        raise ValueError(f"IMI_TIMEZONE is not a recognized IANA timezone: {timezone_name}") from exc
+    return {"hour": hour, "minute": minute, "timezone": timezone_name}
+
+
+def _atomic_json_write(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _run_stage(name, operation):
+    started = datetime.now(timezone.utc)
+    try:
+        result = operation()
+        return {
+            "stage": name, "status": "SUCCESS",
+            "started_at": started.isoformat(),
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "result": result,
+        }
+    except Exception as exc:  # Keep later independent audits running.
+        return {
+            "stage": name, "status": "FAILED",
+            "started_at": started.isoformat(),
+            "finished_at": datetime.now(timezone.utc).isoformat(),
+            "error_type": type(exc).__name__,
+            "error": str(exc)[:1000],
+            "traceback": traceback.format_exc(limit=8)[-6000:],
+        }
+
+
+def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=None,
+                          output_dir=None, schedule=None, now=None):
+    """Run all nightly stages independently and persist one health summary."""
+    now = now or datetime.now(timezone.utc)
+    schedule = schedule or {"hour": 22, "minute": 30, "timezone": "Europe/Berlin"}
+    output = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"
+    output.mkdir(parents=True, exist_ok=True)
+    scheduled_time = f'{schedule["hour"]:02d}:{schedule["minute"]:02d}'
+    stages = []
+
+    def evaluate():
+        if snapshot_store is None or experiment_store is None:
+            return {"status": "SKIPPED_NO_SNAPSHOT_REGISTRY", "evaluated": 0}
+        return run_nightly_snapshot_evaluations(snapshot_store, experiment_store)
+
+    stages.append(_run_stage("MARKET_DATA_EVALUATION", evaluate))
+    stages.append(_run_stage(
+        "SIGNAL_OUTCOME_AUDIT",
+        lambda: build_daily_audit(
+            signal_store, now=now, output_dir=output,
+            experiment_store=experiment_store, scheduled_local_time=scheduled_time,
+        ),
+    ))
+    stages.append(_run_stage(
+        "AUTONOMOUS_RESEARCH_REVIEW",
+        lambda: run_autonomous_review(signal_store, experiment_store, output / "autonomous", now=now),
+    ))
+    stages.append(_run_stage(
+        "INVENTOR_CALENDAR",
+        lambda: inventor_status(now=now, timezone_name=schedule["timezone"]),
+    ))
+
+    failed = [stage["stage"] for stage in stages if stage["status"] == "FAILED"]
+    report = {
+        "run_id": str(uuid.uuid4()),
+        "mode": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
+        "started_at": now.isoformat(),
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "timezone": schedule["timezone"],
+        "scheduled_local_time": scheduled_time,
+        "stage_status": "PARTIAL_FAILURE" if failed else "SUCCESS",
+        "failed_stages": failed,
+        "stages": stages,
+        "promotion": "DISABLED",
+        "trading": "DISABLED",
+        "data_integrity_note": "A successful scheduler run is not evidence of market-data validity or strategy profitability.",
+    }
+    _atomic_json_write(output / "nightly_research_report.json", report)
+    return report
 
 
 def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
@@ -50,40 +147,9 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
     output = Path(__file__).resolve().parents[2] / "data" / "audits"
 
     def nightly_cycle():
-        import json
-        output.mkdir(parents=True, exist_ok=True)
-        evaluation_report = {"status": "SKIPPED_NO_SNAPSHOT_REGISTRY", "evaluated": 0}
-        if snapshot_store is not None and experiment_store is not None:
-            evaluation_report = run_nightly_snapshot_evaluations(snapshot_store, experiment_store)
-        audit_report = build_daily_audit(
-            signal_store, output_dir=output, experiment_store=experiment_store,
-            scheduled_local_time=f'{schedule["hour"]:02d}:{schedule["minute"]:02d}')
-        autonomy_report = run_autonomous_review(
-            signal_store, experiment_store, output / "autonomous")
-        calendar_report = inventor_status(timezone_name=schedule["timezone"])
-        nightly_report = {
-            "mode": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
-            "timezone": schedule["timezone"],
-            "inventor_status": calendar_report,
-            "market_data_evaluation": evaluation_report,
-            "signal_outcome_audit": {
-                "audit_date": audit_report["audit_date"],
-                "signals_reviewed": audit_report["signals_reviewed"],
-                "per_family": audit_report["per_family"],
-            },
-            "autonomous_review": {
-                "mode": autonomy_report["mode"],
-                "inventions_persisted": autonomy_report["inventions_persisted"],
-                "invention_status": autonomy_report.get("invention_status"),
-            },
-            "promotion": "DISABLED",
-            "trading": "DISABLED",
-        }
-        (output / "nightly_snapshot_evaluation.json").write_text(
-            json.dumps(evaluation_report, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        (output / "nightly_research_report.json").write_text(
-            json.dumps(nightly_report, ensure_ascii=False, indent=2), encoding="utf-8"
+        execute_nightly_cycle(
+            signal_store, experiment_store, snapshot_store,
+            output_dir=output, schedule=schedule,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])

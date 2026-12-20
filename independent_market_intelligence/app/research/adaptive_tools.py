@@ -33,9 +33,13 @@ def select_research_tools(
     min_effective_n: int = 30,
     min_date_clusters: int = 10,
     event_context: str = "UNKNOWN",
+    event_type: str = "UNKNOWN",
 ) -> dict[str, Any]:
     family, session, regime = family.upper(), session.upper(), regime.upper()
     event_context = event_context.upper()
+    if not isinstance(event_type, str) or not event_type.strip() or len(event_type) > 64:
+        raise ValueError("event_type must be a non-empty identifier of at most 64 characters")
+    event_type = event_type.strip().upper()
     if family not in FAMILIES or session not in SESSIONS or regime not in REGIMES or event_context not in EVENT_CONTEXTS:
         raise ValueError("unknown family, session, regime or event context")
     if not isinstance(min_effective_n, int) or min_effective_n < 1:
@@ -51,8 +55,9 @@ def select_research_tools(
         item for item in (performance or [])
         if isinstance(item, dict)
         and (item.get("family", "").upper(), item.get("session", "").upper(),
-             item.get("regime", "").upper(), item.get("event_context", "UNKNOWN").upper())
-             == (family, session, regime, event_context)
+             item.get("regime", "").upper(), item.get("event_context", "UNKNOWN").upper(),
+             item.get("event_type", "UNKNOWN").upper())
+             == (family, session, regime, event_context, event_type)
     ]
     tool_counts: dict[str, int] = {}
     for item in segment_items:
@@ -65,8 +70,9 @@ def select_research_tools(
             rejected.append({"tool": None, "reasons": ["malformed_evidence_record"]})
             continue
         key = (item.get("family", "").upper(), item.get("session", "").upper(),
-               item.get("regime", "").upper(), item.get("event_context", "UNKNOWN").upper())
-        if key != (family, session, regime, event_context):
+               item.get("regime", "").upper(), item.get("event_context", "UNKNOWN").upper(),
+               item.get("event_type", "UNKNOWN").upper())
+        if key != (family, session, regime, event_context, event_type):
             continue
         tool = item.get("tool")
         reasons: list[str] = []
@@ -107,7 +113,8 @@ def select_research_tools(
     eligible.sort(key=lambda x: (x["_score"], x["_n"], x["tool"]), reverse=True)
     public_eligible = [{k: v for k, v in x.items() if not k.startswith("_")} for x in eligible]
     return {
-        "family": family, "session": session, "regime": regime, "event_context": event_context,
+        "family": family, "session": session, "regime": regime,
+        "event_context": event_context, "event_type": event_type,
         "selected_tool": eligible[0]["tool"] if eligible else "BASELINE_ONLY",
         "eligible_tools": [x["tool"] for x in eligible],
         "rejected_tools": rejected,
@@ -115,6 +122,6 @@ def select_research_tools(
         "min_effective_oos_n": min_effective_n,
         "min_independent_date_clusters": min_date_clusters,
         "operational_promotion": "FORBIDDEN",
-        "segmentation_rule": "No borrowing of performance across families, sessions, regimes or event contexts.",
+        "segmentation_rule": "No borrowing of performance across families, sessions, regimes, event windows or economic indicator types.",
         "evidence_boundary": "Inputs are caller-supplied; independent authenticity is not established by this selector.",
     }

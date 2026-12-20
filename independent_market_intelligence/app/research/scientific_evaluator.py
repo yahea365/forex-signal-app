@@ -2,9 +2,10 @@
 
 Inputs are immutable experiment artifacts, not caller-provided gate booleans.
 Missing/invalid provenance or preregistration fails closed. Mathematical
-assertions supplied by a caller are recorded as declarations only: until a
-trusted server-side verifier is registered, the mathematical gate cannot pass.
-This is a research screen only; it never promotes a method or emits a signal.
+assertions supplied by a caller are declarations only. The mathematical gate
+passes only for theorem contracts explicitly supported by the versioned,
+server-side restricted verifier; unsupported claims remain blocked. This is a
+research screen only; it never promotes a method or emits a signal.
 """
 from __future__ import annotations
 

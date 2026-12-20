@@ -90,7 +90,7 @@ def test_provenance_registry_keeps_unanchored_claim_pending_then_resolves_trust(
     item = registry.append(snapshot(), receipt(private), {})
     assert item["status"] == PENDING_STATUS
     assert item["status_at_record"] == PENDING_STATUS
-    loaded = registry.get(item["attestation_id"], {"trusted-auditor-key-1": public})
+    loaded = registry.get(item["attestation_id"], trusted_keys(public))
     assert loaded["status"] == INDEPENDENT_STATUS
     assert loaded["status_at_record"] == PENDING_STATUS
 
@@ -101,19 +101,19 @@ def test_provenance_registry_rejects_invalid_signature_and_snapshot_mismatch(tmp
     bad = receipt(private)
     bad["license_reference"] = "different-license"
     with pytest.raises(ValueError, match="does not match the immutable snapshot"):
-        registry.append(snapshot(), bad, {"trusted-auditor-key-1": public})
+        registry.append(snapshot(), bad, trusted_keys(public))
 
     bad = receipt(private)
     bad["signature"] = base64.b64encode(b"x" * 64).decode("ascii")
     with pytest.raises(ValueError, match="signature does not verify"):
-        registry.append(snapshot(), bad, {"trusted-auditor-key-1": public})
+        registry.append(snapshot(), bad, trusted_keys(public))
 
 
 def test_provenance_registry_does_not_call_provider_signature_independent(tmp_path):
     private, public = keypair()
     registry = ProvenanceAttestationRegistry(str(tmp_path / "provider-signed.sqlite3"))
     result = registry.append(snapshot(), receipt(private, "PROVIDER"),
-                             {"trusted-auditor-key-1": public})
+                             trusted_keys(public, "provider-001", "PROVIDER"))
     assert result["status"] == NONINDEPENDENT_STATUS
 
 
@@ -121,7 +121,7 @@ def test_provenance_registry_is_append_only_and_detects_payload_tampering(tmp_pa
     path = tmp_path / "append-only.sqlite3"
     private, public = keypair()
     registry = ProvenanceAttestationRegistry(str(path))
-    item = registry.append(snapshot(), receipt(private), {"trusted-auditor-key-1": public})
+    item = registry.append(snapshot(), receipt(private), trusted_keys(public))
     with sqlite3.connect(path) as db:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("UPDATE source_license_attestations SET issuer_id='changed' WHERE attestation_id=?",
@@ -138,7 +138,7 @@ def test_provenance_registry_is_append_only_and_detects_payload_tampering(tmp_pa
                    (json.dumps(payload, sort_keys=True, separators=(",", ":")),
                     item["attestation_id"]))
     with pytest.raises(RuntimeError, match="integrity verification failed"):
-        registry.get(item["attestation_id"], {"trusted-auditor-key-1": public})
+        registry.get(item["attestation_id"], trusted_keys(public))
 
 
 def test_provenance_registry_requires_https_evidence_and_trust_keys_are_strict():
@@ -147,7 +147,7 @@ def test_provenance_registry_requires_https_evidence_and_trust_keys_are_strict()
     bad = receipt(private)
     bad["evidence_uri"] = "http://evidence.example.org/license.pdf"
     with pytest.raises(ValueError, match="HTTPS"):
-        registry.append(snapshot(), bad, {"trusted-auditor-key-1": public})
+        registry.append(snapshot(), bad, trusted_keys(public))
     with pytest.raises(ValueError, match="JSON object"):
         load_trusted_ed25519_keys("[]")
     with pytest.raises(ValueError, match="32 bytes"):

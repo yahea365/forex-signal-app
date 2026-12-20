@@ -44,9 +44,13 @@ class ToolEvidenceRegistry:
             raise ValueError("missing required segmented tool evidence fields")
         clean = dict(record)
         clean.setdefault("event_context", "UNKNOWN")
+        clean.setdefault("event_type", "UNKNOWN")
         if not isinstance(clean["event_context"], str):
             raise ValueError("event_context is invalid")
         clean["event_context"] = clean["event_context"].upper()
+        if not isinstance(clean["event_type"], str) or not clean["event_type"].strip() or len(clean["event_type"]) > 64:
+            raise ValueError("event_type is invalid")
+        clean["event_type"] = clean["event_type"].strip().upper()
         if clean["event_context"] not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
             raise ValueError("event_context is invalid")
         for key in ("family", "session", "regime", "tool"):
@@ -91,7 +95,8 @@ class ToolEvidenceRegistry:
 
     def list(self, family: str | None = None, session: str | None = None,
              regime: str | None = None, limit: int = 100,
-             event_context: str | None = None) -> list[dict[str, Any]]:
+             event_context: str | None = None,
+             event_type: str | None = None) -> list[dict[str, Any]]:
         clauses, params = [], []
         for field, value in (("family", family), ("session", session), ("regime", regime)):
             if value:
@@ -103,6 +108,12 @@ class ToolEvidenceRegistry:
                 raise ValueError("event_context is invalid")
             clauses.append("COALESCE(json_extract(evidence_json, '$.event_context'), 'UNKNOWN')=?")
             params.append(expected)
+        if event_type:
+            expected_type = event_type.strip().upper()
+            if not expected_type or len(expected_type) > 64:
+                raise ValueError("event_type is invalid")
+            clauses.append("COALESCE(json_extract(evidence_json, '$.event_type'), 'UNKNOWN')=?")
+            params.append(expected_type)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         limit = min(max(int(limit), 1), 500)
         with sqlite3.connect(self.path) as db:

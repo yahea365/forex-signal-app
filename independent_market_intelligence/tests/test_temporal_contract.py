@@ -86,3 +86,10 @@ def test_snapshot_manifest_normalizes_epoch_candle_timestamps():
     manifest = snapshot_feature_manifest(snapshot)
     assert manifest[0]["event_time"].endswith("+00:00")
     assert validate_feature_manifest(manifest, "2026-01-01T11:00:00Z")["status"] == "TEMPORAL_ORDER_VALIDATED"
+
+
+def test_snapshot_manifest_rejects_a_forged_checksum():
+    snapshot = _valid_snapshot("tampered-snapshot")
+    snapshot["checksum_sha256"] = "b" * 64
+    with pytest.raises(ValueError, match="checksum does not match"):
+        snapshot_feature_manifest(snapshot)

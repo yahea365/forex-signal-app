@@ -353,11 +353,15 @@ def evaluate_final_chain(
             economic_reasons.append("scientific assessment net economic gate is not PASS after registered costs")
     else:
         economic_reasons.append("sandbox run and frozen cost model are required")
+    economic_limitations = []
     if not economic_reasons:
-        economic_reasons.append("net economic arithmetic passed only on the frozen cost model; actual broker fills and market-impact realization remain outside this research gate")
+        economic_limitations.append(
+            "PASS applies to net-return arithmetic under the frozen four-component cost model; actual broker fills and market-impact realization remain outside this research screen."
+        )
     gates["economic_validity"] = _gate(
         "PASS" if not economic_reasons else "BLOCKED", economic_reasons,
-        {"sandbox_run_id": references.get("sandbox_run_id")},
+        {"sandbox_run_id": references.get("sandbox_run_id"),
+         "limitations": economic_limitations},
     )
 
     review_reasons: list[str] = []

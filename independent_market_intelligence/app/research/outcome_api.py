@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
+from app.research.probability_calibration import evaluate_ledger_probability_calibration
 from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
 from app.research.walk_forward import build_walk_forward_folds
 from app.research.outcome_walk_forward import evaluate_candidate_walk_forward

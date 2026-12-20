@@ -59,7 +59,11 @@ def validate_news_feed(events: list[dict[str, Any]], snapshot_timestamp: str,
         clean.append({**event, "impact": impact, "currency": currency,
                       "event_timestamp_utc": event_time.isoformat(),
                       "minutes_since_release": (snapshot-event_time).total_seconds()/60})
-    valid = bool(feed_complete) and provenance_ok and not errors
+    if not events:
+        errors.append("empty_feed_cannot_prove_calendar_coverage")
+    if feed_complete is not True:
+        errors.append("feed_completeness_must_be_explicit_boolean_true")
+    valid = feed_complete is True and provenance_ok and not errors
     return {
         "feed_status": "VALID_ASOF_COMPLETE" if valid else "INCOMPLETE_OR_INVALID",
         "feed_complete_attested": feed_complete is True,

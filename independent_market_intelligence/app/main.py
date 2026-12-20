@@ -1101,7 +1101,8 @@ def append_external_specialist_evidence(body:SpecialistEvidenceInput,
         raise HTTPException(status_code=503,detail="No external specialist provider is operator-approved")
     _,manifest=_build_verified_specialist_manifest(body.snapshot_id,body.family,body.horizon,body.evidence_refs)
     try:
-        output=validate_specialist_output(body.output,manifest,approved)
+        # No calibration-report registry is available yet; therefore no numeric confidence is trusted.
+        output=validate_specialist_output(body.output,manifest,approved,verified_calibration_refs=set())
         persisted=SPECIALIST_EVIDENCE.append(manifest,output)
         return persisted
     except (ValueError,TypeError) as exc:

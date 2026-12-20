@@ -231,8 +231,11 @@ class ChiefDecisionEngineer:
                 event_context = "PRE_RELEASE"
             else:
                 event_context = "POST_RELEASE"
+            raw_event_type = nearest.get("event_type", "UNKNOWN")
+            event_type = raw_event_type.strip().upper() if isinstance(raw_event_type, str) and raw_event_type.strip() else "UNKNOWN"
         else:
             event_context = "NO_EVENT" if news_valid else "UNKNOWN"
+            event_type = "NO_EVENT" if news_valid else "UNKNOWN"
         regime = _market_regime(snapshot)
         session = classify_session(snapshot_time)
         lanes = {}
@@ -244,6 +247,7 @@ class ChiefDecisionEngineer:
             evidence["cross_asset_asof_valid"] = evidence.get("cross_asset_asof_valid") is True
             evidence["high_impact_event_window_active"] = bool(active_event_windows)
             evidence["event_context"] = event_context
+            evidence["event_type"] = event_type
             lane = _independent_lane(family, snapshot, evidence)
             external = []
             for record in (specialist_evidence or []):
@@ -282,6 +286,7 @@ class ChiefDecisionEngineer:
                                "high_impact_event_window_active": bool(active_event_windows),
                                "active_high_impact_events": active_event_windows,
                                "event_context": event_context,
+                               "event_type": event_type,
                                "event_policy": "EVENTS_ARE_CONTEXT_NOT_VOTES; A_HIGH_IMPACT_WINDOW_REQUIRES_VALIDATED_EVENT_MODEL_EVIDENCE"},
             "family_lanes": lanes,
             "approved_shadow_signal_families": approved,

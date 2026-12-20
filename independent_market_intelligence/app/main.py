@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
 from app.research.specialization_api import router as tool_specialization_router, REGISTRY as TOOL_SPECIALIZATION_REGISTRY
-from app.research.organizational_api import router as organizational_router, REGISTRY as ORGANIZATION_REGISTRY
+from app.research.organizational_api import (router as organizational_router,
+    REGISTRY as ORGANIZATION_REGISTRY, EXIT_REGISTRIES as FAMILY_EXIT_REGISTRIES)
 from app.research.currency_pair_taxonomy import classify_currency_pair
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
@@ -83,7 +84,8 @@ SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
-                          organization_registry=ORGANIZATION_REGISTRY)
+                          organization_registry=ORGANIZATION_REGISTRY,
+                          family_exit_registries=FAMILY_EXIT_REGISTRIES)
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
 

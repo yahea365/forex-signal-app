@@ -37,3 +37,20 @@ def test_context_evidence_api_rejects_unapproved_provider(monkeypatch,tmp_path):
                                        json={"envelope":api_news_envelope()})
     assert response.status_code==422
     assert "operator-approved" in response.json()["detail"]
+
+
+def test_provider_context_api_uses_configured_adapter_and_persists(monkeypatch,tmp_path):
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES","approved-news")
+    monkeypatch.setattr(main,"CONTEXT_EVIDENCE",ContextEvidenceRegistry(str(tmp_path/"ctx-provider.sqlite3")))
+    monkeypatch.setattr(main,"fetch_context_envelope",lambda kind: api_news_envelope())
+    response=TestClient(main.app).post("/api/data/provider/context?kind=NEWS")
+    assert response.status_code==200,response.text
+    assert response.json()["storage"]=="APPENDED"
+
+
+def test_provider_context_api_returns_503_when_provider_unconfigured(monkeypatch):
+    from app.data.context_provider_client import ContextProviderNotConfigured
+    monkeypatch.setattr(main,"fetch_context_envelope",
+                        lambda kind: (_ for _ in ()).throw(ContextProviderNotConfigured("provider not configured")))
+    response=TestClient(main.app).post("/api/data/provider/context?kind=NEWS")
+    assert response.status_code==503

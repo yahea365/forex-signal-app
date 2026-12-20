@@ -2616,6 +2616,8 @@ def create_final_chain_evaluation(body:FinalChainEvaluationInput,
         raise
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except (KeyError,AttributeError,IndexError) as exc:
+        raise HTTPException(status_code=409,detail="Final scientific chain reference schema or integrity failure") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409,detail="Final scientific chain reference or ledger integrity failure") from exc
 
@@ -2634,6 +2636,8 @@ def get_final_chain_evaluation(evaluation_id:str,
         raise
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except (KeyError,AttributeError,IndexError) as exc:
+        raise HTTPException(status_code=409,detail="Final chain reference schema or integrity failure") from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=409,detail="Final chain reference or ledger integrity failure") from exc
 

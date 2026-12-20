@@ -1705,6 +1705,15 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         if scientific is None or scientific["preregistration_sha256"]!=spec["scientific_preregistration_sha256"]:
             raise HTTPException(status_code=409,detail="Scientific preregistration is missing or its identity changed")
         scientific_spec=scientific["specification"]
+        invention_id=scientific_spec.get("invention_id")
+        invention=None
+        if invention_id is not None:
+            try:
+                invention=INVENTIONS.get(invention_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Linked invention integrity check failed") from exc
+            if invention is None or invention["family"] != scientific_spec["family"]:
+                raise HTTPException(status_code=409,detail="Linked invention is missing or its family no longer matches preregistration")
         family=MULTIPLICITY_FAMILIES.get(scientific_spec["multiple_testing"]["family_preregistration_id"])
         if family is None or family["spec_sha256"]!=scientific_spec["multiple_testing"]["family_preregistration_sha256"]:
             raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
@@ -1770,6 +1779,11 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         result["parameter_grid_sha256"]=grid["grid_sha256"]
         result["source_snapshot_id"]=snapshot["snapshot_id"]
         result["source_snapshot_sha256"]=snapshot["checksum_sha256"]
+        result["invention_id"]=invention_id
+        result["invention_linkage_status"]=(
+            "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW" if invention is not None
+            else "UNLINKED_LEGACY"
+        )
         math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"])
         result["details"]["mathematical_verification_audit"]={

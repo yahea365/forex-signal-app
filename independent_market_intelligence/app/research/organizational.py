@@ -472,6 +472,21 @@ class FamilyManager:
             "manager_id": self.spec["manager_id"],
             "manager_version": self.spec["manager_version"],
             "snapshot": snapshot_meta,
+            "market_context": {
+                key: str(value).strip().upper()[:64]
+                for key, value in (lane.get("market_context") or {}).items()
+                if key in {"session", "regime", "event_context", "event_type"}
+                and isinstance(value, str) and value.strip()
+            } if isinstance(lane.get("market_context"), dict) else {
+                "session": str(lane.get("session", "UNKNOWN")).strip().upper()[:64],
+                "regime": str(lane.get("regime", "UNKNOWN")).strip().upper()[:64],
+                "event_context": str(lane.get("event_context", "UNKNOWN")).strip().upper()[:64],
+                "event_type": str(lane.get("event_type", "UNKNOWN")).strip().upper()[:64],
+            },
+            "tool_ids": [
+                item["scanner_id"] for item in scanner_suite.get("scanners", [])
+                if isinstance(item, dict) and isinstance(item.get("scanner_id"), str)
+            ] if isinstance(scanner_suite, dict) else [],
             "candidate": {
                 "direction": candidate_direction,
                 "chief_preliminary_direction": str(lane.get("final_direction", "WAIT")).upper(),

@@ -153,3 +153,59 @@
 
 **مهم‌ترین شکاف باقیمانده در زنجیره:** مسیر registered هنوز artifact پژوهشی را به شکل payload ورودی دریافت می‌کند و خروجی صریح آن `artifact_authenticity=NOT_INDEPENDENTLY_VERIFIED` است. digest snapshot payload، اصالت vendor، مجوز قانونی، یا بازیابی مستقیم snapshot منجمد از SnapshotRegistry را به‌تنهایی اثبات نمی‌کند. بنابراین مرحلهٔ بعد باید ورودی artifact را با referenceهای server-resolved به snapshot و اجرای sandbox/OOS متصل کند؛ تا آن زمان assessment فقط research screen است و هیچ روش به مرحلهٔ تأیید علمی مستقل یا عملیاتی ارتقا نمی‌یابد.
 
+
+
+## گزارش اجرای مرحلهٔ اتصال OOS به شواهد ثبت‌شده — ۲۰۲۶-۱۲-۲۰
+
+### تغییرات پیاده‌سازی‌شده
+
+1. **Artifact builder مرجع‌محور** در `app/research/candidate_evidence_artifact.py` اضافه شد. این سازنده artifact ارزیابی علمی را از payload آزاد API نمی‌گیرد؛ آن را از رکوردهای بازیابی‌شدهٔ Candidate Evidence، Parameter Grid، Scientific Preregistration و Snapshot می‌سازد.
+2. پیش از ساخت artifact، موارد زیر fail-closed بررسی می‌شوند:
+   - digest واقعی Candidate Evidence با رکورد immutable؛
+   - تطبیق grid ID/digest و حضور دقیق hypothesis و پارامترها در candidate grid منجمد؛
+   - تطبیق preregistration ID/digest و هویت method؛
+   - تطبیق snapshot ID/checksum بین candidate evidence، grid و Snapshot Registry؛
+   - محاسبهٔ مجدد checksum محتوای snapshot ذخیره‌شده؛
+   - تطبیق provider، license reference و dataset version با preregistration؛
+   - تطبیق چهار جزء هزینه، holding period و purge gap منجمد؛
+   - تطبیق تک‌تک OOS timestampها و bar indexها با کندل همان snapshot و قرارگیری observationها در fold مربوط.
+3. مسیر موجود ارزیابی candidate در `main.py` اکنون از همین artifact builder استفاده می‌کند. مسیر جدید `POST /api/research/scientific-assessments/registered-candidate-evidence` امکان resolve کردن یک evidence ID را فراهم می‌کند و سپس به مسیر canonical ارزیابی candidate واگذار می‌شود؛ مسیر جدید موتور ارزیابی موازی یا مسیر ارتقای مستقل ایجاد نمی‌کند.
+4. شناسه و digest مربوط به Candidate Evidence، Parameter Grid و Snapshot در خود رکورد Scientific Assessment ذخیره می‌شوند؛ بنابراین زنجیره فقط در پاسخ HTTP باقی نمی‌ماند.
+5. `ParameterCandidateEvidenceRegistry.get(evidence_id)` اضافه شد تا بازیابی مستقیم با شناسه و بررسی مجدد digest ممکن باشد.
+6. `ScientificPreregistrationRegistry` اکنون triggerهای SQLite برای منع UPDATE/DELETE و `BEGIN IMMEDIATE` هنگام append دارد.
+7. `SnapshotRegistry` نیز triggerهای append-only و transaction قفل‌شده هنگام ثبت دارد؛ بررسی checksum در read path همچنان tampering خارج از trigger را شناسایی می‌کند.
+
+### تست و CI
+
+- تست‌های منفی برای digest نادرست، candidate خارج از grid، mismatch در snapshot/provider/license/dataset/cost/purge و timestamp ناسازگار اضافه شدند.
+- تست‌های append-only و tampering برای preregistration و market snapshot اضافه شدند.
+- تست API، ارزیابی از evidence ID را روی زنجیرهٔ ثبت‌شده اجرا می‌کند و شناسه‌ها و digestهای resolved را بررسی می‌کند.
+- CI نهایی روی commit `1c3ad6012ce56bd92fa5d589657bec0cababa706`:
+  - **681 passed**
+  - **0 failed**
+  - 1 warning ابزار/runner
+  - `compileall` موفق
+  - بررسی syntax جاوااسکریپت داشبورد موفق
+  - `source-package` موفق
+  - Workflow run: `50653306253`، نتیجهٔ نهایی SUCCESS.
+
+### مرز اعتبار نتیجه
+
+این مرحله فقط زنجیرهٔ **Parameter Grid → Candidate OOS Evidence → Snapshot → Scientific Assessment** را محکم و قابل resolve کرده است. آن را نباید با تکمیل کل chain-of-custody اشتباه گرفت:
+
+- اتصال اجباری InventionRegistry به Scientific Preregistration هنوز کامل نیست.
+- اجرای sandbox و OOS report هنوز به‌عنوان یک run مستقل با run ID و artifact digest جداگانه در یک ledger واحد ثبت نشده‌اند؛ این مرحله از OOS evidence موجودِ تولیدشده توسط evaluator استفاده می‌کند.
+- checksum منبع اصالت vendor یا مجوز حقوقی را ثابت نمی‌کند؛ license reference هنوز نیازمند attestation مستقل و قابل بررسی است.
+- verifier ریاضی همچنان فقط theoremهای allow-list شده را بررسی می‌کند؛ methodهای پشتیبانی‌نشده باید BLOCKED بمانند.
+- independent reviewer، صلاحیت و استقلال او و امضای نظر هنوز به chain متصل نشده‌اند.
+- این نتیجه تأیید علمی/اقتصادی روش یا اجازهٔ ورود به معماری عملیاتی نیست؛ `promotion=FORBIDDEN` و `signal_emission=DISABLED` حفظ شده‌اند.
+
+### گام بعدی دقیق
+
+1. افزودن binding نسخه‌دار `invention_id` به preregistration و resolve کردن آن از InventionRegistry؛ رکوردهای قدیمی بدون این پیوند باید legacy/unlinked بمانند.
+2. ثبت immutable sandbox run/OOS report با program digest، snapshot checksum، preregistration digest، run ID، fold boundaries و گزارش کامل قابل replay.
+3. تعریف artifact provenance و license attestation جدا از checksum؛ تا وقتی منبع مستقل تأیید نشده، وضعیت اصالت باید `UNVERIFIED` باقی بماند.
+4. تکمیل schema نسخه‌دار mathematical receipt و verifier contract.
+5. افزودن independent review ledger و تطبیق همهٔ referenceها در final chain evaluator.
+
+**تصمیم:** مرحلهٔ اتصال OOS به snapshot و preregistration به‌صورت مرجع‌محور پیاده‌سازی و با CI سبز تأیید شد؛ مراحل باقی‌مانده همچنان BLOCKED/NOT IMPLEMENTED هستند. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.

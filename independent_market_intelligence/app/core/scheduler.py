@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -30,6 +31,10 @@ def _scheduler_config():
     timezone = os.getenv("IMI_TIMEZONE", "Europe/Berlin").strip()
     if not timezone:
         raise ValueError("IMI_TIMEZONE must not be empty")
+    try:
+        ZoneInfo(timezone)
+    except ZoneInfoNotFoundError as exc:
+        raise ValueError(f"IMI_TIMEZONE is not a recognized IANA timezone: {timezone}") from exc
     return {"hour": hour, "minute": minute, "timezone": timezone}
 
 

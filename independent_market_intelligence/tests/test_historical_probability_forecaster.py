@@ -12,13 +12,13 @@ APPROVED = "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
 
 
 def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
-          symbol="EURUSD", session="LONDON", future_exit_at=None):
+          symbol="EURUSD", session="LONDON", future_exit_at=None, start_index=0):
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    for index in range(count):
+    for index in range(start_index, start_index + count):
         candidate_id = f"candidate-{index}"
         decision = base + timedelta(days=index // 8, minutes=index % 8)
         exit_time = decision + timedelta(hours=1)
-        if future_exit_at is not None and index == count - 1:
+        if future_exit_at is not None and index == start_index + count - 1:
             exit_time = future_exit_at
         candidate = {
             "candidate_id": candidate_id,
@@ -99,7 +99,7 @@ def test_historical_forecaster_never_pools_other_families_or_symbols(tmp_path):
 def test_historical_forecaster_falls_back_only_within_same_family_and_symbol(tmp_path):
     ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
     _seed(ledger, count=150, session="LONDON")
-    _seed(ledger, count=50, session="NEW_YORK")
+    _seed(ledger, count=50, session="NEW_YORK", start_index=150)
     result = build_historical_probability_forecast(
         ledger, family="SCALP", symbol="EURUSD", session="ASIA",
         decision_time="2027-01-01T00:00:00+00:00",

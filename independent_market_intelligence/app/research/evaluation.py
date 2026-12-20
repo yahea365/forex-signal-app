@@ -157,6 +157,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     candidate_oos_records={params:[] for params in grid}
     regime_diagnostics=[]
     temporal_fold_boundaries=[]
+    fold_oos_summaries=[]
     for fold in range(folds):
         train_end=block*(fold+2); test_start=train_end; test_end=min(test_start+block,n)
         if test_end-test_start<=hold+10:continue
@@ -226,6 +227,21 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         best=max(ranked,key=lambda x:x[0])[1]
         selected.append({"fast":best[0],"slow":best[1]})
         observations=_return_observations(candles,family,best,test_start,test_end,cost_bps,hold)
+        fold_values=[value for value,_,_,_ in observations]
+        fold_oos_summaries.append({
+            "fold": fold,
+            "test_start_index": test_start,
+            "test_end_index_exclusive": test_end,
+            "selected_parameters": {"fast": best[0], "slow": best[1]},
+            "oos_trade_count": len(fold_values),
+            "net_return_sum": sum(fold_values),
+            "mean_net_return": mean(fold_values) if fold_values else None,
+            "win_rate": sum(value > 0 for value in fold_values) / len(fold_values) if fold_values else None,
+            "positive_outcomes": sum(value > 0 for value in fold_values),
+            "negative_outcomes": sum(value < 0 for value in fold_values),
+            "flat_outcomes": sum(value == 0 for value in fold_values),
+            "interpretation": "DESCRIPTIVE_FOLD_RESULT_NOT_INDEPENDENT_CONFIRMATION",
+        })
         fold_aligned={_timestamp_epoch(candles[i]["timestamp"]):0.0
                       for i in range(test_start,test_end)}
         for value,cluster,epoch,_bar_index in observations:
@@ -344,6 +360,8 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
                 "snapshot_id":snapshot["snapshot_id"],"hac_t_statistic":robust_t,
                 "dependence_diagnostics":dependence,
                 "temporal_fold_boundaries":temporal_fold_boundaries,
+                "fold_oos_summaries":fold_oos_summaries,
+                "fold_summary_semantics":"DESCRIPTIVE_ONLY_NO_FOLD_IS_AN_INDEPENDENT_CONFIRMATORY_STUDY",
                 "markov_regime_research":{"status":"RESEARCH_ONLY","folds":regime_diagnostics,
                     "fit_scope":"latest contiguous training window only; no OOS observations enter parameter fitting",
                     "maximum_fit_window_observations":10000,

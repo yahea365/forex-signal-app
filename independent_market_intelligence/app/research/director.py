@@ -23,14 +23,18 @@ class ResearchDirector:
     """One chief arbiter, with independent data lanes for each forecast horizon."""
 
     def __init__(self, provider=None, chief_engineer=None, specialist_evidence_registry=None,
-                 organization_registry=None):
+                 organization_registry=None, family_exit_registries=None):
         self.provider = provider or DisabledMarketDataProvider()
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
         self.specialist_evidence_registry = specialist_evidence_registry
         self.organization_registry = organization_registry
         self.super_trader = OpportunitySynthesizer()
+        exit_registries = family_exit_registries or {}
         self.family_managers = {
-            family: FamilyManager(family, report_registry=organization_registry)
+            family: FamilyManager(
+                family, report_registry=organization_registry,
+                exit_registry=exit_registries.get(family),
+            )
             for family in FAMILIES
         }
 

@@ -304,9 +304,9 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
         from app.research.outcome_ledger import OutcomeLedger
         outcome_ledger_audit = build_outcome_ledger_audit(OutcomeLedger(str(ledger_path)))
     candidate_rows = _candidate_observations_for_nightly_review(outcome_ledger_audit)
-    # SignalStore lifecycle rows and candidate-ledger rows are both retained;
-    # candidate outcomes are cost-aware and remain separately source-labelled.
-    rows = list(signal_rows) + candidate_rows
+    # Candidate outcomes are preferred for strategy diagnosis because their
+    # returns are net of the preregistered cost model. Legacy SignalStore rows
+    # remain a separate fallback and are never pooled into that win-rate.
     experiments = experiment_store.list(limit=500) if experiment_store else []
     proposals = []
     family_reviews = {}
@@ -315,7 +315,9 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
     invention_ledger = invention_registry or InventionRegistry(str(target / "inventions.sqlite3"))
     assessment_ledger = assessment_registry or InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
     for family in ENGINES:
-        items = [row for row in rows if row.get("family") == family]
+        signal_items = [row for row in signal_rows if row.get("family") == family]
+        candidate_items = [row for row in candidate_rows if row.get("family") == family]
+        items = candidate_items if candidate_items else signal_items
         tp = sum(1 for row in items if row.get("status") == "HIT_TP")
         sl = sum(1 for row in items if row.get("status") == "HIT_SL")
         resolved = tp + sl
@@ -408,7 +410,11 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
                 "cycle_status": cycle["cycle_status"],
             })
         family_reviews[family] = {
-            "signals": len(items), "take_profits": tp, "stop_losses": sl,
+            "signals": len(items),
+            "candidate_records": len(candidate_items),
+            "signal_store_records": len(signal_items),
+            "metrics_source": "COST_AWARE_CANDIDATE_OUTCOMES" if candidate_items else "LEGACY_SIGNAL_STORE_FALLBACK",
+            "take_profits": tp, "stop_losses": sl,
             "resolved": resolved,
             "descriptive_win_rate": tp / resolved if resolved else None,
             "prior_experiments": len(prior),

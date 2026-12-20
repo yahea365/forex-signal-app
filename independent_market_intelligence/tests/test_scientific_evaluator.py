@@ -53,6 +53,9 @@ def preregistration():
         "alpha": 0.05,
         "minimum_net_expectancy_bps": 0.1,
         "planned_holding_period_bars": 3,
+        "bootstrap_replicates": 1000,
+        "bootstrap_block_length": 5,
+        "bootstrap_seed": 20261220,
     }
 
 
@@ -219,3 +222,22 @@ def test_snapshot_payload_requires_explicit_contract_version():
     assert result["gates"]["data_sufficiency"] is False
     assert result["details"]["snapshot_digest_verified"] is True
     assert result["details"]["snapshot_return_series_alignment_verified"] is False
+
+
+def test_statistical_gate_requires_frozen_bootstrap_plan():
+    plan = preregistration()
+    plan.pop("bootstrap_seed")
+    result = evaluate_scientific_evidence(fixture(), plan, {"licensed-provider"})
+    assert result["gates"]["statistical_validity"] is False
+    assert any("block-bootstrap" in item for item in
+               result["gate_reasons"]["statistical_validity"])
+
+
+def test_statistical_gate_reports_reproducible_block_bootstrap():
+    result = evaluate_scientific_evidence(fixture(), preregistration(),
+                                          {"licensed-provider"})
+    bootstrap = result["details"]["block_bootstrap"]
+    assert bootstrap["method"] == "circular_moving_block_bootstrap_percentile_lower_bound"
+    assert bootstrap["seed"] == 20261220
+    assert bootstrap["bootstrap_replicates"] == 1000
+    assert bootstrap["target_exceeded_by_lower_bound"] is True

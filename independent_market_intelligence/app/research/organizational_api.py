@@ -12,6 +12,7 @@ from app.core.readiness import operational_readiness
 from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
 )
+from app.research.weekly_quality_office import WeeklyQualityOfficeRegistry, build_weekly_quality_report
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest, build_family_team_manifest,
@@ -22,6 +23,7 @@ DATA_DIR = BASE / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
+QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -238,3 +240,31 @@ def list_organization_self_audits(
         return {"items": SELF_AUDIT_REGISTRY.list(limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Organization self-audit ledger integrity error") from exc
+
+
+@router.post("/quality-office/weekly/run")
+def run_weekly_quality_office(limit: int = Query(default=2000, ge=1, le=2000), authorization: str | None = Header(default=None)):
+    """Create an append-only weekly process-quality review for the owner and Chief."""
+    _authorize(authorization)
+    try:
+        reports = REGISTRY.list(None, limit)
+        receipts = []
+        for report in reports:
+            receipt = audit_family_report(report)
+            SELF_AUDIT_REGISTRY.append(receipt)
+            receipts.append(receipt)
+        weekly = build_weekly_quality_report(reports, receipts)
+        stored = QUALITY_OFFICE_REGISTRY.append(weekly)
+        return {**weekly, **stored}
+    except (ValueError, RuntimeError, OSError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=500, detail="Weekly quality office failed closed") from exc
+
+
+@router.get("/quality-office/weekly")
+def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), authorization: str | None = Header(default=None)):
+    """Return stored weekly quality reports for the Chief and project owner."""
+    _authorize(authorization)
+    try:
+        return {"items": QUALITY_OFFICE_REGISTRY.list(limit)}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc

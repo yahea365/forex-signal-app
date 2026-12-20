@@ -382,6 +382,8 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
                 event_context=event_context, event_type=event_type,
                 observed={
                     "outcomes": {"resolved": segment_resolved, "losses": segment_sl},
+                    "win_rate": segment_tp / segment_resolved if segment_resolved else None,
+                    # Effective sample size is deliberately not inferred from raw n.
                     "effective_n": 0,
                 },
                 available_tools=[], now=now,

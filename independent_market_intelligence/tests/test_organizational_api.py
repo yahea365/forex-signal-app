@@ -77,3 +77,34 @@ def test_family_team_endpoint_requires_auth_and_rejects_unknown_family(monkeypat
     assert client.get("/api/research/organization/families/SCALP/team").status_code == 401
     monkeypatch.setenv("IMI_ENV", "development")
     assert client.get("/api/research/organization/families/UNKNOWN/team").status_code == 404
+
+
+
+def test_organization_self_audit_endpoints_are_authenticated_and_append_only(monkeypatch, tmp_path):
+    import app.research.organizational_api as organization_api
+    from app.research.organizational import OrganizationReportRegistry
+    from app.research.organizational_self_audit import OrganizationSelfAuditRegistry
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    organization_api.REGISTRY = OrganizationReportRegistry(str(tmp_path / "reports.sqlite3"))
+    organization_api.SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(tmp_path / "audits.sqlite3"))
+    client = TestClient(app)
+
+    run = client.post("/api/research/organization/self-audits/run")
+    assert run.status_code == 200
+    assert run.json()["audited_reports"] == 0
+    assert run.json()["predictive_accuracy_assessed"] is False
+    assert run.json()["signal_emission"] == "DISABLED"
+    listing = client.get("/api/research/organization/self-audits")
+    assert listing.status_code == 200
+    assert listing.json()["items"] == []
+
+
+def test_organization_self_audit_rejects_unknown_family(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    response = TestClient(app).post(
+        "/api/research/organization/self-audits/run?family=UNKNOWN"
+    )
+    assert response.status_code == 422

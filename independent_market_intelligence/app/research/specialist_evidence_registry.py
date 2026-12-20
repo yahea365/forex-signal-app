@@ -40,11 +40,18 @@ class SpecialistEvidenceRegistry:
         record = {"manifest": manifest, "output": output}
         digest = canonical_sha256(record)
         evidence_id, created_at = str(uuid4()), datetime.now(timezone.utc).isoformat()
+        encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         with sqlite3.connect(self.path) as db:
+            existing = db.execute(
+                "SELECT evidence_id,created_at,response_sha256 FROM specialist_evidence "
+                "WHERE request_sha256=? AND role=? AND response_sha256=?",
+                (manifest["request_sha256"], output["role"], digest),
+            ).fetchone()
+            if existing:
+                return self.get(existing[0])
             db.execute("INSERT INTO specialist_evidence VALUES(?,?,?,?,?,?,?,?)", (
                 evidence_id, created_at, manifest["snapshot_id"], manifest["family"],
-                output["role"], manifest["request_sha256"], digest,
-                json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False),
+                output["role"], manifest["request_sha256"], digest, encoded,
             ))
         return self._public(evidence_id, created_at, digest, record)
 

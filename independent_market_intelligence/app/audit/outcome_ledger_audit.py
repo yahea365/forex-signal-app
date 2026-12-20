@@ -86,6 +86,7 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
             direction = "UNKNOWN"
         row = {
             "candidate_id": candidate_id,
+            "created_at": candidate.get("decision_time"),
             "family": candidate.get("family", "UNKNOWN"),
             "symbol": candidate.get("symbol", "UNKNOWN"),
             "session": context.get("session", "UNKNOWN"),

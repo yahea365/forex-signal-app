@@ -159,9 +159,18 @@ def test_ledger_calibration_rejects_forecast_generated_after_decision(tmp_path):
 def test_candidate_probability_forecast_requires_model_identity_and_point_in_time():
     decision = "2026-04-01T10:00:00+00:00"
     forecast = {
-        "probability": 0.73, "model_id": "scalp-eurusd-london",
+        "probability": (146 + 1.0) / (200 + 2.0),
+        "model_id": "imi.empirical_net_profit_baseline.scalp.eurusd",
         "model_version": "v2", "target": "NET_PROFIT",
         "generated_at": "2026-04-01T09:59:59+00:00",
+        "estimator": "BETA_BINOMIAL_NET_WIN_BASELINE_V1",
+        "training_sample_count": 200, "training_positive_count": 146,
+        "training_nonpositive_count": 54, "training_date_clusters": 20,
+        "training_cutoff": "2026-04-01T00:00:00+00:00",
+        "training_scope": "FAMILY_SYMBOL_SESSION",
+        "training_data_sha256": "a" * 64,
+        "calibration_status": "NOT_CALIBRATED",
+        "scientific_status": "RESEARCH_BASELINE_ONLY",
     }
     assert _validate_probability_forecast(forecast, decision, "BUY") == forecast
     with pytest.raises(ValueError, match="NET_PROFIT"):

@@ -466,3 +466,14 @@ Each family now has a distinct specialist-role roster exposed through:
 - `GET /api/research/organization/families/{family}/team`
 
 The roster maps family-specific evidence responsibilities (for example, SCALP microstructure/session roles versus FUTURE_TURNING_POINT reversal analysis) and reports whether an operator-approved provider ID exists. `APPROVED_PROVIDER_PRESENT_ROLE_CAPABILITY_UNVERIFIED` means an approved provider ID exists; it does not prove that the gateway is reachable or that the provider supports every listed role. External specialist execution remains separately gated by the configured HTTPS gateway and exact input/output contracts. Specialist outputs are advisory evidence only: no voting, no universal veto, no cross-family evidence borrowing, no calibrated numeric confidence without independent calibration, and no production promotion.
+
+
+### ممیزی خودکار سازمانی (Self-Audit)
+
+موتور `IMI-ORG-SELF-AUDIT-001@1.0.0` گزارش‌های واقعی ثبت‌شدهٔ مدیران خانواده را از نظر هویت مدیر، اختیار تصمیم، منشأ و هش کامل snapshot، یکپارچگی اسکنرها، deadline، وضعیت پنج دروازهٔ علمی، تعلق طرح SL/TP به خانواده و ثبت dissent بررسی می‌کند. رسیدهای ممیزی در SQLite به‌صورت append-only با SHA-256 ثبت و هنگام خواندن از نظر تمامیت بررسی می‌شوند.
+
+- اجرا: `POST /api/research/organization/self-audits/run` (اختیاری: `family` و `limit`)
+- مشاهده: `GET /api/research/organization/self-audits`
+- این ممیزی امتیاز کیفیت یا احتمال موفقیت نمی‌سازد و دقت پیش‌بینی را ارزیابی نمی‌کند.
+- عبور از کنترل‌های فرایندی، تأیید علمی یا عملکرد خارج از نمونه نیست.
+- هر یافتهٔ مسدودکننده، آمادگی گزارش را رد می‌کند؛ تأیید خودکار، ارتقای پارامتر، سیگنال و معامله ممنوع‌اند.

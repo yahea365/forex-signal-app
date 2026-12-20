@@ -31,9 +31,15 @@ class ScientificAssessmentRegistry:
                 "SELECT assessment_id,assessment_json FROM scientific_assessments WHERE assessment_sha256 IS NULL"
             ).fetchall()
             for assessment_id, encoded in rows:
-                digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-                db.execute("UPDATE scientific_assessments SET assessment_sha256=? WHERE assessment_id=?",
-                           (digest, assessment_id))
+                try:
+                    canonical = _canonical(json.loads(encoded))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("legacy scientific assessment cannot be canonicalized") from exc
+                digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                db.execute(
+                    "UPDATE scientific_assessments SET assessment_json=?,assessment_sha256=? WHERE assessment_id=?",
+                    (canonical, digest, assessment_id),
+                )
             db.execute("""CREATE TRIGGER IF NOT EXISTS scientific_assessments_no_update
                 BEFORE UPDATE ON scientific_assessments
                 BEGIN SELECT RAISE(ABORT, 'scientific assessment ledger is append-only'); END""")

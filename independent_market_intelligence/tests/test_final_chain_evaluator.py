@@ -11,6 +11,16 @@ from app.research.final_chain_registry import FinalChainEvaluationRegistry
 from app.research.multiple_testing import evaluate_preregistered_family
 
 
+def _attach_record_digest(record,field):
+    payload=dict(record)
+    payload.pop(field,None)
+    record[field]=hashlib.sha256(
+        json.dumps(payload,sort_keys=True,separators=(",",":"),
+                   ensure_ascii=False,allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    return record
+
+
 def fixtures():
     invention_id = "a" * 64
     prereg_sha = "b" * 64
@@ -199,6 +209,9 @@ def fixtures():
         "primary_hypothesis_id": "h2",
         "details": {**pre_adjustment_scientific["details"], "raw_p_value_one_sided": 0.02},
     }
+    _attach_record_digest(scientific,"assessment_sha256")
+    _attach_record_digest(pre_adjustment_scientific,"assessment_sha256")
+    _attach_record_digest(second_scientific,"assessment_sha256")
     multiplicity_candidates = [
         {"hypothesis_id": "h1", "evidence_sha256": artifact_sha,
          "scientific_assessment_id": pre_adjustment_scientific["assessment_id"], "p_value": 0.01},
@@ -217,6 +230,10 @@ def fixtures():
         "candidates": multiplicity_candidates,
         "result": multiplicity_result,
     }
+    multiplicity["result_sha256"] = hashlib.sha256(
+        json.dumps(multiplicity_result,sort_keys=True,separators=(",",":"),
+                   ensure_ascii=False,allow_nan=False).encode("utf-8")
+    ).hexdigest()
     multiplicity_candidate_chains = [
         {"candidate":multiplicity_candidates[0],"scientific_assessment":pre_adjustment_scientific,
          "candidate_evidence":candidate_evidence,"parameter_grid":grid,
@@ -234,6 +251,7 @@ def fixtures():
             "theorem_id": "log-return-telescoping-v1",
         },
     }
+    _attach_record_digest(math_receipt,"receipt_sha256")
     provenance = {
         "attestation_id": provenance_id, "created_at":"2025-12-03T00:00:00+00:00",
         "snapshot_id": "snapshot-001",

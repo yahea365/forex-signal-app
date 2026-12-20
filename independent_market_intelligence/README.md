@@ -257,3 +257,12 @@ connected or data is currently flowing.
 - It distinguishes observed measurements from heuristic phase labels: directional impulse candidate, correction watch, deep counter-wave watch, reversal-breakout watch, exhaustion watch or unresolved structure.
 - It never reads future candles, emits no calibrated probability or price target, and cannot create a signal. A phase label is not proof that a wave exists or that a reversal will occur.
 - Tick-level order flow, order-book imbalance, Hawkes event intensity and execution/liquidity models require real event/book data. They remain unavailable until an independently licensed provider and schema are configured; OHLC candle proxies must not be presented as order-flow evidence.
+
+
+## Current safety and scheduler audit (2026-12-20)
+
+- The nightly scheduler is opt-in only: `IMI_ENABLE_SCHEDULER=false` by default. When explicitly enabled, it reads `IMI_AUDIT_HOUR`, `IMI_AUDIT_MINUTE`, and `IMI_TIMEZONE` at application startup. Invalid hour/minute values and unknown IANA timezones fail startup rather than silently selecting a different schedule.
+- The example configuration uses `Europe/Berlin` at 22:30. This is a research audit schedule, not a production trading schedule.
+- The scientific evaluator verifies method-definition identity with SHA-256, but this is not mathematical proof. Caller-supplied `mathematical_checks` are declarations only. Until a trusted server-side mathematical verifier is implemented and registered, the `mathematical_validity` gate remains BLOCKED for every submitted method.
+- The dependence-aware HAC/date-cluster and circular block-bootstrap calculations are research screening diagnostics. Cross-method confirmatory inference still requires a complete immutable multiplicity-family preregistration and a linked family assessment; no profitability or production-readiness claim follows from a screening result.
+- Latest verified code/test HEAD at this audit: `df42439f2d0582163c23ab8cd937b6b507b5925d`; CI run `50597639951`: **278 passed, 1 warning**, with both test and source-package jobs successful. Later documentation-only updates do not alter this tested code.

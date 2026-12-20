@@ -238,3 +238,30 @@ def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, t
     fetched = client.get("/api/research/final-chain/evaluations/" + created["evaluation_id"])
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["current_reference_evaluation"]["overall_status"] == "BLOCKED"
+
+
+def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verification():
+    data = fixtures()
+    review = {
+        "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
+        "receipt": {
+            "subject_type": "SANDBOX_OOS_RUN",
+            "subject_id": data["references"]["sandbox_run_id"],
+            "review_scope": ["FULL_CHAIN"],
+            "review_outcome": "PASS",
+            "coi_status": "DECLARED_NO_KNOWN_CONFLICT",
+        },
+    }
+    result = evaluate_final_chain(
+        references=data["references"], invention=data["invention"],
+        preregistration=data["prereg"], snapshot=data["snapshot"],
+        sandbox_run=data["sandbox"], multiplicity_family=data["family"],
+        multiplicity_assessment=data["multiplicity"],
+        scientific_assessment=data["scientific"],
+        mathematical_receipt=data["math_receipt"],
+        provenance_attestation=data["provenance"],
+        independent_review=review,
+    )
+    assert result["gates"]["independent_review"]["status"] == "BLOCKED"
+    assert any("credentials" in reason for reason in result["gates"]["independent_review"]["reasons"])
+    assert result["overall_status"] == "BLOCKED"

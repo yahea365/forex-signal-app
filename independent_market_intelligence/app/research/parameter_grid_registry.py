@@ -202,12 +202,16 @@ class ParameterGridPreregistrationRegistry:
         result = []
         for row in rows:
             try:
-                spec = self.validate(json.loads(row[3]))
-                actual = hashlib.sha256(canonical_json(spec).encode("utf-8")).hexdigest()
+                stored_spec = json.loads(row[3])
+                actual = hashlib.sha256(canonical_json(stored_spec).encode("utf-8")).hexdigest()
             except (TypeError,ValueError,json.JSONDecodeError) as exc:
                 raise RuntimeError("stored parameter-grid schema or canonicalization integrity failure") from exc
             if actual != row[2]:
                 raise RuntimeError("stored parameter-grid digest integrity failure")
+            try:
+                spec = self.validate(stored_spec)
+            except (TypeError,ValueError) as exc:
+                raise RuntimeError("stored parameter-grid schema integrity failure") from exc
             result.append({"grid_id": row[0], "created_at": row[1],
                            "grid_sha256": row[2], "specification": spec,
                            "immutable": True})

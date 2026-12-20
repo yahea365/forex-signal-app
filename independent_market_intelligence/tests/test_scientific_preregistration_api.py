@@ -1,0 +1,60 @@
+from fastapi.testclient import TestClient
+
+def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp_path):
+    import hashlib
+    import app.main as main
+    from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
+    from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS",
+        ScientificAssessmentRegistry(str(tmp_path / "assessments.sqlite")))
+    monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS",
+        ScientificPreregistrationRegistry(str(tmp_path / "prereg.sqlite")))
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "trusted-feed")
+    method_definition = "method_id=alpha-v1\\nformula=close[t]-close[t-1]"
+    spec = {
+        "contract_version": "imi-preregistration-v1",
+        "method_id": "alpha-v1",
+        "method_sha256": hashlib.sha256(method_definition.encode()).hexdigest(),
+        "family": "SWING",
+        "hypothesis": "Frozen hypothesis is evaluated after costs.",
+        "primary_metric": "mean_net_return_bps",
+        "alpha": 0.05,
+        "minimum_observations": 30,
+        "minimum_independent_clusters": 10,
+        "planned_looks": 1,
+        "minimum_net_expectancy_bps": 0.1,
+        "planned_holding_period_bars": 3,
+        "cost_model": {"spread_bps": 0.25, "commission_bps": 0.25,
+                       "slippage_bps": 0.25, "swap_bps": 0.25},
+        "data_plan": {"provider": "trusted-feed", "license_reference": "license-v1",
+                      "dataset_version": "data-v1", "snapshot_policy": "sha256 frozen"},
+        "temporal_split": {"training_window": "2022-2023", "purge_gap": "3 bars",
+                           "oos_window": "2024", "holdout_policy": "sealed"},
+        "multiple_testing": {"method": "Holm", "hypothesis_family": "family-v1"},
+    }
+    client = TestClient(main.app)
+    created = client.post("/api/research/scientific-preregistrations",
+                          json={"specification": spec})
+    assert created.status_code == 200, created.text
+    prereg_id = created.json()["preregistration_id"]
+    artifact = {
+        "artifact_contract_version": "imi-method-artifact-v1",
+        "method_id": "alpha-v1", "method_definition": method_definition,
+        "method_sha256": spec["method_sha256"], "dsl_version": "imi-dsl-v1",
+        "mathematical_checks": {"no_lookahead": True},
+        "source": "trusted-feed", "source_license_ref": "license-v1",
+        "provider_dataset_id": "data-v1", "snapshot_sha256": "b" * 64,
+        "timestamps": [], "gross_returns_bps": [], "net_returns_bps": [],
+        "costs_bps": {"spread": 0.25, "commission": 0.25,
+                      "slippage": 0.25, "swap": 0.25}, "folds": [],
+    }
+    wrong = dict(artifact, method_id="different-method")
+    rejected = client.post("/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": wrong})
+    assert rejected.status_code == 422
+    accepted = client.post("/api/research/scientific-assessments/registered",
+        json={"preregistration_id": prereg_id, "artifact": artifact})
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["preregistration_sha256"] == created.json()["preregistration_sha256"]
+    assert accepted.json()["promotion"] == "FORBIDDEN"
+    assert accepted.json()["signal_emission"] == "DISABLED"

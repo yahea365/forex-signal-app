@@ -38,6 +38,8 @@ def _validate_sample(sample: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("candidate_id is required")
     decision = _time(candidate.get("decision_time"), "decision_time")
     features = _feature_records(candidate)
+    if not features:
+        raise ValueError(f"candidate {candidate_id} is missing point-in-time feature provenance")
     if features:
         try:
             validate_feature_manifest(features, decision.isoformat())

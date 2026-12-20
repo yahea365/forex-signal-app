@@ -29,11 +29,34 @@ class ContextEvidenceRegistry:
                 )
             """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_context_kind_created ON context_receipts(kind, created_at)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS context_receipts_no_update
+                BEFORE UPDATE ON context_receipts
+                BEGIN SELECT RAISE(ABORT, 'context evidence ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS context_receipts_no_delete
+                BEFORE DELETE ON context_receipts
+                BEGIN SELECT RAISE(ABORT, 'context evidence ledger is append-only'); END""")
 
     def append(self, receipt: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(receipt, dict):
+            raise ValueError("context receipt must be an object")
         digest = receipt.get("evidence_sha256")
-        if not isinstance(digest, str) or len(digest) != 64:
-            raise ValueError("receipt requires a SHA-256 evidence identity")
+        if (not isinstance(digest, str) or len(digest) != 64 or
+            any(ch not in "0123456789abcdef" for ch in digest)):
+            raise ValueError("receipt requires a lowercase SHA-256 evidence identity")
+        try:
+            expected = canonical_sha256({
+                "contract_version": receipt["contract_version"],
+                "kind": receipt["kind"],
+                "provider_id": receipt["provider_id"],
+                "dataset_id": receipt["dataset_id"],
+                "source_license_ref": receipt["source_license_ref"],
+                "observed_at": receipt["observed_at"],
+                "payload_sha256": receipt["payload_sha256"],
+            })
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("receipt is missing valid evidence identity fields") from exc
+        if expected != digest:
+            raise ValueError("receipt evidence_sha256 does not match its canonical identity")
         encoded = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         with sqlite3.connect(self.path) as db:
             existing = db.execute(
@@ -51,21 +74,27 @@ class ContextEvidenceRegistry:
 
     def get(self, digest: str) -> dict[str, Any] | None:
         with sqlite3.connect(self.path) as db:
-            row = db.execute("SELECT receipt_json FROM context_receipts WHERE evidence_sha256=?", (digest,)).fetchone()
+            row = db.execute(
+                "SELECT receipt_json FROM context_receipts WHERE evidence_sha256=?", (digest,)
+            ).fetchone()
         if not row:
             return None
-        receipt = json.loads(row[0])
-        # Receipt identity includes provider metadata and the payload digest.
-        expected = canonical_sha256({
-            "contract_version": receipt["contract_version"],
-            "kind": receipt["kind"],
-            "provider_id": receipt["provider_id"],
-            "dataset_id": receipt["dataset_id"],
-            "source_license_ref": receipt["source_license_ref"],
-            "observed_at": receipt["observed_at"],
-            "payload_sha256": receipt["payload_sha256"],
-        })
-        if expected != digest:
+        try:
+            receipt = json.loads(row[0])
+            if not isinstance(receipt, dict):
+                raise ValueError("receipt is not an object")
+            expected = canonical_sha256({
+                "contract_version": receipt["contract_version"],
+                "kind": receipt["kind"],
+                "provider_id": receipt["provider_id"],
+                "dataset_id": receipt["dataset_id"],
+                "source_license_ref": receipt["source_license_ref"],
+                "observed_at": receipt["observed_at"],
+                "payload_sha256": receipt["payload_sha256"],
+            })
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("stored context receipt is malformed") from exc
+        if expected != digest or receipt.get("evidence_sha256") != digest:
             raise RuntimeError("stored context receipt checksum verification failed")
         return receipt
 
@@ -75,11 +104,14 @@ class ContextEvidenceRegistry:
         with sqlite3.connect(self.path) as db:
             if kind:
                 rows = db.execute(
-                    "SELECT receipt_json FROM context_receipts WHERE kind=? ORDER BY created_at DESC LIMIT ?",
+                    "SELECT evidence_sha256 FROM context_receipts WHERE kind=? ORDER BY created_at DESC LIMIT ?",
                     (kind, limit),
                 ).fetchall()
             else:
                 rows = db.execute(
-                    "SELECT receipt_json FROM context_receipts ORDER BY created_at DESC LIMIT ?", (limit,)
+                    "SELECT evidence_sha256 FROM context_receipts ORDER BY created_at DESC LIMIT ?", (limit,)
                 ).fetchall()
-        return [json.loads(row[0]) for row in rows]
+        items = [self.get(row[0]) for row in rows]
+        if any(item is None for item in items):
+            raise RuntimeError("context evidence ledger changed during verified listing")
+        return items

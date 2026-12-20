@@ -48,3 +48,5 @@ Provide the chosen vendor(s) and official API/license details or authorize a pro
 - The report lists tool IDs recorded on signals by family, appended tool-evidence records, and same-day registered invention/research proposals. Newly registered invention entries are explicitly labeled as **research proposals, not implemented software tools**. Tool-evidence provenance is marked caller-attested, not vendor-authenticated; promotion remains forbidden.
 - API: `GET /api/audit/latest`. Scheduled nightly run remains `22:30 Europe/Berlin` (configurable via `IMI_AUDIT_HOUR`, `IMI_AUDIT_MINUTE`, `IMI_TIMEZONE`); the dashboard's “show latest audit” button refreshes the report on demand.
 - Added automated test `tests/test_nightly_family_audit.py`. CI for this new commit is pending; do not claim the feature is runtime-verified until the workflow completes.
+
+- CI initially caught a duplicated scheduler keyword argument during integration; this was removed in commit `fd65ce67696fce1b6d5c986b9f1dcec89a24bc24`. A fresh CI run on the corrected branch head is required before this feature can be marked green.

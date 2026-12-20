@@ -1,13 +1,17 @@
 """Append-only registry for external specialist evidence responses."""
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from app.research.specialist_contract import canonical_sha256
+from app.research.specialist_contract import CONTRACT_VERSION, ROLES, canonical_sha256
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class SpecialistEvidenceRegistry:
@@ -35,10 +39,40 @@ class SpecialistEvidenceRegistry:
     def append(self, manifest: dict, output: dict) -> dict:
         if not isinstance(manifest, dict) or not isinstance(output, dict):
             raise ValueError("specialist manifest and output are required")
-        if output.get("request_sha256") != manifest.get("request_sha256"):
+        required_manifest = {
+            "contract_version", "snapshot_id", "snapshot_sha256", "snapshot_timestamp",
+            "symbol", "timeframe", "family", "horizon", "evidence_refs",
+            "feature_bundle", "constraints", "request_sha256",
+        }
+        if set(manifest) != required_manifest:
+            raise ValueError("specialist manifest does not match the exact input contract")
+        if manifest.get("contract_version") != "imi-specialist-input-v1":
+            raise ValueError("unsupported specialist input contract")
+        if (not isinstance(manifest.get("request_sha256"), str) or
+            not _SHA256.fullmatch(manifest["request_sha256"])):
+            raise ValueError("manifest request_sha256 must be lowercase SHA-256")
+        manifest_payload = {key: value for key, value in manifest.items() if key != "request_sha256"}
+        if canonical_sha256(manifest_payload) != manifest["request_sha256"]:
+            raise ValueError("specialist manifest request digest integrity failure")
+        if (not isinstance(manifest.get("snapshot_id"), str) or not manifest["snapshot_id"].strip() or
+            not isinstance(manifest.get("snapshot_sha256"), str) or
+            not _SHA256.fullmatch(manifest["snapshot_sha256"])):
+            raise ValueError("manifest snapshot identity and checksum are invalid")
+        if output.get("contract_version") != CONTRACT_VERSION or output.get("role") not in ROLES:
+            raise ValueError("specialist output contract version or role is invalid")
+        if output.get("request_sha256") != manifest["request_sha256"]:
             raise ValueError("specialist response is not bound to the input manifest")
-        record = {"manifest": manifest, "output": output}
-        digest = canonical_sha256(record)
+        if (output.get("snapshot_id") != manifest["snapshot_id"] or
+            output.get("snapshot_sha256") != manifest["snapshot_sha256"] or
+            output.get("family") != manifest["family"] or
+            output.get("horizon") != manifest["horizon"] or
+            output.get("evidence_refs") != manifest["evidence_refs"]):
+            raise ValueError("specialist response identity differs from the frozen input manifest")
+        try:
+            record = {"manifest": manifest, "output": output}
+            digest = canonical_sha256(record)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("specialist evidence must be canonical JSON without NaN or Infinity") from exc
         evidence_id, created_at = str(uuid4()), datetime.now(timezone.utc).isoformat()
         encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         with sqlite3.connect(self.path) as db:

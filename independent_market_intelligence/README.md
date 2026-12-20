@@ -201,3 +201,8 @@ This proves only internal content consistency. The caller could still fabricate
 the payload, and the evaluator does not independently authenticate the provider,
 license, raw OHLC feed, or calculation that produced returns. Those checks
 remain external/independent validation requirements.
+
+
+The evidence snapshot envelope must also declare the exact contract version
+`imi-evidence-snapshot-v1`; unversioned content is rejected even when its
+computed digest is correct.

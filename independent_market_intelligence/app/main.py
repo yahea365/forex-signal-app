@@ -1817,6 +1817,10 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
             else ("REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW" if invention is not None
                   else "UNLINKED_LEGACY")
         )
+        result["method_binding_status"]=(
+            "DECLARED_PENDING_INDEPENDENT_REVIEW"
+            if scientific_spec.get("invention_method_binding") is not None else "MISSING"
+        )
         math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"])
         result["details"]["mathematical_verification_audit"]={

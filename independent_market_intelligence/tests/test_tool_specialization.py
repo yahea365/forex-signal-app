@@ -1,0 +1,153 @@
+import sqlite3
+
+import pytest
+
+from app.research.tool_specialization import (
+    ToolSpecializationRegistry,
+    normalize_context,
+    normalize_profile,
+    profile_matches,
+    select_specialized_tools,
+)
+
+
+CONTEXT = {
+    "symbol": "EURUSD", "pair_families": ["G10_MAJOR", "USD_QUOTE"],
+    "family": "SCALP", "horizon": "SCALP", "session": "LONDON",
+    "regime": "TRENDING", "event_context": "NO_EVENT", "event_type": "UNKNOWN",
+}
+
+
+def profile(**overrides):
+    value = {
+        "tool_id": "TOOL-MOMENTUM-001", "symbol": "EURUSD",
+        "pair_families": ["G10_MAJOR"], "family": "SCALP", "horizon": "SCALP",
+        "session": "LONDON", "regime": "TRENDING",
+        "event_context": "NO_EVENT", "event_type": "UNKNOWN",
+        "profile_label": "EURUSD London scalp momentum",
+    }
+    value.update(overrides)
+    return value
+
+
+def evidence(p, context=None, **overrides):
+    value = {
+        "profile_id": p["profile_id"], "tool_id": p["tool_id"],
+        "context": context or CONTEXT,
+        "effective_oos_n": 80, "independent_date_clusters": 24,
+        "net_expectancy_lcb_bps": 0.35,
+        "all_costs_included": True, "temporal_holdout_passed": True,
+        "multiple_testing_adjusted": True, "independent_review_passed": True,
+        "provenance_verified": True,
+        "evidence_refs": [{"reference": "oos-report-001", "sha256": "a" * 64}],
+    }
+    value.update(overrides)
+    return value
+
+
+def test_profile_identity_is_stable_and_tool_can_have_multiple_profiles():
+    a = normalize_profile(profile())
+    b = normalize_profile(profile())
+    c = normalize_profile(profile(session="NEW_YORK", profile_label="New York profile"))
+    assert a["profile_id"] == b["profile_id"]
+    assert a["profile_id"] != c["profile_id"]
+    assert a["tool_id"] == c["tool_id"]
+
+
+def test_profile_matches_all_required_specialization_dimensions():
+    p = normalize_profile(profile())
+    assert profile_matches(p, CONTEXT)
+    assert not profile_matches(p, {**CONTEXT, "symbol": "GBPUSD"})
+    assert not profile_matches(p, {**CONTEXT, "session": "ASIA"})
+    assert not profile_matches(p, {**CONTEXT, "event_context": "PRE_RELEASE"})
+
+
+def test_pair_family_profile_can_cover_explicitly_named_family_members():
+    p = normalize_profile(profile(symbol="ANY", pair_families=["G10_MAJOR"]))
+    assert profile_matches(p, CONTEXT)
+    assert not profile_matches(p, {**CONTEXT, "pair_families": ["EM_FX"]})
+
+
+def test_broad_profile_does_not_borrow_evidence_between_exact_contexts():
+    p = normalize_profile(profile(
+        symbol="ANY", pair_families=["ANY"], session="ANY",
+        regime="ANY", event_context="ANY", event_type="ANY",
+    ))
+    london = evidence(p)
+    asia_context = {**CONTEXT, "session": "ASIA"}
+    asia = evidence(p, context=asia_context)
+    result = select_specialized_tools(CONTEXT, [p], [london, asia])
+    assert result["eligible_tool_ids"] == [p["tool_id"]]
+    assert len(result["selected_tools"]) == 1
+    assert result["selected_tools"][0]["profile_id"] == p["profile_id"]
+
+
+def test_registry_persists_profiles_and_append_only_evidence(tmp_path):
+    registry = ToolSpecializationRegistry(str(tmp_path / "specialists.sqlite3"))
+    registered = registry.register_profile(profile())
+    assert registered["created"] is True
+    assert registry.register_profile(profile())["created"] is False
+    p = registry.list_profiles()[0]
+    saved = registry.append_evidence(evidence(p))
+    assert saved["promotion"] == "FORBIDDEN"
+    assert registry.list_evidence()[0]["evidence_sha256"] == saved["evidence_sha256"]
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE tool_profiles SET tool_id='TOOL-OTHER-001'")
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM tool_specialization_evidence")
+
+
+def test_evidence_requires_exact_profile_and_content_addressed_reference():
+    p = normalize_profile(profile())
+    with pytest.raises(ValueError):
+        _ = evidence(p, profile_id="TSP-" + "0" * 20)
+    with pytest.raises(ValueError):
+        _ = evidence(p, evidence_refs=[{"reference": "report", "sha256": "bad"}])
+    bad_scope = {**CONTEXT, "session": "ASIA"}
+    with pytest.raises(ValueError):
+        ToolSpecializationRegistry(":memory:").register_profile(profile())
+
+
+def test_selector_keeps_baseline_and_rejects_failed_evidence():
+    p = normalize_profile(profile())
+    bad = evidence(p, all_costs_included=False)
+    result = select_specialized_tools(CONTEXT, [p], [bad])
+    assert result["selected_tools"] == []
+    assert result["baseline_retained"] is True
+    assert "all_transaction_costs_not_verified" in result["rejected_evidence"][0]["reasons"]
+
+
+def test_selector_requires_sample_clusters_positive_net_expectancy_and_review():
+    p = normalize_profile(profile())
+    records = [
+        evidence(p, effective_oos_n=5),
+        evidence(p, independent_date_clusters=2),
+        evidence(p, net_expectancy_lcb_bps=-0.1),
+        evidence(p, independent_review_passed=False),
+    ]
+    result = select_specialized_tools(CONTEXT, [p], records)
+    assert result["selected_tools"] == []
+    assert len(result["rejected_evidence"]) == 4
+
+
+def test_selector_rejects_boolean_counts_and_operational_promotion():
+    p = normalize_profile(profile())
+    with pytest.raises(ValueError):
+        ToolSpecializationRegistry(":memory:").append_evidence(evidence(p, effective_oos_n=True))
+    with pytest.raises(ValueError):
+        ToolSpecializationRegistry(":memory:").append_evidence(evidence(p, operationally_approved=True))
+
+
+def test_invalid_context_and_scope_are_rejected():
+    with pytest.raises(ValueError):
+        normalize_context({**CONTEXT, "session": "ASIAN"})
+    with pytest.raises(ValueError):
+        normalize_profile(profile(pair_families=["ANY", "G10_MAJOR"]))
+
+
+def test_duplicate_profile_evidence_is_not_double_counted():
+    p = normalize_profile(profile())
+    result = select_specialized_tools(CONTEXT, [p], [evidence(p), evidence(p)])
+    assert len(result["selected_tools"]) == 0
+    assert "duplicate_profile_evidence_record" in result["rejected_evidence"][0]["reasons"]

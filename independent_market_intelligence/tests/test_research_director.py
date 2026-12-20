@@ -38,3 +38,31 @@ def test_audit_uses_berlin_timezone_and_reviews_store():
     assert report["scheduled_local_time"]=="22:30"
     assert report["signals_reviewed"]==0
     assert report["per_family"]["SCALP"]["observed_win_rate"] is None
+
+
+def test_audit_reports_session_event_and_tool_segments(tmp_path):
+    from datetime import datetime, timezone
+    from app.audit.daily import build_daily_audit
+
+    class SegmentedStore:
+        def list(self, limit=500):
+            return [
+                {"family": "SCALP", "status": "HIT_TP",
+                 "created_at": "2026-12-20T08:00:00+00:00",
+                 "regime": "TRENDING", "event_context": "PRE_RELEASE",
+                 "tool_id": "event-momentum-v2"},
+                {"family": "SCALP", "status": "HIT_SL",
+                 "created_at": "2026-12-20T08:05:00+00:00",
+                 "regime": "TRENDING", "event_context": "PRE_RELEASE",
+                 "tool_id": "event-momentum-v2"},
+            ]
+
+    report = build_daily_audit(
+        SegmentedStore(), datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc),
+        scheduled_local_time="21:45",
+    )
+    assert report["scheduled_local_time"] == "21:45"
+    assert report["segment_reviews"][0]["session"] == "LONDON"
+    assert report["segment_reviews"][0]["event_context"] == "PRE_RELEASE"
+    assert report["tool_attribution"][0]["tool_id"] == "event-momentum-v2"
+    assert report["tool_attribution"][0]["observed_win_rate"] == 0.5

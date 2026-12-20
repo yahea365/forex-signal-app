@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import os
-from urllib.parse import urlparse
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from app.data.snapshot_registry import SnapshotRegistry
+from app.data.egress_policy import validate_https_provider_target
 
 
 class ProviderNotConfigured(RuntimeError):
@@ -26,6 +26,7 @@ class ProviderConfig:
     provider_id: str
     license_reference: str
     dataset_id: str
+    allowed_hosts: tuple[str, ...]
     timeout_seconds: float = 20.0
 
     @classmethod
@@ -36,26 +37,24 @@ class ProviderConfig:
             "IMI_PROVIDER_ID": os.getenv("IMI_PROVIDER_ID", "").strip(),
             "IMI_PROVIDER_LICENSE_REF": os.getenv("IMI_PROVIDER_LICENSE_REF", "").strip(),
             "IMI_PROVIDER_DATASET_ID": os.getenv("IMI_PROVIDER_DATASET_ID", "").strip(),
+            "IMI_ALLOWED_PROVIDER_HOSTS": os.getenv("IMI_ALLOWED_PROVIDER_HOSTS", "").strip(),
         }
         missing = [key for key, value in values.items() if not value]
         if missing:
             raise ProviderNotConfigured("Market-data provider configuration is incomplete: " + ", ".join(missing))
-        parsed = urlparse(values["IMI_MARKET_DATA_URL"])
+        allowed_hosts = tuple(item.strip() for item in values["IMI_ALLOWED_PROVIDER_HOSTS"].split(",") if item.strip())
         try:
-            _ = parsed.port
+            validate_https_provider_target(
+                values["IMI_MARKET_DATA_URL"], allowed_hosts, label="Market-data provider")
         except ValueError as exc:
-            raise ProviderNotConfigured("Market-data provider URL has an invalid port") from exc
-        if (parsed.scheme != "https" or not parsed.hostname or not parsed.netloc or
-            parsed.username or parsed.password or parsed.query or parsed.fragment):
-            raise ProviderNotConfigured(
-                "Market-data provider URL must be HTTPS with a host and without embedded credentials, query or fragment"
-            )
+            raise ProviderNotConfigured(str(exc)) from exc
         return cls(
             base_url=values["IMI_MARKET_DATA_URL"].rstrip("/"),
             token=values["IMI_MARKET_DATA_TOKEN"],
             provider_id=values["IMI_PROVIDER_ID"],
             license_reference=values["IMI_PROVIDER_LICENSE_REF"],
             dataset_id=values["IMI_PROVIDER_DATASET_ID"],
+            allowed_hosts=allowed_hosts,
         )
 
 
@@ -105,6 +104,10 @@ def fetch_provider_snapshot(
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
     config = config or ProviderConfig.from_env()
+    try:
+        validate_https_provider_target(config.base_url, config.allowed_hosts, label="Market-data provider")
+    except ValueError as exc:
+        raise ProviderNotConfigured(str(exc)) from exc
     symbol = symbol.strip().upper()
     timeframe = timeframe.strip().upper()
     if not symbol or not timeframe:

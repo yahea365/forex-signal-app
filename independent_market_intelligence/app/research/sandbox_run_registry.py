@@ -106,6 +106,24 @@ class SandboxRunRegistry:
                 raise ValueError(f"report {field} does not match run reference")
             if evidence.get(field) != payload[field]:
                 raise ValueError(f"evidence {field} does not match run reference")
+        program=evidence.get("program")
+        if not isinstance(program,dict):
+            raise ValueError("compiled sandbox program evidence is required")
+        program_digest=hashlib.sha256(cls.canonical(program).encode("utf-8")).hexdigest()
+        if program_digest != payload["program_sha256"]:
+            raise ValueError("compiled sandbox program digest does not match run reference")
+        if report.get("trade_count") != len(report.get("trades",[])):
+            raise ValueError("OOS trade count does not match the retained report observations")
+        fold_trade_total=0
+        for expected_fold, fold in enumerate(report.get("fold_summaries",[]), start=1):
+            if not isinstance(fold,dict) or fold.get("fold") != expected_fold:
+                raise ValueError("OOS fold boundaries must be complete and ordered")
+            count=fold.get("trade_count")
+            if isinstance(count,bool) or not isinstance(count,int) or count < 0:
+                raise ValueError("OOS fold trade counts must be non-negative integers")
+            fold_trade_total += count
+        if fold_trade_total != len(report.get("trades",[])):
+            raise ValueError("OOS fold trade counts do not reconcile to the retained report")
         if report.get("invention_id") != invention_id:
             raise ValueError("report invention_id does not match run reference")
         if evidence.get("invention_id") != invention_id:

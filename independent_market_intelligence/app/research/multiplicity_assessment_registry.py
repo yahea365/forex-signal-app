@@ -55,6 +55,33 @@ class MultiplicityAssessmentRegistry:
                 "input_sha256": input_digest, "result_sha256": result_digest,
                 "result": result, "immutable": True}
 
+    def get(self, assessment_id):
+        if not isinstance(assessment_id, str) or not assessment_id.strip():
+            raise ValueError("assessment ID must be a non-empty string")
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT assessment_id,created_at,family_id,family_spec_sha256,input_sha256,result_sha256,input_json,result_json FROM multiplicity_assessments WHERE assessment_id=?",
+                (assessment_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            candidates, result = json.loads(row[6]), json.loads(row[7])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("multiplicity assessment ledger contains invalid JSON") from exc
+        family_digest = row[3]
+        if (not isinstance(family_digest, str) or len(family_digest) != 64 or
+            any(char not in "0123456789abcdef" for char in family_digest)):
+            raise RuntimeError("multiplicity assessment family digest integrity failure")
+        if _digest(candidates) != row[4] or _digest(result) != row[5]:
+            raise RuntimeError("multiplicity assessment ledger integrity failure")
+        return {
+            "assessment_id": row[0], "created_at": row[1], "family_id": row[2],
+            "family_spec_sha256": row[3], "input_sha256": row[4],
+            "result_sha256": row[5], "candidates": candidates, "result": result,
+            "immutable": True,
+        }
+
     def list(self, limit=100, family_id=None):
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise ValueError("limit must be an integer in [1, 500]")

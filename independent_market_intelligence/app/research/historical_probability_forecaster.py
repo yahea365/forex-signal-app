@@ -105,6 +105,8 @@ def build_historical_probability_forecast(
         exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
         resolved_at = _time(outcome_events[candidate_id].get("created_at"),
                             "outcome event created_at")
+        if (registered_at > candidate_time or resolved_at < exit_time):
+            continue
         if (candidate_time >= cutoff or registered_at >= cutoff
                 or exit_time >= cutoff or resolved_at >= cutoff):
             continue
@@ -114,6 +116,7 @@ def build_historical_probability_forecast(
         rows.append({
             "candidate_id": candidate_id,
             "decision_time": candidate_time.isoformat(),
+            "date_cluster": candidate_time.astimezone(timezone.utc).date().isoformat(),
             "exit_timestamp": exit_time.isoformat(),
             "net_return_bps": float(net),
             "session": str(_context(candidate).get("session", "UNKNOWN")),
@@ -131,7 +134,7 @@ def build_historical_probability_forecast(
         eligible = [row for row in rows if predicate(row)]
         positives = sum(row["net_return_bps"] > 0 for row in eligible)
         negatives = sum(row["net_return_bps"] <= 0 for row in eligible)
-        clusters = {row["decision_time"][:10] for row in eligible}
+        clusters = {row["date_cluster"] for row in eligible}
         if (len(eligible) >= MIN_TRAINING_OBSERVATIONS
                 and positives >= MIN_CLASS_OBSERVATIONS
                 and negatives >= MIN_CLASS_OBSERVATIONS
@@ -168,7 +171,7 @@ def build_historical_probability_forecast(
         "training_sample_count": count,
         "training_positive_count": wins,
         "training_nonpositive_count": count - wins,
-        "training_date_clusters": len({row["decision_time"][:10] for row in selected}),
+        "training_date_clusters": len({row["date_cluster"] for row in selected}),
         "training_cutoff": cutoff.isoformat(),
         "training_scope": selected_scope,
         "training_data_sha256": training_hash,

@@ -320,6 +320,7 @@ class ChiefDecisionEngineer:
         for family in FAMILIES:
             evidence = dict(evidence_by_family.get(family, {}))
             evidence["regime"] = regime
+            evidence["session"] = session
             evidence["news_asof_valid"] = news_valid
             evidence["macro_asof_valid"] = macro_valid
             evidence["cross_asset_asof_valid"] = evidence.get("cross_asset_asof_valid") is True

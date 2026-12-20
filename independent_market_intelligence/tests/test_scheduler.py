@@ -157,3 +157,27 @@ def test_nightly_report_does_not_label_skipped_evaluation_as_success(tmp_path, m
     assert report["stages"][0]["status"] == "SKIPPED"
     assert report["skipped_stages"] == ["MARKET_DATA_EVALUATION"]
     assert report["stage_status"] == "PARTIAL"
+
+
+def test_nightly_cycle_passes_shared_ledgers_to_autonomy(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    captured = {}
+    monkeypatch.setattr(scheduler, "run_nightly_snapshot_evaluations",
+                        lambda *args: {"status": "SKIPPED_COST_MODEL_NOT_CONFIGURED"})
+    monkeypatch.setattr(scheduler, "build_daily_audit",
+                        lambda *args, **kwargs: {"status": "SUCCESS"})
+    def autonomy(*args, **kwargs):
+        captured.update(kwargs)
+        return {"status": "SUCCESS"}
+    monkeypatch.setattr(scheduler, "run_autonomous_review", autonomy)
+    monkeypatch.setattr(scheduler, "inventor_status",
+                        lambda **kwargs: {"inventor_enabled": True})
+    inventions, assessments = object(), object()
+    scheduler.execute_nightly_cycle(
+        object(), object(), object(), output_dir=tmp_path,
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+        invention_registry=inventions, assessment_registry=assessments,
+    )
+    assert captured["invention_registry"] is inventions
+    assert captured["assessment_registry"] is assessments

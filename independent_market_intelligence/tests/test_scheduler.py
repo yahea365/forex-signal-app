@@ -108,6 +108,11 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
         calls.append("audit")
         return {"signals_reviewed": 4, "audit_date": "2026-12-20"}
 
+    def calibration(ledger):
+        calls.append("calibration")
+        assert ledger is shared_outcome_ledger
+        return {"status": "DESCRIPTIVE_ONLY", "forecast_records_seen": 0}
+
     def autonomy(*args, **kwargs):
         calls.append("autonomy")
         return {"mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY", "inventions_persisted": 0}
@@ -118,17 +123,22 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
 
     monkeypatch.setattr(scheduler, "run_nightly_snapshot_evaluations", fail_evaluation)
     monkeypatch.setattr(scheduler, "build_daily_audit", audit)
+    shared_outcome_ledger = object()
+    monkeypatch.setattr(scheduler, "evaluate_ledger_probability_calibration", calibration)
     monkeypatch.setattr(scheduler, "run_autonomous_review", autonomy)
     monkeypatch.setattr(scheduler, "inventor_status", calendar)
 
     report = scheduler.execute_nightly_cycle(
         object(), object(), object(), output_dir=tmp_path,
         schedule={"hour": 22, "minute": 30, "timezone": "Europe/Berlin"},
+        outcome_ledger=shared_outcome_ledger,
     )
 
-    assert calls == ["evaluation", "audit", "autonomy", "calendar"]
+    assert calls == ["evaluation", "calibration", "audit", "autonomy", "calendar"]
     assert report["stage_status"] == "PARTIAL_FAILURE"
     assert report["failed_stages"] == ["MARKET_DATA_EVALUATION"]
+    assert report["stages"][1]["stage"] == "PROBABILITY_CALIBRATION_AUDIT"
+    assert report["stages"][1]["status"] == "SUCCESS"
     assert report["promotion"] == "DISABLED"
     saved = json.loads((tmp_path / "nightly_research_report.json").read_text())
     assert saved["run_id"] == report["run_id"]
@@ -155,7 +165,7 @@ def test_nightly_report_does_not_label_skipped_evaluation_as_success(tmp_path, m
         now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
     )
     assert report["stages"][0]["status"] == "SKIPPED"
-    assert report["skipped_stages"] == ["MARKET_DATA_EVALUATION"]
+    assert report["skipped_stages"] == ["MARKET_DATA_EVALUATION", "PROBABILITY_CALIBRATION_AUDIT"]
     assert report["stage_status"] == "PARTIAL"
 
 
@@ -173,11 +183,14 @@ def test_nightly_cycle_passes_shared_ledgers_to_autonomy(tmp_path, monkeypatch):
     monkeypatch.setattr(scheduler, "run_autonomous_review", autonomy)
     monkeypatch.setattr(scheduler, "inventor_status",
                         lambda **kwargs: {"inventor_enabled": True})
-    inventions, assessments = object(), object()
+    monkeypatch.setattr(scheduler, "evaluate_ledger_probability_calibration",
+                        lambda ledger: {"status": "DESCRIPTIVE_ONLY"})
+    inventions, assessments, outcomes = object(), object(), object()
     scheduler.execute_nightly_cycle(
         object(), object(), object(), output_dir=tmp_path,
         now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
         invention_registry=inventions, assessment_registry=assessments,
+        outcome_ledger=outcomes,
     )
     assert captured["invention_registry"] is inventions
     assert captured["assessment_registry"] is assessments

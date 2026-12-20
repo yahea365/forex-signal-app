@@ -425,8 +425,9 @@ def evaluate_final_chain(
         "limitations": [
             "The current sandbox is a restricted experimental DSL and not a general method executor.",
             "A PASS is an evidence-contract result, not a guarantee of future performance.",
-            "Economic validity remains blocked until actual execution and financing costs are independently evidenced.",
-            "OOS information validity remains blocked until independent cluster evidence is retained and validated.",
+            "An economic gate PASS covers arithmetic under the frozen four-component modelled cost schedule; actual broker fills and market-impact realization remain unverified.",
+            "An OOS information gate PASS requires immutable candidate observations and preregistered independent date-cluster minima; it is not a guarantee of future information stability.",
+            "Independent reviewer credentials and COI remain signed declarations until their source documents are independently retrieved and verified.",
         ],
         "global_reasons": global_reasons,
     }

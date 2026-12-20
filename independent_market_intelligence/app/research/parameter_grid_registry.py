@@ -12,7 +12,7 @@ import json
 import sqlite3
 from uuid import uuid4
 
-CONTRACT_VERSION = "imi-parameter-grid-v1"
+CONTRACT_VERSION = "imi-parameter-grid-v2"
 FAMILY_HOLD_BARS = {
     "SCALP": 1,
     "SWING": 3,

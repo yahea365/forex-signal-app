@@ -35,6 +35,13 @@ def test_provider_client_requires_complete_config():
         fetch_context_envelope("NEWS",env={})
 
 
+def test_explicit_empty_environment_does_not_fall_back_to_process_environment(monkeypatch):
+    monkeypatch.setenv("IMI_CONTEXT_PROVIDER_URL", "https://unexpected.example")
+    monkeypatch.setenv("IMI_CONTEXT_PROVIDER_TOKEN", "unexpected")
+    with pytest.raises(ContextProviderNotConfigured):
+        fetch_context_envelope("NEWS", env={})
+
+
 def test_provider_client_requires_https():
     env=config()
     env["IMI_CONTEXT_PROVIDER_URL"]="http://news.example.test"

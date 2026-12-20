@@ -68,8 +68,10 @@ def _run_stage(name, operation):
     started = datetime.now(timezone.utc)
     try:
         result = operation()
+        result_status = result.get("status") if isinstance(result, dict) else None
+        stage_status = "SKIPPED" if isinstance(result_status, str) and result_status.startswith("SKIPPED") else "SUCCESS"
         return {
-            "stage": name, "status": "SUCCESS",
+            "stage": name, "status": stage_status,
             "started_at": started.isoformat(),
             "finished_at": datetime.now(timezone.utc).isoformat(),
             "result": result,
@@ -118,6 +120,7 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
     ))
 
     failed = [stage["stage"] for stage in stages if stage["status"] == "FAILED"]
+    skipped = [stage["stage"] for stage in stages if stage["status"] == "SKIPPED"]
     report = {
         "run_id": str(uuid.uuid4()),
         "mode": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
@@ -125,8 +128,9 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         "finished_at": datetime.now(timezone.utc).isoformat(),
         "timezone": schedule["timezone"],
         "scheduled_local_time": scheduled_time,
-        "stage_status": "PARTIAL_FAILURE" if failed else "SUCCESS",
+        "stage_status": "PARTIAL_FAILURE" if failed else "PARTIAL" if skipped else "SUCCESS",
         "failed_stages": failed,
+        "skipped_stages": skipped,
         "stages": stages,
         "promotion": "DISABLED",
         "trading": "DISABLED",

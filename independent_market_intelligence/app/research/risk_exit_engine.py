@@ -45,6 +45,15 @@ def build_risk_exit_plan(
         "stop_loss": None, "take_profit": None,
         "risk_distance": None, "reward_risk": None,
         "position_sizing": "DISABLED_UNTIL_PIP_VALUE_AND_ACCOUNT_CURRENCY_ARE_VERIFIED",
+        "parameters": {
+            "atr_period": 14, "structure_lookback": structure_lookback,
+            "invalidation_buffer_atr": 0.15,
+            "family_atr_floor": FAMILY_ATR_BOUNDS.get(family, (None, None))[0],
+            "family_atr_cap": FAMILY_ATR_BOUNDS.get(family, (None, None))[1],
+            "minimum_reward_risk": min_reward_risk,
+            "maximum_reward_risk": max_reward_risk,
+            "status": "UNVALIDATED_RESEARCH_PARAMETERS_REQUIRE_PREREGISTERED_OOS_TESTS",
+        },
     }
     if family not in FAMILY_ATR_BOUNDS or direction not in {"BUY", "SELL"}:
         return {**base, "reason": "UNSUPPORTED_FAMILY_OR_DIRECTION"}
@@ -114,14 +123,6 @@ def build_risk_exit_plan(
         "risk_distance": stop_distance,
         "reward_distance": planned_reward,
         "reward_risk": planned_reward / stop_distance,
-        "parameters": {
-            "atr_period": 14, "structure_lookback": structure_lookback,
-            "invalidation_buffer_atr": 0.15,
-            "family_atr_floor": floor_atr, "family_atr_cap": cap_atr,
-            "minimum_reward_risk": min_reward_risk,
-            "maximum_reward_risk": max_reward_risk,
-            "status": "UNVALIDATED_RESEARCH_PARAMETERS_REQUIRE_PREREGISTERED_OOS_TESTS",
-        },
         "caveats": [
             "OHLC swing extremes are provisional structure proxies, not confirmed pivots.",
             "Spread, commission, slippage, swap, gaps and event jumps are not included in this geometry.",

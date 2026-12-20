@@ -361,6 +361,10 @@
 - پنج scientific acceptance gates، artifact/evidence contracts و preregistration ledgers.
 - readiness fail-closed و حالت `SHADOW_RESEARCH_ONLY`.
 
+### تیم‌های تخصصی مستقل خانواده‌ها
+
+برای هر خانواده یک roster مستقل از نقش‌های تخصصی AI تعریف شده و از مسیر احراز هویت‌شدهٔ `GET /api/research/organization/families/{family}/team` قابل مشاهده است. ترکیب نقش‌ها متناسب با افق تغییر می‌کند؛ برای نمونه، SCALP نقش‌های MICROSTRUCTURE و SESSION دارد، درحالی‌که FUTURE_TURNING_POINT نقش REVERSAL دارد. این roster صرفاً مسئولیت‌ها را تعریف می‌کند و اتصال مدل‌ها را اثبات نمی‌کند. وضعیت `APPROVED_PROVIDER_PRESENT_ROLE_CAPABILITY_UNVERIFIED` فقط وجود شناسهٔ ارائه‌دهندهٔ مورد تأیید اپراتور را نشان می‌دهد، نه سلامت gateway یا توانایی آن در اجرای همهٔ نقش‌ها. خروجی متخصصان فقط شاهد مشورتی است و رأی/وتو/مجوز تولید ندارد.
+
 ## 15. وضعیت پیاده‌سازی افزایشی
 
 **وضعیت فعلی: هستهٔ هماهنگی سازمانی در حالت پژوهشی پیاده‌سازی شده؛ کل سازمان هنوز کامل نیست.**

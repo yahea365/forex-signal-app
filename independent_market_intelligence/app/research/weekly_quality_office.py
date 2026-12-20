@@ -73,6 +73,7 @@ def _score_family(family: str, reports: list[dict[str, Any]],
                 bool(snapshot.get("snapshot_id") and snapshot.get("snapshot_sha256")
                      and snapshot.get("source_timestamp")),
                 candidate.get("direction") in {"BUY", "SELL", "WAIT"},
+                bool((report.get("manager_escalation_packet") or {}).get("packet_id")),
             ],
             "scanner_coverage_and_integrity": [
                 scanner.get("suite_status") == "COMPLETED",
@@ -91,11 +92,13 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             ],
             "tool_and_context_traceability": [
                 bool(report.get("tool_ids")),
+                bool(report.get("tool_usage_context")),
                 bool(context.get("session") not in {None, "", "UNKNOWN"} and context.get("regime") not in {None, "", "UNKNOWN"}),
                 bool(snapshot.get("symbol") and snapshot.get("timeframe")),
             ],
             "learning_and_chief_escalation": [
                 report.get("report_to_chief") is True,
+                (report.get("manager_escalation_packet") or {}).get("recipient") == "CHIEF-DECISION-ENGINEER-001",
                 isinstance(report.get("specialist_dissent"), list),
                 bool(report.get("manager_recommendation")),
             ],

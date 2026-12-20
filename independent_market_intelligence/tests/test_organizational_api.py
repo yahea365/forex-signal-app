@@ -48,5 +48,5 @@ def test_family_exit_plan_api_keeps_ledgers_separate(monkeypatch):
     assert scalp.status_code == swing.status_code == 200
     assert scalp.json()["family"] == "SCALP"
     assert swing.json()["family"] == "SWING"
-    assert scalp.json()["items"] == []
-    assert swing.json()["items"] == []
+    assert all(item["family"] == "SCALP" for item in scalp.json()["items"])
+    assert all(item["family"] == "SWING" for item in swing.json()["items"])

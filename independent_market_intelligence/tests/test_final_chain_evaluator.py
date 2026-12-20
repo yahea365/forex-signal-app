@@ -348,6 +348,15 @@ def test_final_chain_blocks_mismatched_multiplicity_family_and_math_receipt():
     assert result["gates"]["mathematical_validity"]["status"] == "BLOCKED"
 
 
+def test_final_chain_blocks_preregistration_created_after_evaluation_evidence():
+    data = fixtures()
+    data["prereg"]["created_at"] = "2025-12-08T00:00:00+00:00"
+    result = evaluate(data)
+    assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
+    assert any("must post-date scientific preregistration" in reason
+               for reason in result["gates"]["temporal_validity"]["reasons"])
+
+
 def test_final_chain_blocks_temporal_overlap_and_unverified_provenance():
     data = fixtures()
     data["sandbox"]["payload"]["report"]["trades"][1]["entry_timestamp"] = "2026-01-01T00:12:00+00:00"

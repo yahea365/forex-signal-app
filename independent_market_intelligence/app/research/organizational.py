@@ -573,6 +573,10 @@ def arbitrate_family_reports(
             raise ValueError("chief arbitration requires valid family-manager reports")
         if report["family"] in by_family:
             raise ValueError("chief arbitration received duplicate family reports")
+        if report.get("manager_authority") != "FAMILY_REVIEW_AND_REPORT_ONLY":
+            raise ValueError("chief arbitration requires a valid family-manager authority contract")
+        if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
+            raise ValueError("chief arbitration accepts research-only manager reports")
         by_family[report["family"]] = report
 
     decisions = []

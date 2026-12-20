@@ -242,6 +242,30 @@ class OutcomeLedger:
             "entry_hash": r[7],
         } for r in rows]
 
+    def candidate_outcome_events(self) -> list[dict[str, Any]]:
+        """Fetch only correctly ordered candidate/outcome pairs using the candidate index."""
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT c.seq,c.event_id,c.event_type,c.candidate_id,c.created_at,c.payload_json,"
+                "c.previous_hash,c.entry_hash,o.seq,o.event_id,o.event_type,o.candidate_id,"
+                "o.created_at,o.payload_json,o.previous_hash,o.entry_hash "
+                "FROM outcome_events AS c "
+                "JOIN outcome_events AS o ON o.candidate_id=c.candidate_id "
+                "WHERE c.event_type='CANDIDATE_REGISTERED' "
+                "AND o.event_type='OUTCOME_RESOLVED' AND c.seq < o.seq "
+                "ORDER BY c.seq ASC,o.seq ASC"
+            ).fetchall()
+        events = []
+        for row in rows:
+            for offset in (0, 8):
+                events.append({
+                    "seq": row[offset], "event_id": row[offset + 1],
+                    "event_type": row[offset + 2], "candidate_id": row[offset + 3],
+                    "created_at": row[offset + 4], "payload": json.loads(row[offset + 5]),
+                    "previous_hash": row[offset + 6], "entry_hash": row[offset + 7],
+                })
+        return events
+
     def verify(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as db:
             rows = db.execute(

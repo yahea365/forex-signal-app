@@ -120,3 +120,21 @@ def test_snapshot_read_checks_indexed_metadata_against_payload(tmp_path):
         db.execute("UPDATE market_snapshots SET symbol='GBPUSD' WHERE snapshot_id='snapshot-001'")
     with pytest.raises(RuntimeError,match="indexed metadata or checksum"):
         registry.get("snapshot-001")
+
+
+def test_snapshot_list_revalidates_payload_and_indexed_metadata(tmp_path):
+    import sqlite3
+    registry = SnapshotRegistry(str(tmp_path / "list-tamper.db"))
+    registry.save(payload())
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER market_snapshots_no_update")
+        db.execute("UPDATE market_snapshots SET source='tampered-provider' WHERE snapshot_id='snapshot-001'")
+    with pytest.raises(RuntimeError, match="indexed metadata or checksum"):
+        registry.list()
+
+
+def test_snapshot_list_rejects_invalid_limit(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "list-limit.db"))
+    for value in (True, 0, 501, "10"):
+        with pytest.raises(ValueError, match="limit"):
+            registry.list(value)

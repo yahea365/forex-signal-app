@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,9 @@ def _canonical(value: Any) -> str:
 
 def _digest(value: Any) -> str:
     return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class MathematicalVerificationRegistry:
@@ -58,10 +62,16 @@ class MathematicalVerificationRegistry:
                 BEGIN SELECT RAISE(ABORT, 'mathematical verification ledger is append-only'); END""")
 
     def append(self, artifact_sha256: str, receipt: dict[str, Any]) -> dict[str, Any]:
-        if not isinstance(artifact_sha256, str) or len(artifact_sha256) != 64:
-            raise ValueError("artifact SHA-256 is required")
-        if not isinstance(receipt, dict) or not receipt.get("verifier_id") or not receipt.get("verifier_version"):
+        if not isinstance(artifact_sha256, str) or not _SHA256.fullmatch(artifact_sha256):
+            raise ValueError("artifact SHA-256 must be a lowercase 64-character hexadecimal digest")
+        if (not isinstance(receipt, dict) or
+            not isinstance(receipt.get("verifier_id"), str) or not receipt["verifier_id"].strip() or
+            not isinstance(receipt.get("verifier_version"), str) or not receipt["verifier_version"].strip()):
             raise ValueError("versioned verifier receipt is required")
+        try:
+            _canonical(receipt)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("verifier receipt must be canonical JSON without NaN or Infinity") from exc
         encoded = _canonical(receipt)
         receipt_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
         receipt_id = str(uuid4())

@@ -1264,7 +1264,7 @@ def get_provenance_attestation(attestation_id:str,
     if (snapshot is None
             or snapshot.get("checksum_sha256") != record["snapshot_checksum_sha256"]):
         raise HTTPException(status_code=409,detail="Attestation snapshot reference is missing or mismatched")
-    return record
+    return _with_provenance_content_status(record)
 
 
 @app.get("/api/research/snapshots/{snapshot_id}/provenance-attestations")
@@ -1279,7 +1279,7 @@ def list_snapshot_provenance_attestations(snapshot_id:str,
         items=PROVENANCE_ATTESTATIONS.list(snapshot_id,PROVENANCE_TRUSTED_KEYS,limit)
         if any(item["snapshot_checksum_sha256"] != snapshot["checksum_sha256"] for item in items):
             raise RuntimeError("attestation snapshot checksum mismatch")
-        return {"items":items}
+        return {"items":[_with_provenance_content_status(item) for item in items]}
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
     except RuntimeError as exc:
@@ -2350,6 +2350,40 @@ def _resolve_independent_review_subject(subject_type:str,subject_id:str):
     raise ValueError("unsupported independent review subject type")
 
 
+def _with_provenance_content_status(record:dict):
+    enriched=dict(record)
+    verification=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "PROVENANCE_ATTESTATION",record["attestation_id"],"SOURCE_LICENSE_DOCUMENT")
+    enriched["evidence_content_status"]=(
+        verification["status"] if verification else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["evidence_content_verification_id"]=(
+        verification["verification_id"] if verification else None
+    )
+    return enriched
+
+
+def _with_review_content_status(record:dict):
+    enriched=dict(record)
+    credential=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "INDEPENDENT_REVIEW",record["review_id"],"REVIEWER_CREDENTIAL")
+    evidence=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "INDEPENDENT_REVIEW",record["review_id"],"REVIEW_EVIDENCE")
+    enriched["credential_content_status"]=(
+        credential["status"] if credential else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["review_evidence_content_status"]=(
+        evidence["status"] if evidence else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["credential_content_verification_id"]=(
+        credential["verification_id"] if credential else None
+    )
+    enriched["review_evidence_content_verification_id"]=(
+        evidence["verification_id"] if evidence else None
+    )
+    return enriched
+
+
 def _resolve_final_chain_references(references:dict):
     invention=INVENTIONS.get(references["invention_id"])
     preregistration=SCIENTIFIC_PREREGISTRATIONS.get(references["preregistration_id"])
@@ -2401,10 +2435,14 @@ def _resolve_final_chain_references(references:dict):
             references["provenance_attestation_id"],PROVENANCE_TRUSTED_KEYS)
         if references.get("provenance_attestation_id") else None
     )
+    if provenance_attestation is not None:
+        provenance_attestation=_with_provenance_content_status(provenance_attestation)
     independent_review=(
         INDEPENDENT_REVIEWS.get(references["independent_review_id"],REVIEW_TRUSTED_KEYS)
         if references.get("independent_review_id") else None
     )
+    if independent_review is not None:
+        independent_review=_with_review_content_status(independent_review)
     if references.get("independent_review_id") and independent_review is not None:
         review_receipt=independent_review["receipt"]
         if (review_receipt.get("subject_type") != "SANDBOX_OOS_RUN"
@@ -2520,7 +2558,7 @@ def get_independent_review(review_id:str,
             record["subject_type"],record["subject_id"])
         if subject is None:
             raise HTTPException(status_code=409,detail="Independent review subject no longer resolves")
-        return record
+        return _with_review_content_status(record)
     except HTTPException:
         raise
     except ValueError as exc:
@@ -2538,8 +2576,9 @@ def list_subject_independent_reviews(subject_type:str,subject_id:str,
         subject=_resolve_independent_review_subject(subject_type,subject_id)
         if subject is None:
             raise HTTPException(status_code=404,detail="Review subject not found")
-        return {"items":INDEPENDENT_REVIEWS.list(
-            subject_type,subject_id,REVIEW_TRUSTED_KEYS,limit)}
+        items=INDEPENDENT_REVIEWS.list(
+            subject_type,subject_id,REVIEW_TRUSTED_KEYS,limit)
+        return {"items":[_with_review_content_status(item) for item in items]}
     except HTTPException:
         raise
     except ValueError as exc:

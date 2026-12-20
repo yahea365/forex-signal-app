@@ -2631,7 +2631,27 @@ def get_final_chain_evaluation(evaluation_id:str,
         if record is None:
             raise HTTPException(status_code=404,detail="Final chain evaluation not found")
         current=_resolve_final_chain_references(record["references"])
-        return {**record,"current_reference_evaluation":current}
+        stored_manifest=record["evaluation"].get("timestamp_manifest",{})
+        current_manifest=current.get("timestamp_manifest",{})
+        manifest_verified=(
+            isinstance(stored_manifest,dict)
+            and isinstance(current_manifest,dict)
+            and stored_manifest.get("manifest_sha256")==current_manifest.get("manifest_sha256")
+        )
+        if not manifest_verified:
+            reason="resolved source-record timestamps or content identities changed since the immutable final-chain evaluation"
+            current_gates=dict(current.get("gates",{}))
+            temporal_gate=dict(current_gates.get("temporal_validity",{}))
+            temporal_reasons=list(temporal_gate.get("reasons",[]))
+            temporal_reasons.append(reason)
+            current_gates["temporal_validity"]={
+                "status":"BLOCKED","reasons":temporal_reasons,
+                "evidence":temporal_gate.get("evidence",{}),
+            }
+            current={**current,"gates":current_gates,"overall_status":"BLOCKED",
+                     "global_reasons":[*current.get("global_reasons",[]),reason]}
+        return {**record,"current_reference_evaluation":current,
+                "timestamp_manifest_integrity":"VERIFIED" if manifest_verified else "MISMATCH"}
     except HTTPException:
         raise
     except (ValueError,TypeError) as exc:

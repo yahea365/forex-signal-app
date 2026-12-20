@@ -4,11 +4,21 @@ from app.research.historical_probability_forecaster import (
     MIN_TRAINING_OBSERVATIONS,
     build_historical_probability_forecast,
 )
-from app.research.outcome_ledger import OutcomeLedger
 from app.research.outcome_api import _validate_probability_forecast
 
 
 APPROVED = "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+
+
+class FakeLedger:
+    def __init__(self):
+        self.events = []
+
+    def verify(self):
+        return {"valid": True}
+
+    def all_events(self):
+        return list(self.events)
 
 
 def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
@@ -36,12 +46,18 @@ def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
             "exit_timestamp": exit_time.isoformat(),
             "outcome_data_provenance": {"status": APPROVED},
         }
-        ledger.append("CANDIDATE_REGISTERED", candidate_id, candidate)
-        ledger.append("OUTCOME_RESOLVED", candidate_id, outcome)
+        ledger.events.append({
+            "event_type": "CANDIDATE_REGISTERED", "candidate_id": candidate_id,
+            "created_at": "2026-12-20T15:00:00+00:00", "payload": candidate,
+        })
+        ledger.events.append({
+            "event_type": "OUTCOME_RESOLVED", "candidate_id": candidate_id,
+            "created_at": "2026-12-20T15:01:00+00:00", "payload": outcome,
+        })
 
 
 def test_historical_baseline_forecast_uses_only_approved_prior_data(tmp_path):
-    ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
+    ledger = FakeLedger()
     _seed(ledger)
     decision_time = "2027-01-01T00:00:00+00:00"
     forecast = build_historical_probability_forecast(
@@ -62,7 +78,7 @@ def test_historical_baseline_forecast_uses_only_approved_prior_data(tmp_path):
 
 
 def test_historical_forecaster_abstains_when_sample_is_insufficient(tmp_path):
-    ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
+    ledger = FakeLedger()
     _seed(ledger, count=MIN_TRAINING_OBSERVATIONS - 1)
     result = build_historical_probability_forecast(
         ledger, family="SCALP", symbol="EURUSD", session="LONDON",
@@ -72,7 +88,7 @@ def test_historical_forecaster_abstains_when_sample_is_insufficient(tmp_path):
 
 
 def test_historical_forecaster_excludes_outcomes_after_cutoff(tmp_path):
-    ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
+    ledger = FakeLedger()
     _seed(
         ledger,
         count=MIN_TRAINING_OBSERVATIONS,
@@ -86,7 +102,7 @@ def test_historical_forecaster_excludes_outcomes_after_cutoff(tmp_path):
 
 
 def test_historical_forecaster_never_pools_other_families_or_symbols(tmp_path):
-    ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
+    ledger = FakeLedger()
     _seed(ledger, family="SWING", symbol="EURUSD")
     _seed(ledger, family="SCALP", symbol="GBPUSD")
     result = build_historical_probability_forecast(
@@ -97,7 +113,7 @@ def test_historical_forecaster_never_pools_other_families_or_symbols(tmp_path):
 
 
 def test_historical_forecaster_falls_back_only_within_same_family_and_symbol(tmp_path):
-    ledger = OutcomeLedger(str(tmp_path / "ledger.sqlite3"))
+    ledger = FakeLedger()
     _seed(ledger, count=150, session="LONDON")
     _seed(ledger, count=50, session="NEW_YORK", start_index=150)
     result = build_historical_probability_forecast(

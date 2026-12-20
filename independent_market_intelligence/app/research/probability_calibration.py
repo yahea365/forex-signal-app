@@ -184,3 +184,116 @@ def evaluate_probability_calibration(
             "Calibration bins are diagnostics and must not be used as post-hoc strategy thresholds.",
         ],
     }
+
+
+
+def evaluate_ledger_probability_calibration(ledger: Any) -> dict[str, Any]:
+    """Evaluate only explicit frozen probability forecasts with resolved net outcomes."""
+    integrity = ledger.verify()
+    if not isinstance(integrity, dict) or integrity.get("valid") is not True:
+        raise RuntimeError("outcome ledger integrity verification failed")
+    events = ledger.all_events()
+    candidates = {}
+    outcomes = {}
+    for event in events:
+        event_type = event.get("event_type")
+        candidate_id = event.get("candidate_id")
+        payload = event.get("payload")
+        if not isinstance(candidate_id, str) or not isinstance(payload, dict):
+            raise RuntimeError("outcome ledger contains malformed event data")
+        if event_type == "CANDIDATE_REGISTERED":
+            if candidate_id in candidates:
+                raise RuntimeError("duplicate candidate registration")
+            candidates[candidate_id] = payload
+        elif event_type == "OUTCOME_RESOLVED":
+            if candidate_id in outcomes:
+                raise RuntimeError("duplicate outcome resolution")
+            outcomes[candidate_id] = payload
+        else:
+            raise RuntimeError("unsupported outcome event type")
+
+    groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+    forecasts_seen = 0
+    forecasts_pending = 0
+    excluded_without_forecast = 0
+    for candidate_id, candidate in candidates.items():
+        prediction = candidate.get("prediction")
+        if not isinstance(prediction, dict):
+            excluded_without_forecast += 1
+            continue
+        forecast = prediction.get("probability_forecast")
+        if forecast is None:
+            excluded_without_forecast += 1
+            continue
+        if not isinstance(forecast, dict):
+            raise RuntimeError("malformed probability forecast in candidate ledger")
+        required = ("probability", "model_id", "model_version", "target", "generated_at")
+        if any(key not in forecast for key in required):
+            raise RuntimeError("incomplete probability forecast in candidate ledger")
+        if forecast.get("target") != "NET_PROFIT":
+            raise RuntimeError("probability forecast target must be NET_PROFIT")
+        probability = _finite_probability(forecast.get("probability"))
+        model_id, model_version = forecast.get("model_id"), forecast.get("model_version")
+        if not isinstance(model_id, str) or not model_id.strip():
+            raise RuntimeError("probability forecast model_id is invalid")
+        if not isinstance(model_version, str) or not model_version.strip():
+            raise RuntimeError("probability forecast model_version is invalid")
+        generated_at = _timestamp(forecast.get("generated_at"), "forecast.generated_at")
+        decision_at = _timestamp(candidate.get("decision_time"), "candidate.decision_time")
+        if generated_at > decision_at:
+            raise RuntimeError("probability forecast was generated after candidate decision")
+        outcome = outcomes.get(candidate_id)
+        if outcome is None:
+            forecasts_pending += 1
+            forecasts_seen += 1
+            continue
+        if candidate.get("prediction", {}).get("direction") not in {"BUY", "SELL"}:
+            excluded_without_forecast += 1
+            continue
+        net = outcome.get("net_return_bps")
+        if isinstance(net, bool) or not isinstance(net, (int, float)) or not math.isfinite(float(net)):
+            excluded_without_forecast += 1
+            continue
+        exit_time = outcome.get("exit_timestamp")
+        observed_at = _timestamp(exit_time, "outcome.exit_timestamp")
+        if observed_at <= generated_at:
+            raise RuntimeError("outcome was not observed after probability forecast")
+        context = candidate.get("market_context")
+        if not isinstance(context, dict):
+            context = {}
+        family = str(candidate.get("family", "UNKNOWN"))
+        symbol = str(candidate.get("symbol", "UNKNOWN"))
+        session = str(context.get("session", "UNKNOWN"))
+        key = (model_id, model_version, family, symbol, session)
+        groups[key].append({
+            "candidate_id": candidate_id,
+            "predicted_probability": probability,
+            "net_profitable": float(net) > 0.0,
+            "prediction_generated_at": generated_at.isoformat(),
+            "outcome_observed_at": observed_at.isoformat(),
+            "date_cluster": generated_at.date().isoformat(),
+        })
+        forecasts_seen += 1
+
+    reports = []
+    for key, observations in sorted(groups.items()):
+        reports.append({
+            "family": key[2],
+            "symbol": key[3],
+            "session": key[4],
+            **evaluate_probability_calibration(
+                observations, model_id=key[0], model_version=key[1]
+            ),
+        })
+    return {
+        "audit_id": "IMI-LEDGER-PROBABILITY-CALIBRATION-001",
+        "ledger_integrity": integrity,
+        "forecast_records_seen": forecasts_seen,
+        "forecast_records_pending": forecasts_pending,
+        "candidates_without_eligible_probability_forecast": excluded_without_forecast,
+        "model_context_reports": reports,
+        "status": "DESCRIPTIVE_ONLY",
+        "model_promotion": "FORBIDDEN",
+        "signal_authorization": "DISABLED",
+        "trading": "DISABLED",
+    }

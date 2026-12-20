@@ -39,6 +39,7 @@ from app.research.scientific_assessment_registry import ScientificAssessmentRegi
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
 from app.research.multiple_testing import evaluate_preregistered_family
 from app.research.multiplicity_registry import MultiplicityFamilyRegistry
+from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
 from app.research.context_evidence import validate_context_evidence
 from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
 
@@ -58,6 +59,7 @@ TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
 MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
+MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplicity_assessments.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
@@ -107,6 +109,11 @@ class SignalInput(BaseModel):
     source:str|None=None
     source_timestamp:str|None=None
     snapshot_id:str|None=None
+
+class RegisteredMultiplicityAssessmentInput(BaseModel):
+    family_id:str=Field(min_length=1,max_length=128)
+    candidates:list[dict]=Field(min_length=2,max_length=256)
+
 
 class ContextEvidenceInput(BaseModel):
     envelope:dict
@@ -945,9 +952,24 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
         result["family_preregistration_id"]=registered["family_id"]
         result["family_preregistration_sha256"]=registered["spec_sha256"]
         result["assessment_scope"]="RESEARCH_MULTIPLICITY_SCREEN_ONLY"
-        return result
+        persisted=MULTIPLICITY_ASSESSMENTS.append(
+            registered["family_id"],registered["spec_sha256"],body.candidates,result)
+        return persisted
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/multiplicity-assessments")
+def list_multiplicity_assessments(
+    limit:int=Query(default=100,ge=1,le=500),
+    family_id:str|None=Query(default=None),
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        return {"items":MULTIPLICITY_ASSESSMENTS.list(limit,family_id)}
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Multiplicity assessment ledger error") from exc
 
 
 @app.post("/api/research/scientific-assessments/registered")

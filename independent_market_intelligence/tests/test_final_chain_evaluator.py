@@ -240,6 +240,17 @@ def fixtures():
         "snapshot_checksum_sha256": snapshot_sha,
         "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
         "evidence_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",
+        "evidence_content_verification": {
+            "verification_id":"5"*64,
+            "created_at":"2025-12-03T00:01:00+00:00",
+            "attestation_type":"PROVENANCE_ATTESTATION",
+            "attestation_id":provenance_id,
+            "evidence_role":"SOURCE_LICENSE_DOCUMENT",
+            "expected_sha256":"a"*64,"observed_sha256":"a"*64,
+            "content_size_bytes":128,
+            "status":"HASH_MATCHED_TO_SIGNED_CLAIM",
+            "raw_content_retained":False,
+        },
         "receipt": {"issued_at":"2025-12-03T00:00:00+00:00"},
     }
     return locals()
@@ -258,6 +269,16 @@ def evaluate(data):
         candidate_artifact_sha256=data["scientific"]["artifact_sha256"],
         multiplicity_candidate_chains=data["multiplicity_candidate_chains"],
     )
+
+
+def test_final_chain_timestamp_manifest_binds_content_verification_receipt():
+    data = fixtures()
+    result = evaluate(data)
+    entries = result["timestamp_manifest"]["entries"]
+    assert any(item["role"] == "provenance_content_verification"
+               and item["record_id"] == data["provenance"]["evidence_content_verification"]["verification_id"]
+               for item in entries)
+    assert len(result["timestamp_manifest"]["manifest_sha256"]) == 64
 
 
 def test_final_chain_fails_closed_and_reports_each_scientific_gate():

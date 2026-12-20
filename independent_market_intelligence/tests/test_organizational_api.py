@@ -188,3 +188,59 @@ def test_weekly_quality_office_api_requires_authentication(monkeypatch):
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     response = TestClient(app).post("/api/research/organization/quality-office/weekly/run")
     assert response.status_code == 401
+
+
+
+def test_chief_inbox_unifies_manager_reports_audits_and_quality_reviews(monkeypatch):
+    from app.research import organizational_api
+
+    class Reports:
+        def list(self, family=None, limit=100):
+            return [{
+                "report_id": "FMR-1", "recorded_at": "2026-12-20T10:00:00+00:00",
+                "family": "SCALP", "manager_status": "REVIEW_COMPLETE_WITH_SCANNER_GAPS",
+                "manager_recommendation": "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS",
+                "candidate": {"direction": "BUY"}, "scanner_review": {"suite_status": "PARTIAL"},
+                "tool_recommendations": [{"tool_id": "TOOL-1"}],
+                "invention_feedback": [{"invention_id": "INV-1"}],
+                "research_needs": [{"need_id": "NEED-1"}], "specialist_dissent": [],
+                "risk_exit_review": {"status": "RESEARCH_PLAN_AVAILABLE"},
+                "gate_result": {"approved": False},
+            }]
+
+    class Audits:
+        def list(self, limit=100):
+            return [{"audit_id": "AUD-1", "recorded_at": "2026-12-20T11:00:00+00:00",
+                     "family": "SCALP", "status": "NOT_READY_BLOCKING_FINDINGS"}]
+
+    class Quality:
+        def list(self, limit=52):
+            return [{"report_id": "WQO-1", "generated_at": "2026-12-20T12:00:00+00:00",
+                     "management_summary": {"families_requiring_correction": 2}}]
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr(organizational_api, "REGISTRY", Reports())
+    monkeypatch.setattr(organizational_api, "SELF_AUDIT_REGISTRY", Audits())
+    monkeypatch.setattr(organizational_api, "QUALITY_OFFICE_REGISTRY", Quality())
+    response = TestClient(app).get("/api/research/organization/chief/inbox")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["recipient"] == "CHIEF-DECISION-ENGINEER-001"
+    assert {item["event_type"] for item in payload["items"]} == {
+        "FAMILY_MANAGER_REPORT", "INDEPENDENT_ORGANIZATION_AUDIT",
+        "WEEKLY_QUALITY_OFFICE_REVIEW",
+    }
+    manager_item = next(item for item in payload["items"]
+                        if item["event_type"] == "FAMILY_MANAGER_REPORT")
+    assert manager_item["summary"]["tool_recommendations"][0]["tool_id"] == "TOOL-1"
+    assert manager_item["summary"]["invention_feedback"][0]["invention_id"] == "INV-1"
+    assert manager_item["priority"] == "HIGH"
+    assert payload["delivery_semantics"] == "AUTHENTICATED_PULL_INBOX_NOT_PUSH_EMAIL_OR_CHAT"
+
+
+def test_chief_inbox_requires_authentication(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    response = TestClient(app).get("/api/research/organization/chief/inbox")
+    assert response.status_code == 401

@@ -12,6 +12,9 @@ import math
 from datetime import datetime
 from typing import Any
 
+from app.research.dependence import dependence_diagnostics
+from app.research.multiple_testing import evaluate_preregistered_family
+
 
 CONTRACT_VERSION = "imi-final-scientific-chain-v1"
 GATE_NAMES = (
@@ -122,6 +125,8 @@ def evaluate_final_chain(
     mathematical_receipt: dict[str, Any] | None,
     provenance_attestation: dict[str, Any] | None,
     independent_review: dict[str, Any] | None,
+    candidate_artifact_sha256: str | None = None,
+    multiplicity_candidate_chains: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate a resolved chain and return explicit gate decisions and blockers."""
     gates: dict[str, dict[str, Any]] = {}
@@ -141,16 +146,22 @@ def evaluate_final_chain(
         if not isinstance(binding, dict) or binding.get("invention_id") != invention.get("invention_id"):
             global_reasons.append("versioned invention-to-method binding is missing or mismatched")
 
-    if scientific_assessment is not None:
+    if scientific_assessment is None:
+        global_reasons.append("immutable registered scientific assessment is required")
+    else:
         expected_grid_id=scientific_assessment.get("parameter_grid_id")
         expected_evidence_id=scientific_assessment.get("parameter_candidate_evidence_id")
         if expected_grid_id != references.get("parameter_grid_id"):
             global_reasons.append("scientific assessment parameter-grid reference mismatch")
         if expected_evidence_id != references.get("candidate_evidence_id"):
             global_reasons.append("scientific assessment candidate-evidence reference mismatch")
+        if candidate_artifact_sha256 is None:
+            global_reasons.append("candidate scientific artifact could not be reconstructed from immutable source registries")
+        elif candidate_artifact_sha256 != scientific_assessment.get("artifact_sha256"):
+            global_reasons.append("reconstructed candidate scientific artifact digest differs from stored assessment")
     if parameter_grid is None or candidate_evidence is None:
         global_reasons.append("frozen parameter grid and immutable candidate evidence are required")
-    elif preregistration is not None and snapshot is not None:
+    elif preregistration is not None and snapshot is not None and scientific_assessment is not None:
         grid_spec=parameter_grid.get("specification",{})
         evidence_record=candidate_evidence.get("record",{})
         prereg=preregistration.get("specification",{})
@@ -237,12 +248,18 @@ def evaluate_final_chain(
     if required_invention_assessment_id is not None and invention_assessment is None:
         global_reasons.append("preregistered invention assessment reference is missing")
     if invention_assessment is not None and sandbox_run is not None:
+        invention_evidence = invention_assessment.get("evidence") or {}
+        sandbox_evidence = sandbox_run.get("payload",{}).get("evidence",{})
         if (invention_assessment.get("assessment_id") != required_invention_assessment_id
                 or invention_assessment.get("invention_id") != references.get("invention_id")
                 or invention_assessment.get("evidence_sha256") != preregistration.get("specification",{}).get("invention_evidence_sha256")
                 or invention_assessment.get("evidence_integrity_status") != "VERIFIED"
-                or invention_assessment.get("assessment",{}).get("sandbox_run_id") != references.get("sandbox_run_id")):
-            global_reasons.append("linked invention assessment does not resolve to this immutable sandbox OOS run")
+                or invention_assessment.get("assessment",{}).get("sandbox_run_id") != references.get("sandbox_run_id")
+                or invention_evidence.get("sandbox_run_id") != references.get("sandbox_run_id")
+                or invention_evidence.get("snapshot_id") != snapshot.get("snapshot_id")
+                or invention_evidence.get("snapshot_checksum_sha256") != snapshot.get("checksum_sha256")
+                or invention_evidence.get("program_sha256") != sandbox_evidence.get("program_sha256")):
+            global_reasons.append("linked invention assessment evidence, program, snapshot and sandbox run do not reconcile")
 
     math_reasons: list[str] = []
     if not mathematical_receipt or not scientific_assessment:
@@ -312,6 +329,24 @@ def evaluate_final_chain(
     )
 
     oos_reasons: list[str] = []
+    candidate_observations = (
+        candidate_evidence.get("record",{}).get("observations",[])
+        if isinstance(candidate_evidence,dict) else []
+    )
+    candidate_returns = [
+        item.get("net_return_bps") for item in candidate_observations
+        if isinstance(item,dict)
+    ]
+    candidate_clusters = [
+        item.get("date_cluster") for item in candidate_observations
+        if isinstance(item,dict)
+    ]
+    observed_sample_metrics: dict[str, Any] = {}
+    if len(candidate_returns) >= 2 and len(candidate_returns) == len(candidate_clusters):
+        try:
+            observed_sample_metrics = dependence_diagnostics(candidate_returns,candidate_clusters)
+        except (TypeError,ValueError,OverflowError):
+            oos_reasons.append("candidate OOS dependence diagnostics could not be independently reproduced")
     if not sandbox_run or not preregistration or not provenance_attestation:
         oos_reasons.append("sandbox run, frozen preregistration and independent provenance attestation are required")
     else:
@@ -342,6 +377,26 @@ def evaluate_final_chain(
             oos_reasons.append("independent date clusters are below the preregistered minimum")
         if not isinstance(effective_n,(int,float)) or effective_n < spec.get("minimum_observations",0):
             oos_reasons.append("dependence-adjusted effective sample size is below the preregistered minimum")
+        if not observed_sample_metrics:
+            oos_reasons.append("candidate OOS sample statistics could not be independently recomputed")
+        else:
+            observed_count = observed_sample_metrics.get("observations")
+            observed_clusters = observed_sample_metrics.get("cluster_count")
+            observed_effective_n = observed_sample_metrics.get("effective_sample_size")
+            observed_mean = sum(candidate_returns)/len(candidate_returns)
+            if observations != observed_count or clusters != observed_clusters:
+                oos_reasons.append("scientific assessment observation or independent-cluster counts do not match candidate evidence")
+            if not isinstance(effective_n,(int,float)) or not math.isclose(
+                float(effective_n),float(observed_effective_n),rel_tol=1e-9,abs_tol=1e-9
+            ):
+                oos_reasons.append("scientific assessment effective sample size does not match independent recomputation")
+            if not isinstance(details.get("mean_net_bps"),(int,float)) or not math.isclose(
+                float(details["mean_net_bps"]),observed_mean,rel_tol=1e-9,abs_tol=1e-9
+            ):
+                oos_reasons.append("scientific assessment mean net return does not match immutable candidate observations")
+        evidence_record = candidate_evidence.get("record",{}) if isinstance(candidate_evidence,dict) else {}
+        if evidence_record.get("evaluation_status") != "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW":
+            oos_reasons.append("candidate evidence is not marked as a research-screen pass")
     gates["oos_information_validity"] = _gate(
         "PASS" if not oos_reasons else "BLOCKED", oos_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id"),

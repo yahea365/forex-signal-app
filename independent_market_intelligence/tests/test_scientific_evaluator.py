@@ -70,6 +70,8 @@ def test_math_gate_stays_blocked_without_trusted_server_verifier():
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is False
     assert result["details"]["method_identity_verified_by_digest"] is True
+    assert result["details"]["preregistered_purge_gap_observations"] == 3
+    assert result["details"]["observed_fold_purge_gaps"] == [3, 3]
     assert result["details"]["mathematical_verifier"] == "NOT_CONFIGURED"
     assert result["details"]["mathematical_claims_independently_verified"] is False
     assert result["status"] == "RESEARCH_ONLY_BLOCKED"

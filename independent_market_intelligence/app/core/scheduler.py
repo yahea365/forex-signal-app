@@ -15,7 +15,7 @@ _scheduler = None
 
 def _scheduler_config():
     """Read schedule settings at startup, after the app has loaded its .env."""
-    enabled = os.getenv("IMI_ENABLE_SCHEDULER", "false").strip().lower() in {"1", "true", "yes"}
+    enabled = os.getenv("IMI_ENABLE_SCHEDULER", "true").strip().lower() in {"1", "true", "yes"}
     if not enabled:
         return None
 
@@ -56,7 +56,8 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
         if snapshot_store is not None and experiment_store is not None:
             evaluation_report = run_nightly_snapshot_evaluations(snapshot_store, experiment_store)
         audit_report = build_daily_audit(
-            signal_store, output_dir=output, experiment_store=experiment_store)
+            signal_store, output_dir=output, experiment_store=experiment_store,
+            scheduled_local_time=f'{schedule["hour"]:02d}:{schedule["minute"]:02d}')
         autonomy_report = run_autonomous_review(
             signal_store, experiment_store, output / "autonomous")
         calendar_report = inventor_status(timezone_name=schedule["timezone"])

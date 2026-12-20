@@ -143,3 +143,35 @@ def test_oos_folds_must_not_overlap_or_run_out_of_timestamp_series():
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["temporal_oos"] is False
+
+
+def test_statistical_gate_reports_hac_cluster_robust_uncertainty():
+    artifact = fixture()
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    details = result["details"]
+    assert "hac_standard_error_bps" in details
+    assert "cluster_robust_standard_error_bps" in details
+    assert "effective_sample_size" in details
+    assert "iid_standard_error_bps" not in details
+    assert "familywise multiplicity control" in details["inference_warning"]
+
+
+def test_statistical_gate_rejects_insufficient_independent_date_clusters():
+    artifact = fixture()
+    start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+    artifact["timestamps"] = [
+        (start + timedelta(minutes=5 * i)).isoformat() for i in range(60)
+    ]
+    artifact["folds"] = [
+        {"train_end": artifact["timestamps"][19],
+         "test_start": artifact["timestamps"][20],
+         "test_end": artifact["timestamps"][39], "purged": True},
+        {"train_end": artifact["timestamps"][39],
+         "test_start": artifact["timestamps"][40],
+         "test_end": artifact["timestamps"][59], "purged": True},
+    ]
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["statistical_validity"] is False
+    assert result["gates"]["data_sufficiency"] is False

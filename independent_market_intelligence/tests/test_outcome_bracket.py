@@ -42,13 +42,13 @@ def test_both_barriers_same_bar_are_ambiguous_not_guessed():
 
 def test_stop_gap_fills_at_worse_open():
     r=resolve_bracket_outcome(candidate(),snapshot([(1.1,1.1002,1.0998,1.1001),
-      (1.098,1.0985,1.0975,1.0982),(1.0982,1.0988,1.098,1.0985),(1.0985,1.099,1.0981,1.0988)]))
+      (1.1001,1.1005,1.0995,1.1002),(1.098,1.0985,1.0975,1.0982),(1.0982,1.0988,1.098,1.0985)]))
     assert r["exit_reason"]=="STOP_GAP_FILLED_AT_OPEN" and r["exit_price"]==pytest.approx(1.098)
 
 
 def test_target_gap_is_not_credited_better_than_limit():
     r=resolve_bracket_outcome(candidate(),snapshot([(1.1,1.1002,1.0998,1.1001),
-      (1.103,1.1035,1.1025,1.1032),(1.1032,1.1035,1.1028,1.1033),(1.1033,1.1035,1.103,1.1032)]))
+      (1.1001,1.1005,1.0995,1.1002),(1.103,1.1035,1.1025,1.1032),(1.1032,1.1035,1.1028,1.1033)]))
     assert r["exit_reason"]=="TARGET_GAP_CREDITED_AT_LIMIT" and r["exit_price"]==pytest.approx(1.102)
 
 

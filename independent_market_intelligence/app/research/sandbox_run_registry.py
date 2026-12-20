@@ -138,6 +138,20 @@ class SandboxRunRegistry:
             raise ValueError("evidence preregistration ID mismatch")
         if evidence.get("preregistration_sha256") != prereg_sha:
             raise ValueError("evidence preregistration digest mismatch")
+        linkage_status = (
+            "DECLARED_PENDING_INDEPENDENT_REVIEW" if prereg_id is not None
+            else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
+        )
+        for source_field in ("source_provider", "source_timestamp",
+                             "source_license_ref", "provider_dataset_id"):
+            value=evidence.get(source_field)
+            if not isinstance(value,str) or not value.strip():
+                raise ValueError(f"snapshot provenance field {source_field} is required")
+        if (report.get("preregistration_id") != prereg_id
+                or report.get("preregistration_sha256") != prereg_sha
+                or report.get("preregistration_linkage_status") != linkage_status
+                or evidence.get("preregistration_linkage_status") != linkage_status):
+            raise ValueError("report and evidence preregistration linkage status mismatch")
         folds = report.get("fold_summaries")
         if not isinstance(folds, list) or len(folds) != report.get("fold_count"):
             raise ValueError("complete OOS fold boundaries are required")

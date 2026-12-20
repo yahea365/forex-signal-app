@@ -217,7 +217,8 @@ def test_outcome_performance_api_returns_descriptive_metrics_only(monkeypatch, t
     }
     outcome = {
         "candidate_id": "performance-candidate", "status": "RESOLVED",
-        "net_return_bps": 2.5, "exit_timestamp": "2026-01-01T10:00:00Z",
+        "net_return_bps": 2.5, "direction_correct": True,
+        "exit_timestamp": "2026-01-01T10:00:00Z",
         "outcome_data_provenance": {"status": "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"},
     }
     ledger.append("CANDIDATE_REGISTERED", decision["candidate_id"], decision)

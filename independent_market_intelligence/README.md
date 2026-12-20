@@ -457,3 +457,12 @@ Authenticated read-only inspection endpoints (use `Authorization: Bearer <IMI_AP
 - `GET /api/research/organization/reports/{report_id}`
 
 **Important limits:** family risk/exit adapters currently have separate identities, policies and evidence ledgers but still use the shared baseline geometry library. Their policy values are unvalidated research parameters, not proven independent strategies. The internal scanner suite is a deterministic research suite, not a set of connected external AI agents. No family emits a live signal, routes orders, or trades. Real-market/OOS policy validation, licensed external data, independent model providers, full self-evaluation feedback, invention promotion controls, UI, and physical repository isolation remain unfinished.
+
+
+### Independent family specialist teams
+
+Each family now has a distinct specialist-role roster exposed through:
+
+- `GET /api/research/organization/families/{family}/team`
+
+The roster maps family-specific evidence responsibilities (for example, SCALP microstructure/session roles versus FUTURE_TURNING_POINT reversal analysis) and reports whether an operator-approved provider ID exists. `OPERATOR_APPROVED_NOT_HEALTH_CHECKED` is not a successful connectivity or model-health check. External specialist execution remains separately gated by the configured HTTPS gateway and exact input/output contracts. Specialist outputs are advisory evidence only: no voting, no universal veto, no cross-family evidence borrowing, no calibrated numeric confidence without independent calibration, and no production promotion.

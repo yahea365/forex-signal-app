@@ -21,7 +21,7 @@ def fixture_chain():
         "high": 1.001 + i / 10000,
         "low": 0.999 + i / 10000,
         "close": 1.0005 + i / 10000,
-    } for i in range(60)]
+    } for i in range(120)]
     snapshot = {
         "snapshot_id": "snapshot-1", "symbol": "EURUSD", "timeframe": "M5",
         "source": "licensed-feed", "source_timestamp": candles[-1]["timestamp"],
@@ -68,12 +68,12 @@ def fixture_chain():
         {"fold": 1, "train_end_index_exclusive": 30,
          "latest_possible_train_signal_origin": 26, "latest_train_label_end_index": 29,
          "first_oos_signal_origin": 30, "first_oos_entry_index": 31,
-         "test_end_index_exclusive": 55, "purge_gap_observations": 3},
+         "test_end_index_exclusive": 115, "purge_gap_observations": 3},
     ]
     observations = [
         {"fold": 0, "bar_index": 12, "timestamp": candles[12]["timestamp"],
          "gross_return_bps": 1.0, "net_return_bps": 0.5},
-        {"fold": 1, "bar_index": 32, "timestamp": candles[32]["timestamp"],
+        {"fold": 1, "bar_index": 82, "timestamp": candles[82]["timestamp"],
          "gross_return_bps": 2.0, "net_return_bps": 1.5},
     ]
     for item in observations:
@@ -100,7 +100,7 @@ def test_artifact_is_derived_from_fully_linked_server_records():
     assert artifact["source_snapshot_id"] == "snapshot-1"
     assert artifact["source_snapshot_sha256"] == snapshot["checksum_sha256"]
     assert artifact["candidate_evidence_id"] == "evidence-1"
-    assert artifact["bar_indices"] == [12, 32]
+    assert artifact["bar_indices"] == [12, 82]
     assert artifact["observation_fold_ids"] == [0, 1]
     assert artifact["gross_returns_bps"] == [1.0, 2.0]
     assert artifact["net_returns_bps"] == [0.5, 1.5]
@@ -124,7 +124,7 @@ def test_artifact_builder_rejects_broken_reference_chain(mutation):
         grid["specification"]["purge_gap_bars"] = 2
     with pytest.raises(ValueError):
         build_registered_candidate_artifact(
-            "evidence-1", "e" * 64, record, grid, snapshot, prereg)
+            "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
 
 
 def test_artifact_builder_rejects_timestamp_not_in_snapshot():

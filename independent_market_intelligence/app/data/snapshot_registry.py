@@ -125,9 +125,24 @@ class SnapshotRegistry:
         return payload
 
     def list(self,limit=100):
+        if isinstance(limit,bool) or not isinstance(limit,int) or not 1<=limit<=500:
+            raise ValueError("limit must be between 1 and 500")
         with sqlite3.connect(self.path) as db:
-            rows=db.execute("""SELECT snapshot_id,created_at,symbol,timeframe,source,source_timestamp,
-                candle_count,checksum_sha256 FROM market_snapshots ORDER BY created_at DESC LIMIT ?""",
-                (min(max(int(limit),1),500),)).fetchall()
-        keys=("snapshot_id","created_at","symbol","timeframe","source","source_timestamp","candle_count","checksum_sha256")
-        return [dict(zip(keys,row)) for row in rows]
+            rows=db.execute("""SELECT snapshot_id FROM market_snapshots
+                ORDER BY created_at DESC LIMIT ?""",(limit,)).fetchall()
+        result=[]
+        for (snapshot_id,) in rows:
+            payload=self.get(snapshot_id)
+            if payload is None:
+                raise RuntimeError("snapshot disappeared during integrity-checked listing")
+            result.append({
+                "snapshot_id":payload["snapshot_id"],
+                "created_at":payload["created_at"],
+                "symbol":payload["symbol"],
+                "timeframe":payload["timeframe"],
+                "source":payload["source"],
+                "source_timestamp":payload["source_timestamp"],
+                "candle_count":len(payload["candles"]),
+                "checksum_sha256":payload["checksum_sha256"],
+            })
+        return result

@@ -19,6 +19,7 @@ from app.audit.daily import build_daily_audit
 from app.research.autonomy import run_autonomous_review
 from app.research.nightly_evaluator import run_nightly_snapshot_evaluations
 from app.research.research_calendar import inventor_status
+from app.research.probability_calibration import evaluate_ledger_probability_calibration
 
 _scheduler = None
 
@@ -89,7 +90,8 @@ def _run_stage(name, operation):
 
 def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=None,
                           output_dir=None, schedule=None, now=None,
-                          invention_registry=None, assessment_registry=None):
+                          invention_registry=None, assessment_registry=None,
+                          outcome_ledger=None):
     """Run all nightly stages independently and persist one health summary."""
     now = now or datetime.now(timezone.utc)
     schedule = schedule or {"hour": 22, "minute": 30, "timezone": "Europe/Berlin"}
@@ -104,6 +106,13 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         return run_nightly_snapshot_evaluations(snapshot_store, experiment_store)
 
     stages.append(_run_stage("MARKET_DATA_EVALUATION", evaluate))
+    def calibrate_probabilities():
+        if outcome_ledger is None:
+            return {"status": "SKIPPED_OUTCOME_LEDGER_NOT_CONFIGURED",
+                    "forecast_records_seen": 0, "model_context_reports": []}
+        return evaluate_ledger_probability_calibration(outcome_ledger)
+
+    stages.append(_run_stage("PROBABILITY_CALIBRATION_AUDIT", calibrate_probabilities))
     stages.append(_run_stage(
         "SIGNAL_OUTCOME_AUDIT",
         lambda: build_daily_audit(
@@ -146,7 +155,8 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
 
 
 def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
-                      invention_registry=None, assessment_registry=None):
+                      invention_registry=None, assessment_registry=None,
+                      outcome_ledger=None):
     global _scheduler
     schedule = _scheduler_config()
     if schedule is None:
@@ -162,6 +172,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
             output_dir=output, schedule=schedule,
             invention_registry=invention_registry,
             assessment_registry=assessment_registry,
+            outcome_ledger=outcome_ledger,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])

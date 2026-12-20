@@ -134,6 +134,19 @@ class ScientificPreregistrationRegistry:
             or not re.fullmatch(r"[0-9a-f]{64}", invention_id)
         ):
             raise ValueError("invention_id must be a lowercase SHA-256 digest when supplied")
+        sandbox_assessment_id = spec.get("invention_assessment_id")
+        sandbox_evidence_sha256 = spec.get("invention_evidence_sha256")
+        if (sandbox_assessment_id is None) != (sandbox_evidence_sha256 is None):
+            raise ValueError("invention_assessment_id and invention_evidence_sha256 must be supplied together")
+        if sandbox_assessment_id is not None:
+            if not isinstance(invention_id, str) or not re.fullmatch(r"[0-9a-f]{64}", invention_id):
+                raise ValueError("sandbox assessment linkage requires a registered invention_id")
+            if (not isinstance(sandbox_assessment_id, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", sandbox_assessment_id)):
+                raise ValueError("invention_assessment_id must be a lowercase SHA-256 digest")
+            if (not isinstance(sandbox_evidence_sha256, str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", sandbox_evidence_sha256)):
+                raise ValueError("invention_evidence_sha256 must be a lowercase SHA-256 digest")
         multiple = spec.get("multiple_testing")
         required_multiple = ("method", "hypothesis_family",
                              "family_preregistration_id",

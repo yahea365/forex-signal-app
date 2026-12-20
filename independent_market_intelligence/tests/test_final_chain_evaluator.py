@@ -7,6 +7,7 @@ import pytest
 
 from app.research.final_chain_evaluator import digest, evaluate_final_chain
 from app.research.final_chain_registry import FinalChainEvaluationRegistry
+from app.research.multiple_testing import evaluate_preregistered_family
 
 
 def fixtures():
@@ -100,21 +101,6 @@ def fixtures():
             "evidence": {"program": program, "provenance_attestation_id": provenance_id},
         },
     }
-    multiplicity_result = {
-        "contract_version": "imi-familywise-assessment-v1",
-        "correction_method": "holm", "family_alpha": 0.05,
-        "registered_family_size": 2, "hypotheses": ["h1", "h2"],
-        "results": [], "family_complete": True,
-        "promotion": "FORBIDDEN", "signal_emission": "DISABLED",
-    }
-    multiplicity_result["assessment_sha256"] = hashlib.sha256(
-        json.dumps(multiplicity_result, sort_keys=True, separators=(",", ":"),
-                   allow_nan=False).encode()
-    ).hexdigest()
-    multiplicity = {
-        "assessment_id": multiplicity_id, "family_id": family_id,
-        "family_spec_sha256": family_sha, "result": multiplicity_result,
-    }
     grid = {
         "grid_id": "grid-001", "grid_sha256": "6" * 64,
         "specification": {
@@ -123,7 +109,10 @@ def fixtures():
             "method_id": "log-return-v1", "method_sha256": method_sha,
             "family": "SCALP", "snapshot_id": "snapshot-001",
             "snapshot_sha256": snapshot_sha,
-            "candidate_grid": [{"fast": 5, "slow": 20, "hypothesis_id": "h1"}],
+            "candidate_grid": [
+                {"fast": 5, "slow": 20, "hypothesis_id": "h1"},
+                {"fast": 8, "slow": 34, "hypothesis_id": "h2"},
+            ],
             "cost_model": {"spread_bps": 0.2, "commission_bps": 0.1,
                            "slippage_bps": 0.2, "swap_bps": 0.0},
             "hold_bars": 1, "folds": 2,
@@ -143,6 +132,13 @@ def fixtures():
             "costs_bps": {"spread": 0.2, "commission": 0.1,
                           "slippage": 0.2, "swap": 0.0},
             "hold_bars": 1, "folds": [{}, {}],
+            "evaluation_status": "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW",
+            "observations": [
+                {"fold": 1, "bar_index": 10, "timestamp": "2026-01-01T00:10:00+00:00",
+                 "gross_return_bps": 1.5, "net_return_bps": 1.0, "date_cluster": "2026-01-01"},
+                {"fold": 2, "bar_index": 20, "timestamp": "2026-01-02T00:10:00+00:00",
+                 "gross_return_bps": 1.5, "net_return_bps": 1.0, "date_cluster": "2026-01-02"},
+            ],
         },
     }
     scientific = {
@@ -156,11 +152,55 @@ def fixtures():
                   "temporal_oos": True, "net_economic_validity": True},
         "details": {
             "observations": 2, "independent_date_clusters": 2,
-            "effective_sample_size": 2,
+            "effective_sample_size": 2, "mean_net_bps": 1.0,
+            "raw_p_value_one_sided": 0.01,
             "mathematical_verification_audit": {"receipt_id": math_receipt_id},
             "multiplicity_assessment": {"assessment_id": multiplicity_id},
         },
     }
+    second_evidence = {
+        "evidence_id": "candidate-evidence-002",
+        "evidence_sha256": "8" * 64,
+        "record": {
+            **candidate_evidence["record"],
+            "hypothesis_id": "h2",
+            "candidate": {"fast": 8, "slow": 34},
+        },
+    }
+    second_scientific = {
+        **scientific,
+        "assessment_id": "9" * 64,
+        "artifact_sha256": "a" * 64,
+        "parameter_candidate_evidence_id": second_evidence["evidence_id"],
+        "parameter_candidate_evidence_sha256": second_evidence["evidence_sha256"],
+        "primary_hypothesis_id": "h2",
+        "details": {**scientific["details"], "raw_p_value_one_sided": 0.02},
+    }
+    multiplicity_candidates = [
+        {"hypothesis_id": "h1", "evidence_sha256": artifact_sha,
+         "scientific_assessment_id": scientific["assessment_id"], "p_value": 0.01},
+        {"hypothesis_id": "h2", "evidence_sha256": second_scientific["artifact_sha256"],
+         "scientific_assessment_id": second_scientific["assessment_id"], "p_value": 0.02},
+    ]
+    multiplicity_result = evaluate_preregistered_family(
+        [{"hypothesis_id":item["hypothesis_id"],"evidence_sha256":item["evidence_sha256"],
+          "p_value":item["p_value"]} for item in multiplicity_candidates],
+        method="holm",alpha=0.05,expected_family_ids=["h1","h2"],
+    )
+    multiplicity = {
+        "assessment_id": multiplicity_id, "family_id": family_id,
+        "family_spec_sha256": family_sha,
+        "candidates": multiplicity_candidates,
+        "result": multiplicity_result,
+    }
+    multiplicity_candidate_chains = [
+        {"candidate":multiplicity_candidates[0],"scientific_assessment":scientific,
+         "candidate_evidence":candidate_evidence,"parameter_grid":grid,
+         "reconstructed_artifact_sha256":artifact_sha,"resolution_error":None},
+        {"candidate":multiplicity_candidates[1],"scientific_assessment":second_scientific,
+         "candidate_evidence":second_evidence,"parameter_grid":grid,
+         "reconstructed_artifact_sha256":second_scientific["artifact_sha256"],"resolution_error":None},
+    ]
     math_receipt = {
         "receipt_id": math_receipt_id, "artifact_sha256": artifact_sha,
         "status": "VERIFIED",
@@ -188,6 +228,8 @@ def evaluate(data):
         scientific_assessment=data["scientific"],
         mathematical_receipt=data["math_receipt"],
         provenance_attestation=data["provenance"], independent_review=None,
+        candidate_artifact_sha256=data["scientific"]["artifact_sha256"],
+        multiplicity_candidate_chains=data["multiplicity_candidate_chains"],
     )
 
 
@@ -256,7 +298,11 @@ def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, t
         def get(self, record_id, *args):
             if self.value is None:
                 return None
-            expected = self.value.get("invention_id") or self.value.get("preregistration_id") or self.value.get("snapshot_id") or self.value.get("run_id") or self.value.get("family_id") or self.value.get("assessment_id") or self.value.get("receipt_id") or self.value.get("attestation_id")
+            expected = (self.value.get("assessment_id") or self.value.get("evidence_id")
+                        or self.value.get("grid_id") or self.value.get("invention_id")
+                        or self.value.get("preregistration_id") or self.value.get("snapshot_id")
+                        or self.value.get("run_id") or self.value.get("family_id")
+                        or self.value.get("receipt_id") or self.value.get("attestation_id"))
             return self.value if expected is None or record_id == expected else None
 
     monkeypatch.setattr(main, "ENV", "development")

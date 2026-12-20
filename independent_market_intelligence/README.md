@@ -409,3 +409,13 @@ connected or data is currently flowing.
 - Added regression coverage for update/delete rejection on both tables.
 - Latest test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509: **321 passed, 1 warning**; push CI run 50602556703 completed both test and source-package jobs successfully.
 - These SQLite triggers are application-level controls; they do not prevent privileged host/database replacement or substitute for external timestamping and independent review.
+
+
+## Latest verified source package (2026-12-20)
+
+- Source-package workflow commit: `9be8be612418254112d844cacde050769aa28d89`.
+- CI run `50608258779`: **372 passed, 1 warning**; Python compileall, dashboard JavaScript validation, test and source-package jobs succeeded.
+- The distributable ZIP now includes the non-secret `.env.example` template and explicitly excludes actual `.env`/environment-specific secret files, SQLite/database files and WAL/SHM sidecars, virtual environments and Python/test caches.
+- The uploaded archive contained 139 safe source files (artifact `17358378303`).
+- No runtime application code changed in this packaging correction. The remaining pytest warning is Starlette's deprecation notice for the legacy `httpx` TestClient integration.
+- The application remains Shadow Research Only. No provider, external specialist, broker, signal emission, deployment or trading is enabled.

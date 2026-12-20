@@ -41,7 +41,15 @@
 - replay یک ارزیابی با evidence و محتواى یکسان idempotent است؛ استفادهٔ مجدد از assessment_id با evidence یا محتواى متفاوت با `InventionAssessmentConflict` رد می‌شود.
 - خواندن ledger اکنون محتوای ارزیابی و metadata ایندکس‌شده را دوباره بررسی می‌کند و دستکاری را با خطای integrity گزارش می‌دهد.
 
-**محدودیت باقیمانده:** evidence در این مرحله به‌صورت payload کامل در جدول ذخیره نمی‌شود؛ SHA-256 آن ثبت می‌شود، اما برای بازپخش مستقلِ محتوای evidence به منبع اصلی/مرجع evidence نیاز است. این اصلاح integrity شناسه و ارزیابی را تقویت می‌کند، ولی اصالت بیرونی داده یا استقلال reviewer را اثبات نمی‌کند.
+### تکمیل بعدی: حفظ و بازپخش evidence
+
+- ستون نسخه‌پذیر `evidence_json` به دفتر ارزیابی افزوده شد؛ برای پایگاه‌های قدیمی، migration ستون را اضافه می‌کند اما evidence تاریخیِ مفقود را جعل یا بازسازی نمی‌کند.
+- evidence جدید به‌صورت canonical JSON کامل همراه با SHA-256 ذخیره می‌شود.
+- read path هش evidence ذخیره‌شده را دوباره محاسبه و با digest ثبت‌شده مقایسه می‌کند؛ دستکاری مستقیم payload با خطای integrity رد می‌شود.
+- رکوردهای قدیمی که payload آن‌ها موجود نیست با وضعیت `LEGACY_NOT_RETAINED` برمی‌گردند و صریحاً قابل بازپخش/تأیید مجدد محسوب نمی‌شوند.
+- ثبت هم‌زمان با `BEGIN IMMEDIATE` سریال می‌شود تا رقابت در ثبت assessment یکسان، به دو درج ناسازگار منتهی نشود.
+
+این قابلیت provenance بیرونی یا اصالت vendor را ثابت نمی‌کند؛ فقط payload ثبت‌شده را برای replay و کنترل یکپارچگی حفظ می‌کند.
 
 ## آزمون‌های افزوده‌شده
 
@@ -54,6 +62,9 @@
 - رد assessment_id جعلی.
 - رد UPDATE و DELETE برای دفتر ارزیابی.
 - کشف دستکاری خارج از trigger در محتوای ارزیابی.
+- ذخیرهٔ payload کامل evidence و کنترل digest آن در read path.
+- تشخیص tampering در evidence_json.
+- migration رکوردهای legacy بدون جعل payload و برچسب‌گذاری `LEGACY_NOT_RETAINED`.
 
 فایل‌های آزمون:
 - `tests/test_invention.py`
@@ -65,10 +76,12 @@
 - `25d75f16ad98431d65badac7dc3f6470eefdb7b3` — آزمون‌های دفتر اختراع.
 - `34c7536913f56edd9fdba0c222434e445af8d2bc` — سخت‌سازی دفتر ارزیابی اختراع.
 - `2bd32cc497978ad991540f5c862fdd9fb3c2ed3b` — آزمون‌های دفتر ارزیابی.
+- `56927b8d401a71b8f8bfea25f287915fd4137b9e` — نگهداری payload کامل evidence و بررسی مجدد digest.
+- `59f3e9ce4dc88537e8312f2f5776bef92dc5bac6` — آزمون‌های replay، migration و tampering در evidence.
 
 GitHub Actions:
-- Workflow run: `50651376244` (run number 2069).
-- نتیجهٔ job آزمون: **667 passed, 0 failed, 1 warning** در 46.55 ثانیه.
+- Workflow run: `50651376244` (run number 2069) برای مرحلهٔ قبلی: **667 passed, 0 failed, 1 warning**.
+- Workflow run: `50651634073` (run number 2072) برای نسخهٔ دارای evidence payload: **669 passed, 0 failed, 1 warning** در 45.66 ثانیه.
 - `compileall`: موفق.
 - بررسی syntax جاوااسکریپت داشبورد: موفق.
 - job `test`: موفق.
@@ -88,10 +101,10 @@ GitHub Actions:
 
 ## گام بعدی پیشنهادی و وابستگی‌ها
 
-1. نگهداری payload کامل evidence یا ارجاع immutable به artifactهای بیرونی، همراه با digest و provenance؛ وضعیت legacy بدون payload باید صریحاً غیرقابل‌بازپخش بماند.
-2. اتصال assessment به پنج رجیستری/دروازهٔ علمی معتبر، نه اعتماد به booleanهای caller-supplied.
-3. ثبت رابطهٔ اختراع ← preregistration ← snapshot منجمد ← اجرای sandbox ← گزارش OOS ← multiplicity assessment ← بازبینی مستقل.
+1. اتصال assessment به پنج رجیستری/دروازهٔ علمی معتبر، نه اعتماد به booleanهای caller-supplied.
+2. ثبت رابطهٔ اختراع ← preregistration ← snapshot منجمد ← اجرای sandbox ← گزارش OOS ← multiplicity assessment ← بازبینی مستقل.
+3. تعریف artifact referenceهای خارجی immutable، provenance و license attestation قابل بازبینی؛ digest به‌تنهایی اصالت منبع را اثبات نمی‌کند.
 4. تکمیل ممیزی مسیر داده و source licensing؛ provider و credential واقعی هنوز پیش‌نیاز بیرونی‌اند.
 5. اجرای مجدد CI پس از هر تغییر کد؛ هیچ ارتقا یا تغییر عملیاتی از این ممیزی نتیجه نمی‌شود.
 
-**نتیجه:** دو دفتر اصلی چرخهٔ مخترع اکنون در برابر تغییرات عادی SQLite محافظت شده و خواندن آن‌ها با بررسی digest انجام می‌شود. چرخهٔ اختراع از نظر ثبت و قابلیت ممیزی تقویت شده است، اما هنوز به شواهد بیرونی قابل‌راستی‌آزمایی، replay کامل evidence و تأیید علمی مستقل نیاز دارد.
+**نتیجه:** دو دفتر اصلی چرخهٔ مخترع اکنون در برابر تغییرات عادی SQLite محافظت شده‌اند؛ شناسه‌ها و payloadهای نگهداری‌شده با digest بررسی می‌شوند و رکوردهای legacy فاقد payload به‌صراحت غیرقابل‌بازپخش علامت می‌خورند. بازپخش فنی evidenceهای جدید تقویت شده است، اما اصالت بیرونی داده، مجوز استفاده، استقلال reviewer و تأیید علمی مستقل همچنان اثبات نشده‌اند.

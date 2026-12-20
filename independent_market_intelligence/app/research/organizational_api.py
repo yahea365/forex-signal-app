@@ -7,6 +7,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Query
 
+from app.research.organizational_self_audit import (
+    OrganizationSelfAuditRegistry, audit_family_report,
+)
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest, build_family_team_manifest,
@@ -16,6 +19,7 @@ BASE = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
+SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -133,3 +137,47 @@ def get_family_manager_report(report_id: str, authorization: str | None = Header
     if report is None:
         raise HTTPException(status_code=404, detail="Family-manager report not found")
     return report
+
+
+
+@router.post("/self-audits/run")
+def run_organization_self_audit(
+    family: str | None = None,
+    limit: int = Query(default=500, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    """Audit stored family reports; no caller-supplied quality booleans are accepted."""
+    _authorize(authorization)
+    key = family.strip().upper() if family else None
+    if key is not None and key not in FAMILIES:
+        raise HTTPException(status_code=422, detail="Unknown research family")
+    try:
+        reports = REGISTRY.list(key, limit)
+        receipts = []
+        for report in reports:
+            receipt = audit_family_report(report)
+            stored = SELF_AUDIT_REGISTRY.append(receipt)
+            receipts.append({**receipt, **stored})
+        return {
+            "audit_version": "IMI-ORG-SELF-AUDIT-001@1.0.0",
+            "audited_reports": len(receipts),
+            "items": receipts,
+            "predictive_accuracy_assessed": False,
+            "scientific_validity_claimed": False,
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Organization self-audit failed closed") from exc
+
+
+@router.get("/self-audits")
+def list_organization_self_audits(
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        return {"items": SELF_AUDIT_REGISTRY.list(limit)}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Organization self-audit ledger integrity error") from exc

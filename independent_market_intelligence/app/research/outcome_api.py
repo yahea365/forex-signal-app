@@ -509,8 +509,6 @@ def resolve_bracket_candidate(candidate_id: str, body: OutcomeResolutionInput,
             raise ValueError("outcome snapshot must be ingested after candidate registration")
         from app.research.outcome_bracket import resolve_bracket_outcome
         outcome = resolve_bracket_outcome(candidate, outcome_snapshot)
-        if outcome.get("status") == "AMBIGUOUS_INTRABAR_UNRESOLVED":
-            return {**outcome, "ledger_status": "NOT_APPENDED_AMBIGUOUS"}
         source = str(outcome_snapshot.get("source") or "")
         license_ref = str(outcome_snapshot.get("source_license_ref") or "")
         dataset_id = str(outcome_snapshot.get("provider_dataset_id") or "")

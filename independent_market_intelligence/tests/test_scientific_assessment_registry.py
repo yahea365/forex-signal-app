@@ -17,3 +17,24 @@ def test_registry_rejects_unfingerprinted_assessment(tmp_path):
         assert "fingerprinted" in str(exc)
     else:
         raise AssertionError("missing fingerprint must fail closed")
+
+
+def test_scientific_assessment_ledger_is_append_only_and_detects_tampering(tmp_path):
+    import sqlite3
+    registry = ScientificAssessmentRegistry(str(tmp_path / "immutable.sqlite"))
+    stored = registry.append({
+        "artifact_sha256": "c" * 64, "preregistration_sha256": "d" * 64,
+        "status": "RESEARCH_ONLY_BLOCKED", "details": {"raw_p_value_one_sided": 0.2},
+        "gates": {"statistical_validity": False},
+    })
+    loaded = registry.get(stored["assessment_id"])
+    assert loaded["details"]["raw_p_value_one_sided"] == 0.2
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE scientific_assessments SET status='PASS' WHERE assessment_id=?",
+                       (stored["assessment_id"],))
+        db.execute("DROP TRIGGER scientific_assessments_no_update")
+        db.execute("UPDATE scientific_assessments SET assessment_json='{}' WHERE assessment_id=?",
+                   (stored["assessment_id"],))
+    with pytest.raises(RuntimeError, match="integrity"):
+        registry.get(stored["assessment_id"])

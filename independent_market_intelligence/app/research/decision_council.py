@@ -214,7 +214,8 @@ class ChiefDecisionEngineer:
                news: list[dict[str, Any]] | None = None,
                macro: list[dict[str, Any]] | None = None,
                news_feed_verified: bool = False,
-               macro_feed_verified: bool = False) -> dict[str, Any]:
+               macro_feed_verified: bool = False,
+               specialist_evidence: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         snapshot.validate()
         evidence_by_family = evidence_by_family or {}
         snapshot_time = snapshot.source_timestamp
@@ -231,7 +232,29 @@ class ChiefDecisionEngineer:
             evidence["macro_asof_valid"] = macro_valid
             evidence["cross_asset_asof_valid"] = evidence.get("cross_asset_asof_valid") is True
             evidence["high_impact_event_window_active"] = bool(active_event_windows)
-            lanes[family] = _independent_lane(family, snapshot, evidence)
+            lane = _independent_lane(family, snapshot, evidence)
+            external = []
+            for record in (specialist_evidence or []):
+                output = record.get("output", {}) if isinstance(record, dict) else {}
+                if output.get("family") == family:
+                    external.append({
+                        "role": output.get("role"),
+                        "assessment": output.get("assessment"),
+                        "calibration_status": output.get("calibration_status"),
+                        "findings": output.get("findings", []),
+                        "dissent": output.get("dissent", []),
+                        "assumptions": output.get("assumptions", []),
+                        "evidence_id": record.get("evidence_id"),
+                        "response_sha256": record.get("response_sha256"),
+                    })
+            contradictions = [item for item in external if item["assessment"] == "CONTRADICT"]
+            lane["external_specialist_evidence"] = external
+            lane["external_specialist_count"] = len(external)
+            lane["chief_attention_flags"] = (
+                ["EXTERNAL_SPECIALIST_DISSENT_REQUIRES_CHIEF_REVIEW"] if contradictions else []
+            )
+            lane["external_specialist_semantics"] = "ADVISORY_CONTEXT_NOT_VOTES_OR_AUTOMATIC_VETOES"
+            lanes[family] = lane
         approved = [name for name, lane in lanes.items() if lane["decision"] == "APPROVED_SHADOW_SIGNAL"]
         return {
             "mode": "CHIEF_ENGINEER_FINAL_ARBITRATION",

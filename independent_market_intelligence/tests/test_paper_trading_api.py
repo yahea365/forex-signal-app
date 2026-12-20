@@ -42,6 +42,7 @@ def test_replay_api_uses_only_stored_snapshot_provenance(tmp_path, monkeypatch):
 
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "approved-test-provider")
     monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -81,6 +82,7 @@ def test_replay_api_rejects_caller_supplied_market_candles(tmp_path, monkeypatch
 
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "provider-a")
     monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
     body = PaperReplayInput(trades=[{"trade_id": "T-X", "candles": []}])
@@ -129,6 +131,7 @@ def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(
         "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
         "stop_loss": 1.099, "targets": [1.102], "data_status": "VALID",
         "status": "ACTIVE", "snapshot_id": "SIGNAL-SNAPSHOT-001",
+        "source": "approved-test-provider", "source_timestamp": issued,
     }
 
     class FakeStore:
@@ -187,7 +190,7 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
         "id": "SIGNAL-002", "created_at": (base + timedelta(minutes=119)).isoformat(),
         "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
         "stop_loss": 1.099, "targets": [1.102], "data_status": "VALID",
-        "status": "ACTIVE", "snapshot_id": "SOURCE-001",
+        "status": "ACTIVE", "snapshot_id": "SOURCE-001", "source": "provider-a",
     }
     class FakeStore:
         def get(self, signal_id): return signal

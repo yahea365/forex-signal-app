@@ -6,6 +6,7 @@ not a strategy approval, a probability estimate, or a profitability guarantee.
 from __future__ import annotations
 
 from collections import defaultdict
+from statistics import median
 from typing import Any
 
 
@@ -37,7 +38,7 @@ def _metrics(items: list[dict[str, Any]]) -> dict[str, Any]:
         "net_positive_rate": (sum(value > 0 for value in nets) / len(nets)) if nets else None,
         "directional_accuracy": (sum(accuracies) / len(accuracies)) if accuracies else None,
         "net_expectancy_bps": (sum(nets) / len(nets)) if nets else None,
-        "median_net_return_bps": (sorted(nets)[len(nets) // 2] if nets else None),
+        "median_net_return_bps": median(nets) if nets else None,
         "evidence_status": "DESCRIPTIVE_ONLY",
     }
 

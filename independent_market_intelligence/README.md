@@ -171,3 +171,19 @@ and digest to match the frozen preregistration. This is a local append-only
 record and digest check, not an external timestamped preregistration service or
 proof of provider authenticity. All results remain research-screen only;
 promotion and signal emission are forbidden.
+
+
+### Dependence-aware statistical screening (2026-12-20)
+
+The five-gate evaluator's statistical screen now uses the project's HAC
+(Newey-West/Bartlett) and date-cluster robust uncertainty diagnostics rather
+than the prior IID standard error. It reports the conservative maximum of HAC
+and cluster variance, estimated effective sample size, design effect,
+independent date-cluster count, preregistered one-sided alpha and critical
+value. The statistical gate fails closed if effective observations or
+independent date clusters miss preregistered minima.
+
+This remains a screen, not confirmatory inference: method-specific circular
+block-bootstrap design, final holdout protocol, and multiplicity control across
+the full tested method family still need to be registered and independently
+validated. It must not be used to claim profitability or authorize trading.

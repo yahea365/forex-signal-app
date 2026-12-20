@@ -110,6 +110,15 @@ class InventionRegistry:
                 stored.append(decoded)
         return stored
 
+    def get(self, invention_id: str) -> dict[str, Any] | None:
+        if not isinstance(invention_id, str) or not re.fullmatch(r"[0-9a-f]{64}", invention_id):
+            raise ValueError("invention_id must be a lowercase SHA-256 digest")
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM inventions WHERE invention_id = ?", (invention_id,)
+            ).fetchone()
+        return None if row is None else self._decode(row)
+
     def list(self, family: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
             raise ValueError("limit must be between 1 and 500")

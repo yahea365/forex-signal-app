@@ -209,3 +209,45 @@
 5. افزودن independent review ledger و تطبیق همهٔ referenceها در final chain evaluator.
 
 **تصمیم:** مرحلهٔ اتصال OOS به snapshot و preregistration به‌صورت مرجع‌محور پیاده‌سازی و با CI سبز تأیید شد؛ مراحل باقی‌مانده همچنان BLOCKED/NOT IMPLEMENTED هستند. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.
+
+
+## گزارش تکمیل پیوند اختراع و اجرای sandbox — ۲۰۲۶-۱۲-۲۰
+
+### پیوند اختراع به preregistration
+
+- `InventionRegistry.get(invention_id)` اضافه شد؛ بازیابی با SHA-256 و اعتبارسنجی مجدد محتوای اختراع انجام می‌شود.
+- Scientific Preregistration اکنون می‌تواند `invention_id` را در payload منجمد خود نگه دارد. API ثبت، اختراع را از رجیستری واقعی resolve می‌کند و تطابق family را بررسی می‌کند.
+- preregistrationهای قدیمی بدون `invention_id` حفظ می‌شوند و در ارزیابی با وضعیت صریح `UNLINKED_LEGACY` مشخص می‌شوند؛ هیچ invention ID برای سوابق قدیمی جعل نشده است.
+
+### پیوند sandbox run
+
+- `InventionEvaluationRegistry.get(assessment_id)` اضافه شد تا sandbox assessment و evidence payload کامل آن با کنترل digest بازیابی شود.
+- Scientific Preregistration می‌تواند دو فیلد `invention_assessment_id` و `invention_evidence_sha256` را با هم ثبت کند؛ ثبت یکی بدون دیگری رد می‌شود و این پیوند بدون `invention_id` مجاز نیست.
+- API preregistration، assessment را از دفتر واقعی بازیابی می‌کند و تطبیق invention ID، evidence digest و `evidence_integrity_status=VERIFIED` را الزام می‌کند.
+- هنگام ارزیابی Candidate OOS، زنجیرهٔ sandbox دوباره resolve می‌شود و تطبیق invention ID، evidence SHA-256، snapshot ID، snapshot checksum و program digest اجباری است.
+- artifact ارزیابی علمی اکنون invention ID و sandbox assessment/evidence reference را در digest خود وارد می‌کند. Assessment نیز شناسه و digestهای مرتبط را در ledger ذخیره می‌کند.
+- اگر preregistration فقط به یک invention اشاره کند ولی sandbox run نداشته باشد، وضعیت `REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW` است؛ فقط با sandbox assessment معتبر، وضعیت `SANDBOX_RUN_LINKED_PENDING_REVIEW` ثبت می‌شود.
+
+### اصلاح یک خطای واقعی در sandbox ledger
+
+مسیر اجرای sandbox قبلاً assessment ID را با UUID سی‌ودودرقمی می‌ساخت، درحالی‌که `InventionEvaluationRegistry` شناسهٔ SHA-256 شصت‌وچهاررقمی و content-addressed الزام می‌کرد. این ناسازگاری اصلاح شد: assessment ID اکنون از canonical JSON محتوای ارزیابی مشتق می‌شود؛ اجرای تکراری یکسان قابل replay است و محتوای متفاوت با همان شناسه پذیرفته نمی‌شود. تست API از ledger واقعی SQLite استفاده می‌کند، نه fake ledger.
+
+### تست و CI این مرحله
+
+- **686 passed**
+- **0 failed**
+- 1 warning مربوط به runner/toolchain
+- `compileall` موفق
+- dashboard JavaScript syntax check موفق
+- `source-package` موفق
+- Workflow run: `50653943952` — SUCCESS
+- Commit کد مورد آزمون: `5e96622140298c43154974e1116e35a77b5d2e92`
+
+### محدودیت‌های باقی‌مانده
+
+- پیوند invention و sandbox run اکنون در مسیر Candidate OOS قابل resolve است، اما خود رابطهٔ معنایی بین free-form invention expression و method definition هنوز باید با یک binding contract نسخه‌دار و قابل بررسی تعریف شود؛ صرف اشتراک family یا داشتن دو digest، هم‌ارزی الگوریتمی را اثبات نمی‌کند.
+- provenance بیرونی، license attestation مستقل، اصالت vendor و منبع داده هنوز اثبات نشده‌اند.
+- mathematical receipt schema و verifierهای مستقل برای theoremهای خارج از allow-list هنوز تکمیل نشده‌اند.
+- independent reviewer، صلاحیت، استقلال و امضای نظر هنوز به final chain وصل نشده‌اند.
+
+**تصمیم:** پیوندهای مرجع‌محور اختراع و sandbox run به preregistration و OOS اضافه و با CI سبز تأیید شدند. این هنوز یک زنجیرهٔ پژوهشی در حال تکمیل است؛ هیچ روش به‌عنوان اثبات‌شده یا آمادهٔ عملیات اعلام نمی‌شود.

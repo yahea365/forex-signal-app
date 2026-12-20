@@ -10,6 +10,13 @@ FAMILY_TIMEFRAMES = {
     "FUTURE_TURNING_POINT": "M15",
 }
 
+FAMILY_CONTEXT_TIMEFRAMES = {
+    "SCALP": ("M15", "H1"),
+    "SWING": ("M15", "H4", "D1"),
+    "MULTI_DAY": ("H4", "W1"),
+    "FUTURE_TURNING_POINT": ("M5", "H1", "H4"),
+}
+
 
 class ResearchDirector:
     """One chief arbiter, with independent data lanes for each forecast horizon."""
@@ -19,7 +26,7 @@ class ResearchDirector:
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
 
     def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe=None,
-            family_timeframes=None):
+            family_timeframes=None, family_context_timeframes=None):
         """Fetch a horizon-appropriate immutable snapshot for each family.
 
         Explicit timeframe preserves legacy single-timeframe research runs.
@@ -37,6 +44,17 @@ class ResearchDirector:
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError(f"timeframe for {family} must be a non-empty string")
                 mapping[family] = value.strip().upper()
+        context_mapping = {family: list(values) for family, values in FAMILY_CONTEXT_TIMEFRAMES.items()}
+        if family_context_timeframes is not None:
+            if not isinstance(family_context_timeframes, dict):
+                raise ValueError("family_context_timeframes must be a mapping")
+            unknown = set(family_context_timeframes) - set(ENGINES)
+            if unknown:
+                raise ValueError("unknown family in family_context_timeframes: " + ", ".join(sorted(unknown)))
+            for family, values in family_context_timeframes.items():
+                if not isinstance(values, (list, tuple)) or any(not isinstance(value, str) or not value.strip() for value in values):
+                    raise ValueError(f"context timeframes for {family} must be a list of non-empty strings")
+                context_mapping[family] = list(dict.fromkeys(value.strip().upper() for value in values))
         if timeframe is not None:
             if not isinstance(timeframe, str) or not timeframe.strip():
                 raise ValueError("timeframe must be a non-empty string")
@@ -47,6 +65,7 @@ class ResearchDirector:
         for symbol in symbols:
             for family in ENGINES:
                 requested_timeframe = mapping[family]
+                expected_context = [item for item in context_mapping[family] if item != requested_timeframe]
                 try:
                     snapshot = self.provider.latest(symbol, requested_timeframe)
                 except Exception as exc:
@@ -77,7 +96,19 @@ class ResearchDirector:
                     snapshot.validate()
                     if snapshot.symbol != symbol or snapshot.timeframe.upper() != requested_timeframe:
                         raise ValueError("provider snapshot symbol/timeframe does not match the requested independent lane")
-                    decision = self.chief_engineer.decide(snapshot)
+                    context_snapshots = []
+                    for context_timeframe in expected_context:
+                        try:
+                            context_snapshot = self.provider.latest(symbol, context_timeframe)
+                            if context_snapshot is not None and context_snapshot.timeframe.upper() == context_timeframe:
+                                context_snapshots.append(context_snapshot)
+                        except Exception:
+                            # Missing context is reported by the scanner; primary evidence remains usable.
+                            continue
+                    decision = self.chief_engineer.decide(
+                        snapshot, context_snapshots=context_snapshots,
+                        expected_context_timeframes=expected_context,
+                    )
                     lane = decision["family_lanes"][family]
                     decisions.append({
                         "family": family,
@@ -112,11 +143,12 @@ class ResearchDirector:
             "mode": "CHIEF_ENGINEER_SHADOW_RESEARCH",
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
             "family_timeframes": mapping,
+            "family_context_timeframes": context_mapping,
             "trading": "DISABLED",
             "items": results,
             "decisions": decisions,
             "timeframe_policy": (
                 "Each family requires its own timeframe-specific snapshot. "
-                "No silent fallback or cross-family snapshot borrowing."
+                "No silent fallback or cross-family snapshot borrowing. Context snapshots are point-in-time checked."
             ),
         }

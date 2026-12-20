@@ -243,9 +243,18 @@ API:
 - ارسال تنها یکی از این دو سطح رد می‌شود.
 - مسیر جدید `POST /api/research/outcomes/candidates/{candidate_id}/resolve-bracket` فقط candidate از پیش ثبت‌شده با همین protocol را می‌پذیرد.
 - outcome snapshot باید پس از ثبت candidate ingest شده باشد؛ قیمت‌ها از payload ارسالی کاربر دریافت نمی‌شوند، بلکه از SnapshotRegistry خوانده می‌شوند.
-- نتیجهٔ مبهم در این نسخه به ledger اضافه نمی‌شود و API آن را با `NOT_APPENDED_AMBIGUOUS` گزارش می‌کند؛ ثبت پایدار رخدادهای unresolved/ambiguous در ledger، کار باقی‌ماندهٔ همین مرحله است.
+- نتیجهٔ مبهم با وضعیت `AMBIGUOUS_INTRABAR_UNRESOLVED` در دفتر append-only ذخیره می‌شود؛ evaluator شمارش آن را جداگانه گزارش می‌کند و آن را وارد بازده، hit-rate یا directional accuracy نمی‌کند.
 
 ### محدودیت علمی و اجرایی
 این نسخه fill واقعی، bid/ask جداگانه، spread متغیر، partial fill، latency، liquidity، requote، broker execution، swap زمان‌مند، commission tier و ترتیب دقیق tick-level داخل کندل را مدل نمی‌کند. بنابراین نتیجه صرفاً برآورد محافظه‌کارانهٔ مبتنی بر OHLC است و به‌هیچ‌وجه ادعای عملکرد واقعی یا سودآوری نیست. برای ادعای معتبرتر باید tick/quote history و قرارداد fill مستقل تأمین شود.
 
 تست‌های جدید برای target، stop، gap، short-side، برخورد هم‌زمان، هندسهٔ bracket و OHLC ناسازگار اضافه شدند. آزمون API نیز قرارداد ثبت bracket و رد تعریف ناقص آن را بررسی می‌کند.
+
+
+### ۱۰. ثبت پایدار نتیجه‌های مبهم
+نتیجهٔ برخورد هم‌زمان Stop/Target اکنون در دفتر با رویداد outcome ذخیره می‌شود، اما وضعیت آن `AMBIGUOUS_INTRABAR_UNRESOLVED` است. در گزارش عملکرد، `ambiguous_count` جداگانه در سطح کل و گروه نمایش داده می‌شود و هیچ metric بازدهی برای آن محاسبه نمی‌شود. آزمون evaluator تضمین می‌کند این مورد در شمار نتایج واجد شرایط وارد نشود.
+
+### ۱۱. سابقهٔ CI و اصلاح آزمون‌ها
+- اجرای CI شمارهٔ ۱۸۹۲ با ۶ شکست و ۵۳۸ آزمون موفق پایان یافت؛ خطاها شامل fixtureهای نامنطبق با decision time، gap testهایی که entry را بیرون bracket قرار می‌دادند و انتظار hash ثابت به‌جای checksum محاسبه‌شدهٔ Snapshot Registry بود.
+- اجرای بعدی شمارهٔ ۱۸۹۸ برای commit `b1f85afb822ff56702b31f4985f4330fb91a2435`، شامل اصلاح fixtureها، با **۵۴۶ آزمون موفق و یک warning** در job تست پایان یافت.
+- پس از آن، ذخیرهٔ outcome مبهم و گزارش مجزای آن اضافه شد. CI شمارهٔ ۱۹۰۱ برای commit `88e6f0be6fbbafd184537d1eaa5c08495e7dfdf1` هنگام ثبت این سند در حال اجرا است؛ نتیجهٔ نهایی آن هنوز تأیید نشده است.

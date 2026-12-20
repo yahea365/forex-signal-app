@@ -77,13 +77,29 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
         "temporal_protocol": {"training_window": "2022-2023", "purge_gap": "3 bars",
                               "oos_window": "2024", "holdout_policy": "sealed"},
     }
+    primary_digest = _artifact_fingerprint(artifact)
+    candidate_gates = {"mathematical_validity": True, "data_sufficiency": True,
+                       "temporal_oos": True, "net_economic_validity": True,
+                       "statistical_validity": False}
+    primary_assessment = main.SCIENTIFIC_ASSESSMENTS.append({
+        "artifact_sha256": primary_digest, "preregistration_sha256": "a" * 64,
+        "status": "RESEARCH_ONLY_BLOCKED", "gates": candidate_gates,
+        "details": {"raw_p_value_one_sided": 0.01},
+    })
+    secondary_assessment = main.SCIENTIFIC_ASSESSMENTS.append({
+        "artifact_sha256": "2" * 64, "preregistration_sha256": "b" * 64,
+        "status": "RESEARCH_ONLY_BLOCKED", "gates": candidate_gates,
+        "details": {"raw_p_value_one_sided": 0.20},
+    })
     multiplicity = client.post("/api/research/multiplicity-families/assess", json={
         "family_id": family["family_id"],
         "candidates": [
             {"hypothesis_id": "alpha-primary", "p_value": 0.01,
-             "evidence_sha256": _artifact_fingerprint(artifact)},
+             "evidence_sha256": primary_digest,
+             "scientific_assessment_id": primary_assessment["assessment_id"]},
             {"hypothesis_id": "alpha-secondary", "p_value": 0.20,
-             "evidence_sha256": "2" * 64},
+             "evidence_sha256": "2" * 64,
+             "scientific_assessment_id": secondary_assessment["assessment_id"]},
         ],
     })
     assert multiplicity.status_code == 200, multiplicity.text

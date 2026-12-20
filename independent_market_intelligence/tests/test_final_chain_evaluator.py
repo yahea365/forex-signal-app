@@ -643,3 +643,16 @@ def test_final_chain_registry_rejects_method_binding_without_program_digest(tmp_
     evaluation["method_implementation_binding"]["program_sha256"] = None
     with pytest.raises(ValueError, match="method and sandbox program SHA-256"):
         registry.append(data["references"], evaluation)
+
+
+def test_final_chain_registry_forbids_overall_pass_without_method_equivalence(tmp_path):
+    registry = FinalChainEvaluationRegistry(str(tmp_path / "no-method-equivalence.sqlite3"))
+    data = fixtures()
+    evaluation = evaluate(data)
+    for gate in evaluation["gates"].values():
+        gate["status"] = "PASS"
+        gate["reasons"] = []
+    evaluation["overall_status"] = "PASS"
+    evaluation["global_reasons"] = []
+    with pytest.raises(ValueError, match="method-to-program equivalence"):
+        registry.append(data["references"], evaluation)

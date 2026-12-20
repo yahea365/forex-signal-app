@@ -107,3 +107,18 @@ def test_quote_conversion_applied_to_pnl():
     usd = simulate_trade(**trade(quote_to_usd_rate_at_exit=1.0))
     half = simulate_trade(**trade(quote_to_usd_rate_at_exit=0.5))
     assert half["gross_pnl_usd"] == pytest.approx(usd["gross_pnl_usd"] * 0.5)
+
+
+def test_pre_signal_candles_are_never_used_for_outcome():
+    rows = candles((1.1000, 1.1005, 1.0980, 1.0990),
+                   (1.1000, 1.1025, 1.0995, 1.1020))
+    result = simulate_trade(**trade(candles=rows, issued_at="2026-01-01T00:01:00+00:00"))
+    assert result["exit_reason"] == "TAKE_PROFIT"
+    assert result["exit_time"] == rows[1]["timestamp"]
+
+
+def test_no_post_signal_candles_remains_unresolved():
+    rows = candles((1.1000, 1.1025, 1.0980, 1.1000))
+    result = simulate_trade(**trade(candles=rows, issued_at="2026-01-02T00:00:00+00:00"))
+    assert result["status"] == "OPEN_UNRESOLVED"
+    assert result["exit_reason"] == "NO_POST_SIGNAL_CANDLES"

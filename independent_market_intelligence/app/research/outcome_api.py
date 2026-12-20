@@ -321,6 +321,18 @@ def register_candidate(body: CandidateRegistrationInput,
     costs = _validate_costs(body.cost_model_bps)
     candidate_id = (str(uuid.uuid5(uuid.NAMESPACE_URL, "imi-outcome-candidate:" + body.idempotency_key))
                     if body.idempotency_key else str(uuid.uuid4()))
+    approved_sources = {
+        item.strip().casefold() for item in
+        os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if item.strip()
+    }
+    decision_source = str(snapshot.get("source") or "")
+    decision_license = str(snapshot.get("source_license_ref") or "")
+    decision_dataset = str(snapshot.get("provider_dataset_id") or "")
+    decision_provenance_status = (
+        "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+        if decision_source.casefold() in approved_sources and decision_license and decision_dataset
+        else "UNVERIFIED_PROVENANCE"
+    )
     candidate = {
         "candidate_id": candidate_id,
         "idempotency_key": body.idempotency_key,
@@ -330,6 +342,10 @@ def register_candidate(body: CandidateRegistrationInput,
         "snapshot_id": body.snapshot_id,
         "snapshot_sha256": snapshot["checksum_sha256"],
         "data_available_at": snapshot["source_timestamp"],
+        "data_provenance": {
+            "source": decision_source, "source_license_ref": decision_license,
+            "provider_dataset_id": decision_dataset, "status": decision_provenance_status,
+        },
         "decision_time": body.decision_time,
         "horizon_bars": body.horizon_bars,
         "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
@@ -408,6 +424,23 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
         ):
             raise ValueError("outcome snapshot must be ingested after candidate registration")
         outcome = resolve_fixed_horizon_outcome(candidate, outcome_snapshot)
+        outcome_source = str(outcome_snapshot.get("source") or "")
+        outcome_license = str(outcome_snapshot.get("source_license_ref") or "")
+        outcome_dataset = str(outcome_snapshot.get("provider_dataset_id") or "")
+        approved_sources = {
+            item.strip().casefold() for item in
+            os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if item.strip()
+        }
+        outcome["outcome_data_provenance"] = {
+            "source": outcome_source,
+            "source_license_ref": outcome_license,
+            "provider_dataset_id": outcome_dataset,
+            "status": (
+                "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+                if outcome_source.casefold() in approved_sources and outcome_license and outcome_dataset
+                else "UNVERIFIED_PROVENANCE"
+            ),
+        }
         saved = LEDGER.append("OUTCOME_RESOLVED", candidate_id, outcome)
     except OutcomeLedgerConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc))

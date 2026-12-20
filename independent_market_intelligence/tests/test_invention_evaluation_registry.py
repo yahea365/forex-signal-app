@@ -140,3 +140,19 @@ def test_legacy_assessments_are_migrated_without_fabricating_missing_evidence(tm
     assert len(items) == 1
     assert items[0]["evidence"] is None
     assert items[0]["evidence_integrity_status"] == "LEGACY_NOT_RETAINED"
+
+
+def test_assessment_registry_resolves_by_immutable_assessment_id(tmp_path):
+    registry = InventionEvaluationRegistry(str(tmp_path / "lookup.sqlite3"))
+    invention_id = "9" * 64
+    evidence = {"snapshot_id": "snap-9", "snapshot_checksum_sha256": "a" * 64}
+    assessment = _assessment(invention_id)
+    created = registry.record(invention_id, evidence, assessment)
+    loaded = registry.get(created["assessment_id"])
+    assert loaded["assessment_id"] == created["assessment_id"]
+    assert loaded["evidence_sha256"] == created["evidence_sha256"]
+    assert loaded["evidence"] == evidence
+    assert loaded["evidence_integrity_status"] == "VERIFIED"
+    assert registry.get("f" * 64) is None
+    with pytest.raises(ValueError, match="SHA-256"):
+        registry.get("bad-id")

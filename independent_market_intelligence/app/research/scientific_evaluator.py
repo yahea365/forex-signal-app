@@ -1,8 +1,10 @@
 """Evidence-derived five-gate scientific evaluator.
 
 Inputs are immutable experiment artifacts, not caller-provided gate booleans.
-Missing/invalid provenance or preregistration fails closed. This is a research
-screen only: it never promotes a method or emits a trading signal.
+Missing/invalid provenance or preregistration fails closed. Mathematical
+assertions supplied by a caller are recorded as declarations only: until a
+trusted server-side verifier is registered, the mathematical gate cannot pass.
+This is a research screen only; it never promotes a method or emits a signal.
 """
 from __future__ import annotations
 
@@ -70,11 +72,10 @@ def evaluate_scientific_evidence(
     """Derive gate outcomes from evidence; never trust artifact.gates/status booleans.
 
     Expected artifact keys: method_id, method_sha256, dsl_version,
-    mathematical_checks (named check results), source, source_license_ref,
-    provider_dataset_id, snapshot_sha256, timestamps, net_returns_bps,
-    gross_returns_bps, costs_bps (spread/commission/slippage/swap), folds,
-    and train_test_boundary_epochs. Preregistration freezes family, minimum
-    observations/clusters, alpha, target expectancy, and planned hold period.
+    mathematical_checks (declarative only until a trusted verifier exists),
+    source, source_license_ref, provider_dataset_id, snapshot_sha256,
+    timestamps, net_returns_bps, gross_returns_bps, costs_bps
+    (spread/commission/slippage/swap), folds, and train_test_boundary_epochs.
     """
     if not isinstance(artifact, dict) or not isinstance(preregistration, dict):
         raise ValueError("artifact and preregistration must be objects")
@@ -83,20 +84,30 @@ def evaluate_scientific_evidence(
 
     checks = artifact.get("mathematical_checks")
     identity_ok, identity_reasons = validate_method_identity(artifact)
-    math_checks_ok = (
+    math_declarations_ok = (
         isinstance(checks, dict) and len(checks) >= 1
+        and all(isinstance(name, str) and name.strip() for name in checks)
         and all(value is True for value in checks.values())
     )
-    math_ok = identity_ok and math_checks_ok
+    # A content hash proves only that the submitted definition is unchanged.
+    # Caller-provided booleans cannot prove that the formula is mathematically valid.
+    trusted_math_verifier_configured = False
+    math_ok = False
     if not identity_ok:
         reasons["mathematical_validity"].extend(identity_reasons)
-    if not math_checks_ok:
+    if not math_declarations_ok:
         reasons["mathematical_validity"].append(
-            "all named mathematical invariants must be explicitly true"
+            "mathematical check declarations must be named and explicitly true"
+        )
+    if not trusted_math_verifier_configured:
+        reasons["mathematical_validity"].append(
+            "no trusted server-side mathematical verifier is registered; caller assertions are not proof"
         )
     details["method_artifact_contract"] = "imi-method-artifact-v1"
     details["method_identity_verified_by_digest"] = identity_ok
-    details["mathematical_checks"] = checks if isinstance(checks, dict) else {}
+    details["mathematical_check_declarations"] = checks if isinstance(checks, dict) else {}
+    details["mathematical_verifier"] = "NOT_CONFIGURED"
+    details["mathematical_claims_independently_verified"] = False
 
     try:
         net = _finite_series(artifact.get("net_returns_bps"), "net_returns_bps")
@@ -206,7 +217,7 @@ def evaluate_scientific_evidence(
         and isinstance(artifact.get("source_license_ref"), str)
         and bool(artifact["source_license_ref"].strip())
         and isinstance(artifact.get("provider_dataset_id"), str)
-        and bool(artifact["provider_dataset_id"].strip())
+        and bool(artifact.get("provider_dataset_id").strip())
         and snapshot_digest_ok and snapshot_alignment_ok
     )
     details["verified_snapshot_contract_version"] = (
@@ -248,8 +259,6 @@ def evaluate_scientific_evidence(
     economic_ok = False
     if n and costs_ok:
         observed_cost = sum(float(value) for value in costs.values())
-        # Cost totals must be reconciled with gross/net observations, within
-        # floating point tolerance; this blocks caller-asserted net outcomes.
         reconciled = all(abs((g - observed_cost) - r) <= 1e-6
                          for g, r in zip(gross, net))
         avg_net = mean(net)
@@ -340,7 +349,8 @@ def evaluate_scientific_evidence(
         "signal_emission": "DISABLED",
         "limitations": [
             "Evidence must be independently sourced and immutable; this function validates structure and arithmetic, not vendor authenticity.",
-            "The IID normal screen is not dependence-aware confirmatory inference or multiple-testing control.",
+            "Caller-supplied mathematical check booleans are declarations only; no trusted server-side mathematical verifier is configured, so the mathematical gate remains blocked.",
+            "Dependence-aware HAC/cluster and circular block-bootstrap outputs are research screens, not confirmatory inference; cross-method familywise multiplicity requires a separate preregistered family assessment.",
             "A research screen pass is not proof of profitability and cannot authorize live trading.",
         ],
     }

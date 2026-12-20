@@ -232,7 +232,8 @@ class ChiefDecisionEngineer:
                news_feed_verified: bool = False,
                macro_feed_verified: bool = False,
                specialist_evidence: list[dict[str, Any]] | None = None,
-               context_snapshots: list[Any] | None = None) -> dict[str, Any]:
+               context_snapshots: list[Any] | None = None,
+               expected_context_timeframes: list[str] | None = None) -> dict[str, Any]:
         snapshot.validate()
         evidence_by_family = evidence_by_family or {}
         snapshot_time = snapshot.source_timestamp
@@ -263,7 +264,9 @@ class ChiefDecisionEngineer:
             event_context = "NO_EVENT" if news_valid else "UNKNOWN"
             event_type = "NO_EVENT" if news_valid else "UNKNOWN"
         specialist_scans = run_specialist_scanners(snapshot)
-        multi_timeframe_scan = scan_timeframe_stack(snapshot, context_snapshots)
+        multi_timeframe_scan = scan_timeframe_stack(
+            snapshot, context_snapshots, expected_timeframes=expected_context_timeframes
+        )
         market_scan = specialist_scans["scanners"][0].get("result", {
             "scanner_id": "IMI-CANDLE-IMAGING-001", "status": specialist_scans["scanners"][0]["status"]
         })

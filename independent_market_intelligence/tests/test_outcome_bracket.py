@@ -79,3 +79,24 @@ def test_intrabar_policy_cannot_be_set_to_stop_first_guess():
         resolve_bracket_outcome(candidate(),snapshot([(1.1,1.1002,1.0998,1.1001),
           (1.1001,1.1002,1.0998,1.1001),(1.1001,1.1002,1.0998,1.1001),
           (1.1001,1.1002,1.0998,1.1001)]),ambiguous_bar_policy="STOP_FIRST")
+
+
+def test_early_barrier_can_resolve_before_full_horizon_is_observed():
+    data = snapshot([
+        (1.1000,1.1002,1.0998,1.1001),
+        (1.1001,1.1022,1.1000,1.1018),
+    ])
+    data["source_timestamp"] = "2026-01-01T00:15:00Z"
+    result = resolve_bracket_outcome(candidate(), data)
+    assert result["status"] == "RESOLVED"
+    assert result["exit_reason"] == "TARGET_FILLED_AT_LIMIT"
+
+
+def test_unhit_barriers_with_incomplete_horizon_remain_pending():
+    data = snapshot([
+        (1.1000,1.1002,1.0998,1.1001),
+        (1.1001,1.1005,1.0995,1.1002),
+    ])
+    data["source_timestamp"] = "2026-01-01T00:15:00Z"
+    with pytest.raises(ValueError, match="horizon has not elapsed"):
+        resolve_bracket_outcome(candidate(), data)

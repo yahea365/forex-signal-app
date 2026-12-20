@@ -626,10 +626,14 @@ def arbitrate_family_reports(
         gate = report.get("gate_result") or {}
         exit_plan = report.get("risk_exit_review") or {}
         reasons = []
+        warnings = []
         if direction not in {"BUY", "SELL"}:
             reasons.append("No directional candidate.")
-        if report.get("manager_status") != "REVIEW_COMPLETE":
-            reasons.append("Family manager did not complete a full review.")
+        manager_status = report.get("manager_status")
+        if manager_status not in {"REVIEW_COMPLETE", "REVIEW_COMPLETE_WITH_SCANNER_GAPS"}:
+            reasons.append("Family manager did not complete a review with sufficient inputs.")
+        if manager_status == "REVIEW_COMPLETE_WITH_SCANNER_GAPS":
+            warnings.append("Some specialist scanners were unavailable; the gap is retained for chief review.")
         if gate.get("approved") is not True:
             reasons.append("Scientific or critical evidence gates are not all approved.")
         if preliminary != direction:
@@ -640,9 +644,14 @@ def arbitrate_family_reports(
         decisions.append({
             "family": family,
             "shadow_direction": direction if accepted else "WAIT",
-            "status": "SHADOW_RESEARCH_ACCEPTED" if accepted else "WAIT",
+            "status": (
+                "SHADOW_RESEARCH_ACCEPTED_WITH_GAPS"
+                if accepted and warnings else
+                "SHADOW_RESEARCH_ACCEPTED" if accepted else "WAIT"
+            ),
             "manager_report_id": report.get("report_id"),
             "reasons": reasons,
+            "warnings": warnings,
             "risk_exit_plan_id": exit_plan.get("plan_id"),
         })
 

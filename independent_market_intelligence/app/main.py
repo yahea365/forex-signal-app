@@ -1,4 +1,5 @@
 import hmac, os, json, hashlib, math, uuid, re, base64
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -44,6 +45,7 @@ from app.data.provenance_attestation_registry import (
     INDEPENDENT_STATUS as PROVENANCE_INDEPENDENT_STATUS,
 )
 from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigured, ProviderContractError
+from app.data.public_macro_client import fetch_ecb_reference_rates, PublicMacroSourceError
 from app.data.context_provider_client import fetch_context_envelope, ContextProviderNotConfigured, ContextProviderContractError
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
@@ -1142,7 +1144,1651 @@ def run_research(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return DIRECTOR.run()
 
+@app.get("/api/data/public-macro/ecb-reference")
+def get_ecb_public_reference_rates(
+    last_n:int=Query(default=30,ge=1,le=500),
+    authorization:str|None=Header(default=None),
+):
+    """Read-only official ECB daily reference rates; never OHLC or executable prices."""
+    authorize(authorization)
+    try:
+        result=fetch_ecb_reference_rates(
+            last_n=last_n,
+            retrieved_at=datetime.now(timezone.utc).isoformat(),
+        )
+        return {
+            **result,
+            "research_context_only": True,
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+            "promotion": "FORBIDDEN",
+        }
+    except PublicMacroSourceError as exc:
+        raise HTTPException(status_code=502,detail=str(exc)) from exc
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
 @app.post("/api/data/provider/snapshot")
+def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
+                                      authorization:str|None=Header(default=None)):
+    """Fetch a configured licensed HTTPS feed; fail closed if unavailable."""
+    authorize(authorization)
+    try:
+        snapshot=fetch_provider_snapshot(body.symbol,body.timeframe)
+        approved={item.strip().casefold() for item in
+                  os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        if snapshot["source"].casefold() not in approved:
+            raise HTTPException(status_code=403,
+                detail="Configured market-data provider is not in the server-approved source allowlist")
+        stored=SNAPSHOTS.save(snapshot)
+        return {**stored,"provider_id":snapshot["source"],
+                "provider_dataset_id":snapshot["provider_dataset_id"],
+                "source_license_ref":snapshot["source_license_ref"],
+                "data_origin":"CONFIGURED_EXTERNAL_PROVIDER",
+                "synthetic_data":"NOT_USED","promotion":"FORBIDDEN",
+                "signal_emission":"DISABLED"}
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ProviderContractError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except SnapshotConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/evidence-content/verify")
+def verify_uploaded_evidence_content(body:EvidenceContentVerificationInput,
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        content=base64.b64decode(body.content_base64,validate=True)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail="content_base64 must be valid base64") from exc
+    if len(content)>10*1024*1024:
+        raise HTTPException(status_code=413,detail="evidence content exceeds the 10 MiB verification limit")
+    if body.attestation_type=="PROVENANCE_ATTESTATION":
+        if body.evidence_role!="SOURCE_LICENSE_DOCUMENT":
+            raise HTTPException(status_code=422,detail="provenance attestation supports SOURCE_LICENSE_DOCUMENT only")
+        try:
+            attestation=PROVENANCE_ATTESTATIONS.get(
+                body.attestation_id,PROVENANCE_TRUSTED_KEYS)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
+        if attestation is None:
+            raise HTTPException(status_code=404,detail="Provenance attestation not found")
+        if attestation["status"]!=PROVENANCE_INDEPENDENT_STATUS:
+            raise HTTPException(status_code=409,detail="provenance attestation has no trusted independent signature")
+        expected=attestation["receipt"]["evidence_sha256"]
+    else:
+        if body.evidence_role not in {"REVIEWER_CREDENTIAL","REVIEW_EVIDENCE"}:
+            raise HTTPException(status_code=422,detail="independent review supports credential or review evidence only")
+        try:
+            review=INDEPENDENT_REVIEWS.get(body.attestation_id,REVIEW_TRUSTED_KEYS)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409,detail="Independent review integrity verification failed") from exc
+        if review is None:
+            raise HTTPException(status_code=404,detail="Independent review not found")
+        if review["status"]!="INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY":
+            raise HTTPException(status_code=409,detail="reviewer signature is not independently trusted")
+        expected=review["receipt"][
+            "credential_sha256" if body.evidence_role=="REVIEWER_CREDENTIAL" else "evidence_sha256"
+        ]
+    try:
+        return EVIDENCE_CONTENT_VERIFICATIONS.append(
+            body.attestation_type,body.attestation_id,body.evidence_role,expected,content)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
+
+
+@app.get("/api/research/evidence-content/{verification_id}")
+def get_evidence_content_verification(verification_id:str,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=EVIDENCE_CONTENT_VERIFICATIONS.get(verification_id)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Evidence content verification integrity failure") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Evidence content verification not found")
+    return record
+
+
+@app.post("/api/research/provenance/attestations")
+def create_provenance_attestation(body:ProvenanceAttestationInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(body.snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        return PROVENANCE_ATTESTATIONS.append(
+            snapshot,body.receipt,PROVENANCE_TRUSTED_KEYS)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail=str(exc)) from exc
+
+
+@app.get("/api/research/provenance/attestations/{attestation_id}")
+def get_provenance_attestation(attestation_id:str,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=PROVENANCE_ATTESTATIONS.get(attestation_id,PROVENANCE_TRUSTED_KEYS)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Provenance attestation not found")
+    snapshot=SNAPSHOTS.get(record["snapshot_id"])
+    if (snapshot is None
+            or snapshot.get("checksum_sha256") != record["snapshot_checksum_sha256"]):
+        raise HTTPException(status_code=409,detail="Attestation snapshot reference is missing or mismatched")
+    return _with_provenance_content_status(record)
+
+
+@app.get("/api/research/snapshots/{snapshot_id}/provenance-attestations")
+def list_snapshot_provenance_attestations(snapshot_id:str,
+                                          limit:int=Query(default=100,ge=1,le=500),
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        items=PROVENANCE_ATTESTATIONS.list(snapshot_id,PROVENANCE_TRUSTED_KEYS,limit)
+        if any(item["snapshot_checksum_sha256"] != snapshot["checksum_sha256"] for item in items):
+            raise RuntimeError("attestation snapshot checksum mismatch")
+        return {"items":[_with_provenance_content_status(item) for item in items]}
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
+
+
+@app.post("/api/research/snapshots")
+def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:return SNAPSHOTS.save(body.model_dump())
+    except SnapshotConflict as exc:raise HTTPException(status_code=409,detail=str(exc))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+
+@app.get("/api/research/snapshots")
+def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SNAPSHOTS.list(limit)}
+
+@app.get("/api/research/snapshots/{snapshot_id}")
+def get_market_snapshot(snapshot_id:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    item=SNAPSHOTS.get(snapshot_id)
+    if item is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    return item
+
+@app.post("/api/research/snapshots/{snapshot_id}/wave-anatomy")
+def inspect_stored_wave_anatomy(snapshot_id:str,authorization:str|None=Header(default=None)):
+    """Run causal wave-formation diagnostics on an immutable stored snapshot."""
+    authorize(authorization)
+    try:
+        snapshot=SNAPSHOTS.get(snapshot_id)
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Snapshot not found")
+    try:
+        return analyze_wave_formation(snapshot)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/research/snapshots/{snapshot_id}/evaluate")
+def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
+                             authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:raise HTTPException(status_code=404,detail="Snapshot not found")
+    results=[]
+    family_return_samples={}
+    family_aligned_samples={}
+    history=EXPERIMENTS.list(limit=500)
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            result=evaluate_walk_forward(snapshot,family,cost_bps=sum(costs.values()),
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates,include_return_samples=True)
+            family_return_samples[family]=result.pop("oos_return_samples",[])
+            aligned=result.pop("oos_aligned_returns",None)
+            if aligned is not None:
+                family_aligned_samples[family]=aligned
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    try:
+        if len(family_aligned_samples)==4:
+            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
+        else:
+            comparison=compare_research_families(family_return_samples,HOLD_BARS)
+    except ValueError as exc:
+        comparison={"status":"UNAVAILABLE","reason":str(exc)}
+    confirmatory=_confirmatory_assessment(body.confirmatory_study_id,
+        body.confirmatory_look_number,comparison)
+    return {"mode":"stored_snapshot_walk_forward_research","snapshot_id":snapshot_id,
+            "checksum_sha256":snapshot["checksum_sha256"],"promotion":"DISABLED",
+            "family_comparison":comparison,"confirmatory_assessment":confirmatory,
+            "results":results}
+
+@app.post("/api/research/evaluate")
+def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    snapshot=body.model_dump()
+    results=[]
+    family_return_samples={}
+    family_aligned_samples={}
+    history=EXPERIMENTS.list(limit=500)
+    try:
+        for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"):
+            candidates=next_parameter_generation(family,history)
+            costs={"spread_bps":body.spread_bps,"commission_bps":body.commission_bps,
+                   "slippage_bps":body.slippage_bps,"swap_bps":body.swap_bps}
+            total_cost=sum(costs.values())
+            result=evaluate_walk_forward(snapshot,family,cost_bps=total_cost,
+                min_oos_trades=body.min_oos_trades,folds=body.folds,cost_components=costs,
+                parameter_candidates=candidates,include_return_samples=True)
+            family_return_samples[family]=result.pop("oos_return_samples",[])
+            aligned=result.pop("oos_aligned_returns",None)
+            if aligned is not None:
+                family_aligned_samples[family]=aligned
+            results.append(EXPERIMENTS.save(result))
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    try:
+        if len(family_aligned_samples)==4:
+            comparison=compare_aligned_research_families(family_aligned_samples,HOLD_BARS)
+        else:
+            comparison=compare_research_families(family_return_samples,HOLD_BARS)
+    except ValueError as exc:
+        comparison={"status":"UNAVAILABLE","reason":str(exc)}
+    confirmatory=_confirmatory_assessment(body.confirmatory_study_id,
+        body.confirmatory_look_number,comparison)
+    return {"mode":"isolated_walk_forward_research","promotion":"DISABLED",
+            "family_comparison":comparison,"confirmatory_assessment":confirmatory,
+            "results":results}
+
+@app.get("/api/research/experiments")
+def list_experiments(limit:int=Query(default=100,ge=1,le=500),
+                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":EXPERIMENTS.list(limit)}
+
+@app.get("/api/audit/latest")
+def latest_audit(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    report=build_daily_audit(STORE,experiment_store=EXPERIMENTS)
+    audit_dir=DATA_DIR/"audits"
+    audit_dir.mkdir(parents=True,exist_ok=True)
+    (audit_dir/f'{report["audit_date"]}.json').write_text(
+        json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    return report
+
+@app.patch("/api/signals/{signal_id}/status")
+def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    raise HTTPException(status_code=403,detail="Signal lifecycle mutation is disabled in the independent research lab")
+
+
+@app.post("/api/data/provider/context")
+def ingest_provider_context(kind:Literal["NEWS","MACRO"],
+                            authorization:str|None=Header(default=None)):
+    """Fetch one real provider package; no mock or fallback context is generated."""
+    authorize(authorization)
+    try:
+        envelope=fetch_context_envelope(kind)
+        approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        receipt=validate_context_evidence(envelope,approved_sources)
+        return CONTEXT_EVIDENCE.append(receipt)
+    except ContextProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ContextProviderContractError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ContextEvidenceConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/context-evidence")
+def ingest_context_evidence(body:ContextEvidenceInput,
+                            authorization:str|None=Header(default=None)):
+    """Validate and append news/macro provider evidence; never a signal or forecast."""
+    authorize(authorization)
+    approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+    try:
+        receipt=validate_context_evidence(body.envelope,approved_sources)
+        return CONTEXT_EVIDENCE.append(receipt)
+    except ContextEvidenceConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/context-evidence")
+def list_context_evidence(limit:int=Query(default=100,ge=1,le=500),
+                          kind:Literal["NEWS","MACRO"]|None=Query(default=None),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        items=CONTEXT_EVIDENCE.list(limit,kind)
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored context evidence integrity check failed") from exc
+    return {"items":items}
+
+
+@app.get("/api/research/context-evidence/{evidence_sha256}")
+def get_context_evidence(evidence_sha256:str,
+                         authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    if len(evidence_sha256)!=64 or any(ch not in "0123456789abcdef" for ch in evidence_sha256.lower()):
+        raise HTTPException(status_code=422,detail="evidence_sha256 must be a SHA-256 hex digest")
+    try:
+        receipt=CONTEXT_EVIDENCE.get(evidence_sha256)
+    except (ValueError,KeyError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored context evidence integrity check failed")
+    if receipt is None:
+        raise HTTPException(status_code=404,detail="Context evidence receipt not found")
+    return receipt
+
+
+@app.post("/api/research/scientific-preregistrations")
+def create_scientific_preregistration(body:ScientificPreregistrationInput,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        spec=body.specification
+        multiple=spec.get("multiple_testing") if isinstance(spec,dict) else None
+        if not isinstance(multiple,dict):
+            raise ValueError("complete multiplicity family binding is required")
+        family=MULTIPLICITY_FAMILIES.get(multiple.get("family_preregistration_id",""))
+        if family is None:
+            raise ValueError("multiplicity family preregistration not found")
+        family_spec=family["specification"]
+        if (family["spec_sha256"] != multiple.get("family_preregistration_sha256") or
+            family_spec["correction_method"] != multiple.get("method","").lower() or
+            family_spec["alpha"] != spec.get("alpha") or
+            multiple.get("primary_hypothesis_id") not in family_spec["hypothesis_ids"]):
+            raise ValueError("multiplicity family identity, correction, alpha or primary hypothesis mismatch")
+        invention_id=spec.get("invention_id")
+        if invention_id is not None:
+            invention=INVENTIONS.get(invention_id)
+            if invention is None:
+                raise ValueError("linked invention does not exist in the immutable invention registry")
+            if invention["family"] != spec.get("family"):
+                raise ValueError("linked invention family does not match scientific preregistration family")
+        sandbox_assessment_id=spec.get("invention_assessment_id")
+        if sandbox_assessment_id is not None:
+            sandbox_assessment=INVENTION_ASSESSMENTS.get(sandbox_assessment_id)
+            if (sandbox_assessment is None
+                    or sandbox_assessment["invention_id"] != invention_id
+                    or sandbox_assessment["evidence_sha256"] != spec.get("invention_evidence_sha256")
+                    or sandbox_assessment["evidence_integrity_status"] != "VERIFIED"):
+                raise ValueError("linked sandbox assessment is missing, unverifiable or does not match invention evidence")
+        return SCIENTIFIC_PREREGISTRATIONS.append(spec)
+    except (ValueError,TypeError,RuntimeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/scientific-preregistrations")
+def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SCIENTIFIC_PREREGISTRATIONS.list(limit)}
+
+
+
+@app.post("/api/research/parameter-grid-preregistrations")
+def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput,
+                                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        spec=PARAMETER_GRIDS.validate(body.specification)
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None:
+            raise HTTPException(status_code=404,detail="Scientific preregistration not found")
+        if scientific["preregistration_sha256"] != spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration identity changed")
+        scientific_spec=scientific["specification"]
+        multiple_testing=scientific_spec.get("multiple_testing", {})
+        family_id=multiple_testing.get("family_preregistration_id")
+        try:
+            multiplicity_family=MULTIPLICITY_FAMILIES.get(family_id)
+        except (RuntimeError,ValueError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Multiplicity preregistration integrity check failed") from exc
+        if multiplicity_family is None:
+            raise HTTPException(status_code=404,detail="Scientific preregistration multiplicity family not found")
+        if multiple_testing.get("family_preregistration_sha256") != multiplicity_family["spec_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration multiplicity-family identity changed")
+        family_spec=multiplicity_family["specification"]
+        if (str(multiple_testing.get("method","")).casefold() !=
+            str(family_spec.get("correction_method","")).casefold() or
+            scientific_spec.get("alpha") != family_spec.get("alpha")):
+            raise HTTPException(status_code=422,detail="Scientific and multiplicity preregistration correction protocols do not match")
+        candidate_hypotheses=[item.get("hypothesis_id") for item in spec["candidate_grid"]]
+        if (len(candidate_hypotheses) != len(set(candidate_hypotheses)) or
+            set(candidate_hypotheses) != set(family_spec.get("hypothesis_ids",[])) or
+            multiple_testing.get("primary_hypothesis_id") not in set(candidate_hypotheses)):
+            raise HTTPException(status_code=422,detail="Frozen parameter candidates must map one-to-one to the complete preregistered multiplicity family")
+        if (scientific_spec.get("method_id") != spec["method_id"] or
+            scientific_spec.get("method_sha256","").lower() != spec["method_sha256"].lower() or
+            scientific_spec.get("family") != spec["family"]):
+            raise HTTPException(status_code=422,detail="Parameter grid method identity or family does not match scientific preregistration")
+        frozen_costs=scientific_spec.get("cost_model",{})
+        if frozen_costs != spec["cost_model"]:
+            raise HTTPException(status_code=422,detail="Parameter grid costs do not match scientific preregistration")
+        frozen_data=scientific_spec.get("data_plan",{})
+        if (frozen_data.get("provider") != spec["data_plan"]["provider"] or
+            frozen_data.get("license_reference") != spec["data_plan"]["license_reference"] or
+            frozen_data.get("dataset_version") != spec["data_plan"]["dataset_version"]):
+            raise HTTPException(status_code=422,detail="Parameter grid data plan does not match scientific preregistration")
+        temporal=scientific_spec.get("temporal_split",{})
+        match=re.fullmatch(r"\s*([1-9]\d*)\s*(?:bars?|candles?|observations?)\s*",
+                           str(temporal.get("purge_gap","")),flags=re.IGNORECASE)
+        if not match or int(match.group(1)) != spec["purge_gap_bars"]:
+            raise HTTPException(status_code=422,detail="Parameter-grid purge gap does not match the frozen scientific temporal split")
+        if scientific_spec.get("planned_holding_period_bars",spec["hold_bars"]) != spec["hold_bars"]:
+            raise HTTPException(status_code=422,detail="Parameter-grid holding horizon does not match scientific preregistration")
+        try:
+            snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        except (RuntimeError,ValueError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+        if snapshot is None:
+            raise HTTPException(status_code=404,detail="Market snapshot not found")
+        if snapshot.get("checksum_sha256") != spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Snapshot checksum does not match frozen parameter-grid plan")
+        if (snapshot.get("source") != spec["data_plan"]["provider"] or
+            snapshot.get("source_license_ref") != spec["data_plan"]["license_reference"] or
+            snapshot.get("provider_dataset_id") != spec["data_plan"]["dataset_version"]):
+            raise HTTPException(status_code=422,detail="Stored snapshot provenance does not match frozen parameter-grid data plan")
+        return PARAMETER_GRIDS.append(spec)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/parameter-grid-preregistrations")
+def list_parameter_grid_preregistrations(limit:int=Query(default=100,ge=1,le=500),
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return {"items":PARAMETER_GRIDS.list(limit)}
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Parameter-grid preregistration ledger integrity error") from exc
+
+
+def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,evidence_refs:list[dict]):
+    snapshot=SNAPSHOTS.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Stored market snapshot not found")
+    try:
+        manifest=build_input_manifest(snapshot,family,horizon,evidence_refs)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    for reference in manifest["evidence_refs"]:
+        kind=reference["kind"]
+        if kind=="MARKET_SNAPSHOT":
+            continue
+        if kind=="CONTEXT_EVIDENCE":
+            receipt=CONTEXT_EVIDENCE.get(reference["reference"])
+            if receipt is None or receipt.get("evidence_sha256")!=reference["sha256"]:
+                raise HTTPException(status_code=422,detail="Specialist context evidence reference is not present in the verified ledger")
+        elif kind=="SCIENTIFIC_ASSESSMENT":
+            assessment=SCIENTIFIC_ASSESSMENTS.get(reference["reference"])
+            if assessment is None or assessment.get("assessment_sha256")!=reference["sha256"]:
+                raise HTTPException(status_code=422,detail="Specialist scientific assessment reference is not present in the verified ledger")
+    return snapshot,manifest
+
+
+@app.post("/api/research/specialists/input-manifest")
+def create_specialist_input_manifest(body:SpecialistInputManifestInput,
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    _,manifest=_build_verified_specialist_manifest(body.snapshot_id,body.family,body.horizon,body.evidence_refs)
+    return {"manifest":manifest,"external_provider_connected":False,
+            "source_trust":"INPUT_CONTRACT_ONLY","decision_authority":"NONE",
+            "promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+
+
+@app.post("/api/research/specialists/evidence")
+def append_external_specialist_evidence(body:SpecialistEvidenceInput,
+                                        authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    approved={item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS","").split(",") if item.strip()}
+    if not approved:
+        raise HTTPException(status_code=503,detail="No external specialist provider is operator-approved")
+    _,manifest=_build_verified_specialist_manifest(body.snapshot_id,body.family,body.horizon,body.evidence_refs)
+    try:
+        # No calibration-report registry is available yet; therefore no numeric confidence is trusted.
+        output=validate_specialist_output(body.output,manifest,approved,verified_calibration_refs=set())
+        persisted=SPECIALIST_EVIDENCE.append(manifest,output)
+        return persisted
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/research/specialists/panel/{snapshot_id}")
+def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
+                                  authorization:str|None=Header(default=None)):
+    """Run configured specialist models in parallel; persist only validated advisory evidence."""
+    authorize(authorization)
+    roles=list(dict.fromkeys(str(role).upper() for role in body.roles))
+    invalid=sorted(set(roles)-ROLES)
+    if invalid:
+        raise HTTPException(status_code=422,detail={"invalid_roles":invalid})
+    try:
+        _,manifest=_build_verified_specialist_manifest(
+            snapshot_id,body.family,body.horizon,body.evidence_refs)
+        config=SpecialistGatewayConfig.from_env()
+    except SpecialistGatewayNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc)) from exc
+
+    def execute(role):
+        raw=request_specialist_review(role,manifest,config=config)
+        clean=validate_specialist_output(raw,manifest,{config.provider_id},verified_calibration_refs=set())
+        if clean["provider_id"]!=config.provider_id or clean["model_id"]!=config.model_id:
+            raise ValueError("specialist model identity does not match configured gateway")
+        return SPECIALIST_EVIDENCE.append(manifest,clean)
+
+    completed=[]
+    errors=[]
+    with ThreadPoolExecutor(max_workers=min(4,len(roles))) as pool:
+        futures={role:pool.submit(execute,role) for role in roles}
+        for role in roles:
+            try:
+                completed.append(futures[role].result())
+            except (SpecialistGatewayContractError,ValueError,TypeError,RuntimeError) as exc:
+                errors.append({"role":role,"error":str(exc)[:300]})
+    status="COMPLETED" if not errors else ("PARTIAL" if completed else "FAILED")
+    return {
+        "panel_status":status,
+        "snapshot_id":snapshot_id,
+        "family":body.family,
+        "requested_roles":roles,
+        "completed":len(completed),
+        "failed":len(errors),
+        "items":completed,
+        "errors":errors,
+        "decision_authority":"CHIEF_ENGINEER_ONLY",
+        "specialist_semantics":"ADVISORY_EVIDENCE_NOT_VOTES",
+        "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",
+        "promotion":"FORBIDDEN",
+        "signal_emission":"DISABLED",
+    }
+
+
+@app.get("/api/research/specialists/evidence")
+def list_external_specialist_evidence(snapshot_id:str|None=None,family:str|None=None,
+                                      role:str|None=None,limit:int=100,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return {"items":SPECIALIST_EVIDENCE.list(snapshot_id=snapshot_id,family=family,role=role,limit=limit),
+                "decision_authority":"ADVISORY_EVIDENCE_NOT_A_VOTE",
+                "promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Specialist evidence ledger integrity or query error") from exc
+
+@app.post("/api/research/snapshots/{snapshot_id}/evaluate-preregistered-grid")
+def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEvaluationInput,
+                                          authorization:str|None=Header(default=None)):
+    """Run a fixed, immutable candidate grid; this endpoint is a research screen only."""
+    authorize(authorization)
+    try:
+        registered=PARAMETER_GRIDS.get(body.grid_id)
+    except (RuntimeError,ValueError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Parameter-grid preregistration integrity check failed") from exc
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+    spec=registered["specification"]
+    if spec["snapshot_id"] != snapshot_id:
+        raise HTTPException(status_code=409,detail="Parameter grid is frozen to a different snapshot")
+    try:
+        snapshot=SNAPSHOTS.get(snapshot_id)
+    except (RuntimeError,ValueError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored snapshot integrity check failed") from exc
+    if snapshot is None:
+        raise HTTPException(status_code=404,detail="Market snapshot not found")
+    if snapshot.get("checksum_sha256") != spec["snapshot_sha256"]:
+        raise HTTPException(status_code=409,detail="Stored snapshot no longer matches the preregistered checksum")
+    costs={"spread_bps":spec["cost_model"]["spread_bps"],
+           "commission_bps":spec["cost_model"]["commission_bps"],
+           "slippage_bps":spec["cost_model"]["slippage_bps"],
+           "swap_bps":spec["cost_model"]["swap_bps"]}
+    candidates=tuple((item["fast"],item["slow"]) for item in spec["candidate_grid"])
+    try:
+        result=evaluate_walk_forward(
+            snapshot,spec["family"],cost_bps=sum(costs.values()),
+            min_oos_trades=spec["min_oos_trades"],folds=spec["folds"],
+            cost_components=costs,parameter_candidates=candidates,
+            include_return_samples=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    result.update({
+        "parameter_grid_preregistration_id":registered["grid_id"],
+        "parameter_grid_sha256":registered["grid_sha256"],
+        "scientific_preregistration_id":spec["scientific_preregistration_id"],
+        "scientific_preregistration_sha256":spec["scientific_preregistration_sha256"],
+        "snapshot_sha256":spec["snapshot_sha256"],
+        "candidate_grid_frozen":True,
+        "candidate_generation":"EXPLICIT_PREREGISTERED_GRID",
+        "confirmatory_status":"BLOCKED_PENDING_CANDIDATE_LEVEL_EVIDENCE_AND_MULTIPLICITY_BINDING",
+        "promotion":"FORBIDDEN",
+        "signal_emission":"DISABLED",
+    })
+    persisted=EXPERIMENTS.save(result)
+    return {"mode":"preregistered_parameter_grid_research_screen",
+            "confirmatory_status":"BLOCKED_PENDING_CANDIDATE_LEVEL_EVIDENCE_AND_MULTIPLICITY_BINDING",
+            "promotion":"FORBIDDEN","signal_emission":"DISABLED","result":persisted}
+
+
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
+def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvidenceInput,
+                                        authorization:str|None=Header(default=None)):
+    """Generate immutable OOS evidence for exactly one frozen candidate."""
+    authorize(authorization)
+    try:
+        registered=PARAMETER_GRIDS.get(grid_id)
+        if registered is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=registered["specification"]
+        candidate=next((item for item in spec["candidate_grid"]
+                        if item["hypothesis_id"]==body.hypothesis_id),None)
+        if candidate is None:
+            raise HTTPException(status_code=404,detail="Hypothesis is not part of this frozen parameter grid")
+        existing=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,body.hypothesis_id)
+        if existing is not None:
+            return existing
+        snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        if snapshot is None or snapshot.get("checksum_sha256")!=spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen market snapshot is missing or its checksum changed")
+        costs={"spread_bps":spec["cost_model"]["spread_bps"],
+               "commission_bps":spec["cost_model"]["commission_bps"],
+               "slippage_bps":spec["cost_model"]["slippage_bps"],
+               "swap_bps":spec["cost_model"]["swap_bps"]}
+        result=evaluate_walk_forward(
+            snapshot,spec["family"],cost_bps=sum(costs.values()),
+            min_oos_trades=spec["min_oos_trades"],folds=spec["folds"],
+            cost_components=costs,
+            parameter_candidates=((candidate["fast"],candidate["slow"]),),
+            include_return_samples=True)
+        evidence_items=result.get("candidate_oos_evidence",[])
+        if (len(evidence_items)!=1 or evidence_items[0].get("fast")!=candidate["fast"] or
+            evidence_items[0].get("slow")!=candidate["slow"]):
+            raise HTTPException(status_code=500,detail="Candidate evaluator did not return the exact frozen candidate evidence series")
+        folds=[{
+            "fold":item["fold"],
+            "train_end_index_exclusive":item["train_end_index_exclusive"],
+            "latest_possible_train_signal_origin":item["latest_possible_train_signal_origin"],
+            "latest_train_label_end_index":item["latest_train_label_end_index"],
+            "first_oos_signal_origin":item["first_oos_signal_origin"],
+            "first_oos_entry_index":item["first_oos_entry_index"],
+            "test_end_index_exclusive":item["test_end_index_exclusive"],
+            "purge_gap_observations":item["purge_gap_observations"],
+        } for item in result.get("temporal_fold_boundaries",[])]
+        if len(folds)<2:
+            raise HTTPException(status_code=422,detail="Insufficient chronological OOS folds for candidate evidence")
+        record={
+            "grid_id":registered["grid_id"],
+            "grid_sha256":registered["grid_sha256"],
+            "scientific_preregistration_id":spec["scientific_preregistration_id"],
+            "scientific_preregistration_sha256":spec["scientific_preregistration_sha256"],
+            "snapshot_id":snapshot["snapshot_id"],
+            "snapshot_sha256":spec["snapshot_sha256"],
+            "hypothesis_id":body.hypothesis_id,
+            "candidate":{"fast":candidate["fast"],"slow":candidate["slow"]},
+            "family":spec["family"],
+            "source":snapshot["source"],
+            "source_license_ref":snapshot["source_license_ref"],
+            "provider_dataset_id":snapshot["provider_dataset_id"],
+            "costs_bps":{
+                "spread":costs["spread_bps"],"commission":costs["commission_bps"],
+                "slippage":costs["slippage_bps"],"swap":costs["swap_bps"]},
+            "hold_bars":spec["hold_bars"],
+            "folds":folds,
+            "observations":evidence_items[0]["observations"],
+            "evaluation_status":result["status"],
+        }
+        persisted=PARAMETER_CANDIDATE_EVIDENCE.append(record)
+        return {**persisted,"evaluation_summary":{
+            "oos_trades":result["oos_trades"],
+            "net_return":result["net_return"],
+            "baseline_net_return":result["baseline_net_return"],
+            "evidence":result["evidence"],
+            "gate_reasons":result["gate_reasons"],
+            "candidate_bootstrap":result.get("block_bootstrap",{}).get("candidate_results",{}),
+        }}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
+def list_parameter_candidate_evidence(grid_id:str,
+                                      authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        if PARAMETER_GRIDS.get(grid_id) is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        return {"items":PARAMETER_CANDIDATE_EVIDENCE.list_for_grid(grid_id)}
+    except HTTPException:
+        raise
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Candidate evidence ledger integrity error") from exc
+
+
+@app.post("/api/research/multiplicity-families")
+def create_multiplicity_family(body:MultiplicityFamilyInput,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        return MULTIPLICITY_FAMILIES.append(body.specification)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/multiplicity-families/assess")
+def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentInput,
+                                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        registered=MULTIPLICITY_FAMILIES.get(body.family_id)
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Multiplicity preregistration integrity check failed") from exc
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Multiplicity family preregistration not found")
+    spec=registered["specification"]
+    try:
+        derived_candidates=[]
+        for candidate in body.candidates:
+            if not isinstance(candidate,dict) or set(candidate)!={"hypothesis_id","evidence_sha256","scientific_assessment_id"}:
+                raise HTTPException(status_code=422,detail="each multiplicity candidate must contain only hypothesis_id, evidence_sha256 and scientific_assessment_id; p-values are derived server-side")
+            candidate_assessment_id=candidate.get("scientific_assessment_id")
+            try:
+                candidate_assessment=SCIENTIFIC_ASSESSMENTS.get(candidate_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Candidate scientific assessment integrity check failed") from exc
+            if candidate_assessment is None:
+                raise HTTPException(status_code=422,detail="each multiplicity candidate must reference a stored scientific assessment")
+            if (not candidate_assessment.get("registered_preregistration_id") or
+                candidate_assessment.get("primary_hypothesis_id") != candidate.get("hypothesis_id") or
+                candidate_assessment.get("multiplicity_family_preregistration_id") != registered["family_id"] or
+                candidate_assessment.get("multiplicity_family_preregistration_sha256") != registered["spec_sha256"]):
+                raise HTTPException(status_code=422,detail="multiplicity candidates must originate from registered scientific preregistration assessments")
+            candidate_gates=candidate_assessment.get("gates",{})
+            candidate_details=candidate_assessment.get("details",{})
+            raw_p=candidate_details.get("raw_p_value_one_sided")
+            if (candidate_assessment.get("artifact_sha256") != candidate.get("evidence_sha256") or
+                not all(candidate_gates.get(name) is True for name in
+                        ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")) or
+                not isinstance(raw_p,(int,float)) or isinstance(raw_p,bool) or
+                not math.isfinite(raw_p) or not 0 <= float(raw_p) <= 1):
+                raise HTTPException(status_code=422,detail="multiplicity candidates must match stored, independently screened scientific evidence with a server-computed p-value")
+            derived_candidates.append({
+                "hypothesis_id":candidate["hypothesis_id"],
+                "evidence_sha256":candidate["evidence_sha256"],
+                "scientific_assessment_id":candidate_assessment_id,
+                "p_value":float(raw_p),
+            })
+        result=evaluate_preregistered_family(
+            derived_candidates, method=spec["correction_method"], alpha=spec["alpha"],
+            expected_family_ids=spec["hypothesis_ids"])
+        result["family_preregistration_id"]=registered["family_id"]
+        result["family_preregistration_sha256"]=registered["spec_sha256"]
+        result["assessment_scope"]="RESEARCH_MULTIPLICITY_SCREEN_ONLY"
+        persisted=MULTIPLICITY_ASSESSMENTS.append(
+            registered["family_id"],registered["spec_sha256"],body.candidates,result)
+        return persisted
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family")
+def assess_complete_parameter_grid_family(grid_id:str,
+                                         authorization:str|None=Header(default=None)):
+    """Assess the complete frozen hypothesis family using stored scientific assessments only."""
+    authorize(authorization)
+    try:
+        grid=PARAMETER_GRIDS.get(grid_id)
+        if grid is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=grid["specification"]
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None or scientific["preregistration_sha256"]!=spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration is missing or its identity changed")
+        multiple=scientific["specification"]["multiple_testing"]
+        family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
+        if family is None or family["spec_sha256"]!=multiple["family_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
+        grid_hypotheses=[item["hypothesis_id"] for item in spec["candidate_grid"]]
+        expected_hypotheses=family["specification"]["hypothesis_ids"]
+        if len(grid_hypotheses)!=len(set(grid_hypotheses)) or set(grid_hypotheses)!=set(expected_hypotheses):
+            raise HTTPException(status_code=422,detail="Parameter grid does not match the complete frozen multiplicity family")
+        stored_assessments=SCIENTIFIC_ASSESSMENTS.list(500)
+        derived_candidates=[]
+        for hypothesis_id in expected_hypotheses:
+            evidence=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,hypothesis_id)
+            if evidence is None:
+                raise HTTPException(status_code=422,detail="Every frozen hypothesis must have stored candidate OOS evidence before family assessment")
+            matches=[item for item in stored_assessments
+                     if item.get("parameter_candidate_evidence_id")==evidence["evidence_id"]
+                     and item.get("primary_hypothesis_id")==hypothesis_id]
+            if not matches:
+                raise HTTPException(status_code=422,detail="Every frozen hypothesis must have a stored scientific assessment before family assessment")
+            assessment=matches[0]
+            if any(item.get("artifact_sha256")!=assessment.get("artifact_sha256") or
+                   item.get("details",{}).get("raw_p_value_one_sided")!=assessment.get("details",{}).get("raw_p_value_one_sided") or
+                   item.get("gates")!=assessment.get("gates")
+                   for item in matches[1:]):
+                raise HTTPException(status_code=409,detail="Repeated candidate assessments disagree on immutable evidence")
+            gates=assessment.get("gates",{})
+            if (assessment.get("registered_preregistration_id")!=scientific["preregistration_id"] or
+                assessment.get("multiplicity_family_preregistration_id")!=family["family_id"] or
+                assessment.get("multiplicity_family_preregistration_sha256")!=family["spec_sha256"] or
+                assessment.get("parameter_candidate_evidence_sha256")!=evidence["evidence_sha256"]):
+                raise HTTPException(status_code=422,detail="Candidate scientific assessment provenance does not match the registered family or evidence digest")
+            if not all(gates.get(name) is True for name in
+                       ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")):
+                raise HTTPException(status_code=422,detail="Every candidate must pass mathematical, data, temporal and net-economic screens before family adjustment")
+            raw_p=assessment.get("details",{}).get("raw_p_value_one_sided")
+            if isinstance(raw_p,bool) or not isinstance(raw_p,(int,float)) or not math.isfinite(raw_p) or not 0<=raw_p<=1:
+                raise HTTPException(status_code=422,detail="Stored candidate scientific assessment has no valid server-computed raw p-value")
+            derived_candidates.append({
+                "hypothesis_id":hypothesis_id,"evidence_sha256":assessment["artifact_sha256"],
+                "scientific_assessment_id":assessment["assessment_id"],"p_value":float(raw_p),
+            })
+        result=evaluate_preregistered_family(derived_candidates,method=family["specification"]["correction_method"],
+                                            alpha=family["specification"]["alpha"],
+                                            expected_family_ids=expected_hypotheses)
+        result["family_preregistration_id"]=family["family_id"]
+        result["family_preregistration_sha256"]=family["spec_sha256"]
+        result["assessment_scope"]="RESEARCH_MULTIPLICITY_SCREEN_ONLY"
+        persisted=MULTIPLICITY_ASSESSMENTS.append(family["family_id"],family["spec_sha256"],
+                                                  derived_candidates,result)
+        return persisted
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/multiplicity-assessments")
+def list_multiplicity_assessments(
+    limit:int=Query(default=100,ge=1,le=500),
+    family_id:str|None=Query(default=None),
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        return {"items":MULTIPLICITY_ASSESSMENTS.list(limit,family_id)}
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Multiplicity assessment ledger error") from exc
+
+
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence/{hypothesis_id}/assess")
+def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
+                                                body:CandidateEvidenceAssessmentInput|None=None,
+                                                authorization:str|None=Header(default=None)):
+    """Assess server-stored candidate OOS observations against the frozen science contract."""
+    authorize(authorization)
+    try:
+        grid=PARAMETER_GRIDS.get(grid_id)
+        if grid is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=grid["specification"]
+        candidate=next((item for item in spec["candidate_grid"] if item["hypothesis_id"]==hypothesis_id),None)
+        if candidate is None:
+            raise HTTPException(status_code=404,detail="Hypothesis is not part of this frozen parameter grid")
+        evidence=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,hypothesis_id)
+        if evidence is None:
+            raise HTTPException(status_code=404,detail="Stored candidate OOS evidence not found")
+        record=evidence["record"]
+        if (record["grid_sha256"]!=grid["grid_sha256"] or
+            record["scientific_preregistration_id"]!=spec["scientific_preregistration_id"] or
+            record["scientific_preregistration_sha256"]!=spec["scientific_preregistration_sha256"] or
+            record["snapshot_id"]!=spec["snapshot_id"] or record["snapshot_sha256"]!=spec["snapshot_sha256"] or
+            record["candidate"]!={"fast":candidate["fast"],"slow":candidate["slow"]}):
+            raise HTTPException(status_code=409,detail="Candidate evidence does not match the immutable grid identity")
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None or scientific["preregistration_sha256"]!=spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration is missing or its identity changed")
+        scientific_spec=scientific["specification"]
+        invention_id=scientific_spec.get("invention_id")
+        invention=None
+        if invention_id is not None:
+            try:
+                invention=INVENTIONS.get(invention_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Linked invention integrity check failed") from exc
+            if invention is None or invention["family"] != scientific_spec["family"]:
+                raise HTTPException(status_code=409,detail="Linked invention is missing or its family no longer matches preregistration")
+        family=MULTIPLICITY_FAMILIES.get(scientific_spec["multiple_testing"]["family_preregistration_id"])
+        if family is None or family["spec_sha256"]!=scientific_spec["multiple_testing"]["family_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
+        if hypothesis_id not in family["specification"]["hypothesis_ids"]:
+            raise HTTPException(status_code=422,detail="Candidate hypothesis is not a member of the frozen multiplicity family")
+        snapshot=SNAPSHOTS.get(spec["snapshot_id"])
+        if snapshot is None or snapshot.get("checksum_sha256")!=spec["snapshot_sha256"]:
+            raise HTTPException(status_code=409,detail="Source market snapshot is missing or its checksum changed")
+        if (snapshot.get("source")!=record["source"] or snapshot.get("source_license_ref")!=record["source_license_ref"] or
+            snapshot.get("provider_dataset_id")!=record["provider_dataset_id"]):
+            raise HTTPException(status_code=409,detail="Candidate evidence provenance no longer matches the stored snapshot")
+        sandbox_assessment_id=scientific_spec.get("invention_assessment_id")
+        sandbox_assessment=None
+        if sandbox_assessment_id is not None:
+            try:
+                sandbox_assessment=INVENTION_ASSESSMENTS.get(sandbox_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Linked sandbox assessment integrity check failed") from exc
+            if (sandbox_assessment is None
+                    or sandbox_assessment["invention_id"] != invention_id
+                    or sandbox_assessment["evidence_sha256"] != scientific_spec.get("invention_evidence_sha256")
+                    or sandbox_assessment["evidence_integrity_status"] != "VERIFIED"):
+                raise HTTPException(status_code=409,detail="Linked sandbox assessment is missing or unverifiable")
+            sandbox_evidence=sandbox_assessment["evidence"]
+            if (sandbox_evidence.get("snapshot_id") != snapshot["snapshot_id"]
+                    or sandbox_evidence.get("snapshot_checksum_sha256") != snapshot["checksum_sha256"]
+                    or sandbox_evidence.get("program_sha256") != sandbox_assessment["assessment"].get("program_sha256")):
+                raise HTTPException(status_code=409,detail="Linked sandbox run does not match the candidate OOS snapshot or program digest")
+        artifact=build_registered_candidate_artifact(
+            evidence["evidence_id"],evidence["evidence_sha256"],
+            record,grid,snapshot,scientific,
+        )
+        prereg={
+            "method_id":scientific_spec["method_id"],"method_sha256":scientific_spec["method_sha256"],
+            "family":scientific_spec["family"],
+            "minimum_effective_observations":scientific_spec["minimum_observations"],
+            "minimum_independent_date_clusters":scientific_spec["minimum_independent_clusters"],
+            "alpha":scientific_spec["alpha"],
+            "minimum_net_expectancy_bps":scientific_spec.get("minimum_net_expectancy_bps",0.0),
+            "planned_holding_period_bars":scientific_spec.get("planned_holding_period_bars",1),
+            "planned_looks":scientific_spec["planned_looks"],
+            "bootstrap_replicates":scientific_spec["bootstrap_replicates"],
+            "bootstrap_block_length":scientific_spec["bootstrap_block_length"],
+            "bootstrap_seed":scientific_spec["bootstrap_seed"],
+            "preregistration_id":scientific["preregistration_id"],
+            "preregistration_sha256":scientific["preregistration_sha256"],
+            "multiple_testing":scientific_spec["multiple_testing"],
+            "multiplicity_assessment":None,"cost_model":scientific_spec["cost_model"],
+            "data_plan":scientific_spec["data_plan"],"temporal_split":scientific_spec["temporal_split"],
+        }
+        if body is not None and body.multiplicity_assessment_id is not None:
+            if hypothesis_id != scientific_spec["multiple_testing"]["primary_hypothesis_id"]:
+                raise HTTPException(status_code=422,detail="A complete-family multiplicity assessment can only be linked to the preregistered primary hypothesis")
+            try:
+                linked_multiplicity=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
+            if linked_multiplicity is None:
+                raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
+            linked_result=linked_multiplicity["result"]
+            expected_ids=family["specification"]["hypothesis_ids"]
+            if (linked_multiplicity["family_id"]!=family["family_id"] or
+                linked_multiplicity["family_spec_sha256"]!=family["spec_sha256"] or
+                linked_result.get("family_complete") is not True or
+                linked_result.get("correction_method")!=scientific_spec["multiple_testing"]["method"].lower() or
+                linked_result.get("family_alpha")!=scientific_spec["alpha"] or
+                linked_result.get("hypotheses")!=sorted(expected_ids) or
+                linked_result.get("registered_family_size")!=len(expected_ids)):
+                raise HTTPException(status_code=422,detail="Linked multiplicity assessment does not match the complete frozen family")
+            prereg["multiplicity_assessment"]=linked_multiplicity
+        approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        result=evaluate_scientific_evidence(artifact,prereg,approved_sources)
+        result["registered_preregistration_id"]=scientific["preregistration_id"]
+        result["primary_hypothesis_id"]=hypothesis_id
+        result["multiplicity_family_preregistration_id"]=family["family_id"]
+        result["multiplicity_family_preregistration_sha256"]=family["spec_sha256"]
+        result["parameter_grid_id"]=grid_id
+        result["parameter_candidate_evidence_id"]=evidence["evidence_id"]
+        result["parameter_candidate_evidence_sha256"]=evidence["evidence_sha256"]
+        result["parameter_grid_sha256"]=grid["grid_sha256"]
+        result["source_snapshot_id"]=snapshot["snapshot_id"]
+        result["source_snapshot_sha256"]=snapshot["checksum_sha256"]
+        result["invention_id"]=invention_id
+        result["invention_assessment_id"]=sandbox_assessment_id
+        result["invention_evidence_sha256"]=(
+            sandbox_assessment["evidence_sha256"] if sandbox_assessment is not None else None
+        )
+        result["invention_linkage_status"]=(
+            "SANDBOX_RUN_LINKED_PENDING_REVIEW" if sandbox_assessment is not None
+            else ("REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW" if invention is not None
+                  else "UNLINKED_LEGACY")
+        )
+        result["method_binding_status"]=(
+            "DECLARED_PENDING_INDEPENDENT_REVIEW"
+            if scientific_spec.get("invention_method_binding") is not None else "MISSING"
+        )
+        math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"])
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],"receipt_sha256":math_audit["receipt_sha256"],"immutable":True,
+        }
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+        return {**persisted,"evaluation_scope":"CANDIDATE_SCIENTIFIC_RESEARCH_SCREEN_ONLY",
+                "candidate_evidence_id":evidence["evidence_id"],"promotion":"FORBIDDEN","signal_emission":"DISABLED"}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.post("/api/research/scientific-assessments/registered")
+def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput,
+                                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    registered=SCIENTIFIC_PREREGISTRATIONS.get(body.preregistration_id)
+    if registered is None:
+        raise HTTPException(status_code=404,detail="Scientific preregistration not found")
+    spec=registered["specification"]
+    multiple=spec["multiple_testing"]
+    family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
+    if family is None or family["spec_sha256"] != multiple["family_preregistration_sha256"]:
+        raise HTTPException(status_code=409,detail="frozen multiplicity family is missing or its identity changed")
+    if (family["specification"]["correction_method"] != multiple["method"].lower() or
+        family["specification"]["alpha"] != spec["alpha"] or
+        multiple["primary_hypothesis_id"] not in family["specification"]["hypothesis_ids"]):
+        raise HTTPException(status_code=409,detail="frozen multiplicity family does not match scientific preregistration")
+    multiplicity_assessment=None
+    if body.multiplicity_assessment_id is not None:
+        try:
+            multiplicity_assessment=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
+        except (ValueError,RuntimeError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
+        if multiplicity_assessment is None:
+            raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
+        multiplicity_result=multiplicity_assessment["result"]
+        expected_ids=family["specification"]["hypothesis_ids"]
+        if (multiplicity_assessment["family_id"] != family["family_id"] or
+            multiplicity_assessment["family_spec_sha256"] != family["spec_sha256"] or
+            multiplicity_result.get("family_complete") is not True or
+            multiplicity_result.get("correction_method") != multiple["method"].lower() or
+            multiplicity_result.get("family_alpha") != spec["alpha"] or
+            multiplicity_result.get("hypotheses") != sorted(expected_ids) or
+            multiplicity_result.get("registered_family_size") != len(expected_ids)):
+            raise HTTPException(status_code=422,detail="linked multiplicity assessment does not match the frozen complete family")
+    if body.artifact.get("method_id") != spec["method_id"] or body.artifact.get("method_sha256") != spec["method_sha256"]:
+        raise HTTPException(status_code=422,detail="artifact method identity does not match frozen preregistration")
+    frozen_costs = spec["cost_model"]
+    expected_costs = {"spread": frozen_costs["spread_bps"], "commission": frozen_costs["commission_bps"], "slippage": frozen_costs["slippage_bps"], "swap": frozen_costs["swap_bps"]}
+    if body.artifact.get("costs_bps") != expected_costs:
+        raise HTTPException(status_code=422,detail="artifact transaction costs do not match frozen preregistration")
+    frozen_data = spec["data_plan"]
+    if body.artifact.get("source") != frozen_data["provider"] or body.artifact.get("source_license_ref") != frozen_data["license_reference"] or body.artifact.get("provider_dataset_id") != frozen_data["dataset_version"]:
+        raise HTTPException(status_code=422,detail="artifact provider, licence or dataset identity does not match frozen preregistration")
+    frozen_temporal = spec["temporal_split"]
+    artifact_temporal = body.artifact.get("temporal_protocol")
+    if not isinstance(artifact_temporal, dict) or any(artifact_temporal.get(key) != frozen_temporal[key] for key in ("training_window", "purge_gap", "oos_window", "holdout_policy")):
+        raise HTTPException(status_code=422,detail="artifact temporal protocol does not match frozen preregistration")
+    prereg={
+        "method_id":spec["method_id"],
+        "method_sha256":spec["method_sha256"],
+        "family":spec["family"],
+        "minimum_effective_observations":spec["minimum_observations"],
+        "minimum_independent_date_clusters":spec["minimum_independent_clusters"],
+        "alpha":spec["alpha"],
+        "minimum_net_expectancy_bps":spec.get("minimum_net_expectancy_bps",0.0),
+        "planned_holding_period_bars":spec.get("planned_holding_period_bars",1),
+        "planned_looks":spec["planned_looks"],
+        "bootstrap_replicates":spec["bootstrap_replicates"],
+        "bootstrap_block_length":spec["bootstrap_block_length"],
+        "bootstrap_seed":spec["bootstrap_seed"],
+        "preregistration_id":registered["preregistration_id"],
+        "preregistration_sha256":registered["preregistration_sha256"],
+        "multiple_testing":spec["multiple_testing"],
+        "multiplicity_assessment":multiplicity_assessment,
+        "cost_model":spec["cost_model"],
+        "data_plan":spec["data_plan"],
+        "temporal_split":spec["temporal_split"],
+    }
+    approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+    try:
+        prereg["multiplicity_assessment"]=multiplicity_assessment
+        result=evaluate_scientific_evidence(body.artifact,prereg,approved_sources)
+        result["registered_preregistration_id"]=body.preregistration_id
+        result["primary_hypothesis_id"]=multiple["primary_hypothesis_id"]
+        result["multiplicity_family_preregistration_id"]=multiple["family_preregistration_id"]
+        result["multiplicity_family_preregistration_sha256"]=multiple["family_preregistration_sha256"]
+        math_audit=MATH_VERIFICATIONS.append(
+            result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"],
+        )
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],
+            "receipt_sha256":math_audit["receipt_sha256"],
+            "immutable":True,
+        }
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {**persisted,"preregistration_id":registered["preregistration_id"],
+            "preregistration_sha256":registered["preregistration_sha256"],
+            "evaluation_scope":"RESEARCH_SCREEN_ONLY","production_promotion":"FORBIDDEN",
+            "signal_emission":"DISABLED","artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
+
+
+@app.post("/api/research/scientific-assessments/registered-candidate-evidence")
+def assess_registered_candidate_evidence(
+    body:RegisteredCandidateEvidenceAssessmentInput,
+    authorization:str|None=Header(default=None),
+):
+    """Resolve an immutable OOS evidence ID and assess its registered chain."""
+    authorize(authorization)
+    try:
+        evidence=PARAMETER_CANDIDATE_EVIDENCE.get(body.evidence_id)
+        if evidence is None:
+            raise HTTPException(status_code=404,detail="Registered candidate OOS evidence not found")
+        record=evidence["record"]
+        result=assess_stored_parameter_candidate_evidence(
+            record["grid_id"],record["hypothesis_id"],
+            CandidateEvidenceAssessmentInput(
+                multiplicity_assessment_id=body.multiplicity_assessment_id,
+            ),
+            authorization,
+        )
+        if (result.get("parameter_candidate_evidence_id") != evidence["evidence_id"]
+                or result.get("parameter_candidate_evidence_sha256") != evidence["evidence_sha256"]):
+            raise HTTPException(status_code=409,detail="Resolved candidate evidence changed during assessment")
+        result["evidence_chain"]={
+            "candidate_evidence_id":evidence["evidence_id"],
+            "candidate_evidence_sha256":evidence["evidence_sha256"],
+            "parameter_grid_id":result.get("parameter_grid_id"),
+            "parameter_grid_sha256":result.get("parameter_grid_sha256"),
+            "snapshot_id":result.get("source_snapshot_id"),
+            "source_snapshot_sha256":result.get("source_snapshot_sha256"),
+            "server_resolved":True,
+        }
+        return result
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+
+
+@app.post("/api/research/scientific-assessments")
+def assess_scientific_evidence(body:ScientificEvidenceInput,
+                               authorization:str|None=Header(default=None)):
+    """Run evidence-derived gates against server-configured approved data sources."""
+    authorize(authorization)
+    approved_sources={
+        item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",")
+        if item.strip()
+    }
+    try:
+        # Never accept a caller-supplied multiplicity receipt on this unregistered route.
+        direct_preregistration={**body.preregistration,"multiplicity_assessment":None}
+        result=evaluate_scientific_evidence(body.artifact,direct_preregistration,approved_sources)
+        math_audit=MATH_VERIFICATIONS.append(
+            result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"],
+        )
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],
+            "receipt_sha256":math_audit["receipt_sha256"],
+            "immutable":True,
+        }
+        persisted=SCIENTIFIC_ASSESSMENTS.append(result)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+    return {**persisted,"evaluation_scope":"RESEARCH_SCREEN_ONLY",
+            "production_promotion":"FORBIDDEN","signal_emission":"DISABLED",
+            "artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
+
+@app.get("/api/research/math-verifier")
+def get_mathematical_verifier_manifest(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return verifier_manifest()
+
+
+def _resolve_independent_review_subject(subject_type:str,subject_id:str):
+    if subject_type == "SANDBOX_OOS_RUN":
+        record=SANDBOX_RUNS.get(subject_id)
+        if record is None:
+            return None
+        return _verify_sandbox_run_references(record)
+    if subject_type == "MATHEMATICAL_RECEIPT":
+        return MATH_VERIFICATIONS.get(subject_id)
+    if subject_type == "PROVENANCE_ATTESTATION":
+        record=PROVENANCE_ATTESTATIONS.get(subject_id,PROVENANCE_TRUSTED_KEYS)
+        if record is None:
+            return None
+        snapshot=SNAPSHOTS.get(record["snapshot_id"])
+        if (snapshot is None
+                or snapshot.get("checksum_sha256") != record["snapshot_checksum_sha256"]):
+            raise RuntimeError("review subject provenance attestation snapshot reference is invalid")
+        return record
+    raise ValueError("unsupported independent review subject type")
+
+
+def _with_provenance_content_status(record:dict):
+    enriched=dict(record)
+    verification=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "PROVENANCE_ATTESTATION",record["attestation_id"],"SOURCE_LICENSE_DOCUMENT")
+    enriched["evidence_content_status"]=(
+        verification["status"] if verification else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["evidence_content_verification_id"]=(
+        verification["verification_id"] if verification else None
+    )
+    enriched["evidence_content_verification"]=verification
+    return enriched
+
+
+def _with_review_content_status(record:dict):
+    enriched=dict(record)
+    credential=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "INDEPENDENT_REVIEW",record["review_id"],"REVIEWER_CREDENTIAL")
+    evidence=EVIDENCE_CONTENT_VERIFICATIONS.get_for_attestation(
+        "INDEPENDENT_REVIEW",record["review_id"],"REVIEW_EVIDENCE")
+    enriched["credential_content_status"]=(
+        credential["status"] if credential else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["review_evidence_content_status"]=(
+        evidence["status"] if evidence else "NOT_FETCHED_OR_VERIFIED"
+    )
+    enriched["credential_content_verification_id"]=(
+        credential["verification_id"] if credential else None
+    )
+    enriched["review_evidence_content_verification_id"]=(
+        evidence["verification_id"] if evidence else None
+    )
+    enriched["credential_content_verification"]=credential
+    enriched["review_evidence_content_verification"]=evidence
+    return enriched
+
+
+def _rebuild_registered_candidate_artifact_sha256(
+    candidate_evidence:dict,
+    parameter_grid:dict,
+    snapshot:dict,
+    preregistration:dict,
+) -> str:
+    """Rebuild the exact server artifact from immutable registries and fingerprint it."""
+    artifact=build_registered_candidate_artifact(
+        candidate_evidence["evidence_id"],
+        candidate_evidence["evidence_sha256"],
+        candidate_evidence["record"],
+        parameter_grid,
+        snapshot,
+        preregistration,
+    )
+    canonical=json.dumps(
+        artifact,sort_keys=True,separators=(",",":"),
+        ensure_ascii=False,allow_nan=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _resolve_final_chain_references(references:dict):
+    references=dict(references)
+    invention=INVENTIONS.get(references["invention_id"])
+    preregistration=SCIENTIFIC_PREREGISTRATIONS.get(references["preregistration_id"])
+    snapshot=SNAPSHOTS.get(references["snapshot_id"])
+    sandbox_run=SANDBOX_RUNS.get(references["sandbox_run_id"])
+    scientific_assessment=(
+        SCIENTIFIC_ASSESSMENTS.get(references["scientific_assessment_id"])
+        if references.get("scientific_assessment_id") else None
+    )
+    if preregistration is not None:
+        prereg_multiple=preregistration.get("specification",{}).get("multiple_testing",{})
+        references["multiplicity_family_id"]=(
+            references.get("multiplicity_family_id")
+            or prereg_multiple.get("family_preregistration_id")
+        )
+    if scientific_assessment is not None:
+        references["parameter_grid_id"]=(
+            references.get("parameter_grid_id") or scientific_assessment.get("parameter_grid_id")
+        )
+        references["candidate_evidence_id"]=(
+            references.get("candidate_evidence_id") or scientific_assessment.get("parameter_candidate_evidence_id")
+        )
+        references["multiplicity_family_id"]=(
+            references.get("multiplicity_family_id")
+            or scientific_assessment.get("multiplicity_family_preregistration_id")
+        )
+        assessment_details=scientific_assessment.get("details",{})
+        multiplicity_detail=assessment_details.get("multiplicity_assessment",{})
+        math_detail=assessment_details.get("mathematical_verification_audit",{})
+        references["multiplicity_assessment_id"]=(
+            references.get("multiplicity_assessment_id")
+            or multiplicity_detail.get("assessment_id")
+        )
+        references["mathematical_receipt_id"]=(
+            references.get("mathematical_receipt_id")
+            or math_detail.get("receipt_id")
+        )
+    if sandbox_run is not None:
+        sandbox_evidence=sandbox_run.get("payload",{}).get("evidence",{})
+        references["provenance_attestation_id"]=(
+            references.get("provenance_attestation_id")
+            or sandbox_evidence.get("provenance_attestation_id")
+        )
+    parameter_grid=(
+        PARAMETER_GRIDS.get(references["parameter_grid_id"])
+        if references.get("parameter_grid_id") else None
+    )
+    candidate_evidence=(
+        PARAMETER_CANDIDATE_EVIDENCE.get(references["candidate_evidence_id"])
+        if references.get("candidate_evidence_id") else None
+    )
+    invention_assessment_id=(
+        preregistration.get("specification",{}).get("invention_assessment_id")
+        if preregistration else None
+    )
+    invention_assessment=(
+        INVENTION_ASSESSMENTS.get(invention_assessment_id)
+        if invention_assessment_id else None
+    )
+    if sandbox_run is not None:
+        _verify_sandbox_run_references(sandbox_run)
+    multiplicity_family=(
+        MULTIPLICITY_FAMILIES.get(references["multiplicity_family_id"])
+        if references.get("multiplicity_family_id") else None
+    )
+    multiplicity_assessment=(
+        MULTIPLICITY_ASSESSMENTS.get(references["multiplicity_assessment_id"])
+        if references.get("multiplicity_assessment_id") else None
+    )
+    mathematical_receipt=(
+        MATH_VERIFICATIONS.get(references["mathematical_receipt_id"])
+        if references.get("mathematical_receipt_id") else None
+    )
+    provenance_attestation=(
+        PROVENANCE_ATTESTATIONS.get(
+            references["provenance_attestation_id"],PROVENANCE_TRUSTED_KEYS)
+        if references.get("provenance_attestation_id") else None
+    )
+    if provenance_attestation is not None:
+        provenance_attestation=_with_provenance_content_status(provenance_attestation)
+    independent_review=(
+        INDEPENDENT_REVIEWS.get(references["independent_review_id"],REVIEW_TRUSTED_KEYS)
+        if references.get("independent_review_id") else None
+    )
+    if independent_review is not None:
+        independent_review=_with_review_content_status(independent_review)
+
+    candidate_artifact_sha256=None
+    candidate_artifact_error=None
+    if (scientific_assessment is not None and parameter_grid is not None
+            and candidate_evidence is not None and snapshot is not None
+            and preregistration is not None):
+        try:
+            candidate_artifact_sha256=_rebuild_registered_candidate_artifact_sha256(
+                candidate_evidence,parameter_grid,snapshot,preregistration
+            )
+        except (ValueError,TypeError,KeyError) as exc:
+            candidate_artifact_error=str(exc)
+
+    multiplicity_candidate_chains=[]
+    if isinstance(multiplicity_assessment,dict):
+        for candidate in multiplicity_assessment.get("candidates",[]):
+            chain={"candidate":candidate,"scientific_assessment":None,
+                   "candidate_evidence":None,"parameter_grid":None,
+                   "reconstructed_artifact_sha256":None,"resolution_error":None}
+            if not isinstance(candidate,dict):
+                chain["resolution_error"]="multiplicity candidate entry is not an object"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            assessment_id=candidate.get("scientific_assessment_id")
+            if not isinstance(assessment_id,str) or not assessment_id:
+                chain["resolution_error"]="multiplicity candidate has no scientific assessment ID"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            candidate_assessment=SCIENTIFIC_ASSESSMENTS.get(assessment_id)
+            chain["scientific_assessment"]=candidate_assessment
+            if candidate_assessment is None:
+                chain["resolution_error"]="linked scientific assessment was not found"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            evidence_id=candidate_assessment.get("parameter_candidate_evidence_id")
+            grid_id=candidate_assessment.get("parameter_grid_id")
+            candidate_evidence_record=(
+                PARAMETER_CANDIDATE_EVIDENCE.get(evidence_id)
+                if isinstance(evidence_id,str) and evidence_id else None
+            )
+            candidate_grid_record=(
+                PARAMETER_GRIDS.get(grid_id)
+                if isinstance(grid_id,str) and grid_id else None
+            )
+            chain["candidate_evidence"]=candidate_evidence_record
+            chain["parameter_grid"]=candidate_grid_record
+            if candidate_evidence_record is None or candidate_grid_record is None:
+                chain["resolution_error"]="candidate parameter grid or immutable candidate evidence was not found"
+            else:
+                try:
+                    chain["reconstructed_artifact_sha256"]=_rebuild_registered_candidate_artifact_sha256(
+                        candidate_evidence_record,candidate_grid_record,snapshot,preregistration
+                    )
+                except (ValueError,TypeError,KeyError) as exc:
+                    chain["resolution_error"]=str(exc)
+            multiplicity_candidate_chains.append(chain)
+
+    if references.get("independent_review_id") and independent_review is not None:
+        review_receipt=independent_review["receipt"]
+        if (review_receipt.get("subject_type") != "SANDBOX_OOS_RUN"
+                or review_receipt.get("subject_id") != references["sandbox_run_id"]):
+            raise ValueError("independent review does not refer to the requested sandbox OOS run")
+    return evaluate_final_chain(
+        references=references,
+        invention=invention,
+        preregistration=preregistration,
+        snapshot=snapshot,
+        sandbox_run=sandbox_run,
+        parameter_grid=parameter_grid,
+        candidate_evidence=candidate_evidence,
+        invention_assessment=invention_assessment,
+        multiplicity_family=multiplicity_family,
+        multiplicity_assessment=multiplicity_assessment,
+        scientific_assessment=scientific_assessment,
+        mathematical_receipt=mathematical_receipt,
+        provenance_attestation=provenance_attestation,
+        independent_review=independent_review,
+        candidate_artifact_sha256=candidate_artifact_sha256,
+        candidate_artifact_error=candidate_artifact_error,
+        multiplicity_candidate_chains=multiplicity_candidate_chains,
+    )
+
+
+@app.post("/api/research/final-chain/evaluate")
+def create_final_chain_evaluation(body:FinalChainEvaluationInput,
+                                  authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    references={
+        "invention_id":body.invention_id,
+        "preregistration_id":body.preregistration_id,
+        "snapshot_id":body.snapshot_id,
+        "sandbox_run_id":body.sandbox_run_id,
+        "parameter_grid_id":body.parameter_grid_id,
+        "candidate_evidence_id":body.candidate_evidence_id,
+        "multiplicity_family_id":body.multiplicity_family_id,
+        "multiplicity_assessment_id":body.multiplicity_assessment_id,
+        "scientific_assessment_id":body.scientific_assessment_id,
+        "mathematical_receipt_id":body.mathematical_receipt_id,
+        "provenance_attestation_id":body.provenance_attestation_id,
+        "independent_review_id":body.independent_review_id,
+    }
+    try:
+        for field in ("invention_id","preregistration_id","snapshot_id","sandbox_run_id"):
+            if field in references and references[field] is not None:
+                if field == "invention_id":
+                    exists=INVENTIONS.get(references[field])
+                elif field == "preregistration_id":
+                    exists=SCIENTIFIC_PREREGISTRATIONS.get(references[field])
+                elif field == "snapshot_id":
+                    exists=SNAPSHOTS.get(references[field])
+                else:
+                    exists=SANDBOX_RUNS.get(references[field])
+                if exists is None:
+                    raise HTTPException(status_code=404,detail=f"{field} reference not found")
+        evaluation=_resolve_final_chain_references(references)
+        resolved_references=evaluation.get("references")
+        if not isinstance(resolved_references,dict):
+            raise ValueError("final chain evaluator did not return canonical resolved references")
+        return FINAL_CHAIN_EVALUATIONS.append(resolved_references,evaluation)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except (KeyError,AttributeError,IndexError) as exc:
+        raise HTTPException(status_code=409,detail="Final scientific chain reference schema or integrity failure") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Final scientific chain reference or ledger integrity failure") from exc
+
+
+@app.get("/api/research/final-chain/evaluations/{evaluation_id}")
+def get_final_chain_evaluation(evaluation_id:str,
+                               authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=FINAL_CHAIN_EVALUATIONS.get(evaluation_id)
+        if record is None:
+            raise HTTPException(status_code=404,detail="Final chain evaluation not found")
+        current=_resolve_final_chain_references(record["references"])
+        stored_manifest=record["evaluation"].get("timestamp_manifest",{})
+        current_manifest=current.get("timestamp_manifest",{})
+        manifest_verified=(
+            isinstance(stored_manifest,dict)
+            and isinstance(current_manifest,dict)
+            and stored_manifest.get("manifest_sha256")==current_manifest.get("manifest_sha256")
+        )
+        if not manifest_verified:
+            reason="resolved source-record timestamps or content identities changed since the immutable final-chain evaluation"
+            current_gates=dict(current.get("gates",{}))
+            temporal_gate=dict(current_gates.get("temporal_validity",{}))
+            temporal_reasons=list(temporal_gate.get("reasons",[]))
+            temporal_reasons.append(reason)
+            current_gates["temporal_validity"]={
+                "status":"BLOCKED","reasons":temporal_reasons,
+                "evidence":temporal_gate.get("evidence",{}),
+            }
+            current={**current,"gates":current_gates,"overall_status":"BLOCKED",
+                     "global_reasons":[*current.get("global_reasons",[]),reason]}
+        return {**record,"current_reference_evaluation":current,
+                "timestamp_manifest_integrity":"VERIFIED" if manifest_verified else "MISMATCH"}
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except (KeyError,AttributeError,IndexError) as exc:
+        raise HTTPException(status_code=409,detail="Final chain reference schema or integrity failure") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Final chain reference or ledger integrity failure") from exc
+
+
+@app.post("/api/research/independent-reviews")
+def create_independent_review(body:IndependentReviewInput,
+                              authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    receipt=body.receipt
+    if not isinstance(receipt,dict):
+        raise HTTPException(status_code=422,detail="review receipt must be an object")
+    try:
+        subject=_resolve_independent_review_subject(
+            receipt.get("subject_type",""),receipt.get("subject_id",""))
+        if subject is None:
+            raise HTTPException(status_code=404,detail="Review subject not found")
+        return INDEPENDENT_REVIEWS.append(receipt,REVIEW_TRUSTED_KEYS)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Review subject or ledger integrity verification failed") from exc
+
+
+@app.get("/api/research/independent-reviews/{review_id}")
+def get_independent_review(review_id:str,
+                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=INDEPENDENT_REVIEWS.get(review_id,REVIEW_TRUSTED_KEYS)
+        if record is None:
+            raise HTTPException(status_code=404,detail="Independent review not found")
+        subject=_resolve_independent_review_subject(
+            record["subject_type"],record["subject_id"])
+        if subject is None:
+            raise HTTPException(status_code=409,detail="Independent review subject no longer resolves")
+        return _with_review_content_status(record)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Independent review integrity verification failed") from exc
+
+
+@app.get("/api/research/subjects/{subject_type}/{subject_id}/independent-reviews")
+def list_subject_independent_reviews(subject_type:str,subject_id:str,
+                                     limit:int=Query(default=100,ge=1,le=500),
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        subject=_resolve_independent_review_subject(subject_type,subject_id)
+        if subject is None:
+            raise HTTPException(status_code=404,detail="Review subject not found")
+        items=INDEPENDENT_REVIEWS.list(
+            subject_type,subject_id,REVIEW_TRUSTED_KEYS,limit)
+        return {"items":[_with_review_content_status(item) for item in items]}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Independent review subject or ledger integrity verification failed") from exc
+
+
+@app.get("/api/research/math-verification-receipts/{receipt_id}")
+def get_mathematical_verification_receipt(
+    receipt_id:str,
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        record=MATH_VERIFICATIONS.get(receipt_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Mathematical verification receipt integrity error") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Mathematical verification receipt not found")
+    return record
+
+
+@app.get("/api/research/math-verification-receipts")
+def list_mathematical_verification_receipts(
+    limit:int=Query(default=100,ge=1,le=500),
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        return {"items":MATH_VERIFICATIONS.list(limit)}
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Mathematical verification ledger integrity error") from exc
+
+
+@app.get("/api/research/scientific-assessments")
+def list_scientific_assessments(limit:int=Query(default=100,ge=1,le=500),
+                                authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":SCIENTIFIC_ASSESSMENTS.list(limit)}
+
 def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
                                       authorization:str|None=Header(default=None)):
     """Fetch a configured licensed HTTPS feed; fail closed if unavailable."""

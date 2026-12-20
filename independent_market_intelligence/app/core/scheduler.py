@@ -8,6 +8,7 @@ from apscheduler.triggers.cron import CronTrigger
 from app.audit.daily import build_daily_audit
 from app.research.autonomy import run_autonomous_review
 from app.research.nightly_evaluator import run_nightly_snapshot_evaluations
+from app.research.research_calendar import inventor_status
 
 _scheduler = None
 
@@ -49,14 +50,39 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
     output = Path(__file__).resolve().parents[2] / "data" / "audits"
 
     def nightly_cycle():
+        import json
+        output.mkdir(parents=True, exist_ok=True)
         evaluation_report = {"status": "SKIPPED_NO_SNAPSHOT_REGISTRY", "evaluated": 0}
         if snapshot_store is not None and experiment_store is not None:
             evaluation_report = run_nightly_snapshot_evaluations(snapshot_store, experiment_store)
-        build_daily_audit(signal_store, output_dir=output, experiment_store=experiment_store)
-        run_autonomous_review(signal_store, experiment_store, output / "autonomous")
-        import json
+        audit_report = build_daily_audit(
+            signal_store, output_dir=output, experiment_store=experiment_store)
+        autonomy_report = run_autonomous_review(
+            signal_store, experiment_store, output / "autonomous")
+        calendar_report = inventor_status(timezone_name=schedule["timezone"])
+        nightly_report = {
+            "mode": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
+            "timezone": schedule["timezone"],
+            "inventor_status": calendar_report,
+            "market_data_evaluation": evaluation_report,
+            "signal_outcome_audit": {
+                "audit_date": audit_report["audit_date"],
+                "signals_reviewed": audit_report["signals_reviewed"],
+                "per_family": audit_report["per_family"],
+            },
+            "autonomous_review": {
+                "mode": autonomy_report["mode"],
+                "inventions_persisted": autonomy_report["inventions_persisted"],
+                "invention_status": autonomy_report.get("invention_status"),
+            },
+            "promotion": "DISABLED",
+            "trading": "DISABLED",
+        }
         (output / "nightly_snapshot_evaluation.json").write_text(
             json.dumps(evaluation_report, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        (output / "nightly_research_report.json").write_text(
+            json.dumps(nightly_report, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])

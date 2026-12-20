@@ -57,6 +57,13 @@ class ScientificPreregistrationRegistry:
             c not in "0123456789abcdef" for c in method_sha.lower()
         ):
             raise ValueError("method_sha256 must be a 64-character hexadecimal digest")
+        method_definition = spec.get("method_definition")
+        if not isinstance(method_definition, str) or not method_definition.strip():
+            raise ValueError("canonical method_definition text is required in preregistration")
+        if len(method_definition.encode("utf-8")) > 1_000_000:
+            raise ValueError("method_definition exceeds the one-megabyte contract limit")
+        if hashlib.sha256(method_definition.encode("utf-8")).hexdigest() != method_sha.lower():
+            raise ValueError("method_sha256 does not match frozen method_definition")
         if family not in REQUIRED_FAMILIES:
             raise ValueError("family must be one of the four research horizons")
         hypothesis = spec.get("hypothesis")

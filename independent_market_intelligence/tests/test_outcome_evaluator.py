@@ -72,3 +72,17 @@ def test_evaluator_fails_closed_when_ledger_is_tampered(tmp_path):
         db.execute("UPDATE outcome_events SET payload_json='{}' WHERE seq=1")
     with pytest.raises(RuntimeError,match="integrity verification failed"):
         evaluate_outcome_performance(ledger)
+
+
+def test_evaluator_retains_ambiguous_intrabar_outcomes_without_metrics(tmp_path):
+    ledger=OutcomeLedger(str(tmp_path/"outcomes.sqlite3"))
+    ledger.append("CANDIDATE_REGISTERED","ambiguous",candidate("ambiguous"))
+    ledger.append("OUTCOME_RESOLVED","ambiguous",{
+        "candidate_id":"ambiguous","status":"AMBIGUOUS_INTRABAR_UNRESOLVED",
+        "reason":"OHLC cannot establish barrier ordering",
+    })
+    result=evaluate_outcome_performance(ledger,min_trades=1,min_independent_date_clusters=1)
+    assert result["summary"]["ambiguous_count"]==1
+    assert result["summary"]["eligible_outcome_count"]==0
+    assert result["groups"][0]["ambiguous_count"]==1
+    assert result["groups"][0]["mean_net_return_bps"] is None

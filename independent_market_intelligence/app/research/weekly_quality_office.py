@@ -92,7 +92,7 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             "tool_and_context_traceability": [
                 bool(report.get("tool_ids")),
                 bool(report.get("tool_usage_context")),
-                bool(context.get("session") not in {None, "", "UNKNOWN"} and context.get("regime") not in {None, "", "UNKNOWN"}),
+                bool((context.get("session") or context.get("session_id")) not in {None, "", "UNKNOWN"} and (context.get("regime") or context.get("regime_id")) not in {None, "", "UNKNOWN"}),
                 bool(snapshot.get("symbol") and snapshot.get("timeframe")),
             ],
             "learning_and_chief_escalation": [
@@ -120,7 +120,7 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             market = report.get("market_context") if isinstance(report.get("market_context"), dict) else {}
             key = (tool_id, str(item.get("version") or "UNKNOWN"),
                    str(snapshot.get("symbol") or "UNKNOWN"), str(snapshot.get("timeframe") or "UNKNOWN"),
-                   str(market.get("session") or "UNKNOWN"), str(market.get("regime") or "UNKNOWN"),
+                   str(market.get("session") or market.get("session_id") or "UNKNOWN"), str(market.get("regime") or market.get("regime_id") or "UNKNOWN"),
                    str(market.get("event_context") or "UNKNOWN"), str(market.get("event_id") or "UNKNOWN"))
             stat = tool_seen.setdefault(key, {"observed": 0, "completed": 0})
             stat["observed"] += 1

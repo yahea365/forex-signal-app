@@ -35,6 +35,8 @@ from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
+from app.research.mathematical_verifier import verifier_manifest
+from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
 from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
@@ -62,6 +64,7 @@ SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scie
 MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(DATA_DIR/"multiplicity_families.sqlite3"))
 MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplicity_assessments.sqlite3"))
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
+MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -1038,6 +1041,15 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
     approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
     try:
         result=evaluate_scientific_evidence(body.artifact,prereg,approved_sources)
+        math_audit=MATH_VERIFICATIONS.append(
+            result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"],
+        )
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],
+            "receipt_sha256":math_audit["receipt_sha256"],
+            "immutable":True,
+        }
         persisted=SCIENTIFIC_ASSESSMENTS.append(result)
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))
@@ -1058,12 +1070,39 @@ def assess_scientific_evidence(body:ScientificEvidenceInput,
     }
     try:
         result=evaluate_scientific_evidence(body.artifact,body.preregistration,approved_sources)
+        math_audit=MATH_VERIFICATIONS.append(
+            result["artifact_sha256"],
+            result["details"]["mathematical_verification_receipt"],
+        )
+        result["details"]["mathematical_verification_audit"]={
+            "receipt_id":math_audit["receipt_id"],
+            "receipt_sha256":math_audit["receipt_sha256"],
+            "immutable":True,
+        }
         persisted=SCIENTIFIC_ASSESSMENTS.append(result)
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))
     return {**persisted,"evaluation_scope":"RESEARCH_SCREEN_ONLY",
             "production_promotion":"FORBIDDEN","signal_emission":"DISABLED",
             "artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
+
+@app.get("/api/research/math-verifier")
+def get_mathematical_verifier_manifest(authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return verifier_manifest()
+
+
+@app.get("/api/research/math-verification-receipts")
+def list_mathematical_verification_receipts(
+    limit:int=Query(default=100,ge=1,le=500),
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        return {"items":MATH_VERIFICATIONS.list(limit)}
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Mathematical verification ledger integrity error") from exc
+
 
 @app.get("/api/research/scientific-assessments")
 def list_scientific_assessments(limit:int=Query(default=100,ge=1,le=500),

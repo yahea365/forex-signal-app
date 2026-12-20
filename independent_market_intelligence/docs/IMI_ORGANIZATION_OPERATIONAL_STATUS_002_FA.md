@@ -7,10 +7,10 @@
 - مخزن میزبانی موقت: `yahea365/forex-signal-app`
 - شاخه: `independent-market-intelligence/bootstrap`
 - PR: `#15`، باز و Draft؛ ادغام نشده.
-- HEAD بررسی‌شده: `36c22a0a376ea89bd8f8e0115cc69a1739da47eb`.
-- CI run: `50662713309`، مربوط به همین HEAD.
-- Job تست: **SUCCESS**؛ خروجی pytest: **750 passed, 1 warning in 34.09s**. Python compileall و syntax داشبورد نیز موفق.
-- Job `source-package` در زمان ثبت این سند هنوز در صف اجرا بود؛ تا دریافت نتیجهٔ نهایی، کل workflow را سبز اعلام نمی‌کنیم.
+- HEAD بررسی‌شده: `712fc735f9232cb24f33c8aea885946d6b92534d`.
+- CI run: `50663443831`، مربوط به همین HEAD.
+- Job تست: **SUCCESS**؛ خروجی pytest: **753 passed, 1 warning in 39.71s**. Python compileall و syntax داشبورد نیز موفق.
+- Job `source-package`: **SUCCESS**؛ بستهٔ منبع ساخته و artifact بارگذاری شد. هر دو job workflow موفق‌اند.
 
 این نتایج فقط کیفیت مهندسی/تست و بسته‌بندی را می‌سنجند؛ اثبات پیش‌بینی، سودآوری، مجوز داده یا آمادگی معامله نیستند.
 

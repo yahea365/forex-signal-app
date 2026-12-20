@@ -311,6 +311,8 @@ def evaluate_final_chain(
         result_digest = result.get("assessment_sha256")
         digest_payload = dict(result)
         digest_payload.pop("assessment_sha256", None)
+        for wrapper_key in ("family_preregistration_id","family_preregistration_sha256","assessment_scope"):
+            digest_payload.pop(wrapper_key, None)
         observed_result_digest = hashlib.sha256(
             json.dumps(digest_payload,sort_keys=True,separators=(",",":"),
                        allow_nan=False).encode("utf-8")
@@ -323,6 +325,82 @@ def evaluate_final_chain(
         gates_report = scientific_assessment.get("gates", {})
         if gates_report.get("statistical_validity") is not True:
             statistical_reasons.append("scientific assessment statistical gate is not PASS")
+
+        stored_candidates = multiplicity_assessment.get("candidates", [])
+        chains = multiplicity_candidate_chains if isinstance(multiplicity_candidate_chains,list) else []
+        chain_by_hypothesis = {
+            item.get("candidate",{}).get("hypothesis_id"):item
+            for item in chains if isinstance(item,dict) and isinstance(item.get("candidate"),dict)
+        }
+        stored_by_hypothesis = {
+            item.get("hypothesis_id"):item
+            for item in stored_candidates if isinstance(item,dict)
+        } if isinstance(stored_candidates,list) else {}
+        if (not isinstance(stored_candidates,list)
+                or len(stored_candidates) != len(expected_hypotheses)
+                or set(stored_by_hypothesis) != set(expected_hypotheses)
+                or set(chain_by_hypothesis) != set(expected_hypotheses)):
+            statistical_reasons.append("multiplicity ledger does not resolve every frozen hypothesis to a stored scientific assessment")
+        recomputed_candidates = []
+        for hypothesis_id in expected_hypotheses:
+            stored_candidate = stored_by_hypothesis.get(hypothesis_id)
+            chain = chain_by_hypothesis.get(hypothesis_id)
+            if stored_candidate is None or chain is None:
+                continue
+            candidate_assessment = chain.get("scientific_assessment")
+            candidate_evidence_record = chain.get("candidate_evidence")
+            candidate_grid_record = chain.get("parameter_grid")
+            if chain.get("resolution_error"):
+                statistical_reasons.append(f"hypothesis {hypothesis_id}: {chain['resolution_error']}")
+                continue
+            if not isinstance(candidate_assessment,dict) or not isinstance(candidate_evidence_record,dict) or not isinstance(candidate_grid_record,dict):
+                statistical_reasons.append(f"hypothesis {hypothesis_id} lacks resolved immutable evidence")
+                continue
+            candidate_evidence_payload = candidate_evidence_record.get("record",{})
+            candidate_details = candidate_assessment.get("details",{})
+            candidate_gates = candidate_assessment.get("gates",{})
+            candidate_raw_p = candidate_details.get("raw_p_value_one_sided")
+            candidate_id = stored_candidate.get("scientific_assessment_id")
+            if (candidate_assessment.get("assessment_id") != candidate_id
+                    or candidate_assessment.get("primary_hypothesis_id") != hypothesis_id
+                    or candidate_assessment.get("artifact_sha256") != stored_candidate.get("evidence_sha256")
+                    or candidate_assessment.get("registered_preregistration_id") != preregistration.get("preregistration_id")
+                    or candidate_assessment.get("multiplicity_family_preregistration_id") != family_id
+                    or candidate_assessment.get("multiplicity_family_preregistration_sha256") != multiplicity_family.get("spec_sha256")
+                    or candidate_assessment.get("parameter_grid_id") != candidate_grid_record.get("grid_id")
+                    or candidate_assessment.get("parameter_grid_sha256") != candidate_grid_record.get("grid_sha256")
+                    or candidate_assessment.get("parameter_candidate_evidence_id") != candidate_evidence_record.get("evidence_id")
+                    or candidate_assessment.get("parameter_candidate_evidence_sha256") != candidate_evidence_record.get("evidence_sha256")
+                    or candidate_evidence_payload.get("hypothesis_id") != hypothesis_id
+                    or candidate_evidence_payload.get("grid_id") != candidate_grid_record.get("grid_id")
+                    or candidate_evidence_payload.get("grid_sha256") != candidate_grid_record.get("grid_sha256")
+                    or chain.get("reconstructed_artifact_sha256") != candidate_assessment.get("artifact_sha256")
+                    or candidate_evidence_payload.get("evaluation_status") != "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW"
+                    or not all(candidate_gates.get(name) is True for name in
+                               ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity"))
+                    or isinstance(candidate_raw_p,bool) or not isinstance(candidate_raw_p,(int,float))
+                    or not math.isfinite(candidate_raw_p) or not 0 <= candidate_raw_p <= 1):
+                statistical_reasons.append(f"hypothesis {hypothesis_id} scientific assessment/evidence linkage is invalid")
+                continue
+            if ("p_value" in stored_candidate and stored_candidate.get("p_value") != candidate_raw_p):
+                statistical_reasons.append(f"hypothesis {hypothesis_id} stored p-value differs from its server assessment")
+            recomputed_candidates.append({
+                "hypothesis_id":hypothesis_id,
+                "evidence_sha256":candidate_assessment["artifact_sha256"],
+                "p_value":float(candidate_raw_p),
+            })
+        if len(recomputed_candidates) == len(expected_hypotheses):
+            try:
+                recomputed_family = evaluate_preregistered_family(
+                    recomputed_candidates,
+                    method=str(multiple.get("method","")).lower(),
+                    alpha=spec.get("alpha"),
+                    expected_family_ids=expected_hypotheses,
+                )
+                if any(result.get(key) != value for key,value in recomputed_family.items()):
+                    statistical_reasons.append("multiplicity corrected results do not reproduce from the resolved complete family assessments")
+            except (TypeError,ValueError) as exc:
+                statistical_reasons.append(f"multiplicity family could not be independently recomputed: {exc}")
     gates["statistical_validity"] = _gate(
         "PASS" if not statistical_reasons else "BLOCKED", statistical_reasons,
         {"multiplicity_assessment_id": references.get("multiplicity_assessment_id")},

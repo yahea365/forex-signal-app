@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime
 from statistics import mean, pstdev
 from typing import Any
 
@@ -23,11 +24,11 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
     """
     if not isinstance(snapshot, dict):
         raise ValueError("snapshot must be an object")
+    if isinstance(window, bool) or not isinstance(window, int) or not 10 <= window <= 100:
+        raise ValueError("window must be an integer in [10, 100]")
     candles = snapshot.get("candles")
     if not isinstance(candles, list) or len(candles) < max(60, window * 3):
         raise ValueError("at least 60 candles are required for wave anatomy")
-    if isinstance(window, bool) or not isinstance(window, int) or not 10 <= window <= 100:
-        raise ValueError("window must be an integer in [10, 100]")
 
     closes: list[float] = []
     highs: list[float] = []
@@ -39,11 +40,23 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
         if not isinstance(candle, dict):
             raise ValueError(f"candle {index} must be an object")
         timestamp = candle.get("timestamp")
-        if not isinstance(timestamp, (str, int, float)) or isinstance(timestamp, bool):
+        if isinstance(timestamp, bool):
             raise ValueError(f"candle {index} requires a timestamp")
-        if previous_timestamp is not None and timestamp <= previous_timestamp:
+        if isinstance(timestamp, (int, float)) and math.isfinite(timestamp):
+            timestamp_order = float(timestamp)
+        elif isinstance(timestamp, str):
+            try:
+                parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    raise ValueError()
+                timestamp_order = parsed.timestamp()
+            except ValueError as exc:
+                raise ValueError(f"candle {index} timestamp must be timezone-aware ISO-8601") from exc
+        else:
+            raise ValueError(f"candle {index} requires a timestamp")
+        if previous_timestamp is not None and timestamp_order <= previous_timestamp:
             raise ValueError("candle timestamps must be strictly increasing")
-        previous_timestamp = timestamp
+        previous_timestamp = timestamp_order
         opening = _finite_positive(candle.get("open"), f"candle {index} open")
         high = _finite_positive(candle.get("high"), f"candle {index} high")
         low = _finite_positive(candle.get("low"), f"candle {index} low")
@@ -84,7 +97,7 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
         range(len(recent)),
         key=lambda index: abs(recent[index]) / max(recent_vol, 1e-12),
     )
-    origin_candle_index = len(candles) - window + recent_origin_index
+    origin_candle_index = len(candles) - window + recent_origin_index + 1
     origin_timestamp = candles[origin_candle_index].get("timestamp")
 
     prior_high = max(highs[-2 * window:-window])

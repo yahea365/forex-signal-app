@@ -257,6 +257,14 @@ class ResearchDirector:
             "items": results,
             "decisions": decisions,
             "super_trader_syntheses": super_trader_syntheses,
+            "dispatch_policy": {
+                "execution_order": dispatch_order,
+                "priority_order": "SCALP_THEN_SWING_THEN_MULTI_DAY_THEN_FUTURE_TURNING_POINT",
+                "deadline_budgets_seconds": deadline_budgets,
+                "deadline_enforcement": "PRE_DISPATCH_SKIP_AND_POST_ANALYSIS_LATE_RESULT_QUARANTINE",
+                "scanner_cancellation": "NOT_SUPPORTED_BY_SYNCHRONOUS_SCANNER_INTERFACE",
+                "default_deadline": "UNBOUNDED_UNLESS_EXPLICITLY_CONFIGURED",
+            },
             "timeframe_policy": (
                 "Each family requires its own timeframe-specific snapshot. "
                 "No silent fallback or cross-family snapshot borrowing. Context snapshots are point-in-time checked."

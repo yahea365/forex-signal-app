@@ -73,3 +73,44 @@ def test_future_timestamped_news_or_macro_blocks_feed_validation():
 def test_session_classification_is_explicitly_utc():
     assert classify_session("2026-01-01T08:00:00+00:00") == "LONDON"
     assert classify_session("invalid") == "UNKNOWN"
+
+
+def test_context_specialists_do_not_universally_veto_without_event_risk():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(),
+        evidence_by_family={"SCALP": _passed_evidence()},
+        news_feed_verified=False, macro_feed_verified=False,
+    )
+    lane = result["family_lanes"]["SCALP"]
+    assert lane["final_direction"] in {"BUY", "SELL"}
+    assert lane["context_specialists_are_vetoes"] is False
+    assert lane["event_model_gate"]["required"] is False
+
+
+def test_future_scheduled_high_impact_event_is_asof_valid_and_has_dedicated_gate():
+    event = {
+        "event_id": "cpi", "timestamp": "2026-01-01T11:00:00Z",
+        "published_at": "2026-01-01T11:00:00Z",
+        "scheduled_at": "2026-01-01T12:45:00Z",
+        "impact": "HIGH", "currency": "USD", "title": "CPI",
+    }
+    blocked = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": _passed_evidence()},
+        news=[event], news_feed_verified=True, macro_feed_verified=True,
+    )
+    lane = blocked["family_lanes"]["SCALP"]
+    assert blocked["market_context"]["news_items_asof_valid"] is True
+    assert blocked["market_context"]["high_impact_event_window_active"] is True
+    assert lane["event_model_gate"]["required"] is True
+    assert lane["event_model_gate"]["passed"] is False
+    assert lane["final_direction"] == "WAIT"
+
+    evidence = _passed_evidence()
+    evidence["event_model_validated"] = True
+    evidence["event_risk_assessed"] = True
+    allowed = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": evidence},
+        news=[event], news_feed_verified=True, macro_feed_verified=True,
+    )
+    assert allowed["family_lanes"]["SCALP"]["event_model_gate"]["passed"] is True
+    assert allowed["family_lanes"]["SCALP"]["final_direction"] in {"BUY", "SELL"}

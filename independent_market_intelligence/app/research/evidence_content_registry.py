@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -19,6 +20,7 @@ _ALLOWED = {
     "INDEPENDENT_REVIEW": {"REVIEWER_CREDENTIAL", "REVIEW_EVIDENCE"},
 }
 MAX_EVIDENCE_BYTES = 10 * 1024 * 1024
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _canonical(value: dict[str, Any]) -> str:
@@ -79,7 +81,7 @@ class EvidenceContentVerificationRegistry:
                expected_sha256: str, content: bytes) -> dict[str, Any]:
         if attestation_type not in _ALLOWED or evidence_role not in _ALLOWED[attestation_type]:
             raise ValueError("unsupported evidence attestation type or role")
-        if not isinstance(attestation_id, str) or len(attestation_id) != 64:
+        if not isinstance(attestation_id, str) or not _SHA256.fullmatch(attestation_id):
             raise ValueError("attestation_id must be a SHA-256 content address")
         if (not isinstance(expected_sha256, str) or len(expected_sha256) != 64
                 or any(ch not in "0123456789abcdef" for ch in expected_sha256)):
@@ -136,6 +138,12 @@ class EvidenceContentVerificationRegistry:
                 raise ValueError("evidence verification content digest mismatch")
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("evidence content verification integrity failure") from exc
+        if (record.get("expected_sha256") != record.get("observed_sha256")
+                or record.get("status") != "HASH_MATCHED_TO_SIGNED_CLAIM"
+                or record.get("raw_content_retained") is not False
+                or not isinstance(record.get("content_size_bytes"),int)
+                or not 1 <= record["content_size_bytes"] <= MAX_EVIDENCE_BYTES):
+            raise RuntimeError("evidence content verification semantic integrity mismatch")
         if (
             record.get("attestation_type") != row["attestation_type"]
             or record.get("attestation_id") != row["attestation_id"]
@@ -163,7 +171,7 @@ class EvidenceContentVerificationRegistry:
         return None if row is None else self._decode(row)
 
     def get(self, verification_id: str) -> dict[str, Any] | None:
-        if not isinstance(verification_id, str) or len(verification_id) != 64:
+        if not isinstance(verification_id, str) or not _SHA256.fullmatch(verification_id):
             raise ValueError("verification_id must be a SHA-256 digest")
         with self._connect() as db:
             row = db.execute(

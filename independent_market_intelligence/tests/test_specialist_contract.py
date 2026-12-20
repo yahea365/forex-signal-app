@@ -124,3 +124,26 @@ def test_specialist_calibrated_confidence_requires_verified_assessment_reference
     with pytest.raises(ValueError, match="verified scientific-assessment"):
         validate_specialist_output(item, calibrated_manifest, {"approved-ai-vendor"},
                                    verified_calibration_refs=set())
+
+
+def test_specialist_manifest_contains_derived_features_but_no_raw_prices():
+    item = snapshot()
+    item["candles"] = []
+    price = 1.1
+    for i in range(100):
+        close = price + 0.00001
+        item["candles"].append({
+            "timestamp": f"2026-01-01T{i % 24:02d}:00:00+00:00",
+            "open": price, "high": close + 0.00002,
+            "low": price - 0.00002, "close": close,
+        })
+        price = close
+    result = build_input_manifest(item, "SCALP", "SCALP", [{
+        "kind": "MARKET_SNAPSHOT", "reference": "snap-1", "sha256": "a" * 64,
+    }])
+    features = result["feature_bundle"]
+    assert features["status"] == "DERIVED_FEATURES_AVAILABLE"
+    assert features["raw_prices_included"] is False
+    assert "momentum_bps" in features
+    assert "close" not in features
+    assert "candles" not in result

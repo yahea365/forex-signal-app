@@ -59,7 +59,8 @@ from app.research.specialist_contract import build_input_manifest, validate_spec
 from app.research.specialist_provider_client import (SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistGatewayContractError, request_specialist_review)
 from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
-from app.research.outcome_api import router as outcome_router, register_discovery_candidates
+from app.research.outcome_api import (router as outcome_router, register_discovery_candidates,
+    register_family_manager_candidate)
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -86,7 +87,9 @@ MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verificat
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
                           organization_registry=ORGANIZATION_REGISTRY,
-                          family_exit_registries=FAMILY_EXIT_REGISTRIES)
+                          family_exit_registries=FAMILY_EXIT_REGISTRIES,
+                          snapshot_registry=SNAPSHOTS,
+                          outcome_candidate_capture=register_family_manager_candidate)
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
 

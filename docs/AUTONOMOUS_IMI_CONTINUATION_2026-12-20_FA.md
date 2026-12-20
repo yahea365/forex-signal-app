@@ -282,3 +282,13 @@
 - Required env keys: `IMI_CONTEXT_PROVIDER_URL`, `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, `IMI_CONTEXT_PROVIDER_DATASET_ID`. Documented provider contract and safety boundary in README.
 - Commits: adapter `c624895a8cf5259cb37e77a78904772f64e383bd`; API `3821f1fdd442ffc049d8984a164f19a2a11f2b4a`; adapter tests `d0727abd335ecc5d5c2c08802ee2be31d460f9f8`; API tests `e050dee6b8169c82ed6da304d585f8992433b9a4`; README `d41cbed1f464220c75c86e33f7b90a5d5f9526ec`.
 - Still pending: latest CI after these API/provider commits, source-package build confirmation, real vendor selection/contract/licensing/credentials, true separate repository migration, independent scientific review and external AI specialist services. No live feed is connected yet.
+
+### 2026-12-20 — Provider URL validation and CI correction
+
+- Market-data and NEWS/MACRO context-provider adapters now parse HTTPS authorities and reject missing hostnames, malformed ports, embedded credentials, query strings and fragments. Owned HTTP clients disable redirects; failures remain fail-closed with no synthetic fallback.
+- Added regression coverage for unsafe provider URL forms. The first context-provider test run failed because the new test omitted the provider_config import; this was a test defect, fixed in commit 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Corrected code/test commit: 5ff8f1f8657d4f0316b74466bd46ab26ee0729e0.
+- Push CI run 50601144568: 316 passed, 1 warning; test and source-package jobs succeeded. PR run 50601148834: both test and source-package jobs succeeded.
+- README provider-transport note was added in commit e2325c849507267a018fceaab62ed38c5031c489 and was included in the successful corrected-head workflows.
+- The earlier failures 50601030627 / 50601033088 were caused by the missing test import and are superseded by the successful corrected-head runs.
+- Still outstanding: vendor selection, independent licence/authenticity verification, provider host/DNS/IP egress controls, real licensed data, separate GitHub repository migration, independent scientific review and external AI specialist services. No provider credentials or real feed have been configured. No merge, deploy, broker, live signal or trading operation.

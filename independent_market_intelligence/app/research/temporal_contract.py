@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import hashlib
+import math
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -89,6 +89,10 @@ def snapshot_feature_manifest(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
         raise ValueError("snapshot has no OHLC candles")
     last = candles[-1]
     event_time = last.get("timestamp")
+    if isinstance(event_time, (int, float)) and not isinstance(event_time, bool):
+        if not math.isfinite(float(event_time)):
+            raise ValueError("snapshot candle timestamp must be finite")
+        event_time = datetime.fromtimestamp(float(event_time), timezone.utc).isoformat()
     source_timestamp = snapshot.get("source_timestamp")
     snapshot_id = snapshot.get("snapshot_id")
     digest = snapshot.get("checksum_sha256")

@@ -242,7 +242,7 @@ def test_final_chain_fails_closed_and_reports_each_scientific_gate():
     data = fixtures()
     result = evaluate(data)
     assert result["gates"]["mathematical_validity"]["status"] == "PASS"
-    assert result["gates"]["statistical_validity"]["status"] == "PASS"
+    assert result["gates"]["statistical_validity"]["status"] == "PASS", result["gates"]["statistical_validity"]["reasons"]
     assert result["gates"]["temporal_validity"]["status"] == "PASS"
     assert result["gates"]["oos_information_validity"]["status"] == "PASS"
     assert result["gates"]["economic_validity"]["status"] == "PASS"

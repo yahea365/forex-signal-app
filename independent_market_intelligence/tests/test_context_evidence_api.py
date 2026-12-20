@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+from fastapi.testclient import TestClient
 from app.research.context_evidence import canonical_sha256
 from app.research.context_registry import ContextEvidenceRegistry
 import app.main as main

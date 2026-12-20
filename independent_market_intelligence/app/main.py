@@ -1370,7 +1370,8 @@ def assess_complete_parameter_grid_family(grid_id:str,
                 raise HTTPException(status_code=422,detail="Every frozen hypothesis must have a stored scientific assessment before family assessment")
             assessment=matches[0]
             if any(item.get("artifact_sha256")!=assessment.get("artifact_sha256") or
-                   item.get("details",{}).get("raw_p_value_one_sided")!=assessment.get("details",{}).get("raw_p_value_one_sided")
+                   item.get("details",{}).get("raw_p_value_one_sided")!=assessment.get("details",{}).get("raw_p_value_one_sided") or
+                   item.get("gates")!=assessment.get("gates")
                    for item in matches[1:]):
                 raise HTTPException(status_code=409,detail="Repeated candidate assessments disagree on immutable evidence")
             gates=assessment.get("gates",{})

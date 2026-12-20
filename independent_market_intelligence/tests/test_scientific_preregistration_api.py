@@ -58,3 +58,18 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
     assert accepted.json()["preregistration_sha256"] == created.json()["preregistration_sha256"]
     assert accepted.json()["promotion"] == "FORBIDDEN"
     assert accepted.json()["signal_emission"] == "DISABLED"
+
+
+def test_scientific_preregistration_routes_require_bearer_in_production(monkeypatch, tmp_path):
+    import app.main as main
+    from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+    monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS",
+        ScientificPreregistrationRegistry(str(tmp_path / "prereg.sqlite")))
+    monkeypatch.setattr(main, "ENV", "production")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    client = TestClient(main.app)
+    response = client.get("/api/research/scientific-preregistrations")
+    assert response.status_code == 401
+    response = client.post("/api/research/scientific-preregistrations",
+                           json={"specification": {}})
+    assert response.status_code == 401

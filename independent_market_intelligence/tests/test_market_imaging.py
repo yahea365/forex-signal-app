@@ -49,12 +49,22 @@ def test_market_imaging_marks_missing_volume_and_never_invents_it():
 
 
 def test_chief_decision_includes_imaging_report_without_bypassing_scientific_gates():
-    result = ChiefDecisionEngineer().decide(_snapshot())
+    context = _snapshot()
+    context.timeframe = "H1"
+    context.snapshot_id = "imaging-context-snapshot"
+    context.source_timestamp = "2026-01-01T12:25:00+00:00"
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), context_snapshots=[context], expected_context_timeframes=["H1", "H4"]
+    )
     assert result["market_scan"]["status"] == "COMPLETED"
     assert result["market_scan"]["snapshot_id"] == "imaging-test-snapshot"
-    assert result["multi_timeframe_scan"]["status"] == "COMPLETED"
+    assert result["multi_timeframe_scan"]["status"] == "PARTIAL"
+    assert result["multi_timeframe_scan"]["timeframe_count"] == 2
+    assert result["multi_timeframe_scan"]["missing_context_timeframes"] == ["H4"]
     assert all(len(lane["diagnostic_scanners"]) == 6 for lane in result["family_lanes"].values())
     assert all(lane["multi_timeframe_context"]["scanner_id"] == "IMI-MULTI-TIMEFRAME-001"
+               for lane in result["family_lanes"].values())
+    assert all("MULTI_TIMEFRAME_CONTEXT_INCOMPLETE" in lane["chief_attention_flags"]
                for lane in result["family_lanes"].values())
     assert result["production_execution"] == "DISABLED"
     assert result["final_count"] == 0

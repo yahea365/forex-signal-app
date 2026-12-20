@@ -5,7 +5,7 @@
 - مخزن میزبانی موقت: `yahea365/forex-signal-app`.
 - شاخه: `independent-market-intelligence/bootstrap`.
 - PR: #15، باز و Draft؛ ادغام نشده.
-- آخرین HEAD تأییدشده: `df42439f2d0582163c23ab8cd937b6b507b5925d`.
+- آخرین commit ثبت‌شده پس از مستندات: `d9b1be336de365f5f1c8411d0fe966ca5559bb16`؛ آخرین HEAD کد/تست با CI سبز: `156bd79d1110124777956b2a22356501dc8a30a4`.
 - این پروژه در زیرپوشهٔ مستقل نگهداری می‌شود، اما هنوز از نظر مخزن GitHub جداسازی فیزیکی نشده است.
 - هیچ Merge به main، Deploy، اتصال واقعی provider، اتصال broker یا معامله‌ای انجام نشده است.
 
@@ -81,3 +81,54 @@
 
 ## تعریف تکمیل
 پروژه تا زمان ایجاد مخزن مستقل، اتصال providerهای دارای مجوز، شواهد قابل بازتولید، verifierهای معتبر، متخصصان و ابزارهای واقعی، Workspace کامل، CI سبز روی مخزن مستقل، ممیزی علمی/امنیتی مستقل و readiness مستند، تکمیل‌شده محسوب نمی‌شود.
+
+
+## ادامهٔ ممیزی — امنیت پیش‌فرض و purge gap قابل اندازه‌گیری
+### امنیت محیط اجرا
+- مقدار پیش‌فرض `IMI_ENV` در برنامه، Settings و readiness به `production` تغییر کرد.
+- در production، نبود توکن API به 401 منتهی می‌شود؛ bypass فقط با تنظیم صریح `IMI_ENV=development` و بدون توکن فعال است.
+- نمونهٔ env اکنون با `IMI_ENV=production` شروع می‌شود و فقط برای توسعهٔ محلی مورد اعتماد باید دستی به development تغییر کند.
+- تست‌های مستقل production 401، bypass توسعهٔ صریح، default readiness و import برنامه بدون متغیر IMI_ENV اضافه شدند.
+- `tests/conftest.py` فقط محیط تست را صریحاً development می‌کند؛ این تنظیم وارد runtime یا بستهٔ استقرار نمی‌شود.
+
+### Temporal OOS / purge gap
+- قرارداد preregistration اکنون `purge_gap` را به عدد صحیح مثبت از bars/candles/observations محدود می‌کند؛ مقادیر صفر و متن آزاد رد می‌شوند.
+- evaluator تعداد واقعی timestampهای بین `train_end` و `test_start` را می‌شمارد و با مقدار ثبت‌شده مقایسه می‌کند.
+- فیلد caller-supplied مانند `purged=true` به‌تنهایی دیگر کافی نیست.
+- این کنترل، بررسی ساختاری timeline است؛ به‌تنهایی اثبات نمی‌کند که feature engineering، label construction یا کل فرآیند fit هیچ نوع leakage نداشته‌اند.
+
+### Commitهای این بخش
+- `3883e1e3078429e0aa6a0162c9dea6e4aa942fe3`: محاسبهٔ purge gap از timestampها.
+- `d6358e8e85f7cd46ae4c439533d518fefef6c2e4`: اصلاح parser.
+- `7b6bcb514190709b1585c9941cf5e7a0d1a30145`: تست temporal purge gap.
+- `3f292090fb20d2d71d5e36cea90e0f2854169fc8`: اعتبارسنجی purge gap در preregistration.
+- `d1b1b924c24b958694ee336215efb90d65130aa5`: تست مقادیر purge نامعتبر.
+- `046d34fc7424a1988b293e7a3ba926fe2ec0b8ff`: assertion برای شمارش واقعی gap.
+- `4ee7cb18319b25c1e6c688025f597256111ba204`: پیش‌فرض production در main.
+- `7b63ce92a8eec4a30d744598776febb1aeba6585`: پیش‌فرض production در Settings.
+- `00b44199f7d5fcb56a949b526d48088c315bf668`: readiness با پیش‌فرض production.
+- `fd7e0a59532006cf1b528873dc52f756aae8e691`: محیط development فقط در test harness.
+- `8e9e29b55d1624df5fb45dae88b6e72014601bfb`: تست‌های امنیت پیش‌فرض.
+- `b15541245fc539f0643116834f9acc4ec86f683f`: env example امن.
+- `e59396634c08c0573a42b59064b1ffacf85d58e1`: مستندات امنیت پیش‌فرض.
+- `156bd79d1110124777956b2a22356501dc8a30a4`: تست import برنامه بدون IMI_ENV.
+- `d9b1be336de365f5f1c8411d0fe966ca5559bb16`: مستندات نهایی purge/security.
+
+### CI تأییدشده
+- روی کد/تست `156bd79d1110124777956b2a22356501dc8a30a4`، run `50598275846`:
+  - **285 passed, 1 warning**.
+  - compileall موفق.
+  - بررسی syntax جاوااسکریپت موفق.
+  - job تست موفق.
+  - job source-package موفق.
+- commit مستندات README یعنی `d9b1be3...` جدیدتر است و CI آن باید جداگانه بررسی شود؛ کد runtime نسبت به commit تست‌شده تغییر نکرده است.
+
+## وضعیت بعدی
+1. اجرای CI روی README commit فعلی را تا موفقیت هر دو job دنبال کن.
+2. verifier ریاضی server-side واقعی بساز؛ تا آن زمان gate ریاضی blocked باقی بماند.
+3. multiplicity family assessment را به scientific assessment متصل کن؛ خروجی confirmatory بدون ثبت کامل خانواده و اصلاح چندآزمونی مجاز نیست.
+4. purge-gap timestamp check را به بازبینی واقعی feature/label pipeline و training code گسترش بده؛ این کنترل ساختاری به‌تنهایی کافی نیست.
+5. ممیزی کامل امنیتی و replay/provenance را ادامه بده.
+6. providerهای واقعی، اخبار و macro فقط با vendor، license و credential تأییدشده.
+7. مخزن مستقل AUTONOMOUS هنوز باید ساخته و فقط فایل‌های همین پروژه به آن منتقل شوند؛ ابزار GitHub متصل امکان ساخت repository ندارد.
+8. هیچ merge، deploy، broker، live signal یا real-money trading انجام نشود؛ پروژه همچنان Shadow Research Only است.

@@ -147,3 +147,114 @@ def get_paper_replay(run_id: str, authorization: str | None = Header(default=Non
     if result is None:
         raise HTTPException(status_code=404, detail="Paper replay not found")
     return result
+
+
+class SignalPortfolioReplayInput(BaseModel):
+    # Each item links an existing research signal to a later immutable outcome snapshot.
+    trades: list[dict[str, Any]] = Field(min_length=1, max_length=200)
+
+
+def _stored_signal(signal_id: str) -> dict[str, Any] | None:
+    # Lazy import avoids the main-app/router import cycle.
+    from app.main import STORE
+    return STORE.get(signal_id)
+
+
+def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
+    if not isinstance(item, dict):
+        raise SimulationInputError(f"trade {index} must be an object")
+    signal_id = item.get("signal_id")
+    outcome_snapshot_id = item.get("outcome_snapshot_id")
+    if not isinstance(signal_id, str) or not signal_id.strip():
+        raise SimulationInputError(f"trade {index} requires signal_id")
+    if not isinstance(outcome_snapshot_id, str) or not outcome_snapshot_id.strip():
+        raise SimulationInputError(f"trade {index} requires outcome_snapshot_id")
+    signal = _stored_signal(signal_id)
+    if signal is None:
+        raise SimulationInputError(f"trade {index} references an unknown signal")
+    if signal.get("direction") not in {"BUY", "SELL"} or signal.get("status") != "ACTIVE":
+        raise SimulationInputError(f"trade {index} is not an active directional signal")
+    if signal.get("data_status") != "VALID" or not signal.get("snapshot_id"):
+        raise SimulationInputError(f"trade {index} does not have verified signal data provenance")
+    initial_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(signal["snapshot_id"])
+    outcome_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(outcome_snapshot_id)
+    if initial_snapshot is None or outcome_snapshot is None:
+        raise SimulationInputError(f"trade {index} references a missing immutable snapshot")
+    for snapshot, label in ((initial_snapshot, "signal"), (outcome_snapshot, "outcome")):
+        for key in ("source", "source_license_ref", "provider_dataset_id"):
+            if not snapshot.get(key):
+                raise SimulationInputError(f"trade {index} {label} snapshot lacks {key}")
+    identity = ("symbol", "timeframe", "source", "source_license_ref", "provider_dataset_id")
+    if any(initial_snapshot.get(key) != outcome_snapshot.get(key) for key in identity):
+        raise SimulationInputError(f"trade {index} signal and outcome snapshots have different data identity/provenance")
+    if str(signal.get("symbol", "")).upper() != outcome_snapshot["symbol"]:
+        raise SimulationInputError(f"trade {index} signal symbol differs from outcome snapshot")
+    issued = _timestamp(signal["created_at"], "signal created_at")
+    observed = _timestamp(outcome_snapshot["source_timestamp"], "outcome source_timestamp")
+    if observed <= issued:
+        raise SimulationInputError(f"trade {index} outcome snapshot is not later than signal creation")
+    entry = signal.get("reference_price")
+    if entry is None and signal.get("entry_low") is not None and signal.get("entry_high") is not None:
+        entry = (float(signal["entry_low"]) + float(signal["entry_high"])) / 2.0
+    if entry is None:
+        raise SimulationInputError(f"trade {index} signal has no executable entry reference")
+    targets = signal.get("targets") or []
+    if not targets:
+        raise SimulationInputError(f"trade {index} signal has no take-profit target")
+    raw_costs = item.get("costs")
+    if not isinstance(raw_costs, dict):
+        raise SimulationInputError(f"trade {index} requires explicit spread/slippage/commission/swap costs")
+    return {
+        "trade_id": f"{signal_id}:{outcome_snapshot_id}",
+        "symbol": signal["symbol"],
+        "source_snapshot_id": outcome_snapshot["snapshot_id"],
+        "source": outcome_snapshot["source"],
+        "source_license_ref": outcome_snapshot["source_license_ref"],
+        "provider_dataset_id": outcome_snapshot["provider_dataset_id"],
+        "direction": signal["direction"],
+        "entry_price": entry,
+        "stop_loss": signal.get("stop_loss"),
+        "take_profit": targets[0],
+        "issued_at": signal["created_at"],
+        "candles": outcome_snapshot["candles"],
+        "quote_to_usd_rate_at_exit": item.get("quote_to_usd_rate_at_exit"),
+        "costs": ExecutionCosts(**raw_costs),
+    }
+
+
+@router.post("/api/paper-trading/portfolio/replay-signals")
+def replay_registered_signals(body: SignalPortfolioReplayInput,
+                              authorization: str | None = Header(default=None)):
+    """Sequentially replay recorded signals against later snapshots; no broker or order execution."""
+    _authorize(authorization)
+    try:
+        prepared = [_prepare_signal_replay(item, index) for index, item in enumerate(body.trades)]
+        issued_times = [_timestamp(item["issued_at"], "issued_at") for item in prepared]
+        if issued_times != sorted(issued_times) or len(set(issued_times)) != len(issued_times):
+            raise SimulationInputError("portfolio signals must be unique and ordered by issued_at")
+        # A previous replay of the exact signal/snapshot pair is rejected to keep the ledger auditable.
+        _registry_init()
+        with sqlite3.connect(DB_PATH) as db:
+            prior = [json.loads(row[0]) for row in db.execute("SELECT result_json FROM paper_replays")]
+        seen = {
+            (trade.get("trade_id"), trade.get("source_snapshot_id"))
+            for replay in prior for trade in replay.get("results", [])
+        }
+        duplicates = [item["trade_id"] for item in prepared
+                      if (item["trade_id"], item["source_snapshot_id"]) in seen]
+        if duplicates:
+            raise SimulationInputError("signal/outcome snapshot pair already replayed: " + ", ".join(duplicates))
+        result = simulate_sequence(prepared, starting_equity_usd=100.0)
+        # This version models one position at a time; do not silently advance the
+        # equity curve beyond an unresolved position or overlapping signal.
+        if result["open_unresolved_trades"]:
+            raise SimulationInputError("portfolio replay contains unresolved positions; supply later outcome snapshots before continuing the equity curve")
+        exit_times = [_timestamp(item["exit_time"], "exit_time") for item in result["results"]]
+        if any(exit_times[i] >= issued_times[i + 1] for i in range(len(exit_times) - 1)):
+            raise SimulationInputError("overlapping trades are not supported by this sequential simulator")
+        result["portfolio_model"] = "SEQUENTIAL_FIXED_0_01_LOT"
+        result["signal_ids"] = [item["trade_id"].split(":", 1)[0] for item in prepared]
+        result["assumptions"].append("Every signal is replayed once, in chronological order, against a later snapshot with identical source/dataset/license identity.")
+        return _store(result)
+    except (SimulationInputError, TypeError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

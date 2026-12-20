@@ -240,6 +240,42 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
     }
 
 
+def _candidate_observations_for_nightly_review(audit: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert immutable candidate outcomes into cost-aware diagnostic rows."""
+    if not isinstance(audit, dict) or not isinstance(audit.get("observations"), list):
+        return []
+    rows = []
+    for item in audit["observations"]:
+        if not isinstance(item, dict):
+            continue
+        direction = item.get("prediction_direction")
+        status = item.get("outcome_status")
+        net = item.get("net_return_bps")
+        if direction == "ABSTAIN":
+            outcome_status = "WAIT"
+        elif status == "PENDING":
+            outcome_status = "ACTIVE"
+        elif direction in {"BUY", "SELL"} and isinstance(net, (int, float)) and not isinstance(net, bool):
+            outcome_status = "HIT_TP" if net > 0 else "HIT_SL" if net < 0 else "EXPIRED"
+        else:
+            outcome_status = "WAIT"
+        rows.append({
+            "candidate_id": item.get("candidate_id"),
+            "family": item.get("family", "UNKNOWN"),
+            "status": outcome_status,
+            "created_at": item.get("created_at"),
+            "session": item.get("session", "UNKNOWN"),
+            "regime": item.get("regime", "UNKNOWN"),
+            "event_context": item.get("event_context", "UNKNOWN"),
+            "event_type": item.get("event_type", "UNKNOWN"),
+            "symbol": item.get("symbol", "UNKNOWN"),
+            "tool_id": item.get("tool_id", "UNKNOWN"),
+            "net_return_bps": net,
+            "source": "IMMUTABLE_CANDIDATE_OUTCOME_LEDGER",
+        })
+    return rows
+
+
 def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
                           invention_registry=None, assessment_registry=None):
     """Daily outcome diagnosis and isolated research proposal generation.
@@ -254,7 +290,23 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
     if daily_path.exists():
         return json.loads(daily_path.read_text(encoding="utf-8"))
 
-    rows = signal_store.list(limit=500)
+    signal_rows = signal_store.list(limit=500)
+    outcome_ledger_audit = {
+        "status": "NOT_CONFIGURED",
+        "registered_candidates": 0,
+        "resolved_outcomes": 0,
+        "pending_candidates": 0,
+        "observations": [],
+    }
+    ledger_path = Path(__file__).resolve().parents[2] / "data" / "outcome_ledger.sqlite3"
+    if ledger_path.exists():
+        from app.audit.outcome_ledger_audit import build_outcome_ledger_audit
+        from app.research.outcome_ledger import OutcomeLedger
+        outcome_ledger_audit = build_outcome_ledger_audit(OutcomeLedger(str(ledger_path)))
+    candidate_rows = _candidate_observations_for_nightly_review(outcome_ledger_audit)
+    # SignalStore lifecycle rows and candidate-ledger rows are both retained;
+    # candidate outcomes are cost-aware and remain separately source-labelled.
+    rows = list(signal_rows) + candidate_rows
     experiments = experiment_store.list(limit=500) if experiment_store else []
     proposals = []
     family_reviews = {}
@@ -368,6 +420,12 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
         "mode": "AUTONOMOUS_RESEARCH_REVIEW_ONLY",
         "invention_status": calendar,
         "family_reviews": family_reviews,
+        "candidate_outcome_audit": {
+            key: value for key, value in outcome_ledger_audit.items()
+            if key != "observations"
+        },
+        "candidate_rows_included_in_segment_diagnosis": len(candidate_rows),
+        "signal_store_rows_included": len(signal_rows),
         "proposals": proposals,
         "autonomous_research_cycles": autonomy_cycles,
         "inventions_persisted": sum(x["inventions_generated"] for x in autonomy_cycles),

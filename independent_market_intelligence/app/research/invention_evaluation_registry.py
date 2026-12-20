@@ -1,8 +1,9 @@
-"""Append-only evidence-assessment ledger for invented research hypotheses."""
+"""Append-only, integrity-checked evidence ledger for invented hypotheses."""
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -10,10 +11,15 @@ from pathlib import Path
 from typing import Any, Iterator
 
 
+class InventionAssessmentConflict(ValueError):
+    """Raised when an assessment identity is reused with different evidence."""
+
+
 class InventionEvaluationRegistry:
     def __init__(self, path: str):
         self.path = str(path)
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS invention_assessments (
@@ -25,6 +31,12 @@ class InventionEvaluationRegistry:
                 )
             """)
             db.execute("CREATE INDEX IF NOT EXISTS idx_invention_assessment_id ON invention_assessments(invention_id, assessed_at)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS invention_assessments_no_update
+                BEFORE UPDATE ON invention_assessments
+                BEGIN SELECT RAISE(ABORT, 'append-only invention assessment registry'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS invention_assessments_no_delete
+                BEFORE DELETE ON invention_assessments
+                BEGIN SELECT RAISE(ABORT, 'append-only invention assessment registry'); END""")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -36,28 +48,82 @@ class InventionEvaluationRegistry:
         finally:
             db.close()
 
+    @staticmethod
+    def _canonical(value: dict[str, Any]) -> str:
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+            allow_nan=False,
+        )
+
+    @classmethod
+    def _assessment_identity(cls, assessment: dict[str, Any]) -> str:
+        payload = dict(assessment)
+        payload.pop("assessment_id", None)
+        return hashlib.sha256(cls._canonical(payload).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _validate_assessment(cls, assessment: dict[str, Any], invention_id: str) -> None:
+        if not isinstance(assessment, dict):
+            raise ValueError("assessment must be an object")
+        assessment_id = assessment.get("assessment_id")
+        if not isinstance(assessment_id, str) or not re.fullmatch(r"[0-9a-f]{64}", assessment_id):
+            raise ValueError("assessment_id must be a lowercase SHA-256 digest")
+        if cls._assessment_identity(assessment) != assessment_id:
+            raise ValueError("assessment_id does not match canonical assessment content")
+        if assessment.get("invention_id") != invention_id:
+            raise ValueError("assessment invention_id does not match the registry key")
+
     def record(self, invention_id: str, evidence: dict[str, Any],
                assessment: dict[str, Any]) -> dict[str, Any]:
-        if not invention_id:
-            raise ValueError("invention_id is required")
-        evidence_json = json.dumps(evidence, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        if not isinstance(invention_id, str) or not re.fullmatch(r"[0-9a-f]{64}", invention_id):
+            raise ValueError("invention_id must be a lowercase SHA-256 digest")
+        if not isinstance(evidence, dict):
+            raise ValueError("evidence must be an object")
+        self._validate_assessment(assessment, invention_id)
+        evidence_json = self._canonical(evidence)
         evidence_hash = hashlib.sha256(evidence_json.encode("utf-8")).hexdigest()
-        item = {
-            "assessment_id": assessment["assessment_id"],
-            "invention_id": invention_id,
-            "assessed_at": datetime.now(timezone.utc).isoformat(),
-            "evidence_sha256": evidence_hash,
-            "assessment": assessment,
-        }
-        payload = json.dumps(assessment, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        payload = self._canonical(assessment)
+        assessment_id = assessment["assessment_id"]
         with self._connect() as db:
+            existing = db.execute(
+                "SELECT invention_id, assessed_at, evidence_sha256, assessment_json "
+                "FROM invention_assessments WHERE assessment_id=?", (assessment_id,)
+            ).fetchone()
+            if existing is not None:
+                if (
+                    existing["invention_id"] != invention_id
+                    or existing["evidence_sha256"] != evidence_hash
+                    or existing["assessment_json"] != payload
+                ):
+                    raise InventionAssessmentConflict(
+                        "assessment_id already exists with different evidence or content"
+                    )
+                return {
+                    "assessment_id": assessment_id,
+                    "invention_id": invention_id,
+                    "assessed_at": existing["assessed_at"],
+                    "evidence_sha256": evidence_hash,
+                    "assessment": assessment,
+                    "idempotent_replay": True,
+                }
+
+            assessed_at = datetime.now(timezone.utc).isoformat()
             db.execute(
                 "INSERT INTO invention_assessments VALUES (?, ?, ?, ?, ?)",
-                (item["assessment_id"], invention_id, item["assessed_at"], evidence_hash, payload),
+                (assessment_id, invention_id, assessed_at, evidence_hash, payload),
             )
-        return item
+        return {
+            "assessment_id": assessment_id,
+            "invention_id": invention_id,
+            "assessed_at": assessed_at,
+            "evidence_sha256": evidence_hash,
+            "assessment": assessment,
+            "idempotent_replay": False,
+        }
 
     def list(self, invention_id: str, limit: int = 100) -> list[dict[str, Any]]:
+        if not isinstance(invention_id, str) or not invention_id:
+            raise ValueError("invention_id is required")
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
             raise ValueError("limit must be between 1 and 500")
         with self._connect() as db:
@@ -66,8 +132,23 @@ class InventionEvaluationRegistry:
                 "FROM invention_assessments WHERE invention_id=? ORDER BY assessed_at DESC LIMIT ?",
                 (invention_id, limit),
             ).fetchall()
-        return [{
-            "assessment_id": row["assessment_id"], "invention_id": row["invention_id"],
-            "assessed_at": row["assessed_at"], "evidence_sha256": row["evidence_sha256"],
-            "assessment": json.loads(row["assessment_json"]),
-        } for row in rows]
+        results = []
+        for row in rows:
+            try:
+                assessment = json.loads(row["assessment_json"])
+                self._validate_assessment(assessment, row["invention_id"])
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise RuntimeError("invention assessment ledger integrity check failed") from exc
+            if (
+                assessment["assessment_id"] != row["assessment_id"]
+                or not re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"] or "")
+            ):
+                raise RuntimeError("invention assessment ledger indexed metadata mismatch")
+            results.append({
+                "assessment_id": row["assessment_id"],
+                "invention_id": row["invention_id"],
+                "assessed_at": row["assessed_at"],
+                "evidence_sha256": row["evidence_sha256"],
+                "assessment": assessment,
+            })
+        return results

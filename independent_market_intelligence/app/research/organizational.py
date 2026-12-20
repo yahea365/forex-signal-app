@@ -402,6 +402,10 @@ class FamilyExitPlanRegistry:
             raise ValueError("exit plan engine identity does not match family ledger")
         if plan.get("signal_emission") != "DISABLED" or plan.get("order_routing") != "DISABLED":
             raise ValueError("family exit plan ledger accepts research-only plans")
+        clean_plan = {
+            key: value for key, value in plan.items()
+            if key not in {"plan_id", "plan_sha256", "recorded_at", "idempotent_replay"}
+        }
         payload = {
             "family": self.family,
             "snapshot": {
@@ -411,7 +415,7 @@ class FamilyExitPlanRegistry:
                 "timeframe": snapshot.get("timeframe"),
                 "source_timestamp": snapshot.get("source_timestamp"),
             },
-            "plan": plan,
+            "plan": clean_plan,
             "ledger_scope": self.family,
         }
         digest = canonical_sha256(payload)

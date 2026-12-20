@@ -147,7 +147,7 @@ def test_historical_forecaster_falls_back_only_within_same_family_and_symbol(tmp
 
 def test_forecast_validation_rejects_incomplete_or_future_training_provenance():
     base = {
-        "probability": 0.6,
+        "probability": (150 + 1.0) / (200 + 2.0),
         "model_id": "imi.empirical_net_profit_baseline.scalp.eurusd",
         "model_version": "v1",
         "target": "NET_PROFIT",
@@ -241,3 +241,60 @@ def test_baseline_model_version_is_frozen_within_utc_month():
     assert first["training_data_sha256"] == later["training_data_sha256"]
     assert first["training_cutoff"] == "2026-12-01T00:00:00+00:00"
     assert first["generated_at"] != later["generated_at"]
+
+
+def test_forecast_validation_rejects_unproven_probability_and_weak_class_counts():
+    minimal = {
+        "probability": 0.7, "model_id": "unverified", "model_version": "v1",
+        "target": "NET_PROFIT", "generated_at": "2027-01-01T00:00:00Z",
+    }
+    try:
+        _validate_probability_forecast(minimal, minimal["generated_at"], "BUY")
+    except ValueError as exc:
+        assert "complete frozen training provenance" in str(exc)
+    else:
+        raise AssertionError("probability without frozen training provenance must be rejected")
+
+    weak = {
+        "probability": (5 + 1.0) / (200 + 2.0),
+        "model_id": "imi.empirical_net_profit_baseline.scalp.eurusd",
+        "model_version": "v1", "target": "NET_PROFIT",
+        "generated_at": "2027-01-01T00:00:00Z",
+        "estimator": "BETA_BINOMIAL_NET_WIN_BASELINE_V1",
+        "training_sample_count": 200, "training_positive_count": 5,
+        "training_nonpositive_count": 195, "training_date_clusters": 20,
+        "training_cutoff": "2027-01-01T00:00:00Z",
+        "training_scope": "FAMILY_SYMBOL_SESSION",
+        "training_data_sha256": "a" * 64,
+        "calibration_status": "NOT_CALIBRATED",
+        "scientific_status": "RESEARCH_BASELINE_ONLY",
+    }
+    try:
+        _validate_probability_forecast(weak, weak["generated_at"], "BUY")
+    except ValueError as exc:
+        assert "minimum requirements" in str(exc)
+    else:
+        raise AssertionError("single-class-dominated training evidence must be rejected")
+
+
+def test_historical_forecaster_excludes_outcome_registered_before_candidate():
+    ledger = FakeLedger()
+    _seed(ledger)
+    candidate_event = next(
+        event for event in ledger.events
+        if event["event_type"] == "CANDIDATE_REGISTERED"
+    )
+    outcome_event = next(
+        event for event in ledger.events
+        if event["event_type"] == "OUTCOME_RESOLVED"
+        and event["candidate_id"] == candidate_event["candidate_id"]
+    )
+    outcome_event["created_at"] = (
+        datetime.fromisoformat(candidate_event["created_at"]) - timedelta(seconds=1)
+    ).isoformat()
+    result = build_historical_probability_forecast(
+        ledger, family="SCALP", symbol="EURUSD", session="LONDON",
+        decision_time="2027-01-01T00:00:00+00:00",
+    )
+    assert result is None
+

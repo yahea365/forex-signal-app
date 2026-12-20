@@ -26,8 +26,8 @@ def test_api_preregisters_complete_family_and_assesses_only_registered_members(m
     assessed = client.post("/api/research/multiplicity-families/assess",
         json={"family_id": family_id, "candidates": results})
     assert assessed.status_code == 200, assessed.text
-    assert assessed.json()["family_preregistration_sha256"] == created.json()["spec_sha256"]
-    assert assessed.json()["promotion"] == "FORBIDDEN"
+    assert assessed.json()["result"]["family_preregistration_sha256"] == created.json()["spec_sha256"]
+    assert assessed.json()["result"]["promotion"] == "FORBIDDEN"
     missing = client.post("/api/research/multiplicity-families/assess",
         json={"family_id": family_id, "candidates": results[:2]})
     assert missing.status_code == 422
@@ -40,7 +40,7 @@ def test_multiplicity_family_api_rejects_unknown_preregistration(monkeypatch, tm
         MultiplicityFamilyRegistry(str(tmp_path / "multiplicity.sqlite")))
     client = TestClient(main.app)
     response = client.post("/api/research/multiplicity-families/assess",
-        json={"family_id": "unknown", "candidates": []})
+        json={"family_id": "unknown", "candidates": [\n            {"hypothesis_id": "m1", "p_value": 0.01, "evidence_sha256": "a" * 64},\n            {"hypothesis_id": "m2", "p_value": 0.02, "evidence_sha256": "b" * 64},\n        ]})
     assert response.status_code == 404
 
 

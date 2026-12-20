@@ -21,7 +21,7 @@ Every family keeps its own hypotheses, evaluation history, session/regime attrib
 4. **Invent** — generate bounded, falsifiable DSL hypotheses. Free-form model text is never executable.
 5. **Evaluate** — use preregistered baselines, chronological purged walk-forward tests, untouched temporal holdouts, multiple-testing correction, independent date clusters and all-in transaction costs.
 6. **Arbitrate** — the chief compares each family using verified evidence, net expectancy, uncertainty, drawdown and dissent. There is no majority vote and no forced signal quota.
-7. **Learn** — retain accepted, rejected and inconclusive results; diagnose missing capabilities and propose new tools. Tool selection is exact to family, session and regime and remains research-only.
+7. **Learn** — retain accepted, rejected and inconclusive results; diagnose missing capabilities and propose new tools. Tool selection is exact to family, session, regime, event window and economic indicator type (for example CPI versus NFP) and remains research-only.
 
 ## High-impact economic releases
 

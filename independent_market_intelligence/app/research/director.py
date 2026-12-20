@@ -35,11 +35,14 @@ class ResearchDirector:
     """One chief arbiter, with independent data lanes for each forecast horizon."""
 
     def __init__(self, provider=None, chief_engineer=None, specialist_evidence_registry=None,
-                 organization_registry=None, family_exit_registries=None):
+                 organization_registry=None, family_exit_registries=None,
+                 snapshot_registry=None, outcome_candidate_capture=None):
         self.provider = provider or DisabledMarketDataProvider()
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
         self.specialist_evidence_registry = specialist_evidence_registry
         self.organization_registry = organization_registry
+        self.snapshot_registry = snapshot_registry
+        self.outcome_candidate_capture = outcome_candidate_capture
         self.super_trader = OpportunitySynthesizer()
         exit_registries = family_exit_registries or {}
         self.family_managers = {
@@ -153,6 +156,25 @@ class ResearchDirector:
                     snapshot.validate()
                     if snapshot.symbol != symbol or snapshot.timeframe.upper() != requested_timeframe:
                         raise ValueError("provider snapshot symbol/timeframe does not match the requested independent lane")
+                    stored_snapshot_payload = None
+                    snapshot_storage_status = "NOT_CONFIGURED"
+                    if self.snapshot_registry is not None and self.outcome_candidate_capture is not None:
+                        try:
+                            snapshot_payload = {
+                                "snapshot_id": snapshot.snapshot_id,
+                                "symbol": snapshot.symbol,
+                                "timeframe": snapshot.timeframe,
+                                "source": snapshot.source,
+                                "source_timestamp": snapshot.source_timestamp,
+                                "source_license_ref": getattr(snapshot, "source_license_ref", None) or "",
+                                "provider_dataset_id": getattr(snapshot, "provider_dataset_id", None) or "",
+                                "candles": list(snapshot.candles),
+                            }
+                            self.snapshot_registry.save(snapshot_payload)
+                            stored_snapshot_payload = self.snapshot_registry.get(snapshot.snapshot_id)
+                            snapshot_storage_status = "STORED_AND_CHECKSUM_VERIFIED"
+                        except Exception as exc:
+                            snapshot_storage_status = "SKIPPED_" + type(exc).__name__.upper()
                     context_snapshots = []
                     for context_timeframe in expected_context:
                         try:
@@ -190,12 +212,19 @@ class ResearchDirector:
                         scanner_suite=manager_scanner_suite,
                         persist=True,
                     )
+                    outcome_capture = (
+                        self.outcome_candidate_capture(stored_snapshot_payload, manager_report)
+                        if stored_snapshot_payload is not None and self.outcome_candidate_capture is not None
+                        else {"status": "SKIPPED_SNAPSHOT_NOT_STORED", "registered": False}
+                    )
+                    outcome_capture["snapshot_storage_status"] = snapshot_storage_status
                     symbol_manager_reports.append(manager_report)
                     decisions.append({
                         "family": family,
                         "requested_timeframe": requested_timeframe,
                         "decision": decision,
                         "family_manager_report": manager_report,
+                        "outcome_capture": outcome_capture,
                     })
                     results.append({
                         "family": family, "symbol": symbol,
@@ -212,6 +241,7 @@ class ResearchDirector:
                         "gate_result": lane["gate_result"],
                         "scanner_suite_id": decision.get("specialist_scans", {}).get("suite_id"),
                         "family_manager_report": manager_report,
+                        "outcome_capture": outcome_capture,
                         "manager_report_id": manager_report.get("report_id"),
                         "dispatch_priority": FAMILY_DISPATCH_PRIORITY[family],
                         "deadline_status": deadline_status,

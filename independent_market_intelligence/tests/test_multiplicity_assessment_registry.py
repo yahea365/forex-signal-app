@@ -58,3 +58,17 @@ def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
         assert "integrity" in str(exc)
     else:
         raise AssertionError("out-of-band tampering must be detected")
+
+
+def test_multiplicity_assessment_get_returns_only_integrity_verified_record(tmp_path):
+    from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
+    ledger = MultiplicityAssessmentRegistry(str(tmp_path / "lookup.sqlite"))
+    result = {"family_complete": True, "promotion": "FORBIDDEN",
+              "signal_emission": "DISABLED"}
+    stored = ledger.append("family-1", "c" * 64,
+                           [{"hypothesis_id": "h1"}, {"hypothesis_id": "h2"}], result)
+    loaded = ledger.get(stored["assessment_id"])
+    assert loaded["result_sha256"] == stored["result_sha256"]
+    assert loaded["family_spec_sha256"] == "c" * 64
+    assert len(loaded["candidates"]) == 2
+    assert loaded["immutable"] is True

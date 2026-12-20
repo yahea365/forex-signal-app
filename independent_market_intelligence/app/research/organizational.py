@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app.research.risk_exit_engine import build_risk_exit_plan
+from app.research.scanner_suite import run_specialist_scanners
 
 ORGANIZATION_ID = "IMI-FOUR-FAMILY-ORGANIZATION-001"
 ORGANIZATION_VERSION = "0.1.0"
@@ -293,6 +294,15 @@ class FamilyManager:
         self.exit_unit = FAMILY_EXIT_UNITS[family]
         self.report_registry = report_registry
         self.exit_registry = exit_registry
+
+    def scan(self, snapshot: Any) -> dict[str, Any]:
+        """Dispatch this family's snapshot to the specialist scanner suite."""
+        result = run_specialist_scanners(snapshot)
+        result["dispatching_family_manager"] = self.spec["manager_id"]
+        result["dispatch_scope"] = self.family
+        result["signal_voting"] = "FORBIDDEN"
+        result["signal_emission"] = "DISABLED"
+        return result
 
     def review(self, snapshot: Any, lane: dict[str, Any],
                scanner_suite: dict[str, Any] | None = None,

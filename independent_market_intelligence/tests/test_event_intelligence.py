@@ -1,4 +1,5 @@
 import pytest
+from datetime import datetime, timedelta, timezone
 from app.research.event_intelligence import validate_event_calendar, evaluate_pre_release_analogs
 
 
@@ -24,18 +25,19 @@ def test_future_publication_is_rejected_to_prevent_lookahead():
 
 def _history():
     rows = []
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
     for i in range(40):
-        day = i + 1
+        day = start + timedelta(days=i)
         rows.append({
             "event_id": f"hist-{i}", "event_type": "CPI", "currency": "USD",
-            "published_at": f"2025-01-{day:02d}T10:00:00Z",
-            "scheduled_at": f"2025-01-{day:02d}T13:30:00Z",
-            "outcome_observed_at": f"2025-01-{day:02d}T13:35:00Z",
+            "published_at": (day + timedelta(hours=10)).isoformat(),
+            "scheduled_at": (day + timedelta(hours=13, minutes=30)).isoformat(),
+            "outcome_observed_at": (day + timedelta(hours=13, minutes=35)).isoformat(),
             "feature_vector": {"prior_surprise": i / 10, "rates_change": i / 100},
             "realized_move_bps": 5 if i % 4 else -3,
             "spread_bps": 0.5, "commission_bps": 0.2,
             "slippage_bps": 0.3, "swap_bps": 0,
-            "date_cluster": f"2025-01-{day:02d}",
+            "date_cluster": day.date().isoformat(),
         })
     return rows
 

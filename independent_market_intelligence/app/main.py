@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
 from app.research.specialization_api import router as tool_specialization_router, REGISTRY as TOOL_SPECIALIZATION_REGISTRY
+from app.research.currency_pair_taxonomy import classify_currency_pair
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
@@ -736,7 +737,7 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
             lane["adaptive_tool_evidence_ids"]=[item["evidence_id"] for item in records]
             lane["specialized_tool_selection"]=TOOL_SPECIALIZATION_REGISTRY.select({
                 "symbol":snapshot.symbol,
-                "pair_families":body.pair_families,
+                "pair_families":sorted(set(body.pair_families).union(classify_currency_pair(snapshot.symbol))),
                 "family":family,
                 "horizon":family,
                 "session":context["session_utc_approximation"],

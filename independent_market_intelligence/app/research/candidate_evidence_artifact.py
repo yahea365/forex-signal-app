@@ -54,6 +54,15 @@ def build_registered_candidate_artifact(
     _require(record.get("grid_id") == grid.get("grid_id")
              and record.get("grid_sha256") == grid.get("grid_sha256"),
              "candidate evidence does not match its immutable parameter grid")
+    _require(_sha256(record) == evidence_sha256,
+             "candidate evidence payload does not match its immutable digest")
+    frozen_candidate = next((item for item in grid_spec.get("candidate_grid", [])
+                             if isinstance(item, dict)
+                             and item.get("hypothesis_id") == record.get("hypothesis_id")), None)
+    _require(isinstance(frozen_candidate, dict)
+             and frozen_candidate.get("fast") == record.get("candidate", {}).get("fast")
+             and frozen_candidate.get("slow") == record.get("candidate", {}).get("slow"),
+             "candidate hypothesis and parameters are not part of the frozen grid")
     _require(record.get("scientific_preregistration_id") == preregistration.get("preregistration_id")
              and record.get("scientific_preregistration_sha256") == preregistration.get("preregistration_sha256"),
              "candidate evidence does not match its immutable scientific preregistration")
@@ -68,6 +77,9 @@ def build_registered_candidate_artifact(
 
     _require(record.get("family") == spec.get("family") == grid_spec.get("family"),
              "candidate family does not match the frozen scientific preregistration")
+    _require(grid_spec.get("method_id") == spec.get("method_id")
+             and grid_spec.get("method_sha256") == spec.get("method_sha256"),
+             "parameter-grid method identity does not match the scientific preregistration")
     _require(record.get("source") == snapshot.get("source") == spec.get("data_plan", {}).get("provider"),
              "stored snapshot provider does not match the preregistered provider")
     _require(record.get("source_license_ref") == snapshot.get("source_license_ref")

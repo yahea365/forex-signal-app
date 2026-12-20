@@ -7,6 +7,12 @@ import pytest
 from app.research.candidate_evidence_artifact import build_registered_candidate_artifact
 
 
+def evidence_sha(record):
+    encoded = json.dumps(record, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def fixture_chain():
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     candles = [{
@@ -90,7 +96,7 @@ def fixture_chain():
 def test_artifact_is_derived_from_fully_linked_server_records():
     record, grid, snapshot, prereg = fixture_chain()
     artifact = build_registered_candidate_artifact(
-        "evidence-1", "e" * 64, record, grid, snapshot, prereg)
+        "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
     assert artifact["source_snapshot_id"] == "snapshot-1"
     assert artifact["source_snapshot_sha256"] == snapshot["checksum_sha256"]
     assert artifact["candidate_evidence_id"] == "evidence-1"

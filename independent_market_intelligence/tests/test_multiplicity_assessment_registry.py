@@ -42,6 +42,14 @@ def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
     result = {"promotion":"FORBIDDEN","signal_emission":"DISABLED"}
     receipt = ledger.append("family-1","a"*64,[{"id":"candidate"}],result)
     with sqlite3.connect(ledger.path) as db:
+        try:
+            db.execute("UPDATE multiplicity_assessments SET result_json=? WHERE assessment_id=?",
+                ('{"promotion":"ALLOWED"}',receipt["assessment_id"]))
+        except sqlite3.IntegrityError as exc:
+            assert "append-only" in str(exc)
+        else:
+            raise AssertionError("database must reject updates")
+        db.execute("DROP TRIGGER multiplicity_assessments_no_update")
         db.execute("UPDATE multiplicity_assessments SET result_json=? WHERE assessment_id=?",
             ('{"promotion":"ALLOWED"}',receipt["assessment_id"]))
     try:
@@ -49,4 +57,4 @@ def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
     except RuntimeError as exc:
         assert "integrity" in str(exc)
     else:
-        raise AssertionError("tampering must be detected")
+        raise AssertionError("out-of-band tampering must be detected")

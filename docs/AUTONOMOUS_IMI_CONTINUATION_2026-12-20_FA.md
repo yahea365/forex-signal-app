@@ -154,3 +154,15 @@
 - این سند: `docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA.md`
 
 **تعریف پایان واقعی پروژه:** repo مستقل، providerهای مجاز و فعال، شواهد قابل بازتولید، متخصصان/ابزارهای متصل، چرخهٔ خودمختار پایدار، Workspace کامل، تست و CI سبز، ممیزی مستقل، و readiness مستند. تا آن زمان پروژه پژوهشی/Shadow باقی می‌ماند.
+
+
+## 2026-12-20 continuation — artifact identity hardening
+- Re-verified CI for previous PR merge commit 80bf3ab95f68b7e93bc2adb4f4ff80d997fd9e6f: successful; full test step reported 171 passed, 1 warning (Starlette TestClient/httpx deprecation). Both test and source-package jobs succeeded. This validates the tested PR merge commit at that point, not external provider or scientific validity.
+- Added app/research/artifact_contract.py with versioned contract imi-method-artifact-v1.
+- Scientific mathematical gate now requires stable method ID, DSL version, canonical method-definition text, explicit artifact contract version, and SHA-256 digest that actually matches the method-definition UTF-8 bytes. Caller-supplied digest alone no longer qualifies.
+- Added evaluator tests for changed definition/digest mismatch and missing/unversioned method definition. Updated README to clarify that hash integrity does not authenticate authorship, vendor data, licensing, or scientific truth.
+- Code commits: a4f9d90671a781bb6a7a797f8ce5e25195e8c5b8 (contract), edc8bf1a006f3c206182328d5e02508e2a4bb7e3 (evaluator), 93dcbf61a5b9a9f7b03411df174f9c306e3ff101 (tests).
+- Documentation commit: a8720a6a293190c855ca39c86184333de98f3e63.
+- CI for code commit 93dcbf61 was queued then in progress at last check (run 50581677392); no final result yet. README-only follow-up is newer, so re-check branch HEAD and workflow before calling this change verified.
+- No merge, deploy, provider connection, live signal or trading operation.
+- Next: check run 50581677392; fix any failure; add schema for immutable preregistration and evidence snapshot provenance, then harden temporal and statistical inference (the evaluator currently labels its IID normal screen as a diagnostic, not confirmatory inference).

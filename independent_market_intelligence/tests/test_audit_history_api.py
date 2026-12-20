@@ -16,6 +16,14 @@ def test_audit_history_returns_only_persisted_nightly_and_daily_reports(monkeypa
         "finished_at": "2026-12-20T21:31:00+00:00",
         "stages": [],
     }), encoding="utf-8")
+    (audit_dir / "nightly_20261220T213000Z_night-run-1.json").write_text(json.dumps({
+        "run_id": "night-run-1",
+        "mode": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
+        "stage_status": "PARTIAL",
+        "started_at": "2026-12-20T21:30:00+00:00",
+        "finished_at": "2026-12-20T21:31:00+00:00",
+        "stages": [],
+    }), encoding="utf-8")
     (audit_dir / "2026-12-20.json").write_text(json.dumps({
         "audit_date": "2026-12-20",
         "generated_at": "2026-12-20T21:32:00+00:00",

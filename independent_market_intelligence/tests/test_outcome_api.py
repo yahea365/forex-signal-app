@@ -58,6 +58,7 @@ def test_candidate_registration_and_server_side_outcome_resolution(monkeypatch, 
     })
     assert response.status_code == 201
     candidate_id = response.json()["candidate_id"]
+    assert response.json()["payload"]["feature_provenance"]["status"] == "POINT_IN_TIME_VALIDATED"
     outcome_api.SNAPSHOTS.save(outcome_snapshot)
 
     resolved = client.post(
@@ -189,6 +190,7 @@ def test_opportunity_discovery_is_automatically_preregistered_once(monkeypatch, 
     assert abstain["prediction"]["direction"] == "ABSTAIN"
     assert abstain["gate_status"]["statistical_validity"] == "NOT_EVALUATED"
     assert abstain["data_provenance"]["status"] == "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+    assert abstain["feature_provenance"]["status"] == "POINT_IN_TIME_VALIDATED"
 
 
 def test_opportunity_discovery_does_not_register_without_complete_costs(monkeypatch, tmp_path):
@@ -231,3 +233,24 @@ def test_outcome_performance_api_returns_descriptive_metrics_only(monkeypatch, t
     assert payload["scientific_approval"] == "NOT_GRANTED"
     assert payload["automatic_promotion"] == "DISABLED"
     assert payload["trading"] == "DISABLED"
+
+
+def test_candidate_rejects_feature_that_arrived_after_decision_time(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("decision-temporal", 120, "2026-01-01T10:00:00Z"))
+    response = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "decision-temporal",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 2,
+        "prediction": {"direction": "BUY"},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+        "feature_provenance": [{
+            "feature_name": "late_macro_revision", "source_id": "macro-feed-1",
+            "source_sha256": "a" * 64, "event_time": "2026-01-01T09:00:00Z",
+            "available_at": "2026-01-01T10:01:00Z",
+            "revision_available_at": "2026-01-01T10:01:00Z",
+        }],
+    })
+    assert response.status_code == 422
+    assert "not available" in response.json()["detail"]

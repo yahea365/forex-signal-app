@@ -691,12 +691,23 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
         snapshot_id=payload["snapshot_id"],status="VALID")
     try:
         external_evidence=SPECIALIST_EVIDENCE.list(snapshot_id=snapshot_id,limit=500)
-        return CHIEF_ENGINEER.decide(
+        decision=CHIEF_ENGINEER.decide(
             snapshot,evidence_by_family=body.evidence_by_family,
             news=body.news,macro=body.macro,
             news_feed_verified=body.news_feed_verified,
             macro_feed_verified=body.macro_feed_verified,
             specialist_evidence=external_evidence)
+        context=decision["market_context"]
+        for family,lane in decision["family_lanes"].items():
+            records=TOOL_EVIDENCE.list(
+                family,context["session_utc_approximation"],context["regime_diagnostic"],
+                limit=500,event_context=context["event_context"])
+            lane["adaptive_tool_selection"]=select_research_tools(
+                family,context["session_utc_approximation"],context["regime_diagnostic"],
+                [item["evidence"] for item in records],
+                event_context=context["event_context"])
+            lane["adaptive_tool_evidence_ids"]=[item["evidence_id"] for item in records]
+        return decision
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

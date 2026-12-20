@@ -292,3 +292,14 @@
 - README provider-transport note was added in commit e2325c849507267a018fceaab62ed38c5031c489 and was included in the successful corrected-head workflows.
 - The earlier failures 50601030627 / 50601033088 were caused by the missing test import and are superseded by the successful corrected-head runs.
 - Still outstanding: vendor selection, independent licence/authenticity verification, provider host/DNS/IP egress controls, real licensed data, separate GitHub repository migration, independent scientific review and external AI specialist services. No provider credentials or real feed have been configured. No merge, deploy, broker, live signal or trading operation.
+
+### 2026-12-20 — Context-evidence ledger immutability and verified reads
+
+- Hardened ContextEvidenceRegistry with SQLite update/delete triggers, canonical digest verification before append, exact idempotent replay, and conflict detection for changed content reusing an existing digest.
+- Both get and list now verify each receipt's canonical evidence SHA-256; list no longer bypasses integrity checks by returning raw stored JSON.
+- Context evidence API list failures are converted to a generic HTTP 500 without exposing internal checksum details.
+- Added regression coverage for forged digests, changed-content conflicts, update/delete rejection, tampered get/list reads, and API error redaction.
+- Intermediate test failures were diagnosed and corrected: duplicate conflict handling now checks existing digest/content before validating a new candidate receipt; tamper tests drop the update trigger only to simulate privileged out-of-band database corruption.
+- Latest corrected code/test commit: 7928e39ba4f494709e7337ecf8f5b97c6566f2ec.
+- Push CI run 50601580312: **319 passed, 1 warning**; test and source-package jobs succeeded. Re-run/confirm the PR workflow on the corrected head and on the documentation follow-up.
+- Remaining boundary: SQLite triggers and checksums provide application-level integrity, not external timestamping, vendor signatures, or protection from a privileged host/database replacement. No real provider or vendor credentials are configured. No merge, deploy, broker, signal emission or real-money trading.

@@ -132,4 +132,4 @@ def test_artifact_builder_rejects_timestamp_not_in_snapshot():
     record["observations"][0]["timestamp"] = "2026-01-03T00:00:00+00:00"
     with pytest.raises(ValueError, match="timestamp"):
         build_registered_candidate_artifact(
-            "evidence-1", "e" * 64, record, grid, snapshot, prereg)
+            "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)

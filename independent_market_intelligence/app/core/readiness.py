@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from urllib.parse import urlparse
-
 import os
+from app.data.egress_policy import validate_https_provider_target
 
 COST_ENV_KEYS = (
     "IMI_SPREAD_BPS",
@@ -19,6 +18,7 @@ MARKET_PROVIDER_KEYS = (
     "IMI_PROVIDER_ID",
     "IMI_PROVIDER_LICENSE_REF",
     "IMI_PROVIDER_DATASET_ID",
+    "IMI_ALLOWED_PROVIDER_HOSTS",
 )
 CONTEXT_PROVIDER_KEYS = (
     "IMI_CONTEXT_PROVIDER_URL",
@@ -26,19 +26,21 @@ CONTEXT_PROVIDER_KEYS = (
     "IMI_CONTEXT_PROVIDER_ID",
     "IMI_CONTEXT_PROVIDER_LICENSE_REF",
     "IMI_CONTEXT_PROVIDER_DATASET_ID",
+    "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS",
 )
 
 
-def _https_endpoint(value: str) -> bool:
+def _provider_configured(values: Mapping[str, str], keys: tuple[str, ...], label: str) -> bool:
+    if not all(values.get(key, "").strip() for key in keys):
+        return False
+    allowed_hosts = tuple(
+        item.strip() for item in values.get(keys[-1], "").split(",") if item.strip()
+    )
     try:
-        parsed = urlparse(value)
-        return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
+        validate_https_provider_target(values.get(keys[0], ""), allowed_hosts, label=label)
+        return True
     except (TypeError, ValueError):
         return False
-
-
-def _provider_configured(values: Mapping[str, str], keys: tuple[str, ...]) -> bool:
-    return all(values.get(key, "").strip() for key in keys) and _https_endpoint(values.get(keys[0], "").strip())
 
 
 def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
@@ -55,8 +57,12 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         if item.strip()
     ]
     costs_configured = all(values.get(key, "").strip() for key in COST_ENV_KEYS)
-    market_configured = _provider_configured(values, MARKET_PROVIDER_KEYS)
-    context_configured = _provider_configured(values, CONTEXT_PROVIDER_KEYS)
+    market_configured = _provider_configured(values, MARKET_PROVIDER_KEYS, "Market-data provider")
+    context_configured = _provider_configured(values, CONTEXT_PROVIDER_KEYS, "Context provider")
+    specialist_providers = [
+        item.strip() for item in values.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
+        if item.strip()
+    ]
 
     if environment != "production":
         blockers.append("IMI_ENV must be production before network deployment")
@@ -80,6 +86,7 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
 
     warnings.extend([
         "Provider configuration and licence references are operator attestations, not vendor-authenticated proof",
+        "Exact-host allowlists do not pin DNS resolution; network-level outbound DNS/IP egress rules are still required",
         "A configured endpoint is not evidence that the feed is complete, timely, accurate or suitable for a given instrument",
         "No broker, order routing, real-money execution, or automatic strategy promotion is implemented",
         "The app remains a shadow-research system; a successful health check does not imply live readiness",

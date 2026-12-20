@@ -117,7 +117,7 @@ class ParameterCandidateEvidenceRegistry:
             fold = fold_by_id.get(fid)
             if fold is None or isinstance(index, bool) or not isinstance(index, int):
                 raise ValueError("candidate observation references an unknown fold or invalid bar index")
-            if not fold["first_oos_entry_index"] <= index < fold["test_end_index_exclusive"] - hold:
+            if not fold["first_oos_entry_index"] <= index <= fold["test_end_index_exclusive"] - hold:
                 raise ValueError("candidate observation falls outside its OOS fold")
             timestamp = item["timestamp"]
             if not isinstance(timestamp, str) or not timestamp.strip():

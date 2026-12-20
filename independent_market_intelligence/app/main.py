@@ -270,8 +270,7 @@ def list_signals(family:str|None=Query(default=None),limit:int=Query(default=200
 @app.post("/api/signals")
 def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
-    try:return STORE.add(body.model_dump())
-    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
+    raise HTTPException(status_code=403,detail="Signal emission is disabled in the independent research lab")
 
 
 @app.post("/api/research/inventions/generate")
@@ -871,10 +870,7 @@ def latest_audit(authorization:str|None=Header(default=None)):
 @app.patch("/api/signals/{signal_id}/status")
 def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=Header(default=None)):
     authorize(authorization)
-    try:result=STORE.update_status(signal_id,status,note)
-    except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
-    if result is None:raise HTTPException(status_code=404,detail="Signal not found")
-    return result
+    raise HTTPException(status_code=403,detail="Signal lifecycle mutation is disabled in the independent research lab")
 
 
 @app.post("/api/data/provider/context")

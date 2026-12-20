@@ -5,47 +5,69 @@
 - مخزن میزبانی موقت: `yahea365/forex-signal-app`.
 - شاخه: `independent-market-intelligence/bootstrap`.
 - PR: #15، باز و Draft؛ ادغام نشده.
-- HEAD پس از اصلاح مستندات زمان‌بندی: `2e9ae46b9cd90d1b036c080f800455fdbff36a15`.
-- این پروژه همچنان از نظر پوشه‌بندی از برنامه ELIA جداست، اما هنوز از نظر مخزن GitHub جداسازی فیزیکی نشده است.
+- آخرین HEAD تأییدشده: `df42439f2d0582163c23ab8cd937b6b507b5925d`.
+- این پروژه در زیرپوشهٔ مستقل نگهداری می‌شود، اما هنوز از نظر مخزن GitHub جداسازی فیزیکی نشده است.
 - هیچ Merge به main، Deploy، اتصال واقعی provider، اتصال broker یا معامله‌ای انجام نشده است.
 
 ## اعتبارسنجی CI
-- اجرای CI قبلی روی HEAD کد/تست `945e50889e9aef016f07b116cc129963e7f0905a`:
+- اجرای CI برای commit `945e50889e9aef016f07b116cc129963e7f0905a`: **277 passed, 1 warning**؛ compileall و بررسی syntax داشبورد موفق.
+- اجرای CI برای commit مستندات نمونهٔ env یعنی `2e9ae46b9cd90d1b036c080f800455fdbff36a15`: **277 passed, 1 warning** و هر دو job یعنی test و source-package موفق.
+- اجرای نهایی پس از اصلاح ارزیاب علمی، روی HEAD کد/تست `df42439f2d0582163c23ab8cd937b6b507b5925d`:
   - compileall موفق.
   - بررسی syntax جاوااسکریپت داشبورد موفق.
-  - pytest: **277 passed, 1 warning** در 23.91 ثانیه.
-  - تست جدید source-package در همان اجرای CI هنوز در صف بود؛ بنابراین تا زمان دریافت نتیجهٔ نهایی نباید کل workflow را سبز اعلام کرد.
-- اجرای CI جدید باید برای HEAD مستندات `2e9ae46...` نیز بررسی شود؛ commit جدید فقط نمونهٔ تنظیمات زمان‌بندی را مستند می‌کند.
+  - pytest: **278 passed, 1 warning**.
+  - job تست موفق.
+  - job ساخت بستهٔ source-package موفق.
+  - workflow run: `50597639951`.
+- هشدارهای CI شامل deprecation در ابزارهای runner/Starlette است؛ هیچ تستی ناموفق نبود.
 
-## اصلاح واقعی در این نوبت: Scheduler
+## اصلاح واقعی: Scheduler
 ### نقص شناسایی‌شده
-- فایل `app/core/config.py` مقدار پیش‌فرض `IMI_ENABLE_SCHEDULER` را true می‌گرفت، درحالی‌که نمونهٔ env و Scheduler پیش‌فرض false بودند.
-- Scheduler زمان و منطقه زمانی را به‌طور کامل از تنظیمات محیطی مصرف نمی‌کرد؛ ساعت و دقیقه در کد ثابت بودند.
-- این اختلاف می‌توانست باعث سردرگمی در پیش‌بینی زمان اجرای ممیزی شبانه شود.
+- مقدار پیش‌فرض `IMI_ENABLE_SCHEDULER` در config با نمونهٔ env و Scheduler ناسازگار بود.
+- ساعت، دقیقه و timezone پیکربندی‌شده به‌طور کامل مصرف نمی‌شدند.
 
 ### اصلاحات اعمال‌شده
-- `app/core/scheduler.py` اکنون تنظیمات را هنگام startup و پس از بارگذاری env می‌خواند.
+- Scheduler تنظیمات را هنگام startup و پس از بارگذاری env می‌خواند.
 - زمان‌بندی از `IMI_AUDIT_HOUR`، `IMI_AUDIT_MINUTE` و `IMI_TIMEZONE` استفاده می‌کند.
-- مقادیر ساعت/دقیقه نامعتبر یا timezone خالی، با خطای روشن رد می‌شوند.
+- ساعت/دقیقه خارج از محدوده، مقدار غیرعددی و timezone ناشناخته با خطای روشن رد می‌شوند.
 - Scheduler فقط با opt-in صریح `IMI_ENABLE_SCHEDULER=true` یا مقادیر معادل فعال می‌شود.
-- مقدار پیش‌فرض تنظیمات با نمونهٔ env یکسان و خاموش شد.
-- تست‌های جدید: خاموشی پیش‌فرض، ساعت و منطقه زمانی سفارشی، پیکربندی نامعتبر، idempotency و shutdown.
+- مقدار پیش‌فرض تنظیمات خاموش است.
+- تست‌ها خاموشی پیش‌فرض، ساعت و منطقه زمانی سفارشی، مقادیر نامعتبر، timezone ناشناخته، idempotency و shutdown را پوشش می‌دهند.
+- نمونهٔ env اکنون سه مقدار زمان‌بندی را صریحاً نشان می‌دهد.
 
-### Commitها
-- Scheduler implementation: `0b983aefae3cf868b4a427803c72b92fbe4b1e71`
-- Default opt-in configuration: `330659a70683afb8445f97f220c18af5d1e90491`
-- Scheduler tests: `945e50889e9aef016f07b116cc129963e7f0905a`
-- Env example: `2e9ae46b9cd90d1b036c080f800455fdbff36a15`
+### Commitهای Scheduler
+- `0b983aefae3cf868b4a427803c72b92fbe4b1e71`: پیاده‌سازی زمان‌بندی قابل تنظیم.
+- `330659a70683afb8445f97f220c18af5d1e90491`: پیش‌فرض خاموش.
+- `945e50889e9aef016f07b116cc129963e7f0905a`: تست‌های Scheduler.
+- `2e9ae46b9cd90d1b036c080f800455fdbff36a15`: مستندات env.
+- `1e1f749caad3e8a277564cf39ade7d74d5a77226`: اعتبارسنجی IANA timezone.
+- `c29ef03b67426f143406786ff2a70a26004fa714`: تست timezone ناشناخته.
+
+## اصلاح واقعی: جلوگیری از تأیید ریاضی بر پایهٔ ادعای درخواست‌دهنده
+### نقص شناسایی‌شده
+- ارزیاب علمی قبلاً می‌توانست gate ریاضی را با یک map دلخواه از مقادیر boolean که caller ارسال کرده بود، PASS کند.
+- هش SHA-256 فقط هویت/یکپارچگی متن روش را تثبیت می‌کند؛ صحت فرمول یا استدلال ریاضی را اثبات نمی‌کند.
+
+### اصلاحات اعمال‌شده
+- ادعاهای `mathematical_checks` فقط به‌عنوان declaration ثبت می‌شوند.
+- تا وقتی verifier ریاضی مورد اعتماد در سمت سرور ثبت نشده باشد، gate ریاضی همیشه BLOCKED می‌ماند.
+- جزئیات خروجی صریحاً `mathematical_verifier=NOT_CONFIGURED` و `mathematical_claims_independently_verified=false` را گزارش می‌کنند.
+- محدودیت‌های ارزیاب اصلاح شد: HAC/cluster و circular block bootstrap فقط screening پژوهشی‌اند؛ کنترل کامل familywise در سطح تمام روش‌ها هنوز نیازمند assessment خانوادهٔ چندآزمونی ثبت‌شده است.
+- تست جدید تضمین می‌کند حتی ادعای دلخواه caller با مقدار true نمی‌تواند gate ریاضی را عبور دهد.
+
+### Commitهای اصلاح ریاضی
+- `ee08491bfb6dfc6011f86a2161d8d9cb1a663106`: gate ریاضی بدون verifier مورد اعتماد مسدود می‌ماند.
+- `df42439f2d0582163c23ab8cd937b6b507b5925d`: تست‌های ضد دور زدن gate ریاضی.
 
 ## گام‌های بعدی — ترتیب اجباری
-1. اجرای CI روی HEAD فعلی را تا پایان دنبال کن؛ هر دو job یعنی test و source-package باید موفق باشند.
-2. در صورت شکست، log همان job را بخوان، علت را اصلاح کن و دوباره CI بگیر.
-3. تست کامل را با شمارش واقعی و هشدارهای دقیق ثبت کن.
+1. ساخت verifier ریاضی سمت سرور با شناسه و نسخهٔ ثابت، تست‌های deterministic، قرارداد ورودی/خروجی و audit trail؛ تا آن زمان gate ریاضی BLOCKED باقی بماند.
+2. اتصال assessment چندآزمونی ثبت‌شده به scientific assessment؛ هیچ PASS آماری confirmatory بدون complete family assessment و کنترل multiplicity پذیرفته نشود.
+3. تکمیل ممیزی temporal leakage: purge gap واقعی، حدود train/test، و اثبات سازگاری protocol با timestampهای داده؛ flag ارسالی caller به‌تنهایی مدرک کافی نیست.
 4. بررسی امنیتی API و تمام routeها: احراز هویت production، 401/422/403/409/502/503، عدم افشای secrets و عدم side-effect معاملاتی.
-5. تکمیل قراردادهای immutable برای artifact، preregistration، market snapshot و context evidence؛ بازبینی replay و تغییرناپذیری.
+5. تکمیل قراردادهای immutable برای artifact، preregistration، market snapshot و context evidence؛ بازبینی replay، تغییرناپذیری و زنجیرهٔ provenance.
 6. اجرای ممیزی leakage، look-ahead، survivorship، selection bias، overfit، regime drift، وابستگی زمانی، هزینه‌ها و assumptions اجرایی.
 7. provider واقعی فقط پس از تعیین vendor، مجوز استفاده، شناسه dataset و اعتبارنامهٔ مستقل؛ تا آن زمان feed خاموش بماند.
-8. جداسازی فیزیکی GitHub: ساخت مخزن مستقل AUTONOMOUS و انتقال فقط فایل‌های همین پروژه همراه با audit trail و اجرای CI مجدد. اتصال GitHub فعلی ابزار ساخت repository جدید ارائه نمی‌دهد؛ بنابراین این گام هنوز قابل اجرا از همین اتصال نیست.
+8. جداسازی فیزیکی GitHub: ساخت مخزن مستقل AUTONOMOUS و انتقال فقط فایل‌های همین پروژه همراه با audit trail و اجرای CI مجدد. اتصال GitHub فعلی ابزار ساخت repository جدید ارائه نمی‌دهد؛ بنابراین این گام هنوز از همین اتصال قابل اجرا نیست.
 9. متخصصان بیرونی AI و زیرساخت محاسباتی فقط پس از تعریف قرارداد، مجوزها، امنیت، budget و approval جداگانه.
 10. Workspace کامل و staging فقط پس از جداسازی مخزن، ممیزی امنیتی و اجازهٔ صریح؛ live trading و promotion همچنان ممنوع.
 
@@ -58,4 +80,4 @@
 - Merge، Deploy، broker، order routing، live signals و real-money execution بدون مجوز جداگانه ممنوع‌اند.
 
 ## تعریف تکمیل
-پروژه تا زمان ایجاد مخزن مستقل، اتصال providerهای دارای مجوز، شواهد قابل بازتولید، متخصصان و ابزارهای واقعی، Workspace کامل، CI سبز روی مخزن مستقل، ممیزی علمی/امنیتی مستقل و readiness مستند، تکمیل‌شده محسوب نمی‌شود.
+پروژه تا زمان ایجاد مخزن مستقل، اتصال providerهای دارای مجوز، شواهد قابل بازتولید، verifierهای معتبر، متخصصان و ابزارهای واقعی، Workspace کامل، CI سبز روی مخزن مستقل، ممیزی علمی/امنیتی مستقل و readiness مستند، تکمیل‌شده محسوب نمی‌شود.

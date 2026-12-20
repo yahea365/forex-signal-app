@@ -44,6 +44,13 @@ def build_registered_candidate_artifact(
     _require(isinstance(spec, dict) and isinstance(grid_spec, dict),
              "registered specifications are unavailable")
 
+    method_definition = spec.get("method_definition")
+    method_digest = spec.get("method_sha256")
+    _require(isinstance(method_definition, str) and bool(method_definition.strip())
+             and isinstance(method_digest, str)
+             and hashlib.sha256(method_definition.encode("utf-8")).hexdigest() == method_digest,
+             "registered method definition does not match its frozen digest")
+
     _require(record.get("grid_id") == grid.get("grid_id")
              and record.get("grid_sha256") == grid.get("grid_sha256"),
              "candidate evidence does not match its immutable parameter grid")
@@ -97,6 +104,17 @@ def build_registered_candidate_artifact(
              "candidate holding period does not match preregistration")
     _require(grid_spec.get("purge_gap_bars") == required_purge,
              "parameter-grid purge gap does not match scientific preregistration")
+
+    snapshot_contract = {
+        key: snapshot.get(key) for key in (
+            "snapshot_id", "symbol", "timeframe", "source", "source_timestamp",
+            "source_license_ref", "provider_dataset_id", "candles",
+        )
+    }
+    _require(all(snapshot_contract.get(key) for key in snapshot_contract),
+             "stored snapshot provenance is incomplete")
+    _require(_sha256(snapshot_contract) == snapshot.get("checksum_sha256"),
+             "resolved market snapshot checksum does not match its payload")
 
     candles = snapshot.get("candles")
     observations = record.get("observations")

@@ -221,6 +221,27 @@ class OutcomeLedger:
             "entry_hash": r[7],
         } for r in rows]
 
+    def all_events(self, event_type: str | None = None) -> list[dict[str, Any]]:
+        """Return the complete event history in append order for internal evaluation."""
+        if event_type is not None and event_type not in {"CANDIDATE_REGISTERED", "OUTCOME_RESOLVED"}:
+            raise ValueError("unsupported event_type")
+        with sqlite3.connect(self.path) as db:
+            if event_type:
+                rows = db.execute(
+                    "SELECT seq,event_id,event_type,candidate_id,created_at,payload_json,previous_hash,entry_hash "
+                    "FROM outcome_events WHERE event_type=? ORDER BY seq ASC", (event_type,)
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    "SELECT seq,event_id,event_type,candidate_id,created_at,payload_json,previous_hash,entry_hash "
+                    "FROM outcome_events ORDER BY seq ASC"
+                ).fetchall()
+        return [{
+            "seq": r[0], "event_id": r[1], "event_type": r[2], "candidate_id": r[3],
+            "created_at": r[4], "payload": json.loads(r[5]), "previous_hash": r[6],
+            "entry_hash": r[7],
+        } for r in rows]
+
     def verify(self) -> dict[str, Any]:
         with sqlite3.connect(self.path) as db:
             rows = db.execute(

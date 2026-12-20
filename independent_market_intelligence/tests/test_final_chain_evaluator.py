@@ -65,7 +65,11 @@ def fixtures():
         "preregistration_sha256": prereg_sha,
         "specification": prereg_spec,
     }
-    snapshot = {"snapshot_id": "snapshot-001", "checksum_sha256": snapshot_sha}
+    snapshot = {
+        "snapshot_id": "snapshot-001", "checksum_sha256": snapshot_sha,
+        "source": "provider-001", "source_license_ref": "license-001",
+        "provider_dataset_id": "dataset-001",
+    }
     trades = [
         {"fold": 1, "signal_timestamp": "2026-01-01T00:05:00+00:00",
          "entry_timestamp": "2026-01-01T00:10:00+00:00",
@@ -120,6 +124,9 @@ def fixtures():
             "family": "SCALP", "snapshot_id": "snapshot-001",
             "snapshot_sha256": snapshot_sha,
             "candidate_grid": [{"fast": 5, "slow": 20, "hypothesis_id": "h1"}],
+            "cost_model": {"spread_bps": 0.2, "commission_bps": 0.1,
+                           "slippage_bps": 0.2, "swap_bps": 0.0},
+            "hold_bars": 1, "folds": 2,
         },
     }
     candidate_evidence = {
@@ -131,6 +138,11 @@ def fixtures():
             "scientific_preregistration_sha256": prereg_sha,
             "snapshot_id": "snapshot-001", "snapshot_sha256": snapshot_sha,
             "hypothesis_id": "h1", "candidate": {"fast": 5, "slow": 20},
+            "source": "provider-001", "source_license_ref": "license-001",
+            "provider_dataset_id": "dataset-001", "family": "SCALP",
+            "costs_bps": {"spread": 0.2, "commission": 0.1,
+                          "slippage": 0.2, "swap": 0.0},
+            "hold_bars": 1, "folds": [{}, {}],
         },
     }
     scientific = {

@@ -422,3 +422,18 @@ def test_chief_rejects_unvalidated_family_exit_policy_even_when_other_gates_pass
         "independent scientific approval" in " ".join(item["reasons"])
         for item in result["family_decisions"]
     )
+
+
+
+def test_family_dispatch_profiles_encode_different_analysis_depths_without_claiming_runtime_sla():
+    manifest = build_organization_manifest()
+    families = manifest["families"]
+    assert families["SCALP"]["dispatch_profile"]["priority"] == "HIGHEST"
+    assert families["SCALP"]["dispatch_profile"]["analysis_depth"] == "FAST_SCREEN_THEN_TARGETED_DEEPENING"
+    assert families["SWING"]["dispatch_profile"]["analysis_depth"] == "MULTI_STAGE_STRUCTURAL_REVIEW"
+    assert families["MULTI_DAY"]["dispatch_profile"]["analysis_depth"] == "DEEP_MULTI_TIMEFRAME_AND_MACRO"
+    assert families["FUTURE_TURNING_POINT"]["dispatch_profile"]["analysis_depth"] == "DEEP_ADVERSARIAL_STRUCTURAL_RESEARCH"
+    assert all(
+        item["dispatch_profile"]["profile_enforcement"] == "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED"
+        for item in families.values()
+    )

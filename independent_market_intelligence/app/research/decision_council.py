@@ -245,8 +245,17 @@ class ChiefDecisionEngineer:
                 event_context = "PRE_RELEASE"
             else:
                 event_context = "POST_RELEASE"
-            raw_event_type = nearest.get("event_type", "UNKNOWN")
-            event_type = raw_event_type.strip().upper() if isinstance(raw_event_type, str) and raw_event_type.strip() else "UNKNOWN"
+            raw_event_type = (
+                nearest.get("event_type")
+                or nearest.get("indicator_code")
+                or nearest.get("title")
+                or "UNKNOWN"
+            )
+            event_type = (
+                " ".join(raw_event_type.strip().upper().split())[:64]
+                if isinstance(raw_event_type, str) and raw_event_type.strip()
+                else "UNKNOWN"
+            )
         else:
             event_context = "NO_EVENT" if news_valid else "UNKNOWN"
             event_type = "NO_EVENT" if news_valid else "UNKNOWN"

@@ -65,7 +65,7 @@ CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
-ENV=os.getenv("IMI_ENV","development")
+ENV=os.getenv("IMI_ENV","production")
 
 def authorize(authorization: str | None):
     if ENV=="development" and not API_TOKEN:return

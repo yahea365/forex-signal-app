@@ -1168,6 +1168,13 @@ def create_scientific_preregistration(body:ScientificPreregistrationInput,
             family_spec["alpha"] != spec.get("alpha") or
             multiple.get("primary_hypothesis_id") not in family_spec["hypothesis_ids"]):
             raise ValueError("multiplicity family identity, correction, alpha or primary hypothesis mismatch")
+        invention_id=spec.get("invention_id")
+        if invention_id is not None:
+            invention=INVENTIONS.get(invention_id)
+            if invention is None:
+                raise ValueError("linked invention does not exist in the immutable invention registry")
+            if invention["family"] != spec.get("family"):
+                raise ValueError("linked invention family does not match scientific preregistration family")
         return SCIENTIFIC_PREREGISTRATIONS.append(spec)
     except (ValueError,TypeError,RuntimeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))

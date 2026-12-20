@@ -95,6 +95,7 @@ class ScientificPreregistrationInput(BaseModel):
 
 class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
+    multiplicity_assessment_id:str=Field(min_length=1,max_length=128)
     artifact:dict
 
 class SignalInput(BaseModel):
@@ -939,8 +940,21 @@ def create_scientific_preregistration(body:ScientificPreregistrationInput,
                                       authorization:str|None=Header(default=None)):
     authorize(authorization)
     try:
-        return SCIENTIFIC_PREREGISTRATIONS.append(body.specification)
-    except (ValueError,TypeError) as exc:
+        spec=body.specification
+        multiple=spec.get("multiple_testing") if isinstance(spec,dict) else None
+        if not isinstance(multiple,dict):
+            raise ValueError("complete multiplicity family binding is required")
+        family=MULTIPLICITY_FAMILIES.get(multiple.get("family_preregistration_id",""))
+        if family is None:
+            raise ValueError("multiplicity family preregistration not found")
+        family_spec=family["specification"]
+        if (family["spec_sha256"] != multiple.get("family_preregistration_sha256") or
+            family_spec["correction_method"] != multiple.get("method","").lower() or
+            family_spec["alpha"] != spec.get("alpha") or
+            multiple.get("primary_hypothesis_id") not in family_spec["hypothesis_ids"]):
+            raise ValueError("multiplicity family identity, correction, alpha or primary hypothesis mismatch")
+        return SCIENTIFIC_PREREGISTRATIONS.append(spec)
+    except (ValueError,TypeError,RuntimeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 
 
@@ -1007,6 +1021,30 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
     if registered is None:
         raise HTTPException(status_code=404,detail="Scientific preregistration not found")
     spec=registered["specification"]
+    multiple=spec["multiple_testing"]
+    family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
+    if family is None or family["spec_sha256"] != multiple["family_preregistration_sha256"]:
+        raise HTTPException(status_code=409,detail="frozen multiplicity family is missing or its identity changed")
+    if (family["specification"]["correction_method"] != multiple["method"].lower() or
+        family["specification"]["alpha"] != spec["alpha"] or
+        multiple["primary_hypothesis_id"] not in family["specification"]["hypothesis_ids"]):
+        raise HTTPException(status_code=409,detail="frozen multiplicity family does not match scientific preregistration")
+    try:
+        multiplicity_assessment=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
+    if multiplicity_assessment is None:
+        raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
+    multiplicity_result=multiplicity_assessment["result"]
+    expected_ids=family["specification"]["hypothesis_ids"]
+    if (multiplicity_assessment["family_id"] != family["family_id"] or
+        multiplicity_assessment["family_spec_sha256"] != family["spec_sha256"] or
+        multiplicity_result.get("family_complete") is not True or
+        multiplicity_result.get("correction_method") != multiple["method"].lower() or
+        multiplicity_result.get("family_alpha") != spec["alpha"] or
+        multiplicity_result.get("hypotheses") != sorted(expected_ids) or
+        multiplicity_result.get("registered_family_size") != len(expected_ids)):
+        raise HTTPException(status_code=422,detail="linked multiplicity assessment does not match the frozen complete family")
     if body.artifact.get("method_id") != spec["method_id"] or body.artifact.get("method_sha256") != spec["method_sha256"]:
         raise HTTPException(status_code=422,detail="artifact method identity does not match frozen preregistration")
     frozen_costs = spec["cost_model"]
@@ -1036,6 +1074,7 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
         "preregistration_id":registered["preregistration_id"],
         "preregistration_sha256":registered["preregistration_sha256"],
         "multiple_testing":spec["multiple_testing"],
+        "multiplicity_assessment":multiplicity_assessment,
         "cost_model":spec["cost_model"],
         "data_plan":spec["data_plan"],
         "temporal_split":spec["temporal_split"],

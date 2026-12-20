@@ -31,6 +31,18 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app tests
+      - name: Validate research dashboard JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("app/dashboard.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if not scripts:
+              raise SystemExit("Dashboard script block is missing")
+          Path("/tmp/imi-dashboard.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/imi-dashboard.js
       - name: Run tests and retain detailed JUnit diagnostics
         run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
       - name: Upload test diagnostics

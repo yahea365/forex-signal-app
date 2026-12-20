@@ -59,27 +59,26 @@ def preregistration():
     }
 
 
-def test_evaluator_derives_all_five_gates_from_artifacts():
+def test_math_gate_stays_blocked_without_trusted_server_verifier():
     result = evaluate_scientific_evidence(fixture(), preregistration(),
                                           {"licensed-provider"})
-    assert result["gates"] == {
-        "mathematical_validity": True,
-        "statistical_validity": True,
-        "data_sufficiency": True,
-        "temporal_oos": True,
-        "net_economic_validity": True,
-    }
-    assert result["status"] == "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
+    assert result["gates"]["mathematical_validity"] is False
+    assert result["details"]["method_identity_verified_by_digest"] is True
+    assert result["details"]["mathematical_verifier"] == "NOT_CONFIGURED"
+    assert result["details"]["mathematical_claims_independently_verified"] is False
+    assert result["status"] == "RESEARCH_ONLY_BLOCKED"
     assert result["promotion"] == "FORBIDDEN"
-    assert len(result["artifact_sha256"]) == 64
+    assert result["signal_emission"] == "DISABLED"
+    assert any("no trusted server-side mathematical verifier" in item
+               for item in result["gate_reasons"]["mathematical_validity"])
 
 
-def test_caller_supplied_gate_booleans_are_ignored_and_missing_math_fails():
+def test_caller_supplied_gate_booleans_and_math_assertions_cannot_pass():
     artifact = fixture()
     artifact["gates"] = {name: True for name in (
         "mathematical_validity", "statistical_validity", "data_sufficiency",
         "temporal_oos", "net_economic_validity")}
-    artifact["mathematical_checks"] = {"no_lookahead": False}
+    artifact["mathematical_checks"] = {"arbitrary_caller_claim": True}
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is False

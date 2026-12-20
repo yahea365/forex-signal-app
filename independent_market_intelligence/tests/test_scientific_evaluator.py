@@ -3,7 +3,7 @@ import hashlib
 
 import pytest
 
-from app.research.scientific_evaluator import evaluate_scientific_evidence
+from app.research.scientific_evaluator import evaluate_scientific_evidence, _artifact_fingerprint
 
 
 def fixture():
@@ -41,10 +41,7 @@ def fixture():
         "net_returns_bps": artifact["net_returns_bps"],
         "costs_bps": artifact["costs_bps"],
     }
-    artifact["snapshot_sha256"] = hashlib.sha256(
-        __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
-            separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-    ).hexdigest()
+    artifact["snapshot_sha256"] = _artifact_fingerprint(artifact["snapshot_payload"])
     return artifact
 
 
@@ -201,10 +198,7 @@ def test_snapshot_digest_must_match_canonical_payload():
 
 def test_snapshot_payload_must_align_with_assessed_return_series():
     artifact = fixture()
-    artifact["snapshot_sha256"] = hashlib.sha256(
-        __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
-            separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-    ).hexdigest()
+    artifact["snapshot_sha256"] = _artifact_fingerprint(artifact["snapshot_payload"])
     artifact["net_returns_bps"][0] = 999.0
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})

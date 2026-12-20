@@ -178,8 +178,11 @@ class ParameterGridPreregistrationRegistry:
                 FROM parameter_grid_preregistrations WHERE grid_id=?""", (grid_id,)).fetchone()
         if row is None:
             return None
-        spec = json.loads(row[3])
-        actual = hashlib.sha256(canonical_json(spec).encode("utf-8")).hexdigest()
+        try:
+            spec = self.validate(json.loads(row[3]))
+            actual = hashlib.sha256(canonical_json(spec).encode("utf-8")).hexdigest()
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("stored parameter-grid schema or canonicalization integrity failure") from exc
         if actual != row[2]:
             raise RuntimeError("stored parameter-grid digest integrity failure")
         return {"grid_id": row[0], "created_at": row[1], "grid_sha256": row[2],
@@ -194,8 +197,11 @@ class ParameterGridPreregistrationRegistry:
                 (limit,)).fetchall()
         result = []
         for row in rows:
-            spec = json.loads(row[3])
-            actual = hashlib.sha256(canonical_json(spec).encode("utf-8")).hexdigest()
+            try:
+                spec = self.validate(json.loads(row[3]))
+                actual = hashlib.sha256(canonical_json(spec).encode("utf-8")).hexdigest()
+            except (TypeError,ValueError,json.JSONDecodeError) as exc:
+                raise RuntimeError("stored parameter-grid schema or canonicalization integrity failure") from exc
             if actual != row[2]:
                 raise RuntimeError("stored parameter-grid digest integrity failure")
             result.append({"grid_id": row[0], "created_at": row[1],

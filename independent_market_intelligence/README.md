@@ -187,3 +187,17 @@ This remains a screen, not confirmatory inference: method-specific circular
 block-bootstrap design, final holdout protocol, and multiplicity control across
 the full tested method family still need to be registered and independently
 validated. It must not be used to claim profitability or authorize trading.
+
+
+### Content-addressed dataset snapshot verification (2026-12-20)
+
+The evidence evaluator now requires a canonical `snapshot_payload` object whose
+SHA-256 matches `snapshot_sha256`. The payload must align exactly with the
+assessed timestamps, gross and net return series, transaction-cost vector,
+and provider dataset ID. A digest that merely looks like 64 hex characters is
+not accepted as data provenance.
+
+This proves only internal content consistency. The caller could still fabricate
+the payload, and the evaluator does not independently authenticate the provider,
+license, raw OHLC feed, or calculation that produced returns. Those checks
+remain external/independent validation requirements.

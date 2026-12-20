@@ -987,6 +987,28 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
         raise HTTPException(status_code=404,detail="Multiplicity family preregistration not found")
     spec=registered["specification"]
     try:
+        for candidate in body.candidates:
+            if not isinstance(candidate,dict):
+                raise HTTPException(status_code=422,detail="each multiplicity candidate must be an object")
+            candidate_assessment_id=candidate.get("scientific_assessment_id")
+            try:
+                candidate_assessment=SCIENTIFIC_ASSESSMENTS.get(candidate_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Candidate scientific assessment integrity check failed") from exc
+            if candidate_assessment is None:
+                raise HTTPException(status_code=422,detail="each multiplicity candidate must reference a stored scientific assessment")
+            candidate_gates=candidate_assessment.get("gates",{})
+            candidate_details=candidate_assessment.get("details",{})
+            raw_p=candidate_details.get("raw_p_value_one_sided")
+            supplied_p=candidate.get("p_value")
+            if (candidate_assessment.get("artifact_sha256") != candidate.get("evidence_sha256") or
+                not all(candidate_gates.get(name) is True for name in
+                        ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")) or
+                not isinstance(raw_p,(int,float)) or isinstance(raw_p,bool) or
+                not isinstance(supplied_p,(int,float)) or isinstance(supplied_p,bool) or
+                not math.isfinite(raw_p) or not math.isfinite(supplied_p) or
+                abs(float(raw_p)-float(supplied_p)) > 1e-12):
+                raise HTTPException(status_code=422,detail="multiplicity candidate p-value and evidence must match a stored, independently screened scientific artifact")
         result=evaluate_preregistered_family(
             body.candidates, method=spec["correction_method"], alpha=spec["alpha"],
             expected_family_ids=spec["hypothesis_ids"])

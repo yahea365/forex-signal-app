@@ -441,3 +441,19 @@ connected or data is currently flowing.
 - The current family ATR bounds and reward/risk thresholds are explicitly unvalidated research parameters. They must be preregistered and compared in chronological walk-forward/OOS tests, including spread, commission, slippage, swap, gaps and event conditions, before any scientific approval.
 - If the structural stop is outside the family volatility bound, the opposing structure cannot support the minimum reward/risk, or OHLC history is insufficient, the planner returns no valid geometry rather than forcing an artificially tight stop or distant target.
 - The specialist is advisory and does not yet veto a research candidate. Position sizing and order execution remain disabled; pip value, quote-currency conversion, account risk budget and broker contract specifications must be independently verified before sizing can be computed.
+
+
+## Four-family organization layer (shadow research only)
+
+The additive organizational layer is described in `docs/IMI_ORGANIZATIONAL_ARCHITECTURE_001_FA.md`. It introduces four family managers (SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT), family-scoped scanner dispatch, family-specific risk/exit adapters and separate append-only exit-plan ledgers. The manager packets preserve scanner gaps and specialist dissent; the Chief Decision Engineer reviews each family independently. The Super-Trader synthesizer maps horizon scenarios without majority voting or borrowing evidence across families.
+
+Authenticated read-only inspection endpoints (use `Authorization: Bearer <IMI_API_TOKEN>` outside development mode):
+
+- `GET /api/research/organization/manifest`
+- `GET /api/research/organization/families`
+- `GET /api/research/organization/families/{family}/exit-policy`
+- `GET /api/research/organization/families/{family}/exit-plans`
+- `GET /api/research/organization/reports`
+- `GET /api/research/organization/reports/{report_id}`
+
+**Important limits:** family risk/exit adapters currently have separate identities, policies and evidence ledgers but still use the shared baseline geometry library. Their policy values are unvalidated research parameters, not proven independent strategies. The internal scanner suite is a deterministic research suite, not a set of connected external AI agents. No family emits a live signal, routes orders, or trades. Real-market/OOS policy validation, licensed external data, independent model providers, full self-evaluation feedback, invention promotion controls, UI, and physical repository isolation remain unfinished.

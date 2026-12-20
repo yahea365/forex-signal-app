@@ -295,9 +295,12 @@ class FamilyManager:
         self.report_registry = report_registry
         self.exit_registry = exit_registry
 
-    def scan(self, snapshot: Any) -> dict[str, Any]:
-        """Dispatch this family's snapshot to the specialist scanner suite."""
-        result = run_specialist_scanners(snapshot)
+    def scan(self, snapshot: Any) -> dict[str, Any] | None:
+        """Dispatch this family's snapshot; missing scan inputs fail closed."""
+        try:
+            result = run_specialist_scanners(snapshot)
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+            return None
         result["dispatching_family_manager"] = self.spec["manager_id"]
         result["dispatch_scope"] = self.family
         result["signal_voting"] = "FORBIDDEN"

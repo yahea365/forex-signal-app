@@ -402,10 +402,22 @@ def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, t
         FinalChainEvaluationRegistry(str(tmp_path / "api-final-chain.sqlite3")),
     )
     client = TestClient(main.app)
-    response = client.post("/api/research/final-chain/evaluate", json=data["references"])
+    request_references = {
+        key:value for key,value in data["references"].items()
+        if key not in {
+            "parameter_grid_id","candidate_evidence_id","multiplicity_family_id",
+            "multiplicity_assessment_id","mathematical_receipt_id","provenance_attestation_id",
+        }
+    }
+    response = client.post("/api/research/final-chain/evaluate", json=request_references)
     assert response.status_code == 200, response.text
     created = response.json()
     assert created["evaluation"]["overall_status"] == "BLOCKED"
+    assert created["references"]["parameter_grid_id"] == "grid-001"
+    assert created["references"]["candidate_evidence_id"] == "candidate-evidence-001"
+    assert created["references"]["multiplicity_assessment_id"] == data["multiplicity"]["assessment_id"]
+    assert created["references"]["mathematical_receipt_id"] == data["math_receipt"]["receipt_id"]
+    assert created["references"]["provenance_attestation_id"] == data["provenance"]["attestation_id"]
     fetched = client.get("/api/research/final-chain/evaluations/" + created["evaluation_id"])
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["current_reference_evaluation"]["overall_status"] == "BLOCKED"

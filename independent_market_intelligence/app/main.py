@@ -1791,6 +1791,9 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         result["parameter_grid_id"]=grid_id
         result["parameter_candidate_evidence_id"]=evidence["evidence_id"]
         result["parameter_candidate_evidence_sha256"]=evidence["evidence_sha256"]
+        result["parameter_grid_sha256"]=grid["grid_sha256"]
+        result["source_snapshot_id"]=snapshot["snapshot_id"]
+        result["source_snapshot_sha256"]=snapshot["checksum_sha256"]
         math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"])
         result["details"]["mathematical_verification_audit"]={
@@ -1931,11 +1934,14 @@ def assess_registered_candidate_evidence(
             evidence["evidence_id"],evidence["evidence_sha256"],record,
             grid,snapshot,preregistration,
         )
-        result=assess_registered_scientific_evidence(
-            RegisteredScientificEvidenceInput(
-                preregistration_id=preregistration["preregistration_id"],
+        # Reuse the canonical candidate-assessment path so the immutable
+        # assessment ledger stores the evidence/grid references, not just a
+        # detached artifact digest. The helper above independently checks the
+        # same source chain before this established path persists the result.
+        result=assess_stored_parameter_candidate_evidence(
+            grid["grid_id"],record["hypothesis_id"],
+            CandidateEvidenceAssessmentInput(
                 multiplicity_assessment_id=body.multiplicity_assessment_id,
-                artifact=artifact,
             ),
             authorization,
         )

@@ -93,3 +93,17 @@ def test_math_verification_registry_rejects_receipt_from_unallowlisted_verifier(
     invalid = {**receipt(), "verifier_id": "caller-controlled-verifier"}
     with pytest.raises(ValueError, match="not allow-listed"):
         registry.append("f" * 64, invalid)
+
+
+def test_math_verification_registry_persists_actual_server_verifier_result(tmp_path):
+    from app.research.mathematical_verifier import verify_mathematical_claim
+    from test_mathematical_verifier import artifact
+
+    verified_receipt = verify_mathematical_claim(artifact())
+    assert verified_receipt["verified"] is True
+    registry = MathematicalVerificationRegistry(str(tmp_path / "verified.sqlite3"))
+    stored = registry.append("9" * 64, verified_receipt)
+    loaded = registry.get(stored["receipt_id"])
+    assert loaded["status"] == "VERIFIED"
+    assert loaded["verifier_receipt"]["theorem_id"] == "log-return-telescoping-v1"
+    assert loaded["verifier_receipt"]["proof_sha256"] == verified_receipt["proof_sha256"]

@@ -68,3 +68,84 @@ def test_audit_reports_session_event_and_tool_segments(tmp_path):
     assert report["tool_attribution"][0]["event_type"] == "CPI"
     assert report["tool_attribution"][0]["tool_id"] == "event-momentum-v2"
     assert report["tool_attribution"][0]["observed_win_rate"] == 0.5
+
+
+def test_each_family_requests_its_own_horizon_timeframe_without_borrowing():
+    from types import SimpleNamespace
+    from app.research.director import FAMILY_TIMEFRAMES
+
+    class Provider:
+        def __init__(self):
+            self.calls = []
+        def latest(self, symbol, timeframe):
+            self.calls.append((symbol, timeframe))
+            return SimpleNamespace(
+                symbol=symbol, timeframe=timeframe, source="licensed",
+                source_timestamp="2026-12-20T10:00:00+00:00",
+                snapshot_id=f"{symbol}-{timeframe}",
+                validate=lambda: None,
+            )
+
+    class Chief:
+        def decide(self, snapshot):
+            return {"family_lanes": {
+                family: {
+                    "final_direction": "WAIT",
+                    "candidate_direction": "BUY",
+                    "horizon": snapshot.timeframe,
+                    "decision": "RESEARCH_CANDIDATE_RETAINED",
+                    "specialists": [],
+                    "gate_result": {"approved": False},
+                } for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+            }, "specialist_scans": {"suite_id": "test-suite"}}
+
+    provider = Provider()
+    result = ResearchDirector(provider=provider, chief_engineer=Chief()).run(
+        symbols=("EURUSD",)
+    )
+    assert provider.calls == [("EURUSD", FAMILY_TIMEFRAMES[family]) for family in
+                              ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
+    assert [item["requested_timeframe"] for item in result["items"]] == ["M5", "H1", "D1", "M15"]
+    assert all(item["scanner_suite_id"] == "test-suite" for item in result["items"])
+    assert result["trading"] == "DISABLED"
+
+
+def test_family_timeframe_override_and_legacy_timeframe_are_explicit():
+    class Provider:
+        def __init__(self):
+            self.calls = []
+        def latest(self, symbol, timeframe):
+            self.calls.append(timeframe)
+            return None
+
+    provider = Provider()
+    director = ResearchDirector(provider=provider)
+    director.run(symbols=("EURUSD",), family_timeframes={"SWING": "H4"})
+    assert provider.calls == ["M5", "H4", "D1", "M15"]
+
+    provider.calls.clear()
+    director.run(symbols=("EURUSD",), timeframe="M30")
+    assert provider.calls == ["M30", "M30", "M30", "M30"]
+
+
+def test_provider_snapshot_timeframe_mismatch_is_rejected_not_reused():
+    from types import SimpleNamespace
+
+    class Provider:
+        def latest(self, symbol, timeframe):
+            return SimpleNamespace(
+                symbol=symbol, timeframe="M5", source="licensed",
+                source_timestamp="2026-12-20T10:00:00+00:00",
+                snapshot_id="wrong-timeframe",
+                validate=lambda: None,
+            )
+
+    class Chief:
+        def decide(self, snapshot):
+            raise AssertionError("mismatched snapshot must never reach chief")
+
+    result = ResearchDirector(provider=Provider(), chief_engineer=Chief()).run(
+        symbols=("EURUSD",), family_timeframes={"SCALP": "H1"}
+    )
+    assert result["items"][0]["data_status"] == "INVALID"
+    assert result["items"][0]["decision"] == "BLOCKED_INVALID_SNAPSHOT"

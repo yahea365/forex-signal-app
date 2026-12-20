@@ -1,5 +1,5 @@
 from __future__ import annotations
-from datetime import datetime
+from datetime import datetime, timezone
 from math import isfinite, sqrt
 from statistics import mean, median, pstdev
 from typing import Any
@@ -26,7 +26,7 @@ def _exit_date(value: Any) -> str:
         return "UNKNOWN"
     if dt.tzinfo is None or dt.utcoffset() is None:
         return "UNKNOWN"
-    return dt.date().isoformat()
+    return dt.astimezone(timezone.utc).date().isoformat()
 
 
 def _key(candidate: dict[str, Any]) -> tuple:

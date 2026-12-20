@@ -246,6 +246,10 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
     )
     scanner_review = manager_report.get("scanner_review") or {}
     risk_review = manager_report.get("risk_exit_review") or {}
+    bracket_fields = ("stop_loss_price" in prediction, "take_profit_price" in prediction)
+    if bracket_fields[0] != bracket_fields[1]:
+        raise HTTPException(status_code=422, detail="stop_loss_price and take_profit_price must be supplied together")
+    evaluation_protocol = "OHLC_BRACKET_CONSERVATIVE_V1" if all(bracket_fields) else "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"
     candidate = {
         "candidate_id": candidate_id,
         "idempotency_key": idempotency_key,
@@ -374,7 +378,7 @@ def register_candidate(body: CandidateRegistrationInput,
         },
         "decision_time": body.decision_time,
         "horizon_bars": body.horizon_bars,
-        "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
+        "evaluation_protocol": evaluation_protocol,
         "prediction": prediction,
         "cost_model_bps": costs,
         "engine_version": body.engine_version,
@@ -476,6 +480,47 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
         raise HTTPException(status_code=422, detail=str(exc))
     return saved
 
+
+@router.post("/candidates/{candidate_id}/resolve-bracket")
+def resolve_bracket_candidate(candidate_id: str, body: OutcomeResolutionInput,
+                              authorization: str | None = Header(default=None)):
+    """Resolve a preregistered stop/target candidate using later immutable OHLC data."""
+    _authorize(authorization)
+    _ensure_integrity()
+    candidate_event = LEDGER.get_candidate(candidate_id)
+    if candidate_event is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    candidate = candidate_event["payload"]
+    if candidate.get("evaluation_protocol") != "OHLC_BRACKET_CONSERVATIVE_V1":
+        raise HTTPException(status_code=409, detail="Candidate was not preregistered with the OHLC bracket protocol")
+    decision_snapshot = SNAPSHOTS.get(candidate["snapshot_id"])
+    if decision_snapshot is None:
+        raise HTTPException(status_code=409, detail="Original decision snapshot is no longer available")
+    if decision_snapshot.get("checksum_sha256") != candidate.get("snapshot_sha256") or decision_snapshot.get("symbol") != candidate.get("symbol") or decision_snapshot.get("timeframe") != candidate.get("timeframe"):
+        raise HTTPException(status_code=409, detail="Original decision snapshot identity or checksum changed")
+    existing = LEDGER.get_outcome(candidate_id)
+    if existing is not None:
+        return {**existing, "status": "ALREADY_RESOLVED"}
+    outcome_snapshot = SNAPSHOTS.get(body.outcome_snapshot_id)
+    if outcome_snapshot is None:
+        raise HTTPException(status_code=404, detail="Outcome snapshot not found")
+    try:
+        if _aware_epoch(outcome_snapshot.get("created_at"), "outcome snapshot created_at") < _aware_epoch(candidate_event["created_at"], "candidate registered_at"):
+            raise ValueError("outcome snapshot must be ingested after candidate registration")
+        from app.research.outcome_bracket import resolve_bracket_outcome
+        outcome = resolve_bracket_outcome(candidate, outcome_snapshot)
+        if outcome.get("status") == "AMBIGUOUS_INTRABAR_UNRESOLVED":
+            return {**outcome, "ledger_status": "NOT_APPENDED_AMBIGUOUS"}
+        source = str(outcome_snapshot.get("source") or "")
+        license_ref = str(outcome_snapshot.get("source_license_ref") or "")
+        dataset_id = str(outcome_snapshot.get("provider_dataset_id") or "")
+        approved = {x.strip().casefold() for x in os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if x.strip()}
+        outcome["outcome_data_provenance"] = {"source": source, "source_license_ref": license_ref, "provider_dataset_id": dataset_id, "status": "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET" if source.casefold() in approved and license_ref and dataset_id else "UNVERIFIED_PROVENANCE"}
+        return LEDGER.append("OUTCOME_RESOLVED", candidate_id, outcome)
+    except OutcomeLedgerConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 @router.get("/ledger/verify")
 def verify_outcome_ledger(authorization: str | None = Header(default=None)):

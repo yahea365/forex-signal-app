@@ -1021,6 +1021,8 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
     if not isinstance(artifact_temporal, dict) or any(artifact_temporal.get(key) != frozen_temporal[key] for key in ("training_window", "purge_gap", "oos_window", "holdout_policy")):
         raise HTTPException(status_code=422,detail="artifact temporal protocol does not match frozen preregistration")
     prereg={
+        "method_id":spec["method_id"],
+        "method_sha256":spec["method_sha256"],
         "family":spec["family"],
         "minimum_effective_observations":spec["minimum_observations"],
         "minimum_independent_date_clusters":spec["minimum_independent_clusters"],

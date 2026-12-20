@@ -36,3 +36,17 @@ def test_family_exit_policy_endpoint_is_separate_and_research_only(monkeypatch):
     assert scalp.json()["policy_version"] != swing.json()["policy_version"]
     assert scalp.json()["validation_status"] == "UNVALIDATED_RESEARCH_POLICY"
     assert scalp.json()["trading"] == "DISABLED"
+
+
+
+def test_family_exit_plan_api_keeps_ledgers_separate(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    client = TestClient(app)
+    scalp = client.get("/api/research/organization/families/SCALP/exit-plans")
+    swing = client.get("/api/research/organization/families/SWING/exit-plans")
+    assert scalp.status_code == swing.status_code == 200
+    assert scalp.json()["family"] == "SCALP"
+    assert swing.json()["family"] == "SWING"
+    assert scalp.json()["items"] == []
+    assert swing.json()["items"] == []

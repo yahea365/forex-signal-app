@@ -116,7 +116,8 @@ class ParameterCandidateEvidenceRegistry:
         if not isinstance(observations, list) or not observations:
             raise ValueError("candidate OOS observations are required")
         seen = set()
-        last_timestamp = None
+        last_timestamp_epoch = None
+        last_bar_index = -1
         for item in observations:
             if not isinstance(item, dict) or set(item) != {
                 "fold", "bar_index", "timestamp", "gross_return_bps", "net_return_bps", "date_cluster"
@@ -131,9 +132,20 @@ class ParameterCandidateEvidenceRegistry:
             timestamp = item["timestamp"]
             if not isinstance(timestamp, str) or not timestamp.strip():
                 raise ValueError("candidate observation timestamp is required")
-            if last_timestamp is not None and timestamp <= last_timestamp:
-                raise ValueError("candidate observation timestamps must be strictly increasing")
-            last_timestamp = timestamp
+            try:
+                parsed_timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() is None:
+                    raise ValueError("candidate timestamps must be timezone-aware")
+                timestamp_epoch = parsed_timestamp.timestamp()
+            except (ValueError, OverflowError) as exc:
+                raise ValueError("candidate timestamps must be valid timezone-aware ISO-8601 values") from exc
+            if (last_timestamp_epoch is not None and timestamp_epoch <= last_timestamp_epoch) or index <= last_bar_index:
+                raise ValueError("candidate observation timestamps and source bar indices must be strictly increasing")
+            last_timestamp_epoch = timestamp_epoch
+            last_bar_index = index
+            expected_cluster = datetime.fromtimestamp(timestamp_epoch, timezone.utc).date().isoformat()
+            if item["date_cluster"] != expected_cluster:
+                raise ValueError("candidate date cluster must match the UTC observation date")
             key = (fid, index)
             if key in seen:
                 raise ValueError("duplicate candidate observation")

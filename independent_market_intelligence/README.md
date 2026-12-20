@@ -320,3 +320,12 @@ connected or data is currently flowing.
 - Tests verify future observations beyond a sample target do not change its feature/label, changing a target-period return does not change pre-origin features, split boundaries remain disjoint, and walk-forward label/OOS boundaries are non-overlapping.
 - Latest tested commit: 7be6abf9d9fab5ef3ef148f66c2a9271144e764f; CI run 50600320094: **305 passed, 1 warning**, both test and source-package jobs successful.
 - Scope limitation: these checks verify the current supervised and walk-forward indexing logic. They do not prove every future feature generator, external label, provider revision, manual research choice or adaptive model-selection process is leakage-free. The caller-supplied parameter grid is not yet cryptographically bound to the scientific preregistration in this legacy walk-forward API.
+
+
+## API authorization and signal-emission safety audit (2026-12-20)
+
+- Static route audit found only `GET /health` and `GET /` (dashboard) unauthenticated. All other API routes call the bearer-token authorization guard. A source-level AST regression test now enforces this allowlist.
+- The legacy `POST /api/signals` creation endpoint and `PATCH /api/signals/{signal_id}/status` lifecycle mutation endpoint now return HTTP 403 after authentication. They do not call the signal store. Historical signal listing remains read-only.
+- Tests assert both routes remain disabled and verify the signal store is never invoked. The previous test that expected a WAIT signal to be stored was replaced by the disabled-emission assertion.
+- Latest tested commit: `6c2a7fcb1cca0432f134ac23c3a808a85a1b1cac`; CI run `50600604633`: **307 passed, 1 warning**, both test and source-package jobs successful.
+- No broker, order routing, execution or deployment endpoint is configured. This is still a research-only service.

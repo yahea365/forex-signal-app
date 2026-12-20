@@ -113,6 +113,7 @@ def evaluate_final_chain(
     preregistration: dict[str, Any] | None,
     snapshot: dict[str, Any] | None,
     sandbox_run: dict[str, Any] | None,
+    multiplicity_family: dict[str, Any] | None,
     multiplicity_assessment: dict[str, Any] | None,
     scientific_assessment: dict[str, Any] | None,
     mathematical_receipt: dict[str, Any] | None,
@@ -181,27 +182,38 @@ def evaluate_final_chain(
     )
 
     statistical_reasons: list[str] = []
-    if not multiplicity_assessment or not preregistration or not scientific_assessment:
-        statistical_reasons.append("complete multiplicity assessment, preregistration and scientific assessment are required")
+    if not multiplicity_assessment or not multiplicity_family or not preregistration or not scientific_assessment:
+        statistical_reasons.append("registered multiplicity family, its complete assessment, preregistration and scientific assessment are required")
     else:
         spec = preregistration["specification"]
         multiple = spec.get("multiple_testing", {})
         result = multiplicity_assessment.get("result", {})
+        family_spec = multiplicity_family.get("specification", {})
         family_id = multiple.get("family_preregistration_id")
-        if multiplicity_assessment.get("family_id") != family_id:
-            statistical_reasons.append("multiplicity assessment family ID mismatch")
-        if multiplicity_assessment.get("family_spec_sha256") != multiple.get("family_preregistration_sha256"):
-            statistical_reasons.append("multiplicity assessment family digest mismatch")
+        if multiplicity_family.get("family_id") != family_id or multiplicity_assessment.get("family_id") != family_id:
+            statistical_reasons.append("multiplicity assessment or family ID mismatch")
+        if (multiplicity_family.get("spec_sha256") != multiple.get("family_preregistration_sha256")
+                or multiplicity_assessment.get("family_spec_sha256") != multiple.get("family_preregistration_sha256")):
+            statistical_reasons.append("multiplicity assessment or preregistered family digest mismatch")
         if result.get("family_complete") is not True:
             statistical_reasons.append("multiplicity assessment does not cover the complete registered family")
-        if result.get("correction_method") != str(multiple.get("method", "")).lower():
+        if result.get("correction_method") != str(multiple.get("method", "")).lower() or result.get("correction_method") != family_spec.get("correction_method"):
             statistical_reasons.append("multiplicity correction method mismatch")
-        if result.get("family_alpha") != spec.get("alpha"):
-            statistical_reasons.append("multiplicity alpha differs from scientific preregistration")
-        if result.get("registered_family_size") != len(result.get("hypotheses", [])):
+        if result.get("family_alpha") != spec.get("alpha") or result.get("family_alpha") != family_spec.get("alpha"):
+            statistical_reasons.append("multiplicity alpha differs from frozen family/scientific preregistration")
+        expected_hypotheses = sorted(family_spec.get("hypothesis_ids", []))
+        if result.get("hypotheses") != expected_hypotheses:
+            statistical_reasons.append("multiplicity assessment hypothesis list differs from the frozen family")
+        if result.get("registered_family_size") != len(expected_hypotheses):
             statistical_reasons.append("multiplicity family size and hypothesis list do not reconcile")
-        if result.get("assessment_sha256") is None:
-            statistical_reasons.append("multiplicity result lacks its internal content digest")
+        result_digest = result.get("assessment_sha256")
+        digest_payload = dict(result)
+        digest_payload.pop("assessment_sha256", None)
+        if not isinstance(result_digest, str) or digest(digest_payload) != result_digest:
+            statistical_reasons.append("multiplicity result internal content digest is invalid")
+        linked_details = scientific_assessment.get("details", {}).get("multiplicity_assessment", {})
+        if linked_details.get("assessment_id") != multiplicity_assessment.get("assessment_id"):
+            statistical_reasons.append("scientific assessment does not reference this multiplicity assessment")
         gates_report = scientific_assessment.get("gates", {})
         if gates_report.get("statistical_validity") is not True:
             statistical_reasons.append("scientific assessment statistical gate is not PASS")

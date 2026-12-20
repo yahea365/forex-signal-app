@@ -29,3 +29,13 @@
 
 ## Next operator inputs needed
 Provide the chosen vendor(s) and official API/license details or authorize a provider-selection research phase. Never share broker passwords or API secrets in chat; add them only to the isolated service's secret manager after review.
+
+
+## Verification update — 2026-12-20 (latest branch head)
+
+- Current PR #15 head checked: `83ff7fdb8f7430e6f4df56b05e6becfe9eeac0e3`.
+- GitHub Actions run `50671570536` for this head completed with conclusion **success**. The workflow is “Independent Market Intelligence tests and package”.
+- This supersedes the earlier “current-head CI evidence” blocker above: latest-head CI is now green. Keep the historical note as an audit trail; the blocker is closed for this commit only.
+- PR #15 remains **OPEN / DRAFT / NOT MERGED**. No deployment, Railway edit, external feed, broker connection, signal emission, or trading was performed or authorized.
+- Current remaining blockers are external/approval-dependent: physical repository separation; named vendor selection plus official credentials/licensing; NEWS/MACRO source; external AI model/provider activation; network egress/DNS controls; licensed real-market OOS validation and independent scientific/security review; and a broker demo implementation only after the preceding gates.
+- Next safe work without credentials or release authorization: prepare a vendor-neutral provider comparison and integration acceptance checklist, using public vendor documentation only; do not select a provider, mark a feed connected, or write secrets into source control.

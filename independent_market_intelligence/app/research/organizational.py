@@ -475,7 +475,7 @@ class FamilyManager:
             "market_context": {
                 key: str(value).strip().upper()[:64]
                 for key, value in (lane.get("market_context") or {}).items()
-                if key in {"session", "regime", "event_context", "event_type"}
+                if key in {"session", "session_id", "regime", "regime_id", "event_context", "event_type", "event_id", "event_currency", "event_impact"}
                 and isinstance(value, str) and value.strip()
             } if isinstance(lane.get("market_context"), dict) else {
                 "session": str(lane.get("session", "UNKNOWN")).strip().upper()[:64],
@@ -487,6 +487,35 @@ class FamilyManager:
                 item["scanner_id"] for item in scanner_suite.get("scanners", [])
                 if isinstance(item, dict) and isinstance(item.get("scanner_id"), str)
             ] if isinstance(scanner_suite, dict) else [],
+            "tool_usage_context": [
+                {
+                    "tool_id": item.get("scanner_id"),
+                    "tool_version": item.get("version", "UNKNOWN"),
+                    "status": item.get("status", "UNKNOWN"),
+                    "symbol": snapshot_meta.get("symbol"),
+                    "timeframe": snapshot_meta.get("timeframe"),
+                    "source_timestamp": snapshot_meta.get("source_timestamp"),
+                    "session": (lane.get("market_context") or {}).get("session", lane.get("session", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                    "regime": (lane.get("market_context") or {}).get("regime", lane.get("regime", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                    "event_context": (lane.get("market_context") or {}).get("event_context", lane.get("event_context", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                    "event_id": (lane.get("market_context") or {}).get("event_id", "UNKNOWN") if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                }
+                for item in scanner_suite.get("scanners", [])
+                if isinstance(item, dict)
+            ] if isinstance(scanner_suite, dict) else [],
+            "research_needs": [item for item in lane.get("research_needs", [])[:20] if isinstance(item, dict)] if isinstance(lane.get("research_needs"), list) else [],
+            "tool_recommendations": [item for item in lane.get("tool_recommendations", [])[:20] if isinstance(item, dict)] if isinstance(lane.get("tool_recommendations"), list) else [],
+            "invention_feedback": [item for item in lane.get("invention_feedback", [])[:20] if isinstance(item, dict)] if isinstance(lane.get("invention_feedback"), list) else [],
+            "manager_escalation_packet": {
+                "packet_id": "IMI-MGR-" + canonical_sha256({"family": self.family, "snapshot": snapshot_meta, "candidate": candidate_direction})[:16].upper(),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "opportunity_packet_included": True,
+                "tool_recommendation_count": len(lane.get("tool_recommendations", [])) if isinstance(lane.get("tool_recommendations"), list) else 0,
+                "invention_feedback_count": len(lane.get("invention_feedback", [])) if isinstance(lane.get("invention_feedback"), list) else 0,
+                "research_need_count": len(lane.get("research_needs", [])) if isinstance(lane.get("research_needs"), list) else 0,
+                "delivery_status": "RECORDED_FOR_CHIEF_REVIEW",
+                "execution": "RESEARCH_ONLY_NO_ORDER_NO_EXECUTION",
+            },
             "candidate": {
                 "direction": candidate_direction,
                 "chief_preliminary_direction": str(lane.get("final_direction", "WAIT")).upper(),

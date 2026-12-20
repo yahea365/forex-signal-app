@@ -160,11 +160,8 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
                 "provider_dataset_id": dataset_id, "status": provenance_status,
             },
             "feature_provenance": feature_manifest,
-            "market_context": {
-            key: value for key, value in (manager_report.get("market_context") or {}).items()
-            if key in {"session", "regime", "event_context", "event_type"}
-        } or {"regime": "UNKNOWN", "session": "UNKNOWN",
-              "event_context": "UNKNOWN", "event_type": "UNKNOWN"},
+            "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN",
+                               "event_context": "UNKNOWN", "event_type": "UNKNOWN"},
             "gate_status": {
                 "mathematical_validity": "NOT_EVALUATED",
                 "statistical_validity": "NOT_EVALUATED",
@@ -291,7 +288,11 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
             "provider_dataset_id": dataset_id, "status": provenance_status,
         },
         "feature_provenance": feature_manifest,
-        "market_context": {"regime": "UNKNOWN", "session": "UNKNOWN"},
+        "market_context": {
+            key: value for key, value in (manager_report.get("market_context") or {}).items()
+            if key in {"session", "regime", "event_context", "event_type"}
+        } or {"regime": "UNKNOWN", "session": "UNKNOWN",
+              "event_context": "UNKNOWN", "event_type": "UNKNOWN"},
         "gate_status": {
             "mathematical_validity": "NOT_EVALUATED",
             "statistical_validity": "NOT_EVALUATED",

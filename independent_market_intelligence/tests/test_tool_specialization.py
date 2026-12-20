@@ -273,32 +273,38 @@ def test_chief_decision_api_uses_pair_family_specialization_as_non_veto_diagnost
         "candles": candles,
     }
 
-    profile_record = {
-        "tool_id": "TOOL-EURUSD-LONDON-001", "symbol": "EURUSD",
-        "pair_families": ["G10_MAJOR"], "family": "SCALP", "horizon": "SCALP",
-        "session": "LONDON", "regime": "TRENDING",
-        "event_context": "UNKNOWN", "event_type": "UNKNOWN",
-    }
-    registered = registry.register_profile(profile_record)
-    context = {
-        "symbol": "EURUSD",
-        "pair_families": [
-            "G10_MAJOR", "EUR_PAIR", "EUROPEAN_CURRENCY_PAIR", "USD_QUOTE",
-        ],
-        "family": "SCALP", "horizon": "SCALP", "session": "LONDON",
-        "regime": "TRENDING", "event_context": "UNKNOWN", "event_type": "UNKNOWN",
-    }
-    registry.append_evidence(evidence(registered, context=context))
-
     client = TestClient(main.app)
     stored = client.post("/api/research/snapshots", json=snapshot)
     assert stored.status_code == 200
+    first_response = client.post(f"/api/research/decision/{snapshot_id}", json={})
+    assert first_response.status_code == 200
+    market_context = first_response.json()["market_context"]
+
+    from app.research.currency_pair_taxonomy import classify_currency_pair
+    pair_families = classify_currency_pair("EURUSD")
+    context = {
+        "symbol": "EURUSD", "pair_families": pair_families,
+        "family": "SCALP", "horizon": "SCALP",
+        "session": market_context["session_utc_approximation"],
+        "regime": market_context["regime_diagnostic"],
+        "event_context": market_context["event_context"],
+        "event_type": market_context["event_type"],
+    }
+    profile_record = {
+        "tool_id": "TOOL-EURUSD-SESSION-001", "symbol": "EURUSD",
+        "pair_families": ["G10_MAJOR"], "family": "SCALP", "horizon": "SCALP",
+        "session": context["session"], "regime": context["regime"],
+        "event_context": context["event_context"], "event_type": context["event_type"],
+    }
+    registered = registry.register_profile(profile_record)
+    registry.append_evidence(evidence(registered, context=context))
+
     response = client.post(f"/api/research/decision/{snapshot_id}", json={})
     assert response.status_code == 200
     decision = response.json()
     lane = decision["family_lanes"]["SCALP"]
     assert lane["specialized_tool_selection"]["eligible_tool_ids"] == [
-        "TOOL-EURUSD-LONDON-001"
+        "TOOL-EURUSD-SESSION-001"
     ]
     assert "G10_MAJOR" in lane["specialized_tool_selection"]["context"]["pair_families"]
     assert lane["specialized_tool_selection"]["selection_use"] == "RESEARCH_ROUTING_ONLY"

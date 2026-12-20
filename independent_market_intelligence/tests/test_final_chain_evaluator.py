@@ -46,7 +46,7 @@ def fixtures():
               "specification": family_spec}
     prereg_spec = {
         "invention_id": invention_id, "family": "SCALP",
-        "method_sha256": method_sha,
+        "method_id": "log-return-v1", "method_sha256": method_sha,
         "invention_method_binding": {"invention_id": invention_id},
         "minimum_observations": 2, "minimum_independent_clusters": 2,
         "alpha": 0.05,
@@ -184,8 +184,8 @@ def test_final_chain_fails_closed_and_reports_each_scientific_gate():
     assert result["gates"]["mathematical_validity"]["status"] == "PASS"
     assert result["gates"]["statistical_validity"]["status"] == "PASS"
     assert result["gates"]["temporal_validity"]["status"] == "PASS"
-    assert result["gates"]["oos_information_validity"]["status"] == "BLOCKED"
-    assert result["gates"]["economic_validity"]["status"] == "BLOCKED"
+    assert result["gates"]["oos_information_validity"]["status"] == "PASS"
+    assert result["gates"]["economic_validity"]["status"] == "PASS"
     assert result["gates"]["independent_review"]["status"] == "BLOCKED"
     assert result["overall_status"] == "BLOCKED"
     assert result["promotion"] == "FORBIDDEN"

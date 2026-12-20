@@ -4423,7 +4423,7 @@ def audit_history(
     if not audit_dir.exists():
         return {"items": [], "count": 0, "source": "PERSISTED_AUDIT_FILES_ONLY"}
     items = []
-    nightly_archives = sorted(audit_dir.glob("nightly_*.json"), reverse=True)
+    nightly_archives = sorted(audit_dir.glob("nightly_20*.json"), reverse=True)
     if not nightly_archives:
         latest = audit_dir / "nightly_research_report.json"
         nightly_archives = [latest] if latest.is_file() else []

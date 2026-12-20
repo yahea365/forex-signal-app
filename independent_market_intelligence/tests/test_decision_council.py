@@ -43,6 +43,10 @@ def test_chief_engineer_is_single_arbiter_and_all_lanes_fail_closed():
     assert all(x["final_direction"] == "WAIT" for x in result["family_lanes"].values())
     assert all(x["gate_result"]["approved"] is False for x in result["family_lanes"].values())
     assert result["production_execution"] == "DISABLED"
+    for lane in result["family_lanes"].values():
+        assert lane["market_context"]["session"] == "LONDON"
+        assert lane["market_context"]["regime"] != ""
+        assert lane["market_context"]["event_context"] == "UNKNOWN"
 
 
 def test_family_lanes_use_independent_evidence_not_majority_vote():

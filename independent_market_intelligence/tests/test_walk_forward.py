@@ -85,3 +85,25 @@ def test_requires_enough_unique_timestamps():
     with pytest.raises(ValueError, match="insufficient unique"):
         build_walk_forward_folds([sample(i) for i in range(5)],
                                  n_splits=2, min_train_size=3, test_size=2)
+
+
+def test_reports_unresolved_training_candidates_and_family_strata():
+    rows = [sample(i) for i in range(8)]
+    rows[0]["outcome"] = None
+    rows[1]["family"] = "SWING"
+    rows[6]["family"] = "SWING"
+    result = build_walk_forward_folds(rows, n_splits=1, min_train_size=3, test_size=2)
+    fold = result["folds"][0]
+    assert fold["unresolved_training_candidate_ids"] == ["c-0"]
+    assert fold["unresolved_training_count"] == 1
+    assert fold["train_by_family"] == {"SCALP": 2, "SWING": 1}
+    assert fold["test_by_family"] == {"SCALP": 1, "SWING": 1}
+
+
+def test_label_ending_exactly_at_test_start_is_purged():
+    rows = [sample(i) for i in range(8)]
+    rows[5]["outcome"]["exit_timestamp"] = "2026-01-07T10:00:00Z"
+    result = build_walk_forward_folds(rows, n_splits=1, min_train_size=3, test_size=2)
+    fold = result["folds"][0]
+    assert "c-5" in fold["purged_candidate_ids"]
+    assert "c-5" not in fold["train_candidate_ids"]

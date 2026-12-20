@@ -1736,6 +1736,23 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         if (snapshot.get("source")!=record["source"] or snapshot.get("source_license_ref")!=record["source_license_ref"] or
             snapshot.get("provider_dataset_id")!=record["provider_dataset_id"]):
             raise HTTPException(status_code=409,detail="Candidate evidence provenance no longer matches the stored snapshot")
+        sandbox_assessment_id=scientific_spec.get("invention_assessment_id")
+        sandbox_assessment=None
+        if sandbox_assessment_id is not None:
+            try:
+                sandbox_assessment=INVENTION_ASSESSMENTS.get(sandbox_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Linked sandbox assessment integrity check failed") from exc
+            if (sandbox_assessment is None
+                    or sandbox_assessment["invention_id"] != invention_id
+                    or sandbox_assessment["evidence_sha256"] != scientific_spec.get("invention_evidence_sha256")
+                    or sandbox_assessment["evidence_integrity_status"] != "VERIFIED"):
+                raise HTTPException(status_code=409,detail="Linked sandbox assessment is missing or unverifiable")
+            sandbox_evidence=sandbox_assessment["evidence"]
+            if (sandbox_evidence.get("snapshot_id") != snapshot["snapshot_id"]
+                    or sandbox_evidence.get("snapshot_checksum_sha256") != snapshot["checksum_sha256"]
+                    or sandbox_evidence.get("program_sha256") != sandbox_assessment["assessment"].get("program_sha256")):
+                raise HTTPException(status_code=409,detail="Linked sandbox run does not match the candidate OOS snapshot or program digest")
         artifact=build_registered_candidate_artifact(
             evidence["evidence_id"],evidence["evidence_sha256"],
             record,grid,snapshot,scientific,
@@ -1791,9 +1808,14 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         result["source_snapshot_id"]=snapshot["snapshot_id"]
         result["source_snapshot_sha256"]=snapshot["checksum_sha256"]
         result["invention_id"]=invention_id
+        result["invention_assessment_id"]=sandbox_assessment_id
+        result["invention_evidence_sha256"]=(
+            sandbox_assessment["evidence_sha256"] if sandbox_assessment is not None else None
+        )
         result["invention_linkage_status"]=(
-            "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW" if invention is not None
-            else "UNLINKED_LEGACY"
+            "SANDBOX_RUN_LINKED_PENDING_REVIEW" if sandbox_assessment is not None
+            else ("REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW" if invention is not None
+                  else "UNLINKED_LEGACY")
         )
         math_audit=MATH_VERIFICATIONS.append(result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"])

@@ -343,9 +343,12 @@ class FamilyManager:
         elif candidate_direction not in {"BUY", "SELL"}:
             manager_status = "NO_SETUP"
             recommendation = "WAIT_FOR_VALID_CANDIDATE"
+        elif scanner_meta["suite_status"] == "NOT_PROVIDED":
+            manager_status = "PARTIAL_INPUT"
+            recommendation = "ABSTAIN_NO_SCANNER_SUITE"
         elif not scanner_complete:
-            manager_status = "PARTIAL_SPECIALIST_COVERAGE"
-            recommendation = "ESCALATE_MISSING_SPECIALIST_SCANS"
+            manager_status = "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
+            recommendation = "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS"
         elif not risk_available:
             manager_status = "RISK_GEOMETRY_UNAVAILABLE"
             recommendation = "RETAIN_CANDIDATE_BUT_ESCALATE_RISK_GAP"

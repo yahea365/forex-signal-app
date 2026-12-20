@@ -219,6 +219,8 @@ class DecisionPreviewInput(BaseModel):
     macro:list[dict]=Field(default_factory=list)
     news_feed_verified:bool=False
     macro_feed_verified:bool=False
+    context_snapshot_ids:list[str]=Field(default_factory=list,max_length=8)
+    expected_context_timeframes:list[str]=Field(default_factory=list,max_length=8)
 
 class AdaptiveToolSelectionInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
@@ -700,12 +702,24 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
         snapshot_id=payload["snapshot_id"],status="VALID")
     try:
         external_evidence=SPECIALIST_EVIDENCE.list(snapshot_id=snapshot_id,limit=500)
+        context_snapshots=[]
+        for context_id in body.context_snapshot_ids:
+            context_payload=SNAPSHOTS.get(context_id)
+            if context_payload is None:
+                raise HTTPException(status_code=404,detail=f"Context snapshot not found: {context_id}")
+            context_snapshots.append(MarketSnapshot(
+                symbol=context_payload["symbol"],timeframe=context_payload["timeframe"],
+                candles=tuple(context_payload["candles"]),source=context_payload["source"],
+                source_timestamp=context_payload["source_timestamp"],
+                snapshot_id=context_payload["snapshot_id"],status="VALID"))
         decision=CHIEF_ENGINEER.decide(
             snapshot,evidence_by_family=body.evidence_by_family,
             news=body.news,macro=body.macro,
             news_feed_verified=body.news_feed_verified,
             macro_feed_verified=body.macro_feed_verified,
-            specialist_evidence=external_evidence)
+            specialist_evidence=external_evidence,
+            context_snapshots=context_snapshots,
+            expected_context_timeframes=body.expected_context_timeframes)
         context=decision["market_context"]
         for family,lane in decision["family_lanes"].items():
             records=TOOL_EVIDENCE.list(

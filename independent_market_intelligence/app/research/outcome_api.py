@@ -632,3 +632,18 @@ def get_outcome_performance(
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=500, detail="Outcome performance evaluation failed closed") from exc
+
+
+
+@router.get("/calibration")
+def get_probability_calibration(authorization: str | None = Header(default=None)):
+    """Audit frozen model probabilities against later realized net profitability."""
+    _authorize(authorization)
+    _ensure_integrity()
+    try:
+        return evaluate_ledger_probability_calibration(LEDGER)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Probability calibration audit failed closed: " + str(exc)[:240],
+        ) from exc

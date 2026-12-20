@@ -159,7 +159,7 @@ def evaluate_scientific_evidence(
     temporal_plan = preregistration.get("temporal_split")
     purge_text = temporal_plan.get("purge_gap") if isinstance(temporal_plan, dict) else None
     purge_match = re.fullmatch(
-        r"\\s*(\\d+)\\s*(?:bars?|candles?|observations?)\\s*",
+        r"\s*(\d+)\s*(?:bars?|candles?|observations?)\s*",
         purge_text,
         flags=re.IGNORECASE,
     ) if isinstance(purge_text, str) else None

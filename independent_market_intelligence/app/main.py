@@ -62,7 +62,7 @@ from app.research.specialist_provider_client import (SpecialistGatewayConfig, Sp
 from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 from app.research.outcome_api import (router as outcome_router, register_discovery_candidates,
-    register_family_manager_candidate)
+    register_family_manager_candidate, LEDGER as OUTCOME_LEDGER)
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -103,7 +103,8 @@ def authorize(authorization: str | None):
 
 @asynccontextmanager
 async def lifespan(app):
-    start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS,INVENTIONS,INVENTION_ASSESSMENTS)
+    start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS,INVENTIONS,INVENTION_ASSESSMENTS,
+                      outcome_ledger=OUTCOME_LEDGER)
     yield
     stop_scheduler()
 

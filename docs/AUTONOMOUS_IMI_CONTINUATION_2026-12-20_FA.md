@@ -265,3 +265,12 @@
 4. Establish separate GitHub repository isolation from the ELIA QUANT repo (branch folder is not true repo isolation), then port only this project's files and re-run CI.
 5. Integrate external AI specialist services only behind a documented evidence input/output contract; current roles remain deterministic in-process checks, not independent LLM agents.
 6. Keep all method promotion, trading, broker execution, and production deployment disabled until independent OOS review and explicit user approval.
+
+
+### 2026-12-20 — CI failure corrected and evidence receipt persistence/API
+- Run 50583182808 failed on test `test_macro_nonfinite_actual_rejected` because its helper tried to JSON-hash a NaN before it could assert the validator rejects nonfinite values. This was a test construction defect; the validator correctly refuses nonfinite canonical JSON. Fixed the test to provide a deliberately mismatching digest and exercise numeric validation first. Commit `037c31599b8dfed9bff03295b5ba3cadb1235ad6`.
+- CI run 50583356649 on commit 037c31599b8dfed9bff03295b5ba3cadb1235ad6 completed compileall and pytest successfully. Source-package job was queued at the last poll; later commits still need their own CI confirmation.
+- Added append-only SQLite registry `app/research/context_registry.py` for context evidence receipts, with idempotent replay, conflict detection and identity verification on retrieval. Commits `6bc4a5957556971cbfdc4723e3b7e7bb9cea0d82` and cleanup `ede29a0dffa2cc74b3c29c72f1f4c333ce36c7c8`.
+- Added authenticated API in `app/main.py`: POST context evidence validates against `IMI_APPROVED_DATA_SOURCES` then stores receipt; GET list supports NEWS/MACRO filtering; GET by digest verifies identity on read. Added registry and API tests. Commits `8d6b863fed3d012cd8c6757b4110fa27cc24037f` and `96f42f3ff7093358e83c6a5c958f495d1d376720`, `68c355e033ae8758effcf14b64604f8046426351`.
+- Updated README with API contract and storage semantics (`df1fd71faaad1443ea2b09c4329d2dfdd0a4912a`).
+- Immediate validation: poll latest branch CI after API, registry and README changes; fix failures and confirm source package build. Then continue with real vendor connector integration only after provider/license approval. No real feed or vendor credentials exist yet.

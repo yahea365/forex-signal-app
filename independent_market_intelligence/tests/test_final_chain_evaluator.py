@@ -44,8 +44,8 @@ def fixtures():
         "correction_method": "holm", "alpha": 0.05,
         "hypothesis_ids": ["h1", "h2"],
     }
-    family = {"family_id": family_id, "spec_sha256": family_sha,
-              "specification": family_spec}
+    family = {"family_id": family_id, "created_at":"2025-12-01T00:00:00+00:00",
+              "spec_sha256": family_sha, "specification": family_spec}
     prereg_spec = {
         "invention_id": invention_id, "family": "SCALP",
         "method_id": "log-return-v1", "method_sha256": method_sha,
@@ -64,6 +64,7 @@ def fixtures():
     }
     prereg = {
         "preregistration_id": prereg_id,
+        "created_at":"2025-12-02T00:00:00+00:00",
         "preregistration_sha256": prereg_sha,
         "specification": prereg_spec,
     }
@@ -93,7 +94,7 @@ def fixtures():
     program = {"costs_bps": {"spread": 0.2, "commission": 0.1,
                              "slippage": 0.2, "swap": 0.0}}
     sandbox = {
-        "run_id": run_id,
+        "run_id": run_id, "created_at":"2025-12-04T00:00:00+00:00",
         "payload": {
             "invention_id": invention_id, "snapshot_id": "snapshot-001",
             "snapshot_checksum_sha256": snapshot_sha,
@@ -103,7 +104,8 @@ def fixtures():
         },
     }
     grid = {
-        "grid_id": "grid-001", "grid_sha256": "6" * 64,
+        "grid_id": "grid-001", "created_at":"2025-12-03T00:00:00+00:00",
+        "grid_sha256": "6" * 64,
         "specification": {
             "scientific_preregistration_id": prereg_id,
             "scientific_preregistration_sha256": prereg_sha,
@@ -120,7 +122,7 @@ def fixtures():
         },
     }
     candidate_evidence = {
-        "evidence_id": "candidate-evidence-001",
+        "evidence_id": "candidate-evidence-001", "created_at":"2025-12-04T01:00:00+00:00",
         "evidence_sha256": "7" * 64,
         "record": {
             "grid_id": "grid-001", "grid_sha256": "6" * 64,
@@ -144,6 +146,7 @@ def fixtures():
     }
     scientific = {
         "assessment_id": references["scientific_assessment_id"],
+        "created_at":"2025-12-07T00:01:00+00:00",
         "artifact_sha256": artifact_sha, "preregistration_sha256": prereg_sha,
         "registered_preregistration_id": prereg_id,
         "primary_hypothesis_id": "h1",
@@ -166,6 +169,7 @@ def fixtures():
     }
     second_evidence = {
         "evidence_id": "candidate-evidence-002",
+        "created_at":"2025-12-04T01:00:00+00:00",
         "evidence_sha256": "8" * 64,
         "record": {
             **candidate_evidence["record"],
@@ -173,18 +177,26 @@ def fixtures():
             "candidate": {"fast": 8, "slow": 34},
         },
     }
-    second_scientific = {
+    pre_adjustment_scientific = {
         **scientific,
+        "assessment_id": "7" * 64,
+        "created_at":"2025-12-05T00:00:00+00:00",
+        "gates": {**scientific["gates"], "statistical_validity": False},
+        "details": {key:value for key,value in scientific["details"].items()
+                    if key != "multiplicity_assessment"},
+    }
+    second_scientific = {
+        **pre_adjustment_scientific,
         "assessment_id": "9" * 64,
         "artifact_sha256": "a" * 64,
         "parameter_candidate_evidence_id": second_evidence["evidence_id"],
         "parameter_candidate_evidence_sha256": second_evidence["evidence_sha256"],
         "primary_hypothesis_id": "h2",
-        "details": {**scientific["details"], "raw_p_value_one_sided": 0.02},
+        "details": {**pre_adjustment_scientific["details"], "raw_p_value_one_sided": 0.02},
     }
     multiplicity_candidates = [
         {"hypothesis_id": "h1", "evidence_sha256": artifact_sha,
-         "scientific_assessment_id": scientific["assessment_id"], "p_value": 0.01},
+         "scientific_assessment_id": pre_adjustment_scientific["assessment_id"], "p_value": 0.01},
         {"hypothesis_id": "h2", "evidence_sha256": second_scientific["artifact_sha256"],
          "scientific_assessment_id": second_scientific["assessment_id"], "p_value": 0.02},
     ]
@@ -194,13 +206,14 @@ def fixtures():
         method="holm",alpha=0.05,expected_family_ids=["h1","h2"],
     )
     multiplicity = {
-        "assessment_id": multiplicity_id, "family_id": family_id,
+        "assessment_id": multiplicity_id, "created_at":"2025-12-06T00:00:00+00:00",
+        "family_id": family_id,
         "family_spec_sha256": family_sha,
         "candidates": multiplicity_candidates,
         "result": multiplicity_result,
     }
     multiplicity_candidate_chains = [
-        {"candidate":multiplicity_candidates[0],"scientific_assessment":scientific,
+        {"candidate":multiplicity_candidates[0],"scientific_assessment":pre_adjustment_scientific,
          "candidate_evidence":candidate_evidence,"parameter_grid":grid,
          "reconstructed_artifact_sha256":artifact_sha,"resolution_error":None},
         {"candidate":multiplicity_candidates[1],"scientific_assessment":second_scientific,
@@ -208,7 +221,8 @@ def fixtures():
          "reconstructed_artifact_sha256":second_scientific["artifact_sha256"],"resolution_error":None},
     ]
     math_receipt = {
-        "receipt_id": math_receipt_id, "artifact_sha256": artifact_sha,
+        "receipt_id": math_receipt_id, "created_at":"2025-12-07T00:00:00+00:00",
+        "artifact_sha256": artifact_sha,
         "status": "VERIFIED",
         "verifier_receipt": {
             "verified": True, "method_sha256": method_sha,
@@ -216,7 +230,8 @@ def fixtures():
         },
     }
     provenance = {
-        "attestation_id": provenance_id, "snapshot_id": "snapshot-001",
+        "attestation_id": provenance_id, "created_at":"2025-12-03T00:00:00+00:00",
+        "snapshot_id": "snapshot-001",
         "snapshot_checksum_sha256": snapshot_sha,
         "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
         "evidence_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",

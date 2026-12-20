@@ -41,10 +41,7 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
                       "dataset_version": "data-v1", "snapshot_policy": "sha256 frozen"},
         "temporal_split": {"training_window": "2022-2023", "purge_gap": "3 bars",
                            "oos_window": "2024", "holdout_policy": "sealed"},
-        "multiple_testing": {"method": "Holm", "hypothesis_family": "family-v1",
-                             "family_preregistration_id": family["family_id"],
-                             "family_preregistration_sha256": family["spec_sha256"],
-                             "primary_hypothesis_id": "alpha-primary"},
+        "multiple_testing": {"method": "Holm", "hypothesis_family": "family-v1"},
     }
     client = TestClient(main.app)
     family_response = client.post("/api/research/multiplicity-families", json={

@@ -369,6 +369,13 @@ class FamilyManager:
             }
             risk_plan = {**risk_plan, **stable_exit_record}
         scanner_meta = _scanner_manifest(scanner_suite)
+        if isinstance(scanner_suite, dict):
+            scanner_meta["deadline_status"] = scanner_suite.get("deadline_status", "UNBOUNDED")
+            scanner_meta["dispatch_priority"] = scanner_suite.get("dispatch_priority")
+            scanner_meta["deadline_budget_seconds"] = scanner_suite.get("deadline_budget_seconds")
+            scanner_meta["elapsed_seconds_before_manager_review"] = scanner_suite.get(
+                "elapsed_seconds_before_manager_review"
+            )
         dissent = _dissent_manifest(lane.get("specialists", []))
         data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"
         scanner_complete = (
@@ -385,6 +392,9 @@ class FamilyManager:
         elif scanner_meta["suite_status"] == "NOT_PROVIDED":
             manager_status = "PARTIAL_INPUT"
             recommendation = "ABSTAIN_NO_SCANNER_SUITE"
+        elif scanner_meta.get("deadline_status") == "LATE":
+            manager_status = "LATE_RESEARCH_ONLY"
+            recommendation = "RETAIN_LATE_RESULT_FOR_RESEARCH_ONLY"
         elif not scanner_complete:
             manager_status = "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
             recommendation = "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS"

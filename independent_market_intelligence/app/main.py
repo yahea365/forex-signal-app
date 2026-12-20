@@ -573,6 +573,26 @@ def list_invention_evaluations(invention_id:str,
     return {"items":INVENTION_ASSESSMENTS.list(invention_id,limit)}
 
 
+@app.get("/api/research/inventions/{invention_id}/evaluations/{assessment_id}")
+def get_invention_evaluation(invention_id:str,assessment_id:str,
+                             authorization:str|None=Header(default=None)):
+    """Resolve one immutable sandbox/evaluation record and verify its evidence digest."""
+    authorize(authorization)
+    item=next((x for x in INVENTIONS.list(limit=500)
+               if x["invention_id"]==invention_id),None)
+    if item is None:
+        raise HTTPException(status_code=404,detail="Invention not found")
+    try:
+        stored=INVENTION_ASSESSMENTS.get(assessment_id)
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500,detail="Invention evaluation integrity verification failed") from exc
+    if stored is None or stored["invention_id"] != invention_id:
+        raise HTTPException(status_code=404,detail="Invention evaluation not found")
+    return stored
+
+
 class NewsFeedValidationInput(BaseModel):
     events:list[dict]=Field(default_factory=list,max_length=5000)
     snapshot_timestamp:str=Field(min_length=1,max_length=64)

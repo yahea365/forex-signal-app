@@ -317,10 +317,7 @@ def evaluate_final_chain(
         digest_payload.pop("assessment_sha256", None)
         for wrapper_key in ("family_preregistration_id","family_preregistration_sha256","assessment_scope"):
             digest_payload.pop(wrapper_key, None)
-        observed_result_digest = hashlib.sha256(
-            json.dumps(digest_payload,sort_keys=True,separators=(",",":"),
-                       allow_nan=False).encode("utf-8")
-        ).hexdigest()
+        observed_result_digest = digest(digest_payload)
         if not isinstance(result_digest, str) or observed_result_digest != result_digest:
             statistical_reasons.append("multiplicity result internal content digest is invalid")
         linked_details = scientific_assessment.get("details", {}).get("multiplicity_assessment", {})

@@ -37,7 +37,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_id": "FAMILY-MANAGER-SCALP-001",
         "manager_version": "0.1.0",
         "exit_unit_id": "SCALP-RISK-EXIT-001",
-        "exit_policy_version": "SCALP-EXIT-POLICY-0.1.0",
+        "exit_policy_version": "SCALP-EXIT-POLICY-0.1.1",
         "primary_timeframe": "M5",
         "analysis_mode": "LOW_LATENCY_TIME_AWARE",
         "dispatch_profile": {
@@ -47,7 +47,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
             "profile_enforcement": "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE",
         },
-        "exit_policy": {"min_reward_risk": 1.5, "max_reward_risk": 3.0, "structure_lookback": 12},
+        "exit_policy": {"min_reward_risk": 1.5, "max_reward_risk": 3.0, "structure_lookback": 15},
         "specialists": (
             "SHORT_HORIZON_SCANNER", "MOMENTUM_ANALYST",
             "MICROSTRUCTURE_ANALYST", "SESSION_ANALYST",

@@ -106,6 +106,26 @@ def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):
         raise AssertionError("out-of-band tampering must be detected")
 
 
+def test_multiplicity_assessment_registry_recomputes_adjusted_values_not_just_digests(tmp_path):
+    import hashlib
+    import json
+    import pytest
+    from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
+    ledger = MultiplicityAssessmentRegistry(str(tmp_path / "forged-correction.sqlite"))
+    candidates,result = valid_assessment_payload()
+    result["results"][0]["adjusted_p_value"] = 0.01
+    result["results"][0]["reject_null_at_family_alpha"] = True
+    payload = dict(result)
+    payload.pop("assessment_sha256",None)
+    for key in ("family_preregistration_id","family_preregistration_sha256","assessment_scope"):
+        payload.pop(key,None)
+    result["assessment_sha256"] = hashlib.sha256(
+        json.dumps(payload,sort_keys=True,separators=(",",":"),allow_nan=False).encode()
+    ).hexdigest()
+    with pytest.raises(ValueError,match="adjusted results do not reproduce"):
+        ledger.append("family-1","a"*64,candidates,result)
+
+
 def test_multiplicity_assessment_get_returns_only_integrity_verified_record(tmp_path):
     from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
     ledger = MultiplicityAssessmentRegistry(str(tmp_path / "lookup.sqlite"))

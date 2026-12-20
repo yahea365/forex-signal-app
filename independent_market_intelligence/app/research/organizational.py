@@ -1,0 +1,458 @@
+"""Four-family organizational layer for Independent Market Intelligence.
+
+This module adds family managers, independently versioned research-only exit
+units, an append-only manager-report ledger, and an auditable organization
+manifest. It deliberately does not emit signals or authorize trading.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.research.risk_exit_engine import build_risk_exit_plan
+
+ORGANIZATION_ID = "IMI-FOUR-FAMILY-ORGANIZATION-001"
+ORGANIZATION_VERSION = "0.1.0"
+FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+
+
+def canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    )
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+# These are distinct, versioned research policies, not optimized or approved
+# trading parameters. Each policy must be preregistered and evaluated OOS.
+FAMILY_SPECS: dict[str, dict[str, Any]] = {
+    "SCALP": {
+        "manager_id": "FAMILY-MANAGER-SCALP-001",
+        "manager_version": "0.1.0",
+        "exit_unit_id": "SCALP-RISK-EXIT-001",
+        "exit_policy_version": "SCALP-EXIT-POLICY-0.1.0",
+        "primary_timeframe": "M5",
+        "analysis_mode": "LOW_LATENCY_TIME_AWARE",
+        "exit_policy": {"min_reward_risk": 1.5, "max_reward_risk": 3.0, "structure_lookback": 12},
+        "specialists": (
+            "SHORT_HORIZON_SCANNER", "MOMENTUM_ANALYST",
+            "MICROSTRUCTURE_ANALYST", "SESSION_ANALYST",
+            "EVENT_NEWS_INTERPRETER", "FAMILY_RISK_EXIT_ENGINE",
+            "COST_AND_QUALITY_REVIEWER",
+        ),
+    },
+    "SWING": {
+        "manager_id": "FAMILY-MANAGER-SWING-001",
+        "manager_version": "0.1.0",
+        "exit_unit_id": "SWING-RISK-EXIT-001",
+        "exit_policy_version": "SWING-EXIT-POLICY-0.1.0",
+        "primary_timeframe": "H1",
+        "analysis_mode": "BALANCED_MULTI_STAGE",
+        "exit_policy": {"min_reward_risk": 1.6, "max_reward_risk": 3.5, "structure_lookback": 18},
+        "specialists": (
+            "TREND_STRUCTURE_SCANNER", "PULLBACK_ANALYST",
+            "VOLATILITY_REGIME_ANALYST", "MACRO_NEWS_INTERPRETER",
+            "FAMILY_RISK_EXIT_ENGINE", "HOLDING_COST_REVIEWER",
+            "OUT_OF_SAMPLE_AUDITOR",
+        ),
+    },
+    "MULTI_DAY": {
+        "manager_id": "FAMILY-MANAGER-MULTI-DAY-001",
+        "manager_version": "0.1.0",
+        "exit_unit_id": "MULTI-DAY-RISK-EXIT-001",
+        "exit_policy_version": "MULTI-DAY-EXIT-POLICY-0.1.0",
+        "primary_timeframe": "D1",
+        "analysis_mode": "DEEP_STRUCTURAL_AND_MACRO",
+        "exit_policy": {"min_reward_risk": 1.8, "max_reward_risk": 4.0, "structure_lookback": 24},
+        "specialists": (
+            "HIGHER_TIMEFRAME_SCANNER", "TREND_CYCLE_ANALYST",
+            "RATES_AND_CROSS_ASSET_ANALYST", "MACRO_EVENT_INTERPRETER",
+            "FAMILY_RISK_EXIT_ENGINE", "SWAP_GAP_WEEKEND_REVIEWER",
+            "SCENARIO_AUDITOR",
+        ),
+    },
+    "FUTURE_TURNING_POINT": {
+        "manager_id": "FAMILY-MANAGER-TURNING-POINT-001",
+        "manager_version": "0.1.0",
+        "exit_unit_id": "TURNING-POINT-RISK-EXIT-001",
+        "exit_policy_version": "TURNING-POINT-EXIT-POLICY-0.1.0",
+        "primary_timeframe": "M15",
+        "analysis_mode": "DEEP_TURNING_POINT_RESEARCH",
+        "exit_policy": {"min_reward_risk": 2.0, "max_reward_risk": 5.0, "structure_lookback": 30},
+        "specialists": (
+            "TREND_EXHAUSTION_SCANNER", "STRUCTURAL_REVERSAL_ANALYST",
+            "REGIME_CHANGE_ANALYST", "CYCLE_AND_MULTISCALE_ANALYST",
+            "MACRO_CROSS_ASSET_INTERPRETER", "FAMILY_RISK_EXIT_ENGINE",
+            "ADVERSARIAL_REVERSAL_REVIEWER",
+        ),
+    },
+}
+
+
+CENTRAL_ROLES = (
+    {"role_id": "ORG-SUPERVISOR-001", "title": "سرپرست کل سازمان", "scope": "ORGANIZATION", "authority": "COORDINATION_ONLY"},
+    {"role_id": "CHIEF-DECISION-ENGINEER-001", "title": "ابرمهندس / مدیر عالی تصمیم‌گیری", "scope": "ORGANIZATION", "authority": "FINAL_SHADOW_RESEARCH_ARBITRATION"},
+    {"role_id": "SUPER-TRADER-SYNTHESIZER-001", "title": "ابر‌تریدر تصمیم‌یار و ترکیب‌کننده فرصت", "scope": "CROSS_FAMILY", "authority": "SCENARIO_SYNTHESIS_ONLY"},
+    {"role_id": "DATA-STEWARD-001", "title": "مدیر کیفیت و منشأ داده", "scope": "CENTRAL", "authority": "DATA_QUALITY_ADVISORY"},
+    {"role_id": "NEWS-INTELLIGENCE-001", "title": "مفسر اخبار و رویدادها", "scope": "CENTRAL", "authority": "CONTEXT_ADVISORY"},
+    {"role_id": "MACRO-INTELLIGENCE-001", "title": "مفسر اقتصاد کلان و نرخ‌ها", "scope": "CENTRAL", "authority": "CONTEXT_ADVISORY"},
+    {"role_id": "INDEX-CROSS-ASSET-001", "title": "مفسر شاخص‌ها و بازارهای بین‌دارایی", "scope": "CENTRAL", "authority": "CONTEXT_ADVISORY"},
+    {"role_id": "QUANT-STATISTICIAN-001", "title": "آمارگر و متخصص کالیبراسیون", "scope": "CENTRAL", "authority": "SCIENTIFIC_REVIEW"},
+    {"role_id": "PORTFOLIO-RISK-GOVERNANCE-001", "title": "مدیریت ریسک کل و سبد", "scope": "CENTRAL", "authority": "RISK_ADVISORY"},
+    {"role_id": "ADVERSARIAL-AUDITOR-001", "title": "بازبین خصمانه و منتقد فرضیه", "scope": "CENTRAL", "authority": "INDEPENDENT_CHALLENGE"},
+    {"role_id": "QUALITY-ASSURANCE-001", "title": "کنترل کیفیت و آزمون", "scope": "CENTRAL", "authority": "VALIDATION_ONLY"},
+    {"role_id": "RESEARCH-INVENTION-LAB-001", "title": "آزمایشگاه ابداع و طراحی فرضیه", "scope": "SANDBOX", "authority": "HYPOTHESIS_PROPOSAL_ONLY"},
+    {"role_id": "SELF-EVALUATION-LEARNING-001", "title": "خودارزیابی و یادگیری کنترل‌شده", "scope": "CENTRAL", "authority": "IMPROVEMENT_PROPOSAL_ONLY"},
+    {"role_id": "KNOWLEDGE-AUDIT-OFFICE-001", "title": "دفتر دانش، شواهد و ممیزی", "scope": "CENTRAL", "authority": "APPEND_ONLY_AUDIT"},
+    {"role_id": "MLOPS-RELIABILITY-001", "title": "پایداری، پایش و عملیات مدل", "scope": "CENTRAL", "authority": "RELIABILITY_ONLY"},
+)
+
+
+def build_organization_manifest() -> dict[str, Any]:
+    families: dict[str, Any] = {}
+    for family in FAMILIES:
+        spec = FAMILY_SPECS[family]
+        families[family] = {
+            "family": family,
+            "manager": {
+                "role_id": spec["manager_id"],
+                "version": spec["manager_version"],
+                "authority": "FAMILY_REVIEW_AND_REPORT_ONLY",
+            },
+            "primary_timeframe": spec["primary_timeframe"],
+            "analysis_mode": spec["analysis_mode"],
+            "specialists": list(spec["specialists"]),
+            "risk_exit_unit": {
+                "unit_id": spec["exit_unit_id"],
+                "policy_version": spec["exit_policy_version"],
+                "policy": dict(spec["exit_policy"]),
+                "validation_status": "UNVALIDATED_RESEARCH_POLICY",
+                "independent_evidence_ledger": True,
+            },
+            "evidence_scope": "FAMILY_AND_SNAPSHOT_SPECIFIC",
+            "cross_family_parameter_borrowing": "FORBIDDEN",
+        }
+    return {
+        "organization_id": ORGANIZATION_ID,
+        "organization_version": ORGANIZATION_VERSION,
+        "status": "RESEARCH_DESIGN_AND_SHADOW_ONLY",
+        "families": families,
+        "central_roles": [dict(role) for role in CENTRAL_ROLES],
+        "governance": {
+            "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
+            "family_manager_authority": "REVIEW_AND_REPORT_ONLY",
+            "super_trader_authority": "SCENARIO_SYNTHESIS_ONLY",
+            "signal_emission": "DISABLED",
+            "broker_and_order_routing": "DISABLED",
+            "automatic_parameter_promotion": "FORBIDDEN",
+            "human_approval_required_for_promotion": True,
+            "family_evidence_must_remain_separate": True,
+            "scientific_acceptance_gates_are_not_bypassable": True,
+        },
+        "implementation_status": {
+            "role_manifest": "IMPLEMENTED",
+            "family_exit_adapters": "IMPLEMENTED_RESEARCH_ONLY",
+            "family_manager_reporting": "IMPLEMENTED_SHADOW_ONLY",
+            "external_specialist_models": "NOT_CONNECTED",
+            "live_market_provider": "CONFIGURATION_DEPENDENT",
+            "automated_trading": "DISABLED",
+        },
+    }
+
+
+class FamilyRiskExitUnit:
+    """Family-locked adapter around the existing shared geometry library."""
+
+    def __init__(self, family: str):
+        if family not in FAMILY_SPECS:
+            raise ValueError("unsupported family")
+        self.family = family
+        self.spec = FAMILY_SPECS[family]
+
+    def plan(self, *, family: str, direction: str, entry_price: float | None,
+             candles: list[dict[str, Any]]) -> dict[str, Any]:
+        if family != self.family:
+            raise ValueError("family risk/exit unit cannot process another family's request")
+        policy = self.spec["exit_policy"]
+        if entry_price is None:
+            result = {
+                "engine_id": self.spec["exit_unit_id"],
+                "status": "UNAVAILABLE",
+                "reason": "MISSING_REFERENCE_PRICE",
+                "family": self.family,
+                "stop_loss": None,
+                "take_profit": None,
+                "position_sizing": "DISABLED",
+            }
+        else:
+            result = build_risk_exit_plan(
+                family=self.family,
+                direction=direction,
+                entry_price=entry_price,
+                candles=candles,
+                min_reward_risk=policy["min_reward_risk"],
+                max_reward_risk=policy["max_reward_risk"],
+                structure_lookback=policy["structure_lookback"],
+            )
+        return {
+            **result,
+            "engine_id": self.spec["exit_unit_id"],
+            "family": self.family,
+            "unit_policy_version": self.spec["exit_policy_version"],
+            "unit_policy": dict(policy),
+            "policy_validation": "UNVALIDATED_RESEARCH_POLICY",
+            "evidence_ledger_scope": self.family,
+            "cross_family_borrowing": "FORBIDDEN",
+            "signal_emission": "DISABLED",
+            "order_routing": "DISABLED",
+        }
+
+
+FAMILY_EXIT_UNITS = {family: FamilyRiskExitUnit(family) for family in FAMILIES}
+
+
+def _snapshot_manifest(snapshot: Any) -> dict[str, Any]:
+    meta = {
+        "snapshot_id": getattr(snapshot, "snapshot_id", None),
+        "symbol": getattr(snapshot, "symbol", None),
+        "timeframe": getattr(snapshot, "timeframe", None),
+        "source": getattr(snapshot, "source", None),
+        "source_timestamp": getattr(snapshot, "source_timestamp", None),
+    }
+    candles = getattr(snapshot, "candles", None)
+    if isinstance(candles, (list, tuple)) and candles:
+        digest_payload = {**meta, "candles": list(candles)}
+        scope = "FULL_OHLC_SNAPSHOT"
+    else:
+        digest_payload = meta
+        scope = "METADATA_ONLY_INCOMPLETE"
+    return {**meta, "snapshot_sha256": canonical_sha256(digest_payload), "hash_scope": scope}
+
+
+def _scanner_manifest(scanner_suite: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(scanner_suite, dict):
+        return {"suite_id": None, "suite_status": "NOT_PROVIDED", "scanners": []}
+    scanners = []
+    for item in scanner_suite.get("scanners", []):
+        if not isinstance(item, dict):
+            continue
+        scanners.append({
+            "scanner_id": str(item.get("scanner_id", "UNKNOWN"))[:100],
+            "status": str(item.get("status", "UNKNOWN"))[:64],
+            "reason": str(item.get("reason", ""))[:400],
+        })
+    return {
+        "suite_id": scanner_suite.get("suite_id"),
+        "suite_status": scanner_suite.get("suite_status", "UNKNOWN"),
+        "scanner_count": scanner_suite.get("scanner_count", len(scanners)),
+        "completed_scanners": scanner_suite.get("completed_scanners"),
+        "unavailable_scanners": scanner_suite.get("unavailable_scanners"),
+        "scanner_payload_sha256": canonical_sha256(scanner_suite),
+        "scanners": scanners,
+    }
+
+
+def _dissent_manifest(specialists: Any) -> list[dict[str, Any]]:
+    if not isinstance(specialists, list):
+        return []
+    dissent = []
+    for item in specialists:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status", item.get("verdict", ""))).upper()
+        findings = item.get("findings", [])
+        explicit_dissent = item.get("dissent", [])
+        if status in {"CONTRADICT", "BLOCK", "ABSTAIN", "FAIL", "CONTEXT_MISSING"} or explicit_dissent:
+            dissent.append({
+                "specialist": str(item.get("specialist", item.get("role", "UNKNOWN")))[:100],
+                "status": status or "UNSPECIFIED",
+                "findings": [str(x)[:400] for x in findings[:10]] if isinstance(findings, list) else [],
+                "dissent": [str(x)[:400] for x in explicit_dissent[:10]] if isinstance(explicit_dissent, list) else [],
+            })
+    return dissent
+
+
+class FamilyManager:
+    """Deterministic family manager: review, preserve dissent, and report to chief."""
+
+    def __init__(self, family: str, report_registry: "OrganizationReportRegistry | None" = None):
+        if family not in FAMILY_SPECS:
+            raise ValueError("unsupported family")
+        self.family = family
+        self.spec = FAMILY_SPECS[family]
+        self.exit_unit = FAMILY_EXIT_UNITS[family]
+        self.report_registry = report_registry
+
+    def review(self, snapshot: Any, lane: dict[str, Any],
+               scanner_suite: dict[str, Any] | None = None,
+               persist: bool = True) -> dict[str, Any]:
+        if not isinstance(lane, dict):
+            raise ValueError("family decision lane must be an object")
+        lane_family = lane.get("family", self.family)
+        if lane_family != self.family:
+            raise ValueError("family manager cannot review another family's lane")
+        snapshot_meta = _snapshot_manifest(snapshot)
+        candles = getattr(snapshot, "candles", [])
+        if not isinstance(candles, (list, tuple)):
+            candles = []
+        candidate_direction = str(lane.get("candidate_direction", "WAIT")).upper()
+        reference_price = lane.get("reference_price")
+        risk_plan = self.exit_unit.plan(
+            family=self.family, direction=candidate_direction,
+            entry_price=reference_price, candles=list(candles),
+        )
+        scanner_meta = _scanner_manifest(scanner_suite)
+        dissent = _dissent_manifest(lane.get("specialists", []))
+        data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"
+        risk_available = risk_plan.get("status") == "RESEARCH_PLAN_AVAILABLE"
+        if not data_complete:
+            manager_status = "PARTIAL_INPUT"
+            recommendation = "ABSTAIN_INCOMPLETE_SNAPSHOT"
+        elif candidate_direction not in {"BUY", "SELL"}:
+            manager_status = "NO_SETUP"
+            recommendation = "WAIT_FOR_VALID_CANDIDATE"
+        elif not risk_available:
+            manager_status = "RISK_GEOMETRY_UNAVAILABLE"
+            recommendation = "RETAIN_CANDIDATE_BUT_ESCALATE_RISK_GAP"
+        else:
+            manager_status = "REVIEW_COMPLETE"
+            recommendation = "FOR_CHIEF_REVIEW_ONLY"
+        report = {
+            "organization_id": ORGANIZATION_ID,
+            "family": self.family,
+            "manager_id": self.spec["manager_id"],
+            "manager_version": self.spec["manager_version"],
+            "snapshot": snapshot_meta,
+            "candidate": {
+                "direction": candidate_direction,
+                "reference_price": reference_price,
+                "horizon": lane.get("horizon"),
+                "candidate_status": lane.get("opportunity_status", lane.get("decision", "UNKNOWN")),
+                "rationale": str(lane.get("rationale", ""))[:2000],
+            },
+            "manager_status": manager_status,
+            "manager_recommendation": recommendation,
+            "scanner_review": scanner_meta,
+            "specialist_dissent": dissent,
+            "risk_exit_review": risk_plan,
+            "legacy_risk_exit_baseline": lane.get("risk_exit_plan"),
+            "gate_result": lane.get("gate_result"),
+            "failed_critical_specialists": lane.get("failed_critical_specialists", []),
+            "findings": [
+                "Family review is advisory and does not issue or approve a trade signal.",
+                "The family-specific risk/exit adapter owns its policy and evidence scope.",
+                "Unvalidated policy values are research hypotheses, not calibrated trading settings.",
+            ],
+            "report_to_chief": True,
+            "manager_authority": "FAMILY_REVIEW_AND_REPORT_ONLY",
+            "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+        if persist and self.report_registry is not None:
+            stored = self.report_registry.append(report)
+            return {**report, **stored}
+        return report
+
+
+class OrganizationReportRegistry:
+    """Append-only SQLite ledger for family-manager reports."""
+
+    def __init__(self, path: str):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.path) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS family_manager_reports (
+                    report_id TEXT PRIMARY KEY,
+                    family TEXT NOT NULL,
+                    snapshot_id TEXT,
+                    report_sha256 TEXT NOT NULL UNIQUE,
+                    report_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_family_reports ON family_manager_reports(family, created_at DESC)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS family_reports_no_update
+                BEFORE UPDATE ON family_manager_reports
+                BEGIN SELECT RAISE(ABORT, 'append-only registry'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS family_reports_no_delete
+                BEFORE DELETE ON family_manager_reports
+                BEGIN SELECT RAISE(ABORT, 'append-only registry'); END""")
+
+    def append(self, report: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(report, dict) or report.get("family") not in FAMILIES:
+            raise ValueError("valid family-manager report is required")
+        if report.get("decision_authority") != "CHIEF_DECISION_ENGINEER_ONLY":
+            raise ValueError("family manager cannot claim final decision authority")
+        if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
+            raise ValueError("manager reports must remain non-executable")
+        digest = canonical_sha256(report)
+        report_id = "FMR-" + digest[:20].upper()
+        stored_report = {**report, "report_id": report_id, "report_sha256": digest}
+        encoded = json.dumps(stored_report, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot_id = report.get("snapshot", {}).get("snapshot_id")
+        with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT report_id, created_at FROM family_manager_reports WHERE report_sha256=?",
+                (digest,),
+            ).fetchone()
+            if existing:
+                return {"report_id": existing[0], "recorded_at": existing[1], "idempotent_replay": True}
+            db.execute(
+                "INSERT INTO family_manager_reports VALUES(?,?,?,?,?,?)",
+                (report_id, report["family"], snapshot_id, digest, encoded, now),
+            )
+        return {"report_id": report_id, "report_sha256": digest,
+                "recorded_at": now, "idempotent_replay": False}
+
+    def list(self, family: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        if family is not None and family not in FAMILIES:
+            raise ValueError("unsupported family")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        limit = min(limit, 2000)
+        query = "SELECT report_json, report_sha256 FROM family_manager_reports"
+        params: tuple[Any, ...] = ()
+        if family:
+            query += " WHERE family=?"
+            params = (family,)
+        query += " ORDER BY created_at DESC LIMIT ?"
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(query, (*params, limit)).fetchall()
+        result = []
+        for encoded, digest in rows:
+            item = json.loads(encoded)
+            content = {key: value for key, value in item.items() if key not in {"report_id", "report_sha256"}}
+            if canonical_sha256(content) != digest or item.get("report_sha256") != digest:
+                raise RuntimeError("family-manager report integrity check failed")
+            result.append(item)
+        return result
+
+    def get(self, report_id: str) -> dict[str, Any] | None:
+        if not isinstance(report_id, str) or not report_id.strip():
+            raise ValueError("report_id is required")
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT report_json, report_sha256 FROM family_manager_reports WHERE report_id=?",
+                (report_id.strip(),),
+            ).fetchone()
+        if not row:
+            return None
+        item = json.loads(row[0])
+        content = {key: value for key, value in item.items() if key not in {"report_id", "report_sha256"}}
+        if canonical_sha256(content) != row[1]:
+            raise RuntimeError("family-manager report integrity check failed")
+        return item
+
+
+FAMILY_MANAGERS = {family: FamilyManager(family) for family in FAMILIES}

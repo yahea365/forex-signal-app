@@ -980,7 +980,7 @@ def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput
         family_spec=multiplicity_family["specification"]
         if (str(multiple_testing.get("method","")).casefold() !=
             str(family_spec.get("correction_method","")).casefold() or
-            multiple_testing.get("alpha") != family_spec.get("alpha")):
+            scientific_spec.get("alpha") != family_spec.get("alpha")):
             raise HTTPException(status_code=422,detail="Scientific and multiplicity preregistration correction protocols do not match")
         candidate_hypotheses=[item.get("hypothesis_id") for item in spec["candidate_grid"]]
         if (len(candidate_hypotheses) != len(set(candidate_hypotheses)) or

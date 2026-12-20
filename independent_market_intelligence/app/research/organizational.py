@@ -160,6 +160,8 @@ def build_organization_manifest() -> dict[str, Any]:
             "role_manifest": "IMPLEMENTED",
             "family_exit_adapters": "IMPLEMENTED_RESEARCH_ONLY",
             "family_manager_reporting": "IMPLEMENTED_SHADOW_ONLY",
+            "family_exit_ledgers": "DEDICATED_APPEND_ONLY_PER_FAMILY_DATABASE",
+            "super_trader_synthesizer": "IMPLEMENTED_NON_VOTING_SCENARIO_MAP",
             "external_specialist_models": "NOT_CONNECTED",
             "live_market_provider": "CONFIGURATION_DEPENDENT",
             "automated_trading": "DISABLED",
@@ -311,7 +313,12 @@ class FamilyManager:
             entry_price=reference_price, candles=list(candles),
         )
         if self.exit_registry is not None:
-            risk_plan = {**risk_plan, **self.exit_registry.append(risk_plan, snapshot_meta)}
+            exit_record = self.exit_registry.append(risk_plan, snapshot_meta)
+            stable_exit_record = {
+                key: value for key, value in exit_record.items()
+                if key != "idempotent_replay"
+            }
+            risk_plan = {**risk_plan, **stable_exit_record}
         scanner_meta = _scanner_manifest(scanner_suite)
         dissent = _dissent_manifest(lane.get("specialists", []))
         data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"

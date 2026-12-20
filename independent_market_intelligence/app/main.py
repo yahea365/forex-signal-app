@@ -2446,21 +2446,25 @@ def _resolve_final_chain_references(references:dict):
         independent_review=_with_review_content_status(independent_review)
 
     candidate_artifact_sha256=None
+    candidate_artifact_error=None
     if (scientific_assessment is not None and parameter_grid is not None
             and candidate_evidence is not None and snapshot is not None
             and preregistration is not None):
-        rebuilt_artifact=build_registered_candidate_artifact(
-            candidate_evidence["evidence_id"],
-            candidate_evidence["evidence_sha256"],
-            candidate_evidence["record"],
-            parameter_grid,
-            snapshot,
-            preregistration,
-        )
-        candidate_artifact_sha256=hashlib.sha256(
-            json.dumps(rebuilt_artifact,sort_keys=True,separators=(",",":"),
-                       ensure_ascii=False,allow_nan=False).encode("utf-8")
-        ).hexdigest()
+        try:
+            rebuilt_artifact=build_registered_candidate_artifact(
+                candidate_evidence["evidence_id"],
+                candidate_evidence["evidence_sha256"],
+                candidate_evidence["record"],
+                parameter_grid,
+                snapshot,
+                preregistration,
+            )
+            candidate_artifact_sha256=hashlib.sha256(
+                json.dumps(rebuilt_artifact,sort_keys=True,separators=(",",":"),
+                           ensure_ascii=False,allow_nan=False).encode("utf-8")
+            ).hexdigest()
+        except (ValueError,TypeError,KeyError) as exc:
+            candidate_artifact_error=str(exc)
 
     multiplicity_candidate_chains=[]
     if isinstance(multiplicity_assessment,dict):

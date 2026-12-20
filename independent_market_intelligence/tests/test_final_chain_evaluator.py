@@ -28,6 +28,8 @@ def fixtures():
         "preregistration_id": prereg_id,
         "snapshot_id": "snapshot-001",
         "sandbox_run_id": run_id,
+        "parameter_grid_id": "grid-001",
+        "candidate_evidence_id": "candidate-evidence-001",
         "multiplicity_family_id": family_id,
         "multiplicity_assessment_id": multiplicity_id,
         "scientific_assessment_id": "5" * 64,
@@ -109,11 +111,40 @@ def fixtures():
         "assessment_id": multiplicity_id, "family_id": family_id,
         "family_spec_sha256": family_sha, "result": multiplicity_result,
     }
+    grid = {
+        "grid_id": "grid-001", "grid_sha256": "6" * 64,
+        "specification": {
+            "scientific_preregistration_id": prereg_id,
+            "scientific_preregistration_sha256": prereg_sha,
+            "method_id": "log-return-v1", "method_sha256": method_sha,
+            "family": "SCALP", "snapshot_id": "snapshot-001",
+            "snapshot_sha256": snapshot_sha,
+            "candidate_grid": [{"fast": 5, "slow": 20, "hypothesis_id": "h1"}],
+        },
+    }
+    candidate_evidence = {
+        "evidence_id": "candidate-evidence-001",
+        "evidence_sha256": "7" * 64,
+        "record": {
+            "grid_id": "grid-001", "grid_sha256": "6" * 64,
+            "scientific_preregistration_id": prereg_id,
+            "scientific_preregistration_sha256": prereg_sha,
+            "snapshot_id": "snapshot-001", "snapshot_sha256": snapshot_sha,
+            "hypothesis_id": "h1", "candidate": {"fast": 5, "slow": 20},
+        },
+    }
     scientific = {
         "assessment_id": references["scientific_assessment_id"],
         "artifact_sha256": artifact_sha, "preregistration_sha256": prereg_sha,
-        "gates": {"statistical_validity": True, "data_sufficiency": True},
+        "parameter_grid_id": "grid-001", "parameter_grid_sha256": "6" * 64,
+        "parameter_candidate_evidence_id": "candidate-evidence-001",
+        "parameter_candidate_evidence_sha256": "7" * 64,
+        "source_snapshot_id": "snapshot-001", "source_snapshot_sha256": snapshot_sha,
+        "gates": {"statistical_validity": True, "data_sufficiency": True,
+                  "temporal_oos": True, "net_economic_validity": True},
         "details": {
+            "observations": 2, "independent_date_clusters": 2,
+            "effective_sample_size": 2,
             "mathematical_verification_audit": {"receipt_id": math_receipt_id},
             "multiplicity_assessment": {"assessment_id": multiplicity_id},
         },
@@ -138,8 +169,9 @@ def evaluate(data):
     return evaluate_final_chain(
         references=data["references"], invention=data["invention"],
         preregistration=data["prereg"], snapshot=data["snapshot"],
-        sandbox_run=data["sandbox"], multiplicity_family=data["family"],
-        multiplicity_assessment=data["multiplicity"],
+        sandbox_run=data["sandbox"], parameter_grid=data["grid"],
+        candidate_evidence=data["candidate_evidence"], invention_assessment=None,
+        multiplicity_family=data["family"], multiplicity_assessment=data["multiplicity"],
         scientific_assessment=data["scientific"],
         mathematical_receipt=data["math_receipt"],
         provenance_attestation=data["provenance"], independent_review=None,
@@ -220,6 +252,8 @@ def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, t
     monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS", FakeRegistry(data["prereg"]))
     monkeypatch.setattr(main, "SNAPSHOTS", FakeRegistry(data["snapshot"]))
     monkeypatch.setattr(main, "SANDBOX_RUNS", FakeRegistry(data["sandbox"]))
+    monkeypatch.setattr(main, "PARAMETER_GRIDS", FakeRegistry(data["grid"]))
+    monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE", FakeRegistry(data["candidate_evidence"]))
     monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES", FakeRegistry(data["family"]))
     monkeypatch.setattr(main, "MULTIPLICITY_ASSESSMENTS", FakeRegistry(data["multiplicity"]))
     monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS", FakeRegistry(data["scientific"]))

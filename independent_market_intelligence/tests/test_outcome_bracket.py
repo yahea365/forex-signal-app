@@ -54,7 +54,7 @@ def test_target_gap_is_not_credited_better_than_limit():
 
 def test_short_side_uses_mirrored_barrier_logic():
     r=resolve_bracket_outcome(candidate("SELL"),snapshot([(1.101,1.1012,1.1008,1.101),
-      (1.0988,1.099,1.098,1.0985),(1.0985,1.099,1.098,1.0988),(1.0988,1.099,1.0982,1.0985)]))
+      (1.101,1.1012,1.1008,1.101),(1.0988,1.099,1.098,1.0985),(1.0985,1.099,1.098,1.0988)]))
     assert r["exit_reason"]=="TARGET_GAP_CREDITED_AT_LIMIT" and r["exit_price"]==pytest.approx(1.099)
 
 

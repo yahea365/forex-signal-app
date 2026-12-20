@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from app.audit.outcome_ledger_audit import build_outcome_ledger_audit
@@ -92,7 +94,7 @@ def test_nightly_daily_audit_embeds_candidate_ledger_review(tmp_path):
     ledger.append("CANDIDATE_REGISTERED", "nightly-1", _candidate("nightly-1"))
     report = build_daily_audit(
         EmptySignalStore(), outcome_ledger=ledger,
-        now=__import__("datetime").datetime(2026, 12, 20, tzinfo=__import__("datetime").timezone.utc),
+        now=datetime(2026, 12, 20, tzinfo=timezone.utc),
     )
     audit = report["candidate_outcome_ledger"]
     assert audit["registered_candidates"] == 1

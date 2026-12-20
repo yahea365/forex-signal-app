@@ -56,3 +56,17 @@
 - PR #15 همچنان باید Draft و ادغام‌نشده باقی بماند. هیچ merge، deployment، اتصال provider/broker، سفارش یا معامله‌ای انجام نشد.
 
 **وضعیت به‌روزشده: CI_VERIFIED_ON_D2CE574; EXECUTION_BLOCKED_ON_EXTERNAL_AND_INDEPENDENT_APPROVALS.**
+
+
+## الحاقیهٔ نهایی راستی‌آزمایی HEAD — CI شمارهٔ ۱۹۴۴
+
+- HEAD فعلی شاخه و PR #15 در زمان بررسی: `3291942f31d718c50afac3916833325fc2719dcc`.
+- اجرای Push workflow شمارهٔ `1944`، شناسهٔ `50636368052`، روی همین HEAD با نتیجهٔ نهایی `success` تکمیل شد.
+- Job `test`: `577 passed, 1 warning` در 50.34 ثانیه؛ compileall و اعتبارسنجی syntax جاوااسکریپت داشبورد نیز موفق.
+- Job `source-package`: موفق؛ آرشیو منبع پاک ساخته و بارگذاری شد.
+- دو artifact ثبت شدند: آرشیو منبع `imi-research-source-3291942f31d718c50afac3916833325fc2719dcc` و گزارش JUnit `imi-test-diagnostics-3291942f31d718c50afac3916833325fc2719dcc`.
+- بنابراین B-09 (نبود CI قابل‌انتساب به HEAD بررسی‌شده) برای HEAD فوق رفع شد. یک هشدار pytest و هشدارهای deprecation مربوط به Node.js 20 در Actions باقی‌اند؛ هیچ‌کدام باعث شکست workflow نشده‌اند.
+- ممیزی PR همچنان محدودیت‌های صریح خود PR را تأیید می‌کند: مخزن هنوز از نظر فیزیکی جدا نشده؛ feed/license/dataset واقعی و credential تأییدشده وجود ندارد؛ providerهای متخصص متصل نیستند؛ DNS/IP egress در سطح زیرساخت تثبیت نشده؛ و بازبینی مستقل علمی روی دادهٔ واقعی انجام نشده است.
+- PR #15 همچنان Open و Draft، با 198 فایل تغییرکرده و بدون Merge باقی مانده است. هیچ deployment، broker، order-routing، live signal emission یا معامله‌ای انجام نشده است.
+
+**وضعیت: CI_GREEN_ON_CURRENT_HEAD; RESEARCH_ONLY; NOT_READY_FOR_LIVE_FEED_OR_DEMO_EXECUTION.**

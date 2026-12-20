@@ -134,6 +134,7 @@ def build_organization_manifest() -> dict[str, Any]:
                 "policy": dict(spec["exit_policy"]),
                 "validation_status": "UNVALIDATED_RESEARCH_POLICY",
                 "independent_evidence_ledger": True,
+                "ledger_isolation": "DEDICATED_FAMILY_DATABASE",
             },
             "evidence_scope": "FAMILY_AND_SNAPSHOT_SPECIFIC",
             "cross_family_parameter_borrowing": "FORBIDDEN",
@@ -281,13 +282,15 @@ def _dissent_manifest(specialists: Any) -> list[dict[str, Any]]:
 class FamilyManager:
     """Deterministic family manager: review, preserve dissent, and report to chief."""
 
-    def __init__(self, family: str, report_registry: "OrganizationReportRegistry | None" = None):
+    def __init__(self, family: str, report_registry: "OrganizationReportRegistry | None" = None,
+                 exit_registry: "FamilyExitPlanRegistry | None" = None):
         if family not in FAMILY_SPECS:
             raise ValueError("unsupported family")
         self.family = family
         self.spec = FAMILY_SPECS[family]
         self.exit_unit = FAMILY_EXIT_UNITS[family]
         self.report_registry = report_registry
+        self.exit_registry = exit_registry
 
     def review(self, snapshot: Any, lane: dict[str, Any],
                scanner_suite: dict[str, Any] | None = None,
@@ -307,6 +310,8 @@ class FamilyManager:
             family=self.family, direction=candidate_direction,
             entry_price=reference_price, candles=list(candles),
         )
+        if self.exit_registry is not None:
+            risk_plan = {**risk_plan, **self.exit_registry.append(risk_plan, snapshot_meta)}
         scanner_meta = _scanner_manifest(scanner_suite)
         dissent = _dissent_manifest(lane.get("specialists", []))
         data_complete = snapshot_meta["hash_scope"] == "FULL_OHLC_SNAPSHOT"
@@ -359,6 +364,94 @@ class FamilyManager:
             stored = self.report_registry.append(report)
             return {**report, **stored}
         return report
+
+
+class FamilyExitPlanRegistry:
+    """Append-only plan ledger stored in a dedicated database for one family."""
+
+    def __init__(self, path: str, family: str):
+        if family not in FAMILY_SPECS:
+            raise ValueError("unsupported family")
+        self.path = str(path)
+        self.family = family
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(self.path) as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS family_exit_plans (
+                    plan_id TEXT PRIMARY KEY,
+                    family TEXT NOT NULL,
+                    snapshot_id TEXT,
+                    plan_sha256 TEXT NOT NULL UNIQUE,
+                    plan_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            db.execute("""CREATE TRIGGER IF NOT EXISTS family_exit_plans_no_update
+                BEFORE UPDATE ON family_exit_plans
+                BEGIN SELECT RAISE(ABORT, 'append-only registry'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS family_exit_plans_no_delete
+                BEFORE DELETE ON family_exit_plans
+                BEGIN SELECT RAISE(ABORT, 'append-only registry'); END""")
+
+    def append(self, plan: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(plan, dict) or plan.get("family") != self.family:
+            raise ValueError("exit plan does not belong to this family ledger")
+        expected_engine = FAMILY_SPECS[self.family]["exit_unit_id"]
+        if plan.get("engine_id") != expected_engine:
+            raise ValueError("exit plan engine identity does not match family ledger")
+        if plan.get("signal_emission") != "DISABLED" or plan.get("order_routing") != "DISABLED":
+            raise ValueError("family exit plan ledger accepts research-only plans")
+        payload = {
+            "family": self.family,
+            "snapshot": {
+                "snapshot_id": snapshot.get("snapshot_id"),
+                "snapshot_sha256": snapshot.get("snapshot_sha256"),
+                "symbol": snapshot.get("symbol"),
+                "timeframe": snapshot.get("timeframe"),
+                "source_timestamp": snapshot.get("source_timestamp"),
+            },
+            "plan": plan,
+            "ledger_scope": self.family,
+        }
+        digest = canonical_sha256(payload)
+        plan_id = "FEP-" + self.family + "-" + digest[:16].upper()
+        stored = {**payload, "plan_id": plan_id, "plan_sha256": digest}
+        encoded = json.dumps(stored, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        now = datetime.now(timezone.utc).isoformat()
+        with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT plan_id, created_at FROM family_exit_plans WHERE plan_sha256=?",
+                (digest,),
+            ).fetchone()
+            if existing:
+                return {"plan_id": existing[0], "plan_sha256": digest,
+                        "recorded_at": existing[1], "idempotent_replay": True}
+            db.execute(
+                "INSERT INTO family_exit_plans VALUES(?,?,?,?,?,?)",
+                (plan_id, self.family, snapshot.get("snapshot_id"), digest, encoded, now),
+            )
+        return {"plan_id": plan_id, "plan_sha256": digest,
+                "recorded_at": now, "idempotent_replay": False}
+
+    def list(self, limit: int = 100) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        limit = min(limit, 2000)
+        with sqlite3.connect(self.path) as db:
+            rows = db.execute(
+                "SELECT plan_json, plan_sha256 FROM family_exit_plans ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        result = []
+        for encoded, digest in rows:
+            item = json.loads(encoded)
+            content = {key: value for key, value in item.items() if key not in {"plan_id", "plan_sha256"}}
+            if canonical_sha256(content) != digest or item.get("plan_sha256") != digest:
+                raise RuntimeError("family exit-plan ledger integrity check failed")
+            result.append(item)
+        return result
 
 
 class OrganizationReportRegistry:

@@ -50,11 +50,11 @@ def test_audit_reports_session_event_and_tool_segments(tmp_path):
                 {"family": "SCALP", "status": "HIT_TP",
                  "created_at": "2026-12-20T08:00:00+00:00",
                  "regime": "TRENDING", "event_context": "PRE_RELEASE",
-                 "tool_id": "event-momentum-v2"},
+                 "event_type": "CPI", "tool_id": "event-momentum-v2"},
                 {"family": "SCALP", "status": "HIT_SL",
                  "created_at": "2026-12-20T08:05:00+00:00",
                  "regime": "TRENDING", "event_context": "PRE_RELEASE",
-                 "tool_id": "event-momentum-v2"},
+                 "event_type": "CPI", "tool_id": "event-momentum-v2"},
             ]
 
     report = build_daily_audit(
@@ -64,5 +64,7 @@ def test_audit_reports_session_event_and_tool_segments(tmp_path):
     assert report["scheduled_local_time"] == "21:45"
     assert report["segment_reviews"][0]["session"] == "LONDON"
     assert report["segment_reviews"][0]["event_context"] == "PRE_RELEASE"
+    assert report["segment_reviews"][0]["event_type"] == "CPI"
+    assert report["tool_attribution"][0]["event_type"] == "CPI"
     assert report["tool_attribution"][0]["tool_id"] == "event-momentum-v2"
     assert report["tool_attribution"][0]["observed_win_rate"] == 0.5

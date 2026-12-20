@@ -249,7 +249,7 @@ def list_organization_self_audits(
 ):
     _authorize(authorization)
     try:
-        return {"items": SELF_AUDIT_REGISTRY.list(registry_limit)}
+        return {"items": SELF_AUDIT_REGISTRY.list(limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Organization self-audit ledger integrity error") from exc
 
@@ -277,7 +277,7 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
     """Return stored weekly quality reports for the Chief and project owner."""
     _authorize(authorization)
     try:
-        return {"items": QUALITY_OFFICE_REGISTRY.list(registry_limit)}
+        return {"items": QUALITY_OFFICE_REGISTRY.list(limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
 

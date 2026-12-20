@@ -13,10 +13,14 @@
 - A repeatable external specialist connection smoke-test script and verification procedure were added in this branch.
 
 ## Latest verification (2026-12-20)
-- Branch head: `94c9b7a4039b62ad2d15b3a11b1da7ad705e4428`.
-- GitHub Actions run [50673266511](https://github.com/yahea365/forex-signal-app/actions/runs/50673266511) completed successfully on this exact head.
-- Both CI jobs succeeded: `test` (dependency install, Python compile, dashboard JavaScript syntax validation, **792 passed, 1 warning in 36.28s**, and diagnostics artifact) and `source-package` (clean distributable source archive validation). Latest run: [50673464731](https://github.com/yahea365/forex-signal-app/actions/runs/50673464731).
-- The latest CI result validates software and packaging only. It does not validate live data, vendor licences, predictive performance, scientific claims, external AI connectivity, infrastructure egress, or production readiness.
+
+- Branch head: `089c57b4a55bde7208e90aaec9fcd7d06c2af482`.
+- GitHub Actions run [50674456253](https://github.com/yahea365/forex-signal-app/actions/runs/50674456253) completed successfully on this exact head.
+- Both CI jobs succeeded: `test` and `source-package`. Python compilation and dashboard JavaScript syntax validation passed; **795 tests passed, 1 warning in 31.57s**.
+- The dashboard now has three navigable pages: (1) project workspace with stored research signal cards and distinct colored entry range, stop-loss and take-profit levels; (2) autonomous project history combining the authenticated Chief inbox, registered inventions and experiments; and (3) the report book with persisted nightly, daily and weekly audit reports.
+- Nightly audit runs are now archived individually while the stable latest-report file remains available. The read-only audit-history API lists archived nightly reports and daily audit records without triggering a new audit. Weekly reports use the existing append-only Quality Office registry and are generated only when an authorized user explicitly selects the dashboard action.
+- The signal cards render only stored signal records. They do not create synthetic signals or prices; signal emission, broker routing, order execution and automatic promotion remain disabled.
+- This CI validates code, dashboard syntax, tests and packaging only. It does not validate live data, vendor licences, predictive performance, scientific claims, external AI connectivity, infrastructure egress, or production readiness.
 - PR #15 remains open and Draft. No merge or deployment was performed. The current branch remains in the shared repository.
 
 ## Hard blockers — cannot be safely or truthfully completed from repository access alone

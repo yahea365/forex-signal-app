@@ -104,7 +104,7 @@ def test_historical_forecaster_excludes_outcomes_after_cutoff(tmp_path):
 def test_historical_forecaster_never_pools_other_families_or_symbols(tmp_path):
     ledger = FakeLedger()
     _seed(ledger, family="SWING", symbol="EURUSD")
-    _seed(ledger, family="SCALP", symbol="GBPUSD")
+    _seed(ledger, family="SCALP", symbol="GBPUSD", start_index=200)
     result = build_historical_probability_forecast(
         ledger, family="SCALP", symbol="EURUSD", session="LONDON",
         decision_time="2027-01-01T00:00:00+00:00",

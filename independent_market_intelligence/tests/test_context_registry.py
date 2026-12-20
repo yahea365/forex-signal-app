@@ -54,6 +54,7 @@ def test_read_detects_database_receipt_tampering(tmp_path):
     store.append(item)
     import sqlite3
     with sqlite3.connect(store.path) as db:
+        db.execute("DROP TRIGGER context_receipts_no_update")
         db.execute("UPDATE context_receipts SET receipt_json=? WHERE evidence_sha256=?",
                    ('{"kind":"NEWS"}', item["evidence_sha256"]))
     with pytest.raises(RuntimeError, match="malformed|checksum"):

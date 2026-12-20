@@ -21,7 +21,7 @@ class ContextProviderContractError(RuntimeError):
 
 
 def provider_config(env: dict[str, str] | None = None) -> dict[str, str]:
-    env = env or os.environ
+    env = os.environ if env is None else env
     cfg = {
         "url": env.get("IMI_CONTEXT_PROVIDER_URL", "").strip(),
         "token": env.get("IMI_CONTEXT_PROVIDER_TOKEN", "").strip(),

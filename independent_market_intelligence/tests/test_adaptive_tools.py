@@ -93,3 +93,19 @@ def test_tool_selection_is_exact_to_event_window_and_does_not_borrow():
     assert result["selected_tool"] == "pre-release-tool"
     assert result["eligible_tools"] == ["pre-release-tool"]
     assert result["event_context"] == "PRE_RELEASE"
+
+
+def test_tool_selection_does_not_borrow_across_economic_indicator_types():
+    records = [
+        valid("cpi-tool", event_context="PRE_RELEASE", event_type="CPI",
+              net_expectancy_lcb_bps=0.6),
+        valid("nfp-tool", event_context="PRE_RELEASE", event_type="NFP",
+              net_expectancy_lcb_bps=9.0),
+    ]
+    result = select_research_tools(
+        FAMILY, SESSION, REGIME, records,
+        event_context="PRE_RELEASE", event_type="CPI",
+    )
+    assert result["selected_tool"] == "cpi-tool"
+    assert result["eligible_tools"] == ["cpi-tool"]
+    assert result["event_type"] == "CPI"

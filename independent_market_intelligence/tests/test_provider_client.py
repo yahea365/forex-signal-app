@@ -112,3 +112,20 @@ def test_provider_configuration_is_required_and_https_only(monkeypatch):
     monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
     with pytest.raises(ProviderNotConfigured, match="HTTPS"):
         ProviderConfig.from_env()
+
+
+@pytest.mark.parametrize("url", [
+    "https://user:pass@feed.example.test",
+    "https://feed.example.test?token=secret",
+    "https://feed.example.test#fragment",
+    "https:///missing-host",
+    "https://feed.example.test:invalid",
+])
+def test_provider_configuration_rejects_credentials_and_ambiguous_urls(monkeypatch, url):
+    monkeypatch.setenv("IMI_MARKET_DATA_URL", url)
+    monkeypatch.setenv("IMI_MARKET_DATA_TOKEN", "token")
+    monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
+    monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
+    monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
+    with pytest.raises(ProviderNotConfigured):
+        ProviderConfig.from_env()

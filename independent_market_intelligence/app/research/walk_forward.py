@@ -108,7 +108,7 @@ def build_walk_forward_folds(
         test_end = decision_times[end_pos - 1]
         embargo_start = test_start - embargo
 
-        train, purged, embargoed = [], [], []
+        train, purged, embargoed, unresolved = [], [], [], []
         test = []
         for item in parsed:
             if item["decision"] in test_times:
@@ -121,6 +121,7 @@ def build_walk_forward_folds(
                 embargoed.append(item["candidate_id"])
                 continue
             if item["label_end"] is None:
+                unresolved.append(item["candidate_id"])
                 continue
             if item["label_end"] >= test_start:
                 purged.append(item["candidate_id"])
@@ -138,14 +139,31 @@ def build_walk_forward_folds(
             "test_candidate_ids": test,
             "purged_candidate_ids": purged,
             "embargoed_candidate_ids": embargoed,
+            "unresolved_training_candidate_ids": unresolved,
+            "train_by_family": {
+                family: sum(1 for item in parsed
+                            if item["candidate_id"] in set(train) and item["family"] == family)
+                for family in sorted({item["family"] for item in parsed
+                                      if item["candidate_id"] in set(train)})
+            },
+            "test_by_family": {
+                family: sum(1 for item in parsed
+                            if item["candidate_id"] in set(test) and item["family"] == family)
+                for family in sorted({item["family"] for item in parsed
+                                      if item["candidate_id"] in set(test)})
+            },
             "train_count": len(train),
             "test_count": len(test),
             "purged_count": len(purged),
             "embargoed_count": len(embargoed),
+            "unresolved_training_count": len(unresolved),
             "test_start": test_start.isoformat(),
             "test_end": test_end.isoformat(),
             "training_label_cutoff_exclusive": test_start.isoformat(),
             "embargo_start_inclusive": embargo_start.isoformat(),
+            "train_decision_max_exclusive": test_start.isoformat(),
+            "test_decision_min_inclusive": test_start.isoformat(),
+            "test_decision_max_inclusive": test_end.isoformat(),
         })
 
     return {

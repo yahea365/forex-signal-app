@@ -29,6 +29,7 @@ from app.research.study_registry import StudyRegistry
 from app.research.registry import ExperimentRegistry
 from app.data.snapshot_registry import SnapshotRegistry, SnapshotConflict
 from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigured, ProviderContractError
+from app.data.context_provider_client import fetch_context_envelope, ContextProviderNotConfigured, ContextProviderContractError
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -839,6 +840,26 @@ def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=He
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     if result is None:raise HTTPException(status_code=404,detail="Signal not found")
     return result
+
+
+@app.post("/api/data/provider/context")
+def ingest_provider_context(kind:Literal["NEWS","MACRO"],
+                            authorization:str|None=Header(default=None)):
+    """Fetch one real provider package; no mock or fallback context is generated."""
+    authorize(authorization)
+    try:
+        envelope=fetch_context_envelope(kind)
+        approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+        receipt=validate_context_evidence(envelope,approved_sources)
+        return CONTEXT_EVIDENCE.append(receipt)
+    except ContextProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail=str(exc))
+    except ContextProviderContractError as exc:
+        raise HTTPException(status_code=502,detail=str(exc))
+    except ContextEvidenceConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
 
 
 @app.post("/api/research/context-evidence")

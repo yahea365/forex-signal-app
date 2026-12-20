@@ -177,6 +177,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
             invention_registry=invention_registry,
             assessment_registry=assessment_registry,
             outcome_ledger=outcome_ledger,
+            tool_evidence_registry=tool_evidence_registry,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])

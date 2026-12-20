@@ -11,6 +11,7 @@ on:
       - "independent-market-intelligence/**"
     paths:
       - "independent_market_intelligence/**"
+      - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
 
 permissions:

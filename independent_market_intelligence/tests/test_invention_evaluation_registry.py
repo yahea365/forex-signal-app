@@ -156,3 +156,17 @@ def test_assessment_registry_resolves_by_immutable_assessment_id(tmp_path):
     assert registry.get("f" * 64) is None
     with pytest.raises(ValueError, match="SHA-256"):
         registry.get("bad-id")
+
+
+def test_assessment_registry_get_detects_out_of_band_evidence_tampering(tmp_path):
+    db_path = tmp_path / "get-tamper.sqlite3"
+    registry = InventionEvaluationRegistry(str(db_path))
+    invention_id = "8" * 64
+    assessment = _assessment(invention_id)
+    stored = registry.record(invention_id, {"snapshot_id": "snap-safe"}, assessment)
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TRIGGER invention_assessments_no_update")
+        db.execute("UPDATE invention_assessments SET evidence_json=? WHERE assessment_id=?",
+                   (json.dumps({"snapshot_id": "snap-tampered"}), stored["assessment_id"]))
+    with pytest.raises(RuntimeError, match="evidence digest mismatch"):
+        registry.get(stored["assessment_id"])

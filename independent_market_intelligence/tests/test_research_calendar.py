@@ -13,7 +13,13 @@ def test_inventor_resumes_after_christmas():
     assert status["inventor_enabled"] is True
 
 
-def test_operator_can_pause_or_override_holiday():
+def test_operator_can_pause_and_force_enable_only_outside_holiday():
     now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
     assert inventor_status(now, env={"IMI_INVENTOR_PAUSED": "true"})["reason"] == "OPERATOR_PAUSE"
-    assert inventor_status(now, env={"IMI_INVENTOR_FORCE_ENABLED": "true"})["reason"] == "OPERATOR_OVERRIDE"
+    holiday_override = inventor_status(now, env={"IMI_INVENTOR_FORCE_ENABLED": "true"})
+    assert holiday_override["inventor_enabled"] is False
+    assert holiday_override["reason"] == "RESEARCH_HOLIDAY_PAUSE"
+    regular_day = datetime(2026, 12, 27, 12, tzinfo=timezone.utc)
+    assert inventor_status(
+        regular_day, env={"IMI_INVENTOR_FORCE_ENABLED": "true"}
+    )["reason"] == "OPERATOR_OVERRIDE"

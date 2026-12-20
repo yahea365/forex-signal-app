@@ -128,15 +128,17 @@ class ResearchDirector:
                             snapshot_id=snapshot.snapshot_id, family=family, limit=100
                         ) if self.specialist_evidence_registry is not None else []
                     )
+                    manager_scan = self.family_managers[family].scan(snapshot)
                     decision = self.chief_engineer.decide(
                         snapshot, context_snapshots=context_snapshots,
                         expected_context_timeframes=expected_context,
                         specialist_evidence=stored_specialist_evidence,
+                        specialist_scans=manager_scan,
                     )
                     lane = decision["family_lanes"][family]
                     manager_report = self.family_managers[family].review(
                         snapshot, lane,
-                        scanner_suite=decision.get("specialist_scans"),
+                        scanner_suite=decision.get("specialist_scans") or manager_scan,
                         persist=True,
                     )
                     symbol_manager_reports.append(manager_report)

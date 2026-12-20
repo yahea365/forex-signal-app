@@ -126,3 +126,16 @@ def test_outcome_requires_timezone_aware_decision_time():
     data["decision_time"] = "2026-01-01T00:10:00"
     with pytest.raises(ValueError, match="timezone-aware"):
         resolve_fixed_horizon_outcome(data, outcome_snapshot())
+
+
+def test_append_fails_closed_after_ledger_tampering(tmp_path):
+    path = str(tmp_path / "outcomes.sqlite3")
+    ledger = OutcomeLedger(path)
+    ledger.append("CANDIDATE_REGISTERED", "cand-001", candidate())
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER outcome_events_no_update")
+        db.execute("UPDATE outcome_events SET payload_json='{}' WHERE seq=1")
+    with pytest.raises(RuntimeError, match="integrity verification failed"):
+        ledger.append("CANDIDATE_REGISTERED", "cand-002", {
+            **candidate(), "candidate_id": "cand-002"
+        })

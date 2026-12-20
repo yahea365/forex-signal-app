@@ -397,3 +397,50 @@ def test_walk_forward_endpoint_builds_partitions_from_immutable_ledger(monkeypat
     assert payload["folds"][0]["test_candidate_ids"] == ["wf-4", "wf-5"]
     assert payload["performance_evaluation"] == "NOT_PERFORMED"
     assert payload["automatic_promotion"] == "DISABLED"
+
+
+def test_walk_forward_performance_endpoint_evaluates_only_test_fold_outcomes(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    approved = "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+    protocol = "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"
+    for index in range(8):
+        day = index + 1
+        decision = f"2026-01-{day:02d}T10:00:00Z"
+        candidate_id = f"wf-performance-{index}"
+        candidate = {
+            "candidate_id": candidate_id, "family": "SCALP",
+            "symbol": "EURUSD", "timeframe": "M5", "horizon_bars": 2,
+            "decision_time": decision, "engine_version": "e1",
+            "scanner_version": "s1", "policy_version": "p1",
+            "evaluation_protocol": protocol,
+            "feature_provenance": {"features": [{
+                "feature_name": "SNAPSHOT_OHLC", "source_id": f"src-{index}",
+                "source_sha256": "a" * 64, "event_time": decision,
+                "available_at": decision, "revision_available_at": decision,
+                "feature_kind": "OBSERVED",
+            }]},
+            "data_provenance": {"status": approved},
+        }
+        outcome_provenance = approved if index == 6 else "UNVERIFIED_PROVENANCE"
+        outcome_api.LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
+        outcome_api.LEDGER.append("OUTCOME_RESOLVED", candidate_id, {
+            "candidate_id": candidate_id, "status": "RESOLVED",
+            "net_return_bps": 2.0, "direction_correct": True,
+            "exit_timestamp": f"2026-01-{day:02d}T10:05:00Z",
+            "resolution_method": protocol,
+            "outcome_data_provenance": {"status": outcome_provenance},
+        })
+    response = client.get(
+        "/api/research/outcomes/walk-forward/performance",
+        params={"n_splits": 1, "min_train_size": 3, "test_size": 2,
+                "min_eligible_outcomes": 1, "min_independent_date_clusters": 1},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "TEMPORAL_FOLD_OUTCOMES_EVALUATED_DESCRIPTIVELY"
+    group = payload["fold_results"][0]["groups"][0]
+    assert group["test_candidate_count"] == 2
+    assert group["eligible_outcome_count"] == 1
+    assert group["unverified_provenance_count"] == 1
+    assert payload["scientific_status"] == "RESEARCH_ONLY"
+    assert payload["trading"] == "DISABLED"

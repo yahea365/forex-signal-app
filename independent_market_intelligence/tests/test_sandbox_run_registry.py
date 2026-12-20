@@ -24,6 +24,12 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
         "snapshot_id": "snapshot-001",
         "snapshot_checksum_sha256": "b" * 64,
         "program_sha256": program_sha256,
+        "preregistration_id": preregistration_id,
+        "preregistration_sha256": preregistration_sha256,
+        "preregistration_linkage_status": (
+            "DECLARED_PENDING_INDEPENDENT_REVIEW" if preregistration_id is not None
+            else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
+        ),
         "trade_count": 2,
         "fold_count": 2,
         "fold_summaries": [
@@ -49,6 +55,17 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
         "program": program,
         "preregistration_id": preregistration_id,
         "preregistration_sha256": preregistration_sha256,
+        "preregistration_linkage_status": (
+            "DECLARED_PENDING_INDEPENDENT_REVIEW" if preregistration_id is not None
+            else "UNLINKED_EXPLORATORY_NOT_ELIGIBLE"
+        ),
+        "source_provider": "licensed-provider",
+        "source_timestamp": "2026-01-02T00:00:00+00:00",
+        "source_license_ref": "license-reference-001",
+        "provider_dataset_id": "dataset-001",
+        "fold_summaries": report["fold_summaries"],
+        "oos_start_timestamp": "2026-01-01T00:00:00+00:00",
+        "oos_end_timestamp": "2026-01-01T03:00:00+00:00",
     }
     return report, evidence
 

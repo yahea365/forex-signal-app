@@ -1,3 +1,8 @@
+import json
+import sqlite3
+
+import pytest
+
 from app.research.invention import FAMILIES, generate_inventions
 from app.research.invention_registry import InventionRegistry
 
@@ -28,20 +33,15 @@ def test_family_scoped_generation_and_validation():
     items = generate_inventions("future_turning_point", limit=3)
     assert len(items) == 3
     assert all(item["family"] == "FUTURE_TURNING_POINT" for item in items)
-    try:
+    with pytest.raises(ValueError):
         generate_inventions("UNKNOWN")
-        assert False, "unknown family must fail closed"
-    except ValueError:
-        pass
-    try:
+    with pytest.raises(ValueError):
         generate_inventions(limit=33)
-        assert False, "unbounded generation must fail closed"
-    except ValueError:
-        pass
 
 
 def test_invention_registry_is_idempotent_and_append_only(tmp_path):
-    registry = InventionRegistry(str(tmp_path / "inventions.sqlite3"))
+    db_path = tmp_path / "inventions.sqlite3"
+    registry = InventionRegistry(str(db_path))
     specs = generate_inventions("SCALP", limit=2)
     first = registry.add_many(specs)
     second = registry.add_many(specs)
@@ -52,6 +52,40 @@ def test_invention_registry_is_idempotent_and_append_only(tmp_path):
         "mathematical_validity", "statistical_validity", "data_sufficiency",
         "temporal_oos", "net_economic_validity",
     ]
+
+    with sqlite3.connect(db_path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE inventions SET family='SWING' WHERE invention_id=?",
+                       (specs[0]["invention_id"],))
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM inventions WHERE invention_id=?",
+                       (specs[0]["invention_id"],))
+
+
+def test_invention_registry_rejects_modified_specification_under_existing_identity(tmp_path):
+    registry = InventionRegistry(str(tmp_path / "inventions.sqlite3"))
+    forged = dict(generate_inventions("SCALP", limit=1)[0])
+    forged["falsifiable_hypothesis"] = "caller altered this without changing the identity"
+    with pytest.raises(ValueError, match="does not match"):
+        registry.add_many([forged])
+    assert registry.list() == []
+
+
+def test_invention_registry_detects_out_of_band_content_tampering(tmp_path):
+    db_path = tmp_path / "inventions.sqlite3"
+    registry = InventionRegistry(str(db_path))
+    spec = generate_inventions("SWING", limit=1)[0]
+    registry.add_many([spec])
+
+    tampered = dict(spec)
+    tampered["falsifiable_hypothesis"] = "tampered after insertion"
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TRIGGER inventions_no_update")
+        db.execute("UPDATE inventions SET specification_json=? WHERE invention_id=?",
+                   (json.dumps(tampered), spec["invention_id"]))
+
+    with pytest.raises(RuntimeError, match="integrity check failed"):
+        registry.list("SWING")
 
 
 def test_invention_api_generates_and_lists_only_research_specs():

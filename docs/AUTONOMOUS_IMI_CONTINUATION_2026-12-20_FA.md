@@ -201,3 +201,11 @@
 - Code commits: 434c93166d786fabd5961a39e06c36a5f303cf11 (HAC/cluster gate), f336b616260ae2b8b6cbe8d323b8f7e8e6bda9cd (remove unused IID import), 7e9af41413941a6e3ff176c996c1e1357c34496c (tests); README 7b9c890f8af16896477f1afea7edfb17cfa76c7f.
 - CI run 50582462091 started for evaluator code commit 434c931; setup-python was in progress at last poll. Test commit 7e9af4 and README are newer than that run, so final CI on the current HEAD remains to be verified.
 - Statistical screen still is not confirmatory: registered moving-block bootstrap design and multiplicity across the full method family remain outstanding. No claims of profitability, promotion, signal emission or live trading.
+
+
+### 2026-12-20 — Content-addressed dataset snapshot verification
+- Data sufficiency gate no longer accepts a 64-character snapshot hash by shape alone. It requires `snapshot_payload` canonical JSON, verifies its SHA-256 against `snapshot_sha256`, and checks that payload timestamps, gross/net returns, costs, and provider dataset ID exactly match the evaluated series.
+- Added fixture generation and tampering tests: payload changed without digest update, and evaluated returns diverging from a still-valid hashed payload.
+- Evaluator commit: 610b19f551ef29c156b9ac013b6ccdd8c1432c06; test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; README commit 7e436ca162a31b79cce052a23422198926d0bdf0.
+- CI run 50582519142 was in progress for evaluator commit 610b19f at last poll; newest snapshot tests and README are later commits. Current branch HEAD/CI must be checked for final validation.
+- Boundary: hash alignment establishes payload consistency only; it does not authenticate the vendor, license, real OHLC history, or source calculation. Remains SHADOW/Research only.

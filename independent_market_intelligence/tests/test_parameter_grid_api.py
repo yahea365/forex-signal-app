@@ -214,3 +214,85 @@ def test_parameter_grid_api_rejects_candidate_ids_outside_frozen_multiplicity_fa
                            json={"specification": spec})
     assert response.status_code == 422
     assert "one-to-one" in response.text.lower()
+
+
+
+def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch, tmp_path):
+    import app.main as main_module
+    from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
+
+    main, registered, snapshot, stored = setup_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE",
+        ParameterCandidateEvidenceRegistry(str(tmp_path / "candidate-evidence.sqlite")))
+    client = TestClient(main.app)
+    grid_response = client.post(
+        "/api/research/parameter-grid-preregistrations",
+        json={"specification": make_grid_spec(registered, stored)})
+    assert grid_response.status_code == 200, grid_response.text
+    grid = grid_response.json()
+
+    def fake_evaluate(snapshot_arg, family, **kwargs):
+        assert kwargs["parameter_candidates"] == ((5, 12),)
+        assert kwargs["include_return_samples"] is True
+        return {
+            "status": "REJECTED_OR_INSUFFICIENT",
+            "oos_trades": 2,
+            "net_return": -0.5,
+            "baseline_net_return": 0.1,
+            "evidence": {"mathematical_validity": True},
+            "gate_reasons": ["data_sufficiency"],
+            "block_bootstrap": {"candidate_results": {"5:12": {"observations": 2}}},
+            "temporal_fold_boundaries": [
+                {"fold": 0, "train_end_index_exclusive": 5, "first_oos_entry_index": 10,
+                 "test_end_index_exclusive": 20, "purge_gap_observations": 4},
+                {"fold": 1, "train_end_index_exclusive": 20, "first_oos_entry_index": 25,
+                 "test_end_index_exclusive": 40, "purge_gap_observations": 4},
+            ],
+            "candidate_oos_evidence": [{
+                "fast": 5, "slow": 12,
+                "observations": [
+                    {"fold": 0, "bar_index": 12, "timestamp": "2026-01-01T01:00:00+00:00",
+                     "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
+                    {"fold": 1, "bar_index": 30, "timestamp": "2026-01-01T03:00:00+00:00",
+                     "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
+                ],
+            }],
+        }
+
+    monkeypatch.setattr(main, "evaluate_walk_forward", fake_evaluate)
+    response = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence",
+        json={"hypothesis_id": "candidate-5-12"})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "CANDIDATE_OOS_EVIDENCE_RESEARCH_ONLY"
+    assert result["confirmatory_status"] == "BLOCKED_PENDING_INDEPENDENT_METHOD_AND_FAMILY_REVIEW"
+    assert result["record"]["hypothesis_id"] == "candidate-5-12"
+    assert len(result["record"]["observations"]) == 2
+
+    repeated = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence",
+        json={"hypothesis_id": "candidate-5-12"})
+    assert repeated.status_code == 200
+    assert repeated.json()["evidence_id"] == result["evidence_id"]
+
+    listed = client.get(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence")
+    assert listed.status_code == 200
+    assert len(listed.json()["items"]) == 1
+
+
+def test_candidate_evidence_endpoint_rejects_unregistered_hypothesis(monkeypatch, tmp_path):
+    from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
+    main, registered, _, stored = setup_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE",
+        ParameterCandidateEvidenceRegistry(str(tmp_path / "candidate-evidence.sqlite")))
+    client = TestClient(main.app)
+    grid_response = client.post(
+        "/api/research/parameter-grid-preregistrations",
+        json={"specification": make_grid_spec(registered, stored)})
+    grid = grid_response.json()
+    response = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence",
+        json={"hypothesis_id": "not-registered"})
+    assert response.status_code == 404

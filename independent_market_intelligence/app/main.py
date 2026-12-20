@@ -53,6 +53,7 @@ from app.research.scientific_evaluator import evaluate_scientific_evidence
 from app.research.candidate_evidence_artifact import build_registered_candidate_artifact
 from app.research.mathematical_verifier import verifier_manifest
 from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
+from app.research.independent_review_registry import IndependentReviewRegistry
 from app.research.wave_formation import analyze_wave_formation
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
@@ -95,6 +96,8 @@ MULTIPLICITY_ASSESSMENTS=MultiplicityAssessmentRegistry(str(DATA_DIR/"multiplici
 CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
 SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence.sqlite3"))
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
+INDEPENDENT_REVIEWS=IndependentReviewRegistry(str(DATA_DIR/"independent_reviews.sqlite3"))
+REVIEW_TRUSTED_KEYS=load_trusted_ed25519_keys(os.getenv("IMI_REVIEW_TRUSTED_ED25519_KEYS"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
                           organization_registry=ORGANIZATION_REGISTRY,
@@ -210,6 +213,10 @@ class ContextEvidenceInput(BaseModel):
 
 class ProvenanceAttestationInput(BaseModel):
     snapshot_id:str=Field(min_length=1,max_length=128)
+    receipt:dict
+
+
+class IndependentReviewInput(BaseModel):
     receipt:dict
 
 
@@ -2233,6 +2240,87 @@ def assess_scientific_evidence(body:ScientificEvidenceInput,
 def get_mathematical_verifier_manifest(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return verifier_manifest()
+
+
+def _resolve_independent_review_subject(subject_type:str,subject_id:str):
+    if subject_type == "SANDBOX_OOS_RUN":
+        record=SANDBOX_RUNS.get(subject_id)
+        if record is None:
+            return None
+        return _verify_sandbox_run_references(record)
+    if subject_type == "MATHEMATICAL_RECEIPT":
+        return MATH_VERIFICATIONS.get(subject_id)
+    if subject_type == "PROVENANCE_ATTESTATION":
+        record=PROVENANCE_ATTESTATIONS.get(subject_id,PROVENANCE_TRUSTED_KEYS)
+        if record is None:
+            return None
+        snapshot=SNAPSHOTS.get(record["snapshot_id"])
+        if (snapshot is None
+                or snapshot.get("checksum_sha256") != record["snapshot_checksum_sha256"]):
+            raise RuntimeError("review subject provenance attestation snapshot reference is invalid")
+        return record
+    raise ValueError("unsupported independent review subject type")
+
+
+@app.post("/api/research/independent-reviews")
+def create_independent_review(body:IndependentReviewInput,
+                              authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    receipt=body.receipt
+    if not isinstance(receipt,dict):
+        raise HTTPException(status_code=422,detail="review receipt must be an object")
+    try:
+        subject=_resolve_independent_review_subject(
+            receipt.get("subject_type",""),receipt.get("subject_id",""))
+        if subject is None:
+            raise HTTPException(status_code=404,detail="Review subject not found")
+        return INDEPENDENT_REVIEWS.append(receipt,REVIEW_TRUSTED_KEYS)
+    except HTTPException:
+        raise
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Review subject or ledger integrity verification failed") from exc
+
+
+@app.get("/api/research/independent-reviews/{review_id}")
+def get_independent_review(review_id:str,
+                           authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        record=INDEPENDENT_REVIEWS.get(review_id,REVIEW_TRUSTED_KEYS)
+        if record is None:
+            raise HTTPException(status_code=404,detail="Independent review not found")
+        subject=_resolve_independent_review_subject(
+            record["subject_type"],record["subject_id"])
+        if subject is None:
+            raise HTTPException(status_code=409,detail="Independent review subject no longer resolves")
+        return record
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Independent review integrity verification failed") from exc
+
+
+@app.get("/api/research/subjects/{subject_type}/{subject_id}/independent-reviews")
+def list_subject_independent_reviews(subject_type:str,subject_id:str,
+                                     limit:int=Query(default=100,ge=1,le=500),
+                                     authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    try:
+        subject=_resolve_independent_review_subject(subject_type,subject_id)
+        if subject is None:
+            raise HTTPException(status_code=404,detail="Review subject not found")
+        return {"items":INDEPENDENT_REVIEWS.list(
+            subject_type,subject_id,REVIEW_TRUSTED_KEYS,limit)}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Independent review subject or ledger integrity verification failed") from exc
 
 
 @app.get("/api/research/math-verification-receipts/{receipt_id}")

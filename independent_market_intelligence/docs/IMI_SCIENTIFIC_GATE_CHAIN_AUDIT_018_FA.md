@@ -427,3 +427,51 @@
 - `promotion=FORBIDDEN` و `signal_emission=DISABLED` همچنان برقرارند.
 
 **گام بعد:** ساخت final chain evaluator که referenceهای preregistration، invention، snapshot، sandbox run، multiplicity assessment، mathematical receipt، provenance attestation و independent review را با یکدیگر resolve کند و برای هر یک از پنج gate وضعیت مستقل PASS/FAIL/BLOCKED/LEGACY ارائه دهد؛ بدون هیچ promotion خودکار. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.
+
+
+## مرحلهٔ Final Scientific Chain Evaluator و ثبت نتیجهٔ پنج Gate — ۲۰۲۶-۱۲-۲۰
+
+### زنجیرهٔ مرجع‌محور
+
+1. ماژول `app/research/final_chain_evaluator.py` برای ارزیابی fail-closed زنجیرهٔ نهایی اضافه شد.
+2. ارزیابی، اختراع و preregistration را به parameter grid و candidate evidence منجمد، snapshot، sandbox OOS run، multiplicity family و assessment، scientific assessment، mathematical receipt، provenance attestation و در صورت وجود independent review متصل می‌کند.
+3. شناسه‌ها و digestهای parameter grid و candidate evidence از scientific assessment resolve می‌شوند؛ سیستم آن‌ها را با registry اصلی، preregistration، snapshot، method/family، candidate parameters، چهار جزء هزینه، holding period و تعداد foldها تطبیق می‌دهد.
+4. اگر preregistration به invention assessment قبلی اشاره کند، آن رکورد نیز resolve و با invention و sandbox run جاری تطبیق داده می‌شود؛ reference مفقود یا ناسازگار در global blockers ثبت می‌شود.
+5. ارزیابی پنج gate مستقل را با وضعیت‌های صریح `PASS/FAIL/BLOCKED/LEGACY` برمی‌گرداند:
+   - **Mathematical:** receipt نسخه‌دار، artifact digest، method digest و theorem allow-list شده.
+   - **Statistical:** multiplicity family کامل، correction/alpha، hypothesis list، digest assessment و scientific statistical gate.
+   - **OOS/Information:** candidate evidence منجمد، observation count، independent date clusters، effective sample size، data-sufficiency gate و provenance attestation متصل به snapshot.
+   - **Temporal:** temporal gate علمی، fold boundaries، ترتیب زمانی و قرارگیری signal/entry/exit در fold بدون overlap.
+   - **Economic:** net-economic gate علمی و تطبیق دقیق spread/commission/slippage/swap بین برنامه، candidate evidence، grid و preregistration.
+6. وضعیت independent review جداگانه بررسی می‌شود. حتی review با امضای معتبر و outcome برابر PASS تا زمانی که بایت‌های credential/evidence و COI مستقل بررسی نشده باشند، `BLOCKED` می‌ماند.
+7. هزینه‌های مدل‌شده می‌توانند gate اقتصادی را در محدودهٔ همان cost model پاس کنند؛ این PASS به معنی تطبیق با broker fills یا market impact واقعی نیست.
+8. نبود هر یک از referenceهای اجباری یا mismatch در cross-linkها global blocker ایجاد می‌کند. overall فقط در صورت PASS همهٔ gateها، review و نبود global blocker می‌تواند PASS شود.
+9. هیچ نتیجه‌ای promotion یا signal emission را فعال نمی‌کند؛ خروجی همواره `promotion=FORBIDDEN` و `signal_emission=DISABLED` را حفظ می‌کند.
+
+### API و دفترکل
+
+- `POST /api/research/final-chain/evaluate`
+- `GET /api/research/final-chain/evaluations/{evaluation_id}`
+- `FinalChainEvaluationRegistry` با قرارداد `imi-final-scientific-chain-v1`، evaluation ID محتوایی، digest جداگانهٔ references/evaluation، ثبت idempotent و append-only SQLite اضافه شد.
+- در GET، referenceهای ذخیره‌شده دوباره resolve و ارزیابی جاری نیز برگردانده می‌شود؛ بنابراین وضعیت قدیمی بدون بررسی مجدد trust anchors به‌عنوان وضعیت فعلی جا زده نمی‌شود.
+
+### وضعیت gateها و محدودیت فعلی
+
+- در تست end-to-end ساختاری، gateهای mathematical/statistical/OOS/temporal/economic می‌توانند با شواهد کامل و تطبیق cross-reference به PASS برسند.
+- در زنجیرهٔ فعلی، independent-review gate به علت verify نشدن مستقل credential و محتوای COI/evidence همچنان BLOCKED است؛ بنابراین overall فعلاً BLOCKED می‌ماند.
+- OOS gate فقط وقتی قابل PASS است که candidate evidence و آمار cluster/effective-sample از scientific assessment با حداقل‌های preregistration تطبیق داشته باشند.
+- Economic PASS فقط در محدودهٔ محاسبات روی cost model منجمد است؛ broker fill، financing واقعی و market-impact مستقل هنوز verify نشده‌اند.
+- این evaluator از روی داده‌های ناقص، عدد کیفیت یا درصد موفقیت نمی‌سازد و نبود داده را به PASS تبدیل نمی‌کند.
+
+### تست و CI
+
+- تست‌های gate-by-gate، mismatch در multiplicity و math receipt، temporal overlap، provenance نامعتبر، عدم ارتقای reviewer claim به credential verification، ثبت idempotent و API persistence/lookup اضافه شدند.
+- CI روی commit کد `335adcfb130bdbb9721831ff4a3941149307c8ab`، workflow run `50658744072` / run number `2202`:
+  - **724 passed**
+  - **0 failed**
+  - 1 warning
+  - compileall موفق
+  - بررسی syntax جاوااسکریپت موفق
+  - source-package موفق
+
+**تصمیم:** final chain evaluator و دفترکل نتیجهٔ پنج gate پیاده‌سازی و با CI سبز تأیید شد. وضعیت overall همچنان BLOCKED است تا credential/COI و بایت‌های evidence مستقل بررسی شوند و هزینه‌های واقعی اجرا نیز مستند شوند. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.

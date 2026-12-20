@@ -40,7 +40,10 @@ def test_multiplicity_family_api_rejects_unknown_preregistration(monkeypatch, tm
         MultiplicityFamilyRegistry(str(tmp_path / "multiplicity.sqlite")))
     client = TestClient(main.app)
     response = client.post("/api/research/multiplicity-families/assess",
-        json={"family_id": "unknown", "candidates": [\n            {"hypothesis_id": "m1", "p_value": 0.01, "evidence_sha256": "a" * 64},\n            {"hypothesis_id": "m2", "p_value": 0.02, "evidence_sha256": "b" * 64},\n        ]})
+        json={"family_id": "unknown", "candidates": [
+            {"hypothesis_id": "m1", "p_value": 0.01, "evidence_sha256": "a" * 64},
+            {"hypothesis_id": "m2", "p_value": 0.02, "evidence_sha256": "b" * 64},
+        ]})
     assert response.status_code == 404
 
 

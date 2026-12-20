@@ -313,7 +313,7 @@ def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verifi
         independent_review=review,
     )
     assert result["gates"]["independent_review"]["status"] == "BLOCKED"
-    assert any("credential" in reason for reason in result["gates"]["independent_review"]["reasons"])
+    assert any("COI" in reason for reason in result["gates"]["independent_review"]["reasons"])
     assert result["overall_status"] == "BLOCKED"
 
 

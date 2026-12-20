@@ -69,7 +69,8 @@ def fixtures():
         "specification": prereg_spec,
     }
     snapshot = {
-        "snapshot_id": "snapshot-001", "checksum_sha256": snapshot_sha,
+        "snapshot_id": "snapshot-001", "created_at":"2025-12-02T12:00:00+00:00",
+        "checksum_sha256": snapshot_sha,
         "source": "provider-001", "source_license_ref": "license-001",
         "provider_dataset_id": "dataset-001",
     }
@@ -503,3 +504,21 @@ def test_final_chain_blocks_oos_gate_until_source_document_bytes_match_signed_di
     assert result["gates"]["oos_information_validity"]["status"] == "BLOCKED"
     assert any("evidence bytes" in reason
                for reason in result["gates"]["oos_information_validity"]["reasons"])
+
+
+def test_final_chain_blocks_snapshot_without_post_preregistration_timestamp():
+    data = fixtures()
+    data["snapshot"].pop("created_at")
+    result = evaluate(data)
+    assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
+    assert any("immutable source snapshot lacks a valid" in reason
+               for reason in result["gates"]["temporal_validity"]["reasons"])
+
+
+def test_final_chain_blocks_provenance_attestation_created_before_snapshot():
+    data = fixtures()
+    data["provenance"]["created_at"] = "2025-12-02T11:00:00+00:00"
+    result = evaluate(data)
+    assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
+    assert any("attestation must be created after the frozen source snapshot" in reason
+               for reason in result["gates"]["temporal_validity"]["reasons"])

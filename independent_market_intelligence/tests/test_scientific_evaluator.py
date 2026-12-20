@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+import hashlib
 
 import pytest
 
@@ -8,9 +9,12 @@ from app.research.scientific_evaluator import evaluate_scientific_evidence
 def fixture():
     start = datetime(2024, 1, 1, tzinfo=timezone.utc)
     timestamps = [(start + timedelta(days=i)).isoformat() for i in range(60)]
+    method_definition = "method_id=demo-method-v1\\nformula=close[t]-close[t-1]\\nlookahead=false"
     return {
+        "artifact_contract_version": "imi-method-artifact-v1",
         "method_id": "demo-method-v1",
-        "method_sha256": "a" * 64,
+        "method_definition": method_definition,
+        "method_sha256": hashlib.sha256(method_definition.encode("utf-8")).hexdigest(),
         "dsl_version": "imi-dsl-v1",
         "mathematical_checks": {"bounded_parameters": True, "no_lookahead": True},
         "source": "licensed-provider",
@@ -106,3 +110,22 @@ def test_nonfinite_returns_are_rejected():
     with pytest.raises(ValueError):
         evaluate_scientific_evidence(artifact, preregistration(),
                                      {"licensed-provider"})
+
+
+def test_method_digest_must_match_canonical_definition():
+    artifact = fixture()
+    artifact["method_definition"] += "\\nchanged=true"
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["mathematical_validity"] is False
+    assert any("does not match" in item for item in
+               result["gate_reasons"]["mathematical_validity"])
+
+
+def test_unversioned_or_missing_method_definition_fails_math_gate():
+    artifact = fixture()
+    artifact.pop("artifact_contract_version")
+    artifact.pop("method_definition")
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["mathematical_validity"] is False

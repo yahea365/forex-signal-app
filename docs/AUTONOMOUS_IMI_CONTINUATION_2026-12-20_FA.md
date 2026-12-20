@@ -409,3 +409,10 @@
 - Readiness now reports the external-specialist provider allowlist separately from actual connection status; it never reports an external AI specialist as connected merely because a provider ID is allowlisted.
 - Repository branch-safety correction: three test-only specialist files were briefly created on the default `main` ref because their create-file calls omitted the explicit target branch. No application/runtime code was changed on `main`. The default branch was immediately restored with an expected-head lease to its exact pre-change commit `8666ee4b7db7d518fc6b47ee360f1615eed966d8`; the three test files were recreated on `independent-market-intelligence/bootstrap`. The current `main` ref was re-read and verified at `8666ee4b...`, and the test files are absent from its tree. PR #15 remains open, Draft and unmerged.
 - This correction is recorded for audit transparency. No merge, deploy, Railway/Render operation, provider credential, external AI connection, signal emission or trading action occurred.
+
+
+### 2026-12-20 — Specialist confidence calibration fail-closed
+
+- The specialist input manifest explicitly sets `numeric_confidence_allowed=false`.
+- A specialist cannot label confidence as CALIBRATED merely by attaching an arbitrary scientific-assessment digest. The API currently supplies no verified calibration-report references, so calibrated numeric confidence is rejected.
+- Uncalibrated specialist output must use `confidence=null` and `calibration_ref=null`. A future calibration-report registry and independent calibration review are required before numeric confidence can be accepted.

@@ -268,3 +268,13 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 - Latest corrected push CI run 50601580312: **319 passed, 1 warning**; test and source-package jobs succeeded.
 - A separate PR CI run on the corrected latest head is still required. This ledger is append-only within SQLite's application contract, not tamper-proof against privileged database replacement or a compromised host.
 - No live provider, merge, deployment, signal emission, broker or trading execution. Vendor authenticity/licensing, repository isolation and independent scientific review remain outstanding.
+
+## Legacy confirmatory p-value injection and adaptive-grid audit — 2026-12-20
+
+- Found that POST /api/research/studies/{study_id}/assess accepted caller-entered p-values and wrote an assessment without linking those values to stored scientific evidence.
+- Disabled the legacy assessment endpoint with HTTP 403; it no longer calls the registry. Legacy walk-forward endpoints now reject confirmatory-study IDs with HTTP 422 because the adaptive parameter-generation grid is not frozen and bound to the study preregistration.
+- Study preregistration remains for recordkeeping only and explicitly reports assessment_api_enabled=false and the evidence-binding blocker.
+- Added tests proving caller-entered p-values cannot create a study assessment, the assessment count remains zero, and adaptive-grid confirmatory linkage is blocked.
+- Corrected code/test head: 2686d2188836aae0505c11aaeae09f4edd0eabb7. CI run 50602242694: **320 passed, 1 warning**; test and source-package jobs succeeded.
+- The proper supported route remains the stored-evidence scientific assessment + complete frozen multiplicity family workflow. The legacy study route is not confirmatory and must not be used to claim statistical significance.
+- Remaining work: implement a fully frozen parameter-grid contract for any future confirmatory walk-forward comparison; bind every tested candidate and selection rule to the immutable preregistration and verify on the server. No method promotion, signal emission, deployment or trading.

@@ -136,6 +136,99 @@ class FinalChainEvaluationRegistry:
         ):
             raise ValueError("overall PASS requires every scientific and review gate to PASS without global blockers")
 
+        manifest_by_identity={(entry["role"],entry["record_id"]):entry for entry in entries}
+        def aware_timestamp(value):
+            if not isinstance(value,str) or not value:
+                return False
+            try:
+                parsed=datetime.fromisoformat(value.replace("Z","+00:00"))
+                return parsed.tzinfo is not None and parsed.utcoffset() is not None
+            except (TypeError,ValueError,OverflowError):
+                return False
+
+        def require_manifest_entry(role,record_id,require_event_time=False):
+            if not isinstance(record_id,str) or not record_id:
+                raise ValueError(f"{role} PASS gate requires a non-empty source reference")
+            entry=manifest_by_identity.get((role,record_id))
+            if entry is None:
+                raise ValueError(f"{role} PASS gate requires its timestamp-manifest entry")
+            if (not isinstance(entry.get("content_digest"),str)
+                    or len(entry["content_digest"])!=64
+                    or any(char not in "0123456789abcdef" for char in entry["content_digest"])):
+                raise ValueError(f"{role} PASS gate requires a SHA-256 content digest")
+            if not aware_timestamp(entry.get("created_at")):
+                raise ValueError(f"{role} PASS gate requires a timezone-aware creation timestamp")
+            if require_event_time and not aware_timestamp(entry.get("event_time")):
+                raise ValueError(f"{role} PASS gate requires a timezone-aware signed event timestamp")
+            return entry
+
+        if gates["mathematical_validity"]["status"] == "PASS":
+            require_manifest_entry("mathematical_receipt",references.get("mathematical_receipt_id"))
+        if gates["statistical_validity"]["status"] == "PASS":
+            for role,key in (
+                ("parameter_grid","parameter_grid_id"),
+                ("candidate_evidence","candidate_evidence_id"),
+                ("multiplicity_family","multiplicity_family_id"),
+                ("multiplicity_assessment","multiplicity_assessment_id"),
+                ("scientific_assessment","scientific_assessment_id"),
+            ):
+                require_manifest_entry(role,references.get(key))
+            statistical_evidence=gates["statistical_validity"].get("evidence",{})
+            hypotheses=statistical_evidence.get("hypothesis_ids")
+            family_size=statistical_evidence.get("family_size")
+            if (not isinstance(hypotheses,list) or not hypotheses
+                    or len(hypotheses)!=len(set(hypotheses))
+                    or not isinstance(family_size,int) or isinstance(family_size,bool)
+                    or family_size!=len(hypotheses)):
+                raise ValueError("statistical PASS gate requires an explicit complete hypothesis list")
+            for hypothesis in hypotheses:
+                for role in ("multiplicity_member_assessment","multiplicity_member_evidence","multiplicity_member_grid"):
+                    require_manifest_entry(f"{role}:{hypothesis}",
+                        next((entry["record_id"] for entry in entries
+                              if entry["role"]==f"{role}:{hypothesis}"),None))
+        if gates["oos_information_validity"]["status"] == "PASS":
+            require_manifest_entry("source_snapshot",references.get("snapshot_id"))
+            require_manifest_entry("sandbox_oos_run",references.get("sandbox_run_id"))
+            require_manifest_entry("candidate_evidence",references.get("candidate_evidence_id"))
+            require_manifest_entry("source_provenance_attestation",
+                references.get("provenance_attestation_id"),require_event_time=True)
+            content_entries=[entry for entry in entries if entry["role"]=="provenance_content_verification"]
+            if len(content_entries)!=1:
+                raise ValueError("OOS PASS gate requires one verified source-license content receipt")
+            require_manifest_entry("provenance_content_verification",content_entries[0]["record_id"])
+        if gates["economic_validity"]["status"] == "PASS":
+            require_manifest_entry("scientific_preregistration",references.get("preregistration_id"))
+            require_manifest_entry("sandbox_oos_run",references.get("sandbox_run_id"))
+        if gates["independent_review"]["status"] == "PASS":
+            require_manifest_entry("independent_review",references.get("independent_review_id"),require_event_time=True)
+            for role in ("reviewer_credential_content_verification","review_evidence_content_verification"):
+                content_entries=[entry for entry in entries if entry["role"]==role]
+                if len(content_entries)!=1:
+                    raise ValueError(f"independent-review PASS gate requires one {role} receipt")
+                require_manifest_entry(role,content_entries[0]["record_id"])
+
+        if gates["temporal_validity"]["status"] == "PASS":
+            temporal_roles=(
+                ("multiplicity_family","multiplicity_family_id"),
+                ("scientific_preregistration","preregistration_id"),
+                ("source_snapshot","snapshot_id"),
+                ("parameter_grid","parameter_grid_id"),
+                ("candidate_evidence","candidate_evidence_id"),
+                ("sandbox_oos_run","sandbox_run_id"),
+                ("scientific_assessment","scientific_assessment_id"),
+                ("multiplicity_assessment","multiplicity_assessment_id"),
+                ("mathematical_receipt","mathematical_receipt_id"),
+                ("source_provenance_attestation","provenance_attestation_id"),
+            )
+            for role,key in temporal_roles:
+                require_manifest_entry(role,references.get(key),require_event_time=(role=="source_provenance_attestation"))
+            for entry in entries:
+                if entry["role"]!="invention" and not aware_timestamp(entry.get("created_at")):
+                    raise ValueError("temporal PASS gate requires timezone-aware timestamps for every manifest record")
+            for role in ("multiplicity_member_assessment","multiplicity_member_evidence","multiplicity_member_grid"):
+                if not any(entry["role"].startswith(role+":") for entry in entries):
+                    raise ValueError("temporal PASS gate requires complete timestamped multiplicity member references")
+
     def append(self, references: dict[str, Any], evaluation: dict[str, Any]) -> dict[str, Any]:
         self._validate(references, evaluation)
         references_json = canonical_json(references)

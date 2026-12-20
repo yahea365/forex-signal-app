@@ -915,7 +915,11 @@ def list_context_evidence(limit:int=Query(default=100,ge=1,le=500),
                           kind:Literal["NEWS","MACRO"]|None=Query(default=None),
                           authorization:str|None=Header(default=None)):
     authorize(authorization)
-    return {"items":CONTEXT_EVIDENCE.list(limit,kind)}
+    try:
+        items=CONTEXT_EVIDENCE.list(limit,kind)
+    except (ValueError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored context evidence integrity check failed") from exc
+    return {"items":items}
 
 
 @app.get("/api/research/context-evidence/{evidence_sha256}")

@@ -48,23 +48,16 @@ async function evaluateData(){let el=document.getElementById('evaluationResult')
 async function analyzeWave(){let el=document.getElementById('waveResult');el.textContent='در حال ثبت snapshot و تحلیل ساختار موج…';try{let snapshot=JSON.parse(document.getElementById('snapshot').value);let stored=await api('/api/research/snapshots',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(snapshot)});let sid=stored.snapshot_id;let d=await api('/api/research/snapshots/'+encodeURIComponent(sid)+'/wave-anatomy',{method:'POST'});let o=d.observed||{},i=d.inference||{};el.innerHTML='<b>تحلیل پژوهشی موج — '+esc(d.symbol)+' / '+esc(d.timeframe)+'</b><div class="row"><span>فاز ساختار</span><b>'+esc(i.phase)+'</b></div><div class="row"><span>جهت اخیر</span><b>'+esc(o.recent_direction)+'</b></div><div class="row"><span>کارایی جهت‌دار</span><b>'+esc((100*(o.recent_directional_efficiency||0)).toFixed(1))+'%</b></div><div class="row"><span>نیروی تداوم</span><b>'+esc(i.sustaining_force)+'</b></div><div class="row"><span>شواهد برگشت</span><b>'+esc((i.reversal_evidence||[]).join(', ')||'مشاهده نشد')+'</b></div><div class="muted">این خروجی توصیفی و اکتشافی است؛ نه پیش‌بینی قطعی، نه سیگنال. شناسه: '+esc(sid)+'</div>'}catch(e){el.textContent='خطا: '+e.message}}
 async function loadExperiments(){let el=document.getElementById('experiments');try{let d=await api('/api/research/experiments');el.innerHTML=d.items.length?d.items.map(x=>'<div class="result"><b>'+esc(x.family)+' / '+esc(x.symbol)+'</b> — '+esc(x.status)+'<br>زمان: '+esc(x.created_at)+' · snapshot: '+esc(x.snapshot_id)+'<br>بازده خالص: '+esc(((x.net_return||0)*100).toFixed(3))+'% · آزمون آماری: '+esc(x.evidence?.statistical_validity?'عبور از غربال اولیه':'تأیید نشده')+'</div>').join(''):'هنوز آزمایشی ثبت نشده است.'}catch(e){el.textContent=e.message}}
 
-async function replaySignals(){const el=document.getElementById('paperResult');el.textContent='در حال اجرای شبیه‌سازی ترتیبی…';try{const trades=JSON.parse(document.getElementById('paperTrades').value);if(!Array.isArray(trades)||!trades.length)throw Error('فهرست معاملات باید آرایه‌ای غیرخالی باشد');const d=await api('/api/paper-trading/portfolio/replay-signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trades})});el.innerHTML='<b>اجرای ثبت‌شده: '+esc(d.run_id)+'</b><div class="row"><span>سرمایه آغازین</span><b>let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
-load();setInterval(load,60000);
-</script></body></html>
-+esc(d.starting_capital_usd)+'</b></div><div class="row"><span>سرمایه پایانی</span><b>let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
-load();setInterval(load,60000);
-</script></body></html>
-+esc(d.ending_equity_usd)+'</b></div><div class="row"><span>سود/زیان خالص</span><b>let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
-load();setInterval(load,60000);
-</script></body></html>
-+esc(d.net_pnl_usd)+'</b></div><div class="row"><span>معاملات بسته‌شده</span><b>'+esc(d.closed_trades)+'</b></div><div class="row"><span>نرخ برد توصیفی</span><b>'+esc(d.win_rate_pct===null?'—':d.win_rate_pct+'%')+'</b></div><div class="muted">فقط شبیه‌سازی پژوهشی؛ بدون اجرای سفارش یا تضمین عملکرد.</div>';loadPaperRuns()}catch(e){el.textContent='خطا: '+e.message}}
-async function loadPaperRuns(){const el=document.getElementById('paperRuns');el.textContent='در حال دریافت دفتر…';try{const d=await api('/api/paper-trading/replays');el.innerHTML=d.items.length?d.items.map(x=>'<div class="result"><b>'+esc(x.run_id)+'</b><div class="row"><span>سرمایه آغازین / پایانی</span><b>let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
-load();setInterval(load,60000);
-</script></body></html>
-+esc(x.starting_capital_usd)+' / let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
-load();setInterval(load,60000);
-</script></body></html>
-+esc(x.ending_equity_usd)+'</b></div><div class="muted">'+esc(x.trade_count)+' معامله · '+esc(x.created_at)+'</div></div>').join(''):'هنوز اجرای شبیه‌سازی ثبت نشده است.'}catch(e){el.textContent=e.message}}
-\nasync function loadAudit(){let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
+async function replaySignals(){
+const el=document.getElementById('paperResult');el.textContent='در حال اجرای شبیه‌سازی ترتیبی…';
+try{const trades=JSON.parse(document.getElementById('paperTrades').value);if(!Array.isArray(trades)||!trades.length)throw Error('فهرست معاملات باید آرایه‌ای غیرخالی باشد');
+const d=await api('/api/paper-trading/portfolio/replay-signals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({trades})});
+el.innerHTML='<b>اجرای ثبت‌شده: '+esc(d.run_id)+'</b><div class="row"><span>سرمایه آغازین</span><b>'+esc(d.starting_capital_usd)+'</b></div><div class="row"><span>سرمایه پایانی</span><b>'+esc(d.ending_equity_usd)+'</b></div><div class="row"><span>سود/زیان خالص</span><b>'+esc(d.net_pnl_usd)+'</b></div><div class="row"><span>معاملات بسته‌شده</span><b>'+esc(d.closed_trades)+'</b></div><div class="row"><span>نرخ برد توصیفی</span><b>'+esc(d.win_rate_pct===null?'—':d.win_rate_pct+'%')+'</b></div><div class="muted">فقط شبیه‌سازی پژوهشی؛ بدون اجرای سفارش یا تضمین عملکرد.</div>';loadPaperRuns()
+}catch(e){el.textContent='خطا: '+e.message}}
+async function loadPaperRuns(){
+const el=document.getElementById('paperRuns');el.textContent='در حال دریافت دفتر…';
+try{const d=await api('/api/paper-trading/replays');el.innerHTML=d.items.length?d.items.map(x=>'<div class="result"><b>'+esc(x.run_id)+'</b><div class="row"><span>سرمایه آغازین / پایانی</span><b>'+esc(x.starting_capital_usd)+' / '+esc(x.ending_equity_usd)+'</b></div><div class="muted">'+esc(x.trade_count)+' معامله · '+esc(x.created_at)+'</div></div>').join(''):'هنوز اجرای شبیه‌سازی ثبت نشده است.'
+}catch(e){el.textContent=e.message}}
+async function loadAudit(){let el=document.getElementById('audit');try{let d=await api('/api/audit/latest');el.textContent=JSON.stringify(d,null,2)}catch(e){el.textContent=e.message}}
 load();setInterval(load,60000);
 </script></body></html>

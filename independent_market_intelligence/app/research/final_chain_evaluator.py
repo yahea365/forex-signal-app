@@ -702,9 +702,19 @@ def evaluate_final_chain(
                 if invention_time is None or invention_time < run_time:
                     temporal_reasons.append("linked invention assessment timestamp is missing or predates its sandbox run")
             if independent_review is not None:
-                review_time=recorded_time(independent_review)
+                review_receipt=independent_review.get("receipt",{})
+                review_time=_parse_aware(review_receipt.get("reviewed_at"))
                 if review_time is None or review_time < run_time:
-                    temporal_reasons.append("independent review must be timestamped after the sandbox OOS run")
+                    temporal_reasons.append("signed independent review time must be after the sandbox OOS run")
+            provenance_receipt=(
+                provenance_attestation.get("receipt",{})
+                if isinstance(provenance_attestation,dict) else {}
+            )
+            signed_provenance_time=_parse_aware(provenance_receipt.get("issued_at"))
+            if signed_provenance_time is None:
+                temporal_reasons.append("signed source provenance issue time is missing or invalid")
+            elif signed_provenance_time < snapshot_time:
+                temporal_reasons.append("signed source provenance issue time predates the frozen snapshot")
     gates["temporal_validity"] = _gate(
         "PASS" if not temporal_reasons else "BLOCKED", temporal_reasons,
         {"sandbox_run_id": references.get("sandbox_run_id")},

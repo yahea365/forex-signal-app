@@ -15,6 +15,7 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
         "contract_version": "imi-preregistration-v1",
         "method_id": "alpha-v1",
         "method_sha256": hashlib.sha256(method_definition.encode()).hexdigest(),
+        "method_definition": method_definition,
         "family": "SWING",
         "hypothesis": "Frozen hypothesis is evaluated after costs.",
         "primary_metric": "mean_net_return_bps",

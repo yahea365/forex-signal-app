@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.research.temporal_contract import validate_feature_manifest
+
 
 def _time(value: Any, field: str) -> datetime:
     if not isinstance(value, str) or not value:
@@ -36,14 +38,11 @@ def _validate_sample(sample: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("candidate_id is required")
     decision = _time(candidate.get("decision_time"), "decision_time")
     features = _feature_records(candidate)
-    for feature in features:
-        if not isinstance(feature, dict):
-            raise ValueError("feature provenance item must be an object")
-        available = _time(feature.get("available_at"), "feature.available_at")
-        revision = _time(feature.get("revision_available_at", feature.get("available_at")),
-                         "feature.revision_available_at")
-        if available > decision or revision > decision:
-            raise ValueError(f"candidate {candidate_id} contains future-available features")
+    if features:
+        try:
+            validate_feature_manifest(features, decision.isoformat())
+        except ValueError as exc:
+            raise ValueError(f"candidate {candidate_id} has invalid point-in-time features: {exc}") from exc
     outcome = sample.get("outcome")
     label_end = None
     if outcome is not None:

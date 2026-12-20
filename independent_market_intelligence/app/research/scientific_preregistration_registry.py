@@ -224,7 +224,10 @@ class ScientificPreregistrationRegistry:
                              (record_id,)).fetchone()
         if row is None:
             return None
-        spec = json.loads(row[3])
+        try:
+            spec = self.validate(json.loads(row[3]))
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("stored preregistration schema or JSON integrity failure") from exc
         if fingerprint(spec) != row[2]:
             raise RuntimeError("stored preregistration digest integrity failure")
         return {"preregistration_id": row[0], "created_at": row[1],
@@ -239,7 +242,10 @@ class ScientificPreregistrationRegistry:
                               (limit,)).fetchall()
         result = []
         for row in rows:
-            spec = json.loads(row[3])
+            try:
+                spec = self.validate(json.loads(row[3]))
+            except (TypeError,ValueError,json.JSONDecodeError) as exc:
+                raise RuntimeError("stored preregistration schema or JSON integrity failure") from exc
             if fingerprint(spec) != row[2]:
                 raise RuntimeError("stored preregistration digest integrity failure")
             result.append({"preregistration_id": row[0], "created_at": row[1],

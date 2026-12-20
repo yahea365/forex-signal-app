@@ -75,3 +75,36 @@ def test_manifest_discloses_restricted_scope():
     manifest = verifier_manifest()
     assert manifest["general_purpose_theorem_prover"] is False
     assert manifest["unsupported_claims"] == "BLOCKED"
+
+
+def test_supplied_preregistration_requires_complete_exact_binding():
+    item = artifact()
+    assert verify_mathematical_claim(item, {})["verified"] is False
+    assert verify_mathematical_claim(item, {
+        "method_id": item["method_id"],
+    })["verified"] is False
+    assert verify_mathematical_claim(item, {
+        "method_sha256": item["method_sha256"],
+    })["verified"] is False
+
+
+def test_preregistration_digest_must_be_well_formed_and_match():
+    item = artifact()
+    method_id = item["method_id"]
+    for digest in (None, 12, "not-a-sha256", "0" * 64):
+        result = verify_mathematical_claim(item, {
+            "method_id": method_id,
+            "method_sha256": digest,
+        })
+        assert result["verified"] is False
+    result = verify_mathematical_claim(item, {
+        "method_id": method_id,
+        "method_sha256": item["method_sha256"].upper(),
+    })
+    assert result["verified"] is True
+
+
+def test_non_object_preregistration_fails_closed():
+    item = artifact()
+    assert verify_mathematical_claim(item, [])["verified"] is False
+    assert verify_mathematical_claim(item, "registered")["verified"] is False

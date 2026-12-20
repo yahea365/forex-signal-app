@@ -1,6 +1,7 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
 from app.research.decision_council import ChiefDecisionEngineer
+from app.research.organizational import FAMILY_MANAGERS, FamilyManager, FAMILIES
 
 
 FAMILY_TIMEFRAMES = {
@@ -21,10 +22,16 @@ FAMILY_CONTEXT_TIMEFRAMES = {
 class ResearchDirector:
     """One chief arbiter, with independent data lanes for each forecast horizon."""
 
-    def __init__(self, provider=None, chief_engineer=None, specialist_evidence_registry=None):
+    def __init__(self, provider=None, chief_engineer=None, specialist_evidence_registry=None,
+                 organization_registry=None):
         self.provider = provider or DisabledMarketDataProvider()
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
         self.specialist_evidence_registry = specialist_evidence_registry
+        self.organization_registry = organization_registry
+        self.family_managers = {
+            family: FamilyManager(family, report_registry=organization_registry)
+            for family in FAMILIES
+        }
 
     def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe=None,
             family_timeframes=None, family_context_timeframes=None):
@@ -117,10 +124,16 @@ class ResearchDirector:
                         specialist_evidence=stored_specialist_evidence,
                     )
                     lane = decision["family_lanes"][family]
+                    manager_report = self.family_managers[family].review(
+                        snapshot, lane,
+                        scanner_suite=decision.get("specialist_scans"),
+                        persist=True,
+                    )
                     decisions.append({
                         "family": family,
                         "requested_timeframe": requested_timeframe,
                         "decision": decision,
+                        "family_manager_report": manager_report,
                     })
                     results.append({
                         "family": family, "symbol": symbol,
@@ -136,6 +149,8 @@ class ResearchDirector:
                         "decision": lane["decision"],
                         "gate_result": lane["gate_result"],
                         "scanner_suite_id": decision.get("specialist_scans", {}).get("suite_id"),
+                        "family_manager_report": manager_report,
+                        "manager_report_id": manager_report.get("report_id"),
                     })
                 except (ValueError, KeyError, TypeError) as exc:
                     results.append({
@@ -148,6 +163,8 @@ class ResearchDirector:
                     })
         return {
             "mode": "CHIEF_ENGINEER_SHADOW_RESEARCH",
+            "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",
+            "family_management": "INDEPENDENT_MANAGER_REVIEW_AND_APPEND_ONLY_REPORTING",
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
             "family_timeframes": mapping,
             "family_context_timeframes": context_mapping,

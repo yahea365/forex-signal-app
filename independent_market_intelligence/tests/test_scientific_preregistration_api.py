@@ -224,3 +224,91 @@ def test_scientific_preregistration_resolves_optional_invention_reference(monkey
     rejected = client.post("/api/research/scientific-preregistrations",
                            json={"specification": wrong_family})
     assert rejected.status_code == 422
+
+
+def test_scientific_preregistration_can_bind_verified_sandbox_run(monkeypatch, tmp_path):
+    import hashlib
+    import json
+    import app.main as main
+    from app.research.invention import generate_inventions
+    from app.research.invention_registry import InventionRegistry
+    from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+    from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+    from app.research.multiplicity_registry import MultiplicityFamilyRegistry
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "INVENTIONS", InventionRegistry(str(tmp_path / "inventions.sqlite")))
+    monkeypatch.setattr(main, "INVENTION_ASSESSMENTS",
+                        InventionEvaluationRegistry(str(tmp_path / "sandbox.sqlite")))
+    monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS",
+                        ScientificPreregistrationRegistry(str(tmp_path / "prereg.sqlite")))
+    monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES",
+                        MultiplicityFamilyRegistry(str(tmp_path / "families.sqlite")))
+
+    invention = generate_inventions("SWING", limit=1)[0]
+    main.INVENTIONS.add_many([invention])
+    evidence = {
+        "snapshot_id": "snapshot-sandbox-1",
+        "snapshot_checksum_sha256": "a" * 64,
+        "program_sha256": "b" * 64,
+        "program": {"dsl_version": "imi-sandbox-dsl-v1"},
+    }
+    assessment = {
+        "invention_id": invention["invention_id"],
+        "status": "SANDBOX_EXECUTED_RESEARCH_ONLY",
+        "program_sha256": "b" * 64,
+        "promotion": "FORBIDDEN",
+        "signal_emission": "DISABLED",
+    }
+    assessment["assessment_id"] = hashlib.sha256(
+        json.dumps(assessment, sort_keys=True, separators=(",", ":"),
+                   ensure_ascii=False, allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    sandbox_record = main.INVENTION_ASSESSMENTS.record(
+        invention["invention_id"], evidence, assessment)
+
+    family = main.MULTIPLICITY_FAMILIES.append({
+        "contract_version": "imi-multiplicity-prereg-v1",
+        "correction_method": "holm", "alpha": 0.05,
+        "hypothesis_ids": ["alpha-primary", "alpha-secondary"],
+        "selection_protocol": "Freeze the full hypothesis family before OOS results.",
+    })
+    method = "method_id=alpha-v1\\nformula=close[t]-close[t-1]"
+    spec = {
+        "contract_version": "imi-preregistration-v1",
+        "method_id": "alpha-v1",
+        "method_sha256": hashlib.sha256(method.encode()).hexdigest(),
+        "method_definition": method,
+        "invention_id": invention["invention_id"],
+        "invention_assessment_id": sandbox_record["assessment_id"],
+        "invention_evidence_sha256": sandbox_record["evidence_sha256"],
+        "family": "SWING",
+        "hypothesis": "Frozen method has positive net expectancy after all costs.",
+        "primary_metric": "mean_net_return_bps",
+        "alpha": 0.05, "minimum_observations": 100,
+        "minimum_independent_clusters": 30, "planned_looks": 1,
+        "bootstrap_replicates": 2000, "bootstrap_block_length": 8,
+        "bootstrap_seed": 1234, "planned_holding_period_bars": 3,
+        "cost_model": {"spread_bps": 0.2, "commission_bps": 0.1,
+                       "slippage_bps": 0.2, "swap_bps": 0.1},
+        "data_plan": {"provider": "trusted-feed", "license_reference": "license-v1",
+                      "dataset_version": "dataset-v1", "snapshot_policy": "immutable"},
+        "temporal_split": {"training_window": "expanding", "purge_gap": "3 bars",
+                           "oos_window": "chronological", "holdout_policy": "sealed"},
+        "multiple_testing": {
+            "method": "Holm", "hypothesis_family": "family-v1",
+            "family_preregistration_id": family["family_id"],
+            "family_preregistration_sha256": family["spec_sha256"],
+            "primary_hypothesis_id": "alpha-primary",
+        },
+    }
+    client = TestClient(main.app)
+    response = client.post("/api/research/scientific-preregistrations",
+                           json={"specification": spec})
+    assert response.status_code == 200, response.text
+
+    bad_reference = dict(spec, invention_evidence_sha256="c" * 64)
+    rejected = client.post("/api/research/scientific-preregistrations",
+                           json={"specification": bad_reference})
+    assert rejected.status_code == 422

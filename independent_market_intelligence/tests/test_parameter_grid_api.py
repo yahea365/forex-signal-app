@@ -220,10 +220,17 @@ def test_parameter_grid_api_rejects_candidate_ids_outside_frozen_multiplicity_fa
 def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch, tmp_path):
     import app.main as main_module
     from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
+    from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
+    from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
 
     main, registered, snapshot, stored = setup_api(monkeypatch, tmp_path)
     monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE",
         ParameterCandidateEvidenceRegistry(str(tmp_path / "candidate-evidence.sqlite")))
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS",
+        ScientificAssessmentRegistry(str(tmp_path / "candidate-assessments.sqlite")))
+    monkeypatch.setattr(main, "MATH_VERIFICATIONS",
+        MathematicalVerificationRegistry(str(tmp_path / "math-receipts.sqlite")))
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "trusted-feed")
     client = TestClient(main.app)
     grid_response = client.post(
         "/api/research/parameter-grid-preregistrations",
@@ -243,21 +250,21 @@ def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch,
             "gate_reasons": ["data_sufficiency"],
             "block_bootstrap": {"candidate_results": {"5:12": {"observations": 2}}},
             "temporal_fold_boundaries": [
-                {"fold": 0, "train_end_index_exclusive": 5,
-                 "latest_possible_train_signal_origin": 1, "latest_train_label_end_index": 4,
-                 "first_oos_signal_origin": 5, "first_oos_entry_index": 6,
-                 "test_end_index_exclusive": 20, "purge_gap_observations": 3},
-                {"fold": 1, "train_end_index_exclusive": 20,
+                {"fold": 0, "train_end_index_exclusive": 20,
                  "latest_possible_train_signal_origin": 16, "latest_train_label_end_index": 19,
                  "first_oos_signal_origin": 20, "first_oos_entry_index": 21,
-                 "test_end_index_exclusive": 40, "purge_gap_observations": 3},
+                 "test_end_index_exclusive": 60, "purge_gap_observations": 3},
+                {"fold": 1, "train_end_index_exclusive": 60,
+                 "latest_possible_train_signal_origin": 56, "latest_train_label_end_index": 59,
+                 "first_oos_signal_origin": 60, "first_oos_entry_index": 61,
+                 "test_end_index_exclusive": 120, "purge_gap_observations": 3},
             ],
             "candidate_oos_evidence": [{
                 "fast": 5, "slow": 12,
                 "observations": [
-                    {"fold": 0, "bar_index": 12, "timestamp": "2026-01-01T01:00:00+00:00",
+                    {"fold": 0, "bar_index": 30, "timestamp": snapshot_arg["candles"][30]["timestamp"],
                      "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
-                    {"fold": 1, "bar_index": 30, "timestamp": "2026-01-01T03:00:00+00:00",
+                    {"fold": 1, "bar_index": 80, "timestamp": snapshot_arg["candles"][80]["timestamp"],
                      "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
                 ],
             }],
@@ -284,6 +291,16 @@ def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch,
         f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence")
     assert listed.status_code == 200
     assert len(listed.json()["items"]) == 1
+
+    assessed = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence/candidate-5-12/assess")
+    assert assessed.status_code == 200, assessed.text
+    assessment = assessed.json()
+    assert assessment["evaluation_scope"] == "CANDIDATE_SCIENTIFIC_RESEARCH_SCREEN_ONLY"
+    assert assessment["parameter_candidate_evidence_id"] == result["evidence_id"]
+    assert assessment["gates"]["temporal_oos"] is True
+    assert assessment["gates"]["data_sufficiency"] is False
+    assert assessment["signal_emission"] == "DISABLED"
 
 
 def test_candidate_evidence_endpoint_rejects_unregistered_hypothesis(monkeypatch, tmp_path):

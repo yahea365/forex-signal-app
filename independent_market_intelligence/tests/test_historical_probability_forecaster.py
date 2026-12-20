@@ -66,11 +66,13 @@ def _seed(ledger, *, count=MIN_TRAINING_OBSERVATIONS, family="SCALP",
         }
         ledger.events.append({
             "event_type": "CANDIDATE_REGISTERED", "candidate_id": candidate_id,
-            "created_at": "2026-11-30T15:00:00+00:00", "payload": candidate,
+            "created_at": (decision + timedelta(seconds=1)).isoformat(),
+            "payload": candidate,
         })
         ledger.events.append({
             "event_type": "OUTCOME_RESOLVED", "candidate_id": candidate_id,
-            "created_at": "2026-11-30T15:01:00+00:00", "payload": outcome,
+            "created_at": (exit_time + timedelta(seconds=1)).isoformat(),
+            "payload": outcome,
         })
 
 

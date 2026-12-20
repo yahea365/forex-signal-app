@@ -169,6 +169,19 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     run_list=client.get("/api/research/inventions/"+invention_id+"/sandbox-runs")
     assert run_list.status_code==200, run_list.text
     assert len(run_list.json()["items"])==1
+    class TamperedSnapshots:
+        def get(self, snapshot_id):
+            data=snapshot()
+            data["snapshot_id"]=snapshot_id
+            data["candles"][10]["close"] *= 1.01
+            normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+            data["checksum_sha256"]=hashlib.sha256(json.dumps(
+                normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,
+                allow_nan=False).encode()).hexdigest()
+            return data
+    monkeypatch.setattr(main,"SNAPSHOTS",TamperedSnapshots())
+    broken_reference=client.get("/api/research/sandbox-runs/"+payload["run_ledger"]["run_id"])
+    assert broken_reference.status_code==409
     wrong_owner=client.get(
         "/api/research/inventions/"+"d"*64+"/evaluations/"+assessment_id)
     assert wrong_owner.status_code==404

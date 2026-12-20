@@ -110,6 +110,10 @@ class SignalInput(BaseModel):
     source_timestamp:str|None=None
     snapshot_id:str|None=None
 
+class MultiplicityFamilyInput(BaseModel):
+    specification:dict
+
+
 class RegisteredMultiplicityAssessmentInput(BaseModel):
     family_id:str=Field(min_length=1,max_length=128)
     candidates:list[dict]=Field(min_length=2,max_length=256)

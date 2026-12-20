@@ -60,6 +60,10 @@ def test_preregistration_is_content_addressed_and_immutable(tmp_path):
     ("bootstrap_seed", "not-an-integer"),
     ("data_plan", {}),
     ("temporal_split", {}),
+    ("temporal_split", {"training_window": "2022-2024", "purge_gap": "0 bars",
+                        "oos_window": "2025", "holdout_policy": "sealed"}),
+    ("temporal_split", {"training_window": "2022-2024", "purge_gap": "three bars",
+                        "oos_window": "2025", "holdout_policy": "sealed"}),
     ("multiple_testing", {}),
 ])
 def test_incomplete_preregistration_fails_closed(tmp_path, field, value):

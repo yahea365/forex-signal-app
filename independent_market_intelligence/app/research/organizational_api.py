@@ -13,6 +13,9 @@ from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
 )
 from app.research.weekly_quality_office import WeeklyQualityOfficeRegistry, build_weekly_quality_report
+from app.research.tool_specialization import ToolSpecializationRegistry
+from app.research.final_chain_registry import FinalChainEvaluationRegistry
+from app.research.outcome_ledger import OutcomeLedger
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest, build_family_team_manifest,
@@ -24,6 +27,9 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
 QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
+TOOL_SPECIALIZATION_REGISTRY = ToolSpecializationRegistry(str(DATA_DIR / "tool_specialization.sqlite3"))
+FINAL_CHAIN_REGISTRY = FinalChainEvaluationRegistry(str(DATA_DIR / "final_chain_evaluations.sqlite3"))
+OUTCOME_LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -326,6 +332,44 @@ def chief_decision_inbox(
                 "source_ref": quality.get("report_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for evidence in TOOL_SPECIALIZATION_REGISTRY.list_evidence(limit=limit):
+            payload = evidence.get("evidence") or {}
+            events.append({
+                "event_type": "TOOL_OOS_SPECIALIZATION_EVIDENCE",
+                "event_id": evidence.get("evidence_id"),
+                "recorded_at": evidence.get("recorded_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": (payload.get("context") or {}).get("family"),
+                "priority": "HIGH" if payload.get("independent_review_passed") is not True else "NORMAL",
+                "summary": evidence,
+                "source_ref": evidence.get("evidence_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for evaluation in FINAL_CHAIN_REGISTRY.list(limit=limit):
+            result = evaluation.get("evaluation") or {}
+            events.append({
+                "event_type": "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
+                "event_id": evaluation.get("evaluation_id"),
+                "recorded_at": evaluation.get("created_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": None,
+                "priority": "HIGH" if result.get("overall_status") != "PASS" else "NORMAL",
+                "summary": evaluation,
+                "source_ref": evaluation.get("evaluation_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for outcome in OUTCOME_LEDGER.list(limit=limit):
+            events.append({
+                "event_type": "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",
+                "event_id": outcome.get("event_id"),
+                "recorded_at": outcome.get("created_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": (outcome.get("payload") or {}).get("family"),
+                "priority": "NORMAL",
+                "summary": outcome,
+                "source_ref": outcome.get("candidate_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
         events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
         return {
             "inbox_id": "IMI-CHIEF-INBOX-001",
@@ -337,6 +381,9 @@ def chief_decision_inbox(
                 "FAMILY_MANAGER_REPORT",
                 "INDEPENDENT_ORGANIZATION_AUDIT",
                 "WEEKLY_QUALITY_OFFICE_REVIEW",
+                "TOOL_OOS_SPECIALIZATION_EVIDENCE",
+                "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
+                "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",
             ],
             "delivery_semantics": "AUTHENTICATED_PULL_INBOX_NOT_PUSH_EMAIL_OR_CHAT",
             "read_state": "NOT_TRACKED",

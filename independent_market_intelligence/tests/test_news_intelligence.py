@@ -30,6 +30,23 @@ def test_incomplete_feed_never_claims_complete_even_if_empty():
     assert result["feed_status"] == "INCOMPLETE_OR_INVALID"
 
 
+@pytest.mark.parametrize("claimed_complete", ["yes", 1, 0, None, [], {}])
+def test_truthy_or_non_boolean_completeness_claim_is_rejected(claimed_complete):
+    result = validate_news_feed([EVENT], "2026-01-05T14:00:00Z", claimed_complete,
+                                "provider-x", "dataset-1", "licence-ref")
+    assert result["feed_status"] == "INCOMPLETE_OR_INVALID"
+    assert result["feed_complete_attested"] is False
+    assert "feed_completeness_must_be_explicit_boolean_true" in result["errors"]
+
+
+def test_empty_feed_cannot_claim_calendar_coverage():
+    result = validate_news_feed([], "2026-01-05T14:00:00Z", True,
+                                "provider-x", "dataset-1", "licence-ref")
+    assert result["feed_status"] == "INCOMPLETE_OR_INVALID"
+    assert result["feed_complete_attested"] is True
+    assert "empty_feed_cannot_prove_calendar_coverage" in result["errors"]
+
+
 def test_release_window_only_uses_high_impact_events():
     medium = {**EVENT, "impact": "MEDIUM"}
     result = high_impact_release_window([EVENT, medium], "2026-01-05T13:10:00Z")

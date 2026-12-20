@@ -128,6 +128,12 @@ class ScientificPreregistrationRegistry:
             raise ValueError(
                 "purge_gap must be a positive integer number of bars, candles or observations"
             )
+        invention_id = spec.get("invention_id")
+        if invention_id is not None and (
+            not isinstance(invention_id, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", invention_id)
+        ):
+            raise ValueError("invention_id must be a lowercase SHA-256 digest when supplied")
         multiple = spec.get("multiple_testing")
         required_multiple = ("method", "hypothesis_family",
                              "family_preregistration_id",

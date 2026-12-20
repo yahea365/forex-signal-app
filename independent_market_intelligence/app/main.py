@@ -45,6 +45,7 @@ from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
 from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
+from app.research.candidate_evidence_artifact import build_registered_candidate_artifact
 from app.research.mathematical_verifier import verifier_manifest
 from app.research.mathematical_verification_registry import MathematicalVerificationRegistry
 from app.research.wave_formation import analyze_wave_formation
@@ -159,6 +160,10 @@ class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
     multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
     artifact:dict
+
+class RegisteredCandidateEvidenceAssessmentInput(BaseModel):
+    evidence_id:str=Field(min_length=1,max_length=128)
+    multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
 
 class SignalInput(BaseModel):
     family:str
@@ -1892,6 +1897,55 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
             "preregistration_sha256":registered["preregistration_sha256"],
             "evaluation_scope":"RESEARCH_SCREEN_ONLY","production_promotion":"FORBIDDEN",
             "signal_emission":"DISABLED","artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
+
+
+@app.post("/api/research/scientific-assessments/registered-candidate-evidence")
+def assess_registered_candidate_evidence(
+    body:RegisteredCandidateEvidenceAssessmentInput,
+    authorization:str|None=Header(default=None),
+):
+    """Assess OOS evidence using only server-resolved immutable registry references."""
+    authorize(authorization)
+    try:
+        evidence=PARAMETER_CANDIDATE_EVIDENCE.get(body.evidence_id)
+        if evidence is None:
+            raise HTTPException(status_code=404,detail="Registered candidate OOS evidence not found")
+        record=evidence["record"]
+        grid=PARAMETER_GRIDS.get(record["grid_id"])
+        if grid is None:
+            raise HTTPException(status_code=409,detail="Candidate evidence parameter-grid preregistration is missing")
+        preregistration=SCIENTIFIC_PREREGISTRATIONS.get(record["scientific_preregistration_id"])
+        if preregistration is None:
+            raise HTTPException(status_code=409,detail="Candidate evidence scientific preregistration is missing")
+        snapshot=SNAPSHOTS.get(record["snapshot_id"])
+        if snapshot is None:
+            raise HTTPException(status_code=409,detail="Candidate evidence source snapshot is missing")
+        artifact=build_registered_candidate_artifact(
+            evidence["evidence_id"],evidence["evidence_sha256"],record,
+            grid,snapshot,preregistration,
+        )
+        result=assess_registered_scientific_evidence(
+            RegisteredScientificEvidenceInput(
+                preregistration_id=preregistration["preregistration_id"],
+                multiplicity_assessment_id=body.multiplicity_assessment_id,
+                artifact=artifact,
+            ),
+            authorization,
+        )
+        result["evidence_chain"]={
+            "candidate_evidence_id":evidence["evidence_id"],
+            "candidate_evidence_sha256":evidence["evidence_sha256"],
+            "parameter_grid_id":grid["grid_id"],
+            "parameter_grid_sha256":grid["grid_sha256"],
+            "snapshot_id":snapshot["snapshot_id"],
+            "source_snapshot_sha256":snapshot["checksum_sha256"],
+            "server_resolved":True,
+        }
+        return result
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
 @app.post("/api/research/scientific-assessments")

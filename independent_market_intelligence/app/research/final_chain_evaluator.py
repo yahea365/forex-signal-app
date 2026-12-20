@@ -211,8 +211,14 @@ def evaluate_final_chain(
             global_reasons.append("sandbox run attempted to enable forbidden promotion or signal emission")
         if evidence.get("provenance_attestation_id") != references.get("provenance_attestation_id"):
             global_reasons.append("sandbox run provenance attestation reference mismatch")
+    required_invention_assessment_id=(
+        preregistration.get("specification",{}).get("invention_assessment_id")
+        if preregistration else None
+    )
+    if required_invention_assessment_id is not None and invention_assessment is None:
+        global_reasons.append("preregistered invention assessment reference is missing")
     if invention_assessment is not None and sandbox_run is not None:
-        if (invention_assessment.get("assessment_id") != preregistration.get("specification",{}).get("invention_assessment_id")
+        if (invention_assessment.get("assessment_id") != required_invention_assessment_id
                 or invention_assessment.get("invention_id") != references.get("invention_id")
                 or invention_assessment.get("evidence_sha256") != preregistration.get("specification",{}).get("invention_evidence_sha256")
                 or invention_assessment.get("evidence_integrity_status") != "VERIFIED"

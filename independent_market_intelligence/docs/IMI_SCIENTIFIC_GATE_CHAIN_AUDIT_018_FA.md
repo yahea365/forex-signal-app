@@ -284,3 +284,44 @@
 - نتیجهٔ سبز قبلی برای مراحل پایهٔ اتصال invention/sandbox به preregistration در runهای 2119 تا 2123 ثبت شده است؛ این نتایج جایگزین اجرای CI روی HEAD جدید نیستند.
 
 **مرز تصمیم:** endpoint فقط برای مشاهده و ممیزی رکورد پژوهشی است. هیچ promotion، signal emission، اتصال broker، merge یا deployment مجاز نشده است.
+
+
+## مرحلهٔ ثبت مستقل اجرای Sandbox و گزارش OOS قابل بازپخش — ۲۰۲۶-۱۲-۲۰
+
+### پیاده‌سازی
+
+1. ماژول `app/research/sandbox_run_registry.py` و جدول مستقل `sandbox_oos_runs` اضافه شد.
+2. قرارداد نسخه‌دار `imi-sandbox-oos-run-v1`، شناسهٔ content-addressed بر پایهٔ SHA-256 محتوای canonical، ثبت idempotent و حفاظت SQLite در برابر UPDATE/DELETE پیاده‌سازی شد.
+3. payload کامل هر اجرا در دفترکل ذخیره می‌شود: گزارش OOS شامل مشاهده‌های شبیه‌سازی‌شدهٔ هر نتیجه، خلاصه و مرز زمانی هر fold، شناسه و checksum snapshot، digest برنامهٔ کامپایل‌شده، پارامترها و referenceهای منبع.
+4. digest برنامه از روی محتوای واقعی `evidence.program` دوباره محاسبه می‌شود؛ تعداد نتایج و شمار هر fold باید با یکدیگر تطبیق داشته باشند. مرزهای زمانی و foldها نیز باید در report و evidence یکسان باشند.
+5. provenance اجباری در run record شامل provider، source timestamp، license reference و provider dataset ID است. این مقادیر claimهای منبع ثبت‌شده‌اند؛ به‌تنهایی اصالت vendor یا اعتبار حقوقی license را اثبات نمی‌کنند.
+6. اجرای Sandbox می‌تواند `preregistration_id` دریافت کند. در صورت ارائه، preregistration از دفترکل اصلی resolve و invention ID، family و نسخه/هویت binding روش تطبیق داده می‌شود. وضعیت پیوند تا بررسی مستقل `DECLARED_PENDING_INDEPENDENT_REVIEW` است.
+7. اجرای بدون preregistration همچنان فقط برای اکتشاف ثبت می‌شود و وضعیت صریح آن `UNLINKED_EXPLORATORY_NOT_ELIGIBLE` است؛ چنین اجرایی مبنای ادعای آزمون تأییدی یا promotion نیست.
+8. گزارش کامل OOS در دفترکل run نگهداری می‌شود؛ دفترکل خلاصهٔ invention assessment همچنان trade-level observations را در خودش نگه نمی‌دارد و اکنون با `sandbox_run_id` به گزارش کامل متصل است. منظور از observationهای ذخیره‌شده فقط خروجی شبیه‌سازی تاریخی DSL است، نه سفارش یا معاملهٔ واقعی بروکر.
+9. APIهای زیر افزوده شدند:
+   - `GET /api/research/sandbox-runs/{run_id}`
+   - `GET /api/research/inventions/{invention_id}/sandbox-runs`
+10. هنگام خواندن run، سیستم invention، snapshot و checksum واقعی آن را دوباره از registry resolve می‌کند؛ اگر run به preregistration متصل باشد، شناسه و digest preregistration نیز دوباره resolve و بررسی می‌شوند. reference گم‌شده یا ناسازگار fail-closed است.
+
+### تست و CI نهایی این مرحله
+
+- تست‌های content-addressing، replay idempotent، مالکیت referenceها، append-only triggers، تشخیص tampering، تطبیق digest برنامه، reconcile تعداد نتایج و foldها، provenance اجباری و linkage اختراع/preregistration اضافه شدند.
+- تست API، ثبت run کامل، بازیابی report، تطبیق snapshot و رد reference خراب یا preregistration مفقود را بررسی می‌کند.
+- CI روی commit کد `6fbffc693587e2ae11c2df7303de0ff510e43940`، workflow run `50655749015` / run number `2145`:
+  - **698 passed**
+  - **0 failed**
+  - 1 warning
+  - compileall موفق
+  - بررسی syntax جاوااسکریپت موفق
+  - source-package موفق
+
+### محدودیت‌ها و وضعیت تصمیم
+
+- پیوند preregistration، فقط هویت و digest را متصل می‌کند؛ اظهارنامهٔ mapping هنوز مستقل بررسی نشده است.
+- snapshot checksum و ثبت provider/license reference، authenticity یا مجوز حقوقی را تأیید نمی‌کند. verification مستقل provider، dataset و license همچنان مرحلهٔ بعد است.
+- Sandbox همچنان فقط DSL محدود و allow-list شده را اجرا می‌کند؛ expression آزاد invention اجرا نمی‌شود.
+- OOS foldها به‌تنهایی پنج gate علمی/اقتصادی را پاس نمی‌کنند؛ تعدد آزمون، استقلال آماری، آزمون خارج از نمونهٔ مستقل، هزینه‌های واقعی و review مستقل همچنان باید در زنجیرهٔ کامل ارزیابی شوند.
+- runهای بدون preregistration صریحاً exploratory می‌مانند.
+- `promotion=FORBIDDEN` و `signal_emission=DISABLED` حفظ شده‌اند.
+
+**تصمیم:** زنجیرهٔ immutable و قابل بازیابی برای اجرای Sandbox و گزارش کامل OOS پیاده‌سازی و با CI سبز تأیید شد. مرحلهٔ بعد طبق ترتیب ممیزی، provenance/license attestation مستقل است؛ پس از آن mathematical receipt و independent-review ledger تکمیل می‌شوند. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.

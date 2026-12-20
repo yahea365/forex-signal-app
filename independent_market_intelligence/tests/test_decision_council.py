@@ -67,7 +67,10 @@ def test_future_timestamped_news_or_macro_blocks_feed_validation():
     )
     assert result["market_context"]["news_items_asof_valid"] is False
     assert result["market_context"]["macro_items_asof_valid"] is True
-    assert result["family_lanes"]["SCALP"]["final_direction"] == "WAIT"
+    # Invalid/unverified news context is surfaced, not used as a blanket
+    # veto when no verified high-impact release window is established.
+    assert result["market_context"]["high_impact_event_window_active"] is False
+    assert result["family_lanes"]["SCALP"]["final_direction"] in {"BUY", "SELL"}
 
 
 def test_session_classification_is_explicitly_utc():

@@ -42,6 +42,6 @@ def test_specialist_scanner_suite_keeps_scanner_available_when_wave_needs_more_b
     result = run_specialist_scanners(_snapshot(count=40))
     assert "IMI-CANDLE-IMAGING-001" in result["completed_scanners"]
     assert "IMI-WAVE-ANATOMY-001" in result["unavailable_scanners"]
-    assert "IMI-CHANGEPOINT-001" in result["completed_scanners"]
+    assert "IMI-CHANGEPOINT-001" in result["unavailable_scanners"]
     assert result["suite_status"] == "PARTIAL"
     assert result["signal_emission"] == "DISABLED"

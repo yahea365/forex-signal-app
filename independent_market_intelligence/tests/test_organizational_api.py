@@ -65,7 +65,7 @@ def test_family_team_endpoint_returns_distinct_advisory_rosters(monkeypatch):
     assert {item["role"] for item in scalp.json()["specialist_roles"]} != {
         item["role"] for item in multi.json()["specialist_roles"]
     }
-    assert all(item["provider_status"] == "NOT_CONFIGURED"
+    assert all(item["provider_status"] == "NO_APPROVED_PROVIDER"
                for item in scalp.json()["specialist_roles"])
     assert scalp.json()["signal_emission"] == "DISABLED"
 

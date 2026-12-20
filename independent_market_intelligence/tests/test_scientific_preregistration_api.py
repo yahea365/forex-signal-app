@@ -108,10 +108,10 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
     multiplicity = client.post("/api/research/multiplicity-families/assess", json={
         "family_id": family["family_id"],
         "candidates": [
-            {"hypothesis_id": "alpha-primary", "p_value": 0.01,
+            {"hypothesis_id": "alpha-primary",
              "evidence_sha256": primary_digest,
              "scientific_assessment_id": primary_assessment["assessment_id"]},
-            {"hypothesis_id": "alpha-secondary", "p_value": 0.20,
+            {"hypothesis_id": "alpha-secondary",
              "evidence_sha256": "2" * 64,
              "scientific_assessment_id": secondary_assessment["assessment_id"]},
         ],

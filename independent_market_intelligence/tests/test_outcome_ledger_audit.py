@@ -79,3 +79,22 @@ def test_audit_refuses_corrupt_ledger_and_reports_orphan_outcomes(tmp_path):
 
     with pytest.raises(RuntimeError, match="integrity"):
         build_outcome_ledger_audit(CorruptLedger())
+
+
+def test_nightly_daily_audit_embeds_candidate_ledger_review(tmp_path):
+    from app.audit.daily import build_daily_audit
+
+    class EmptySignalStore:
+        def list(self, limit=500):
+            return []
+
+    ledger = OutcomeLedger(str(tmp_path / "nightly-outcomes.sqlite3"))
+    ledger.append("CANDIDATE_REGISTERED", "nightly-1", _candidate("nightly-1"))
+    report = build_daily_audit(
+        EmptySignalStore(), outcome_ledger=ledger,
+        now=__import__("datetime").datetime(2026, 12, 20, tzinfo=__import__("datetime").timezone.utc),
+    )
+    audit = report["candidate_outcome_ledger"]
+    assert audit["registered_candidates"] == 1
+    assert audit["pending_candidates"] == 1
+    assert audit["per_family"]["SCALP"]["candidates"] == 1

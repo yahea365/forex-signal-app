@@ -19,6 +19,12 @@ class SnapshotRegistry:
                 timeframe TEXT NOT NULL, source TEXT NOT NULL, source_timestamp TEXT NOT NULL,
                 candle_count INTEGER NOT NULL, checksum_sha256 TEXT NOT NULL, payload_json TEXT NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_created ON market_snapshots(created_at DESC)")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS market_snapshots_no_update
+                BEFORE UPDATE ON market_snapshots
+                BEGIN SELECT RAISE(ABORT, 'market snapshot ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS market_snapshots_no_delete
+                BEFORE DELETE ON market_snapshots
+                BEGIN SELECT RAISE(ABORT, 'market snapshot ledger is append-only'); END""")
 
     @classmethod
     def normalize_and_validate(cls, payload):
@@ -75,6 +81,7 @@ class SnapshotRegistry:
         created=datetime.now(timezone.utc).isoformat()
         serialized=json.dumps(normalized,ensure_ascii=False,separators=(",",":"),allow_nan=False)
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT checksum_sha256,created_at,candle_count FROM market_snapshots WHERE snapshot_id=?",
                 (normalized["snapshot_id"],)).fetchone()
             if row:

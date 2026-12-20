@@ -149,3 +149,57 @@ def test_outcome_snapshot_preloaded_before_candidate_is_rejected(monkeypatch, tm
     )
     assert rejected.status_code == 422
     assert "after candidate registration" in rejected.json()["detail"]
+
+
+def test_opportunity_discovery_is_automatically_preregistered_once(monkeypatch, tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "discovery-outcomes.sqlite3"))
+    monkeypatch.setattr(outcome_api, "LEDGER", ledger)
+    for key, value in {
+        "IMI_SPREAD_BPS": "1", "IMI_COMMISSION_BPS": "0.5",
+        "IMI_SLIPPAGE_BPS": "0.5", "IMI_SWAP_BPS": "0",
+        "IMI_APPROVED_DATA_SOURCES": "licensed-vendor",
+    }.items():
+        monkeypatch.setenv(key, value)
+    snapshot = {
+        "snapshot_id": "discovery-snapshot-1", "checksum_sha256": "b" * 64,
+        "symbol": "EURUSD", "timeframe": "M5",
+        "source": "licensed-vendor", "source_license_ref": "license-1",
+        "provider_dataset_id": "eurusd-m5-v1",
+        "source_timestamp": "2026-01-01T10:00:00Z",
+    }
+    opportunities = [
+        {"family": "SCALP", "candidate_direction": "BUY",
+         "diagnostic_priority_score": 0.7, "research_thesis": "test"},
+        {"family": "SWING", "candidate_direction": "SELL",
+         "diagnostic_priority_score": 0.6, "research_thesis": "test"},
+        {"family": "MULTI_DAY", "candidate_direction": "WAIT",
+         "diagnostic_priority_score": 0.2, "research_thesis": "abstain"},
+        {"family": "FUTURE_TURNING_POINT", "candidate_direction": "BUY",
+         "diagnostic_priority_score": 0.5, "research_thesis": "test"},
+    ]
+    first = outcome_api.register_discovery_candidates(snapshot, opportunities)
+    second = outcome_api.register_discovery_candidates(snapshot, opportunities)
+    assert first["registered"] == 4
+    assert second["registered"] == 0
+    assert second["already_registered"] == 4
+    items = ledger.list(limit=10, event_type="CANDIDATE_REGISTERED")
+    assert len(items) == 4
+    abstain = next(item["payload"] for item in items
+                   if item["payload"]["family"] == "MULTI_DAY")
+    assert abstain["prediction"]["direction"] == "ABSTAIN"
+    assert abstain["gate_status"]["statistical_validity"] == "NOT_EVALUATED"
+    assert abstain["data_provenance"]["status"] == "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+
+
+def test_opportunity_discovery_does_not_register_without_complete_costs(monkeypatch, tmp_path):
+    monkeypatch.setattr(outcome_api, "LEDGER", OutcomeLedger(str(tmp_path / "no-costs.sqlite3")))
+    for key in ("IMI_SPREAD_BPS", "IMI_COMMISSION_BPS", "IMI_SLIPPAGE_BPS", "IMI_SWAP_BPS"):
+        monkeypatch.delenv(key, raising=False)
+    result = outcome_api.register_discovery_candidates(
+        {"snapshot_id": "s1", "checksum_sha256": "a" * 64,
+         "symbol": "EURUSD", "timeframe": "M5",
+         "source_timestamp": "2026-01-01T00:00:00Z"},
+        [{"family": "SCALP", "candidate_direction": "WAIT"}],
+    )
+    assert result["status"] == "SKIPPED_COST_MODEL_NOT_CONFIGURED"
+    assert result["registered"] == 0

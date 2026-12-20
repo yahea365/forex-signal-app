@@ -11,6 +11,7 @@ from app.research.specialists import review_candidate
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.multi_timeframe_imaging import scan_timeframe_stack
 from app.research.risk_exit_engine import build_risk_exit_plan
+from app.research.organizational import arbitrate_family_reports
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 
@@ -244,6 +245,11 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
 
 class ChiefDecisionEngineer:
     """The sole final arbiter; specialist outputs are evidence, not votes."""
+
+    def arbitrate_family_reports(self, reports: list[dict[str, Any]],
+                                 super_trader_synthesis: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Review family-manager packets independently; synthesis is context, never a vote."""
+        return arbitrate_family_reports(reports, super_trader_synthesis)
 
     def decide(self, snapshot: Any, evidence_by_family: dict[str, dict[str, Any]] | None = None,
                news: list[dict[str, Any]] | None = None,

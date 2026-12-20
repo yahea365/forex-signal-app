@@ -317,9 +317,11 @@ def evaluate_scientific_evidence(
         critical_value = NormalDist().inv_cdf(1.0 - float(alpha))
         if robust_se > 0:
             z = (avg - float(target)) / robust_se
+            if not math.isfinite(z):
+                z = 1_000_000.0 if z > 0 else -1_000_000.0
         else:
             z = 999999.0 if avg > float(target) else 0.0
-        computed_raw_p_value = max(0.0, min(1.0, 1.0 - NormalDist().cdf(z)))
+        computed_raw_p_value = max(0.0, min(1.0, 0.5 * math.erfc(z / math.sqrt(2.0))))
         bootstrap_replicates = preregistration.get("bootstrap_replicates")
         bootstrap_block_length = preregistration.get("bootstrap_block_length")
         bootstrap_seed = preregistration.get("bootstrap_seed")

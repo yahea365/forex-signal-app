@@ -88,7 +88,8 @@ def _run_stage(name, operation):
 
 
 def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=None,
-                          output_dir=None, schedule=None, now=None):
+                          output_dir=None, schedule=None, now=None,
+                          invention_registry=None, assessment_registry=None):
     """Run all nightly stages independently and persist one health summary."""
     now = now or datetime.now(timezone.utc)
     schedule = schedule or {"hour": 22, "minute": 30, "timezone": "Europe/Berlin"}
@@ -112,7 +113,11 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
     ))
     stages.append(_run_stage(
         "AUTONOMOUS_RESEARCH_REVIEW",
-        lambda: run_autonomous_review(signal_store, experiment_store, output / "autonomous", now=now),
+        lambda: run_autonomous_review(
+            signal_store, experiment_store, output / "autonomous", now=now,
+            invention_registry=invention_registry,
+            assessment_registry=assessment_registry,
+        ),
     ))
     stages.append(_run_stage(
         "INVENTOR_CALENDAR",
@@ -140,7 +145,8 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
     return report
 
 
-def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
+def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
+                      invention_registry=None, assessment_registry=None):
     global _scheduler
     schedule = _scheduler_config()
     if schedule is None:
@@ -154,6 +160,8 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None):
         execute_nightly_cycle(
             signal_store, experiment_store, snapshot_store,
             output_dir=output, schedule=schedule,
+            invention_registry=invention_registry,
+            assessment_registry=assessment_registry,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])

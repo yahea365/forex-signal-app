@@ -41,6 +41,12 @@ def keypair():
     return private, base64.b64encode(public).decode("ascii")
 
 
+def trusted_keys(public, issuer_id="auditor-001", issuer_role="INDEPENDENT_AUDITOR"):
+    return {"trusted-auditor-key-1": {
+        "public_key": public, "issuer_id": issuer_id, "issuer_role": issuer_role,
+    }}
+
+
 def receipt(private, issuer_role="INDEPENDENT_AUDITOR"):
     value = {
         "contract_version": CONTRACT_VERSION,
@@ -67,11 +73,11 @@ def receipt(private, issuer_role="INDEPENDENT_AUDITOR"):
 def test_provenance_registry_verifies_trusted_independent_ed25519_attestation(tmp_path):
     private, public = keypair()
     registry = ProvenanceAttestationRegistry(str(tmp_path / "provenance.sqlite3"))
-    result = registry.append(snapshot(), receipt(private), {"trusted-auditor-key-1": public})
+    result = registry.append(snapshot(), receipt(private), trusted_keys(public))
     assert result["status"] == INDEPENDENT_STATUS
     assert result["evidence_content_status"] == "NOT_FETCHED_OR_VERIFIED"
     assert result["license_legal_status"] == "NOT_A_LEGAL_OPINION"
-    loaded = registry.get(result["attestation_id"], {"trusted-auditor-key-1": public})
+    loaded = registry.get(result["attestation_id"], trusted_keys(public))
     assert loaded["receipt"]["issuer_role"] == "INDEPENDENT_AUDITOR"
     assert loaded["trust_key_sha256"] == hashlib.sha256(
         base64.b64decode(public)
@@ -145,7 +151,9 @@ def test_provenance_registry_requires_https_evidence_and_trust_keys_are_strict()
     with pytest.raises(ValueError, match="JSON object"):
         load_trusted_ed25519_keys("[]")
     with pytest.raises(ValueError, match="32 bytes"):
-        load_trusted_ed25519_keys(json.dumps({"bad": base64.b64encode(b"x").decode()}))
+        load_trusted_ed25519_keys(json.dumps({"bad": {"public_key": base64.b64encode(b"x").decode(),
+                                  "issuer_id": "auditor-001",
+                                  "issuer_role": "INDEPENDENT_AUDITOR"}}))
 
 
 def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeypatch, tmp_path):
@@ -178,7 +186,11 @@ def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeyp
     monkeypatch.setattr(main, "API_TOKEN", "")
     monkeypatch.setattr(main, "SNAPSHOTS", snapshots)
     monkeypatch.setattr(main, "PROVENANCE_ATTESTATIONS", registry)
-    monkeypatch.setattr(main, "PROVENANCE_TRUSTED_KEYS", {"trusted-auditor-key-1": public})
+    monkeypatch.setattr(main, "PROVENANCE_TRUSTED_KEYS",
+                        {"trusted-auditor-key-1": {
+                            "public_key": public, "issuer_id": "auditor-api-001",
+                            "issuer_role": "INDEPENDENT_AUDITOR",
+                        }})
     claim = {
         "contract_version": CONTRACT_VERSION,
         "attestation_scope": "SNAPSHOT_SOURCE_AND_LICENSE_REFERENCE",

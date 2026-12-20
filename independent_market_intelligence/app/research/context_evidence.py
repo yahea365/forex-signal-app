@@ -90,7 +90,7 @@ def validate_context_evidence(
             _utc(item.get("event_at"), f"news item {item_id} event_at")
             if not isinstance(item.get("title"), str) or not item["title"].strip():
                 raise ValueError(f"news item {item_id} needs a title")
-            if item.get("released") not in {True, False}:
+            if not isinstance(item.get("released"), bool):
                 raise ValueError(f"news item {item_id} needs released boolean")
         else:
             if item.get("metric") not in MACRO_TYPES or item.get("currency") not in CURRENCIES:

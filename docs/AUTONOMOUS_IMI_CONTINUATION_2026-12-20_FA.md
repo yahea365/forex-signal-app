@@ -313,3 +313,11 @@
 - Corrected code/test commit: 2686d2188836aae0505c11aaeae09f4edd0eabb7.
 - CI run 50602242694: **320 passed, 1 warning**; compileall/dashboard JS validation, test and source-package jobs succeeded.
 - Outstanding: implement a server-verified frozen parameter grid and selection protocol before re-enabling confirmatory walk-forward inference. Do not interpret legacy study records or adaptive-grid comparisons as confirmatory. No merge, deploy, broker, signal emission or real-money trading.
+
+### 2026-12-20 — Legacy study ledger update/delete controls
+
+- Added SQLite BEFORE UPDATE/DELETE triggers to legacy study preregistration and assessment tables. Insert operations remain available for recordkeeping/internal tests.
+- The caller-supplied p-value API remains disabled (403); adaptive walk-forward confirmatory linkage remains blocked (422) until a server-verified frozen parameter grid is implemented.
+- Added regression tests for immutability of both study tables.
+- Latest test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509; CI run 50602556703: **321 passed, 1 warning**; test and source-package jobs succeeded.
+- These triggers do not protect against privileged database replacement. No confirmatory assessment, merge, deployment, broker, signal emission or trading operation is enabled.

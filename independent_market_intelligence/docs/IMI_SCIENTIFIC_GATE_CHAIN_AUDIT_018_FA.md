@@ -325,3 +325,55 @@
 - `promotion=FORBIDDEN` و `signal_emission=DISABLED` حفظ شده‌اند.
 
 **تصمیم:** زنجیرهٔ immutable و قابل بازیابی برای اجرای Sandbox و گزارش کامل OOS پیاده‌سازی و با CI سبز تأیید شد. مرحلهٔ بعد طبق ترتیب ممیزی، provenance/license attestation مستقل است؛ پس از آن mathematical receipt و independent-review ledger تکمیل می‌شوند. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.
+
+
+## مرحلهٔ provenance و attestation منبع/مجوز — ۲۰۲۶-۱۲-۲۰
+
+### قرارداد و پیاده‌سازی
+
+1. ماژول `app/data/provenance_attestation_registry.py` و دفترکل مستقل `source_license_attestations` اضافه شد.
+2. قرارداد `imi-source-license-attestation-v1` ادعای provenance و license را به `snapshot_id` و checksum دقیق snapshot متصل می‌کند.
+3. receipt باید provider، dataset، license reference، source timestamp، شناسهٔ صادرکننده، نقش، زمان صدور، HTTPS evidence URI، SHA-256 مدرک، key ID و امضای Ed25519 را داشته باشد.
+4. امضا روی canonical JSON تمام فیلدهای receipt به‌جز خود signature محاسبه و با کلید عمومی Ed25519 بررسی می‌شود.
+5. trust anchor به‌صورت out-of-band از متغیر محیطی `IMI_PROVENANCE_TRUSTED_ED25519_KEYS` بارگذاری می‌شود. ساختار مورد انتظار:
+   ```json
+   {
+     "auditor-key-id": {
+       "public_key": "BASE64_RAW_32_BYTE_ED25519_PUBLIC_KEY",
+       "issuer_id": "exact-configured-auditor-id",
+       "issuer_role": "INDEPENDENT_AUDITOR"
+     }
+   }
+   ```
+   هویت و نقش امضاکننده باید با trust anchor پیکربندی‌شده تطبیق داشته باشد؛ صرف دانستن یک public key یا نوشتن نام یک auditor کافی نیست.
+6. دفترکل content-addressed، append-only و idempotent است؛ UPDATE/DELETE در SQLite مسدود و tampering خارج از trigger با بررسی digest و signature در read path شناسایی می‌شود.
+7. کلید ناموجود وضعیت `PENDING_TRUST_ANCHOR` می‌دهد. امضای provider/licensor با کلید معتبر، وضعیت مستقل نمی‌گیرد و با `SIGNED_BY_PROVIDER_OR_LICENSOR_NOT_INDEPENDENT` مشخص می‌شود. فقط نقش `INDEPENDENT_AUDITOR` با کلید identity-bound معتبر می‌تواند وضعیت `INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY` بگیرد.
+8. حذف یا تغییر trust anchor پس از ثبت attestation مستقل، در زمان resolve باعث شکست اعتبارسنجی می‌شود؛ سیستم به‌جای حفظ وضعیت سبز قدیمی fail-closed می‌کند.
+9. APIها اضافه شدند:
+   - `POST /api/research/provenance/attestations`
+   - `GET /api/research/provenance/attestations/{attestation_id}`
+   - `GET /api/research/snapshots/{snapshot_id}/provenance-attestations`
+10. اجرای Sandbox متصل به preregistration اکنون بدون attestation مستقل معتبر مجاز نیست. شناسه و digest attestation در گزارش OOS و evidence ثبت می‌شوند و هنگام بازیابی run، دوباره از دفترکل attestation resolve و با snapshot تطبیق داده می‌شوند.
+
+### مرز ادعای اعتبار
+
+- وضعیت `INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY` فقط ثابت می‌کند یک کلید عمومی از پیش مورد اعتماد، ادعای مشخص را امضا کرده است.
+- محتوای فایل `evidence_uri` در این مرحله دانلود یا hash آن با بایت‌های واقعی فایل تطبیق داده نشده؛ به همین دلیل `evidence_content_status=NOT_FETCHED_OR_VERIFIED` باقی می‌ماند.
+- وضعیت حقوقی مجوز تأیید نمی‌شود و همواره `license_legal_status=NOT_A_LEGAL_OPINION` است.
+- صلاحیت حرفه‌ای، استقلال واقعی، تعارض منافع و سابقهٔ auditor هنوز در دفترکل reviewer جداگانه بررسی نشده‌اند. trust anchor هویت کلید را تثبیت می‌کند، نه صلاحیت یا نبود تعارض منافع را.
+- اگر هیچ trust anchor معتبر در محیط پیکربندی نشود، تمام receiptها pending می‌مانند و هیچ preregistered OOS run نمی‌تواند با آن‌ها اجرا شود.
+- اجرای exploratory بدون preregistration می‌تواند بدون attestation ثبت شود، اما وضعیت آن `UNVERIFIED_NO_INDEPENDENT_ATTESTATION` است و واجد شرایط تأیید علمی نیست.
+
+### تست و CI
+
+- تست‌های Ed25519 معتبر/نامعتبر، هویت و نقش trust anchor، pending سپس resolve، امضای provider در برابر auditor مستقل، snapshot mismatch، HTTPS evidence URI، tampering، append-only و APIهای provenance اضافه شدند.
+- تست یکپارچه Sandbox نشان می‌دهد preregistered run بدون attestation رد می‌شود و با receipt امضاشدهٔ auditor دارای trust anchor به snapshot متصل می‌شود.
+- CI روی commit کد `dd22ab5539a5398ff289ac7d891ad9ec5cd061f8`، workflow run `50656463656` / run number `2162`:
+  - **706 passed**
+  - **0 failed**
+  - 1 warning
+  - compileall موفق
+  - بررسی syntax جاوااسکریپت موفق
+  - source-package موفق
+
+**تصمیم:** دفترکل امضاشدهٔ provenance/license claim و اتصال اجباری آن به preregistered OOS run پیاده‌سازی شد. این مرحله تأیید حقوقی license یا صحت بایت‌های سند را ادعا نمی‌کند. گام بعد طبق ممیزی، تکمیل mathematical receipt نسخه‌دار و سپس independent-review/COI ledger است. هیچ merge، deployment یا تغییر در ELIA QUANT، ELIA98 یا YK65 انجام نشده است.

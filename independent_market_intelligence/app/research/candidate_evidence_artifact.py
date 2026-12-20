@@ -87,7 +87,7 @@ def build_registered_candidate_artifact(
     }, "parameter-grid costs do not match the scientific preregistration")
 
     temporal = spec.get("temporal_split", {})
-    match = re.fullmatch(r"\\s*([1-9]\\d*)\\s*(?:bars?|candles?|observations?)\\s*",
+    match = re.fullmatch(r"\s*([1-9]\d*)\s*(?:bars?|candles?|observations?)\s*",
                          str(temporal.get("purge_gap", "")), flags=re.IGNORECASE)
     _require(match is not None, "preregistered purge gap must be a positive number of bars")
     required_purge = int(match.group(1))

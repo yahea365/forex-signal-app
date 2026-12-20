@@ -3,33 +3,87 @@ from app.research.engines import ENGINES
 from app.research.decision_council import ChiefDecisionEngineer
 
 
+FAMILY_TIMEFRAMES = {
+    "SCALP": "M5",
+    "SWING": "H1",
+    "MULTI_DAY": "D1",
+    "FUTURE_TURNING_POINT": "M15",
+}
+
+
 class ResearchDirector:
-    """Market-cycle coordinator; all directional decisions go through one chief arbiter."""
+    """One chief arbiter, with independent data lanes for each forecast horizon."""
 
     def __init__(self, provider=None, chief_engineer=None):
         self.provider = provider or DisabledMarketDataProvider()
         self.chief_engineer = chief_engineer or ChiefDecisionEngineer()
 
-    def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe="M5"):
+    def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe=None,
+            family_timeframes=None):
+        """Fetch a horizon-appropriate immutable snapshot for each family.
+
+        Explicit timeframe preserves legacy single-timeframe research runs.
+        Normal runs use separate M5/H1/D1/M15 data lanes. No family borrows
+        another family's snapshot or silently falls back to a different period.
+        """
+        mapping = dict(FAMILY_TIMEFRAMES)
+        if family_timeframes is not None:
+            if not isinstance(family_timeframes, dict):
+                raise ValueError("family_timeframes must be a mapping")
+            unknown = set(family_timeframes) - set(ENGINES)
+            if unknown:
+                raise ValueError("unknown family in family_timeframes: " + ", ".join(sorted(unknown)))
+            for family, value in family_timeframes.items():
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f"timeframe for {family} must be a non-empty string")
+                mapping[family] = value.strip().upper()
+        if timeframe is not None:
+            if not isinstance(timeframe, str) or not timeframe.strip():
+                raise ValueError("timeframe must be a non-empty string")
+            mapping = {family: timeframe.strip().upper() for family in ENGINES}
+
         results = []
         decisions = []
         for symbol in symbols:
-            snapshot = self.provider.latest(symbol, timeframe)
-            if snapshot is None:
-                for family in ENGINES:
+            for family in ENGINES:
+                requested_timeframe = mapping[family]
+                try:
+                    snapshot = self.provider.latest(symbol, requested_timeframe)
+                except Exception as exc:
+                    results.append({
+                        "family": family, "symbol": symbol,
+                        "direction": "WAIT", "candidate_direction": "WAIT",
+                        "data_status": "PROVIDER_ERROR",
+                        "requested_timeframe": requested_timeframe,
+                        "horizon": requested_timeframe,
+                        "rationale": "Independent data lane failed: " + str(exc)[:300],
+                        "reviews": [], "decision": "BLOCKED_PROVIDER_ERROR",
+                    })
+                    continue
+                if snapshot is None:
                     results.append({
                         "family": family, "symbol": symbol, "direction": "WAIT",
                         "candidate_direction": "WAIT", "data_status": "NO_DATA",
-                        "horizon": "unspecified",
-                        "rationale": "No independent validated market-data provider is configured; no price or signal was fabricated.",
+                        "requested_timeframe": requested_timeframe,
+                        "horizon": requested_timeframe,
+                        "rationale": (
+                            "No independent validated market-data snapshot for this family's "
+                            "required timeframe; no fallback, price or signal was fabricated."
+                        ),
                         "reviews": [], "decision": "BLOCKED_NO_MARKET_DATA",
                     })
-                continue
-            try:
-                snapshot.validate()
-                decision = self.chief_engineer.decide(snapshot)
-                decisions.append(decision)
-                for family, lane in decision["family_lanes"].items():
+                    continue
+                try:
+                    snapshot.validate()
+                    if snapshot.symbol != symbol or snapshot.timeframe.upper() != requested_timeframe:
+                        raise ValueError("provider snapshot symbol/timeframe does not match the requested independent lane")
+                    decision = self.chief_engineer.decide(snapshot)
+                    lane = decision["family_lanes"][family]
+                    decisions.append({
+                        "family": family,
+                        "requested_timeframe": requested_timeframe,
+                        "decision": decision,
+                    })
                     results.append({
                         "family": family, "symbol": symbol,
                         "direction": lane["final_direction"],
@@ -37,25 +91,32 @@ class ResearchDirector:
                         "data_status": "VALID", "source": snapshot.source,
                         "source_timestamp": snapshot.source_timestamp,
                         "snapshot_id": snapshot.snapshot_id,
+                        "requested_timeframe": requested_timeframe,
                         "horizon": lane["horizon"],
                         "rationale": "Final arbitration by the chief decision engineer. " + lane["decision"],
                         "reviews": lane["specialists"],
                         "decision": lane["decision"],
                         "gate_result": lane["gate_result"],
+                        "scanner_suite_id": decision.get("specialist_scans", {}).get("suite_id"),
                     })
-            except (ValueError, KeyError, TypeError) as exc:
-                for family in ENGINES:
+                except (ValueError, KeyError, TypeError) as exc:
                     results.append({
                         "family": family, "symbol": symbol, "direction": "WAIT",
                         "candidate_direction": "WAIT", "data_status": "INVALID",
-                        "horizon": "unspecified",
+                        "requested_timeframe": requested_timeframe,
+                        "horizon": requested_timeframe,
                         "rationale": "Snapshot rejected: " + str(exc),
                         "reviews": [], "decision": "BLOCKED_INVALID_SNAPSHOT",
                     })
         return {
             "mode": "CHIEF_ENGINEER_SHADOW_RESEARCH",
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
+            "family_timeframes": mapping,
             "trading": "DISABLED",
             "items": results,
             "decisions": decisions,
+            "timeframe_policy": (
+                "Each family requires its own timeframe-specific snapshot. "
+                "No silent fallback or cross-family snapshot borrowing."
+            ),
         }

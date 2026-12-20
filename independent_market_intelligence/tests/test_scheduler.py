@@ -133,3 +133,27 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
     saved = json.loads((tmp_path / "nightly_research_report.json").read_text())
     assert saved["run_id"] == report["run_id"]
     assert saved["stages"][1]["status"] == "SUCCESS"
+
+
+def test_nightly_report_does_not_label_skipped_evaluation_as_success(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    monkeypatch.setattr(
+        scheduler, "build_daily_audit",
+        lambda *args, **kwargs: {"status": "SUCCESS", "signals_reviewed": 0},
+    )
+    monkeypatch.setattr(
+        scheduler, "run_autonomous_review",
+        lambda *args, **kwargs: {"status": "SUCCESS", "families_reviewed": 4},
+    )
+    monkeypatch.setattr(
+        scheduler, "inventor_status",
+        lambda **kwargs: {"inventor_enabled": True, "reason": "SCHEDULED_RESEARCH_DAY"},
+    )
+    report = scheduler.execute_nightly_cycle(
+        object(), object(), None, output_dir=tmp_path,
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+    )
+    assert report["stages"][0]["status"] == "SKIPPED"
+    assert report["skipped_stages"] == ["MARKET_DATA_EVALUATION"]
+    assert report["stage_status"] == "PARTIAL"

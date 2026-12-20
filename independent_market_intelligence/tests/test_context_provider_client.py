@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from app.data.context_provider_client import (
-    ContextProviderNotConfigured, ContextProviderContractError, fetch_context_envelope,
+    ContextProviderNotConfigured, ContextProviderContractError, fetch_context_envelope, provider_config,
 )
 
 

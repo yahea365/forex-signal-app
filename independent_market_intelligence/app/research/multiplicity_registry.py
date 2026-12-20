@@ -19,6 +19,12 @@ class MultiplicityFamilyRegistry:
             db.execute("""CREATE TABLE IF NOT EXISTS multiplicity_families(
                 family_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
                 spec_sha256 TEXT NOT NULL UNIQUE, spec_json TEXT NOT NULL)""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS multiplicity_families_no_update
+                BEFORE UPDATE ON multiplicity_families
+                BEGIN SELECT RAISE(ABORT, 'multiplicity preregistration ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS multiplicity_families_no_delete
+                BEFORE DELETE ON multiplicity_families
+                BEGIN SELECT RAISE(ABORT, 'multiplicity preregistration ledger is append-only'); END""")
 
     @staticmethod
     def validate(spec):

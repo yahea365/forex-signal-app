@@ -227,3 +227,38 @@ CI شمارهٔ **1853**، Run ID `50629633810`، برای commit `1804b17c62d44
 - هیچ ارتقای خودکار یا ادعای سودآوری تولید نکند.
 
 پس از آن، temporal point-in-time contract برای خبر، دادهٔ اقتصادی بازنگری‌شده و زمان واقعی دسترسی به featureها تکمیل خواهد شد.
+
+
+## 10. Outcome Evaluator — نسخهٔ نخست
+
+ماژول `app/research/outcome_evaluator.py` و مسیر `GET /api/research/outcomes/performance` افزوده شدند.
+
+قابلیت‌های نسخهٔ نخست:
+- خواندن کامل تاریخچهٔ ledger پس از بررسی زنجیرهٔ تمامیت؛
+- اتصال candidate و outcome با شناسهٔ تغییرناپذیر؛
+- تفکیک گروه‌ها بر اساس خانواده، engine، scanner، نماد، timeframe، افق، regime و session؛
+- حذف از محاسبات عملکردی هر نتیجه‌ای که provenance دادهٔ تصمیم یا نتیجه تأییدشده نیست؛
+- تفکیک candidateهای pending، resolved، abstain، invalid و provenance نامعتبر؛
+- محاسبهٔ نرخ بازده خالص مثبت پس از هزینه‌ها؛
+- محاسبهٔ directional accuracy جدا از بازده خالص؛
+- Wilson 95% interval برای نرخ‌ها؛
+- میانگین، میانه، profit factor و بازهٔ توصیفی میانگین با sample standard deviation؛
+- حداقل تعداد outcome و تعداد روزهای مستقل پیش از نمایش وضعیت گروه.
+
+وضعیت گروه حتی با نمونهٔ کافی فقط `DESCRIPTIVE_ONLY_REQUIRES_INDEPENDENT_REVIEW` است. این گزارش به‌تنهایی OOS approval، calibration، اثبات سودآوری یا عبور از پنج gate نیست.
+
+### CI شمارهٔ 1865
+CI شمارهٔ **1865**، Run ID `50630145658`، برای commit `5da700e90cc1e717b9e65fef3a20980b808e2166` موفق شد:
+- **524 passed، صفر failed، یک warning**؛
+- compileall و اعتبارسنجی JavaScript موفق؛
+- ساخت و بارگذاری بستهٔ منبع موفق.
+
+### محدودیت‌های باقی‌ماندهٔ evaluator
+1. برچسب‌های regime و session برای همهٔ مسیرهای ثبت خودکار هنوز از یک point-in-time classifier معتبر تأمین نمی‌شوند؛ مقدار UNKNOWN نباید به‌عنوان تفکیک واقعی بازار تفسیر شود.
+2. split رسمی train/validation/untouched temporal holdout و purged walk-forward هنوز به evaluator متصل نشده‌اند.
+3. multiple-testing correction و کنترل انتخاب پس از مشاهدهٔ نتایج هنوز تکمیل نشده‌اند.
+4. calibration احتمالات فقط پس از تعریف و ثبت خروجی probability در قرارداد candidate و داشتن نمونهٔ کافی قابل انجام است.
+5. مدل fixed-horizon هنوز stop/target path، intrabar ordering و fill واقعی را پوشش نمی‌دهد.
+6. drift monitoring و هشدار افت عملکرد هنوز ساخته نشده‌اند.
+
+گام بعدی: تکمیل point-in-time data contract، سپس regime/session tagging بدون look-ahead و در ادامه طراحی splitهای زمانی و baselineهای از پیش ثبت‌شده.

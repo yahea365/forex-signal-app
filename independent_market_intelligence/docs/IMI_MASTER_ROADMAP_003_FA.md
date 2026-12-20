@@ -370,3 +370,12 @@
 - CI شمارهٔ ۲۰۴۰، run ID `50647899465`، روی commit `6dfc2ca13b8e2a33d908b7f26a639f93e15138e2` با هر دو job موفق شد.
 - `compileall` و بررسی syntax داشبورد موفق؛ pytest: **۶۵۶ passed، ۰ failed، ۱ warning**؛ بسته‌بندی منبع نیز موفق.
 - این CI فقط صحت اجرای نرم‌افزار و بسته‌بندی را تأیید می‌کند، نه صحت علمی یا سودآوری baseline.
+
+### تکمیل اتصال baseline و تثبیت نسخهٔ مدل — اعتبارسنجی نهایی CI شمارهٔ ۲۰۴۸
+
+- baseline تاریخی اکنون به هر دو مسیر ثبت candidate از `OPPORTUNITY_DISCOVERY` و `FAMILY_MANAGER_REPORT` متصل است؛ برای BUY/SELL و فقط در صورت کفایت شواهد، forecast منجمد می‌شود. برای WAIT/ABSTAIN هیچ احتمال ساخته نمی‌شود.
+- training cutoff در ابتدای ماه UTC ثابت می‌شود تا مدل در طول همان ماه version churn نداشته باشد و تعداد کافی forecast از یک model version برای ممیزی calibration جمع شود.
+- خوشه‌های تاریخ بر اساس UTC محاسبه می‌شوند؛ فقط outcome با وضعیت RESOLVED، provenance تأییدشده، exit و ثبت outcome پیش از cutoff وارد آموزش می‌شود.
+- تست اتصال discovery، حداقل نمونه، عدم pooling بین خانواده/نماد، fallback محدود درون family/symbol، حذف دادهٔ آینده، ثبات نسخهٔ ماهانه و اعتبارسنجی provenance اضافه و پذیرفته شد.
+- اجرای CI شمارهٔ ۲۰۴۸ (run ID `50648353761`) روی HEAD کد `f4ec54b5388b93dca711194b9c5dd59e8f2bd2e7` موفق شد: **۶۵۸ passed، ۰ failed، ۱ warning**؛ `compileall`، JavaScript syntax و `source-package` نیز موفق شدند.
+- forecast baseline همچنان `NOT_CALIBRATED` و `RESEARCH_BASELINE_ONLY` است. این مرحله اتصال نرم‌افزاری را تکمیل می‌کند، نه اعتبار علمی/سودآوری یا مجوز سیگنال و معامله.

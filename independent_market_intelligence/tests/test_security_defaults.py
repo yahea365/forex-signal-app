@@ -45,3 +45,33 @@ def test_main_defaults_to_production_when_environment_variable_is_absent():
         check=True,
     )
     assert result.stdout.strip().endswith("production")
+
+
+def test_all_api_routes_require_authorization_except_health_and_dashboard():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[1] / "app" / "main.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    route_count = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        route_paths = []
+        for decorator in node.decorator_list:
+            if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
+                continue
+            if isinstance(decorator.func.value, ast.Name) and decorator.func.value.id == "app":
+                if decorator.args and isinstance(decorator.args[0], ast.Constant):
+                    route_paths.append(decorator.args[0].value)
+        if not route_paths:
+            continue
+        route_count += len(route_paths)
+        if any(path not in {"/health", "/"} for path in route_paths):
+            has_authorize = any(
+                isinstance(item, ast.Call) and isinstance(item.func, ast.Name)
+                and item.func.id == "authorize"
+                for item in ast.walk(node)
+            )
+            assert has_authorize, f"protected route missing authorize(): {node.name}"
+    assert route_count >= 50

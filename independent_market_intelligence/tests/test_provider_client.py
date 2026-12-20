@@ -15,6 +15,7 @@ def config():
         provider_id="trusted-feed",
         license_reference="license-2026-v1",
         dataset_id="EURUSD-M5-v1",
+        allowed_hosts=("feed.example.test",),
     )
 
 
@@ -101,7 +102,7 @@ def test_provider_http_error_does_not_fallback_to_synthetic_data():
 
 def test_provider_configuration_is_required_and_https_only(monkeypatch):
     for key in ("IMI_MARKET_DATA_URL", "IMI_MARKET_DATA_TOKEN", "IMI_PROVIDER_ID",
-                "IMI_PROVIDER_LICENSE_REF", "IMI_PROVIDER_DATASET_ID"):
+                "IMI_PROVIDER_LICENSE_REF", "IMI_PROVIDER_DATASET_ID", "IMI_ALLOWED_PROVIDER_HOSTS"):
         monkeypatch.delenv(key, raising=False)
     with pytest.raises(ProviderNotConfigured):
         ProviderConfig.from_env()
@@ -110,6 +111,7 @@ def test_provider_configuration_is_required_and_https_only(monkeypatch):
     monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
     monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
     monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
+    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
     with pytest.raises(ProviderNotConfigured, match="HTTPS"):
         ProviderConfig.from_env()
 
@@ -127,5 +129,23 @@ def test_provider_configuration_rejects_credentials_and_ambiguous_urls(monkeypat
     monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
     monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
     monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
+    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
     with pytest.raises(ProviderNotConfigured):
         ProviderConfig.from_env()
+
+
+
+def test_provider_egress_requires_exact_public_host_and_origin_only():
+    from app.data.egress_policy import validate_https_provider_target
+    with pytest.raises(ValueError, match="allowlist"):
+        validate_https_provider_target("https://other.example.test", ("feed.example.test",),
+                                       label="Market-data provider")
+    with pytest.raises(ValueError, match="non-public"):
+        validate_https_provider_target("https://127.0.0.1", ("127.0.0.1",),
+                                       label="Market-data provider")
+    with pytest.raises(ValueError, match="standard HTTPS port"):
+        validate_https_provider_target("https://feed.example.test:8443", ("feed.example.test",),
+                                       label="Market-data provider")
+    with pytest.raises(ValueError, match="path prefix"):
+        validate_https_provider_target("https://feed.example.test/api", ("feed.example.test",),
+                                       label="Market-data provider")

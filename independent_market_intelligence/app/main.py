@@ -36,6 +36,8 @@ from app.core.readiness import operational_readiness
 from app.research.scientific_evaluator import evaluate_scientific_evidence
 from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+from app.research.context_evidence import validate_context_evidence
+from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -52,6 +54,7 @@ INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(DATA_DIR/"invention_assess
 TOOL_EVIDENCE=ToolEvidenceRegistry(str(DATA_DIR/"tool_evidence.sqlite3"))
 SCIENTIFIC_ASSESSMENTS=ScientificAssessmentRegistry(str(DATA_DIR/"scientific_assessments.sqlite3"))
 SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(DATA_DIR/"scientific_preregistrations.sqlite3"))
+CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
 DIRECTOR=ResearchDirector()
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
@@ -100,6 +103,10 @@ class SignalInput(BaseModel):
     source:str|None=None
     source_timestamp:str|None=None
     snapshot_id:str|None=None
+
+class ContextEvidenceInput(BaseModel):
+    envelope:dict
+
 
 class ProviderSnapshotRequest(BaseModel):
     symbol:str=Field(min_length=3,max_length=32)
@@ -832,6 +839,44 @@ def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=He
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
     if result is None:raise HTTPException(status_code=404,detail="Signal not found")
     return result
+
+
+@app.post("/api/research/context-evidence")
+def ingest_context_evidence(body:ContextEvidenceInput,
+                            authorization:str|None=Header(default=None)):
+    """Validate and append news/macro provider evidence; never a signal or forecast."""
+    authorize(authorization)
+    approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
+    try:
+        receipt=validate_context_evidence(body.envelope,approved_sources)
+        return CONTEXT_EVIDENCE.append(receipt)
+    except ContextEvidenceConflict as exc:
+        raise HTTPException(status_code=409,detail=str(exc))
+    except (ValueError,TypeError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
+@app.get("/api/research/context-evidence")
+def list_context_evidence(limit:int=Query(default=100,ge=1,le=500),
+                          kind:Literal["NEWS","MACRO"]|None=Query(default=None),
+                          authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    return {"items":CONTEXT_EVIDENCE.list(limit,kind)}
+
+
+@app.get("/api/research/context-evidence/{evidence_sha256}")
+def get_context_evidence(evidence_sha256:str,
+                         authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    if len(evidence_sha256)!=64 or any(ch not in "0123456789abcdef" for ch in evidence_sha256.lower()):
+        raise HTTPException(status_code=422,detail="evidence_sha256 must be a SHA-256 hex digest")
+    try:
+        receipt=CONTEXT_EVIDENCE.get(evidence_sha256)
+    except (ValueError,KeyError,RuntimeError) as exc:
+        raise HTTPException(status_code=500,detail="Stored context evidence integrity check failed")
+    if receipt is None:
+        raise HTTPException(status_code=404,detail="Context evidence receipt not found")
+    return receipt
 
 
 @app.post("/api/research/scientific-preregistrations")

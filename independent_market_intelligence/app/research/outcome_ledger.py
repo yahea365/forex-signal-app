@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -34,7 +35,10 @@ def _epoch(value: Any, field: str) -> float:
     if isinstance(value, bool):
         raise ValueError(f"{field} is invalid")
     if isinstance(value, (int, float)):
-        return float(value)
+        result = float(value)
+        if not math.isfinite(result):
+            raise ValueError(f"{field} must be finite")
+        return result
     return _aware_epoch(value, field)
 
 

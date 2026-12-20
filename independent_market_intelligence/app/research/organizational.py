@@ -412,6 +412,10 @@ class FamilyExitPlanRegistry:
         expected_engine = FAMILY_SPECS[self.family]["exit_unit_id"]
         if plan.get("engine_id") != expected_engine:
             raise ValueError("exit plan engine identity does not match family ledger")
+        if plan.get("unit_policy_version") != FAMILY_SPECS[self.family]["exit_policy_version"]:
+            raise ValueError("exit plan policy version does not match family ledger")
+        if plan.get("policy_validation") != "UNVALIDATED_RESEARCH_POLICY":
+            raise ValueError("exit plan must retain its unvalidated research-only status")
         if plan.get("signal_emission") != "DISABLED" or plan.get("order_routing") != "DISABLED":
             raise ValueError("family exit plan ledger accepts research-only plans")
         clean_plan = {
@@ -499,10 +503,15 @@ class OrganizationReportRegistry:
     def append(self, report: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(report, dict) or report.get("family") not in FAMILIES:
             raise ValueError("valid family-manager report is required")
+        expected_manager = FAMILY_SPECS[report["family"]]["manager_id"]
+        if report.get("manager_id") != expected_manager:
+            raise ValueError("manager identity does not match the reported family")
         if report.get("decision_authority") != "CHIEF_DECISION_ENGINEER_ONLY":
             raise ValueError("family manager cannot claim final decision authority")
         if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
             raise ValueError("manager reports must remain non-executable")
+        if "report_id" in report or "report_sha256" in report:
+            raise ValueError("report_id and report_sha256 are registry-managed fields")
         digest = canonical_sha256(report)
         report_id = "FMR-" + digest[:20].upper()
         stored_report = {**report, "report_id": report_id, "report_sha256": digest}
@@ -559,7 +568,7 @@ class OrganizationReportRegistry:
             return None
         item = json.loads(row[0])
         content = {key: value for key, value in item.items() if key not in {"report_id", "report_sha256"}}
-        if canonical_sha256(content) != row[1]:
+        if canonical_sha256(content) != row[1] or item.get("report_sha256") != row[1]:
             raise RuntimeError("family-manager report integrity check failed")
         return item
 

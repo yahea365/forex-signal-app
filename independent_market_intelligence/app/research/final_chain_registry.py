@@ -91,10 +91,16 @@ class FinalChainEvaluationRegistry:
                 or implementation.get("independent_equivalence_verified") is not False):
             raise ValueError("method implementation binding must remain explicitly unverified pending independent review")
         if implementation["status"]=="DECLARED_PENDING_INDEPENDENT_REVIEW":
-            if (not isinstance(implementation.get("relation"),str)
+            method_digest=implementation.get("method_sha256")
+            program_digest=implementation.get("program_sha256")
+            if (implementation.get("relation") not in {"DIRECT_IMPLEMENTATION","FORMALIZATION","RESEARCH_VARIANT"}
                     or not isinstance(implementation.get("method_id"),str)
-                    or not isinstance(implementation.get("method_sha256"),str)):
-                raise ValueError("declared method implementation binding requires frozen method identity")
+                    or not implementation["method_id"].strip()
+                    or not isinstance(method_digest,str) or len(method_digest)!=64
+                    or any(char not in "0123456789abcdef" for char in method_digest)
+                    or not isinstance(program_digest,str) or len(program_digest)!=64
+                    or any(char not in "0123456789abcdef" for char in program_digest)):
+                raise ValueError("declared method implementation binding requires frozen method and sandbox program SHA-256 identities")
         manifest=evaluation.get("timestamp_manifest")
         if not isinstance(manifest,dict) or set(manifest)!={"contract_version","entries","manifest_sha256"}:
             raise ValueError("final chain timestamp manifest is missing or malformed")

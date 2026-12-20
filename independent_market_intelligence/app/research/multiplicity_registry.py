@@ -67,10 +67,15 @@ class MultiplicityFamilyRegistry:
         if row is None:
             return None
         try:
-            spec = self.validate(json.loads(row[3]))
+            stored_spec = json.loads(row[3])
+            actual = _digest(stored_spec)
         except (TypeError,ValueError,json.JSONDecodeError) as exc:
             raise RuntimeError("multiplicity family schema or JSON integrity failure") from exc
-        if _digest(spec) != row[2]:
+        if actual != row[2]:
             raise RuntimeError("multiplicity family preregistration digest integrity failure")
+        try:
+            spec = self.validate(stored_spec)
+        except (TypeError,ValueError) as exc:
+            raise RuntimeError("multiplicity family schema integrity failure") from exc
         return {"family_id": row[0], "created_at": row[1], "spec_sha256": row[2],
                 "specification": spec, "immutable": True}

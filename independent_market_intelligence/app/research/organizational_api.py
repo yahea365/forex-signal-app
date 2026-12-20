@@ -16,6 +16,9 @@ from app.research.weekly_quality_office import WeeklyQualityOfficeRegistry, buil
 from app.research.tool_specialization import ToolSpecializationRegistry
 from app.research.final_chain_registry import FinalChainEvaluationRegistry
 from app.research.outcome_ledger import OutcomeLedger
+from app.research.invention_registry import InventionRegistry
+from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+from app.research.tool_evidence_registry import ToolEvidenceRegistry
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest, build_family_team_manifest,
@@ -30,6 +33,9 @@ QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_qua
 TOOL_SPECIALIZATION_REGISTRY = ToolSpecializationRegistry(str(DATA_DIR / "tool_specialization.sqlite3"))
 FINAL_CHAIN_REGISTRY = FinalChainEvaluationRegistry(str(DATA_DIR / "final_chain_evaluations.sqlite3"))
 OUTCOME_LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
+INVENTION_REGISTRY = InventionRegistry(str(DATA_DIR / "inventions.sqlite3"))
+INVENTION_EVALUATION_REGISTRY = InventionEvaluationRegistry(str(DATA_DIR / "invention_assessments.sqlite3"))
+TOOL_EVIDENCE_REGISTRY = ToolEvidenceRegistry(str(DATA_DIR / "tool_evidence.sqlite3"))
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -345,6 +351,34 @@ def chief_decision_inbox(
                 "source_ref": evidence.get("evidence_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for evidence in TOOL_EVIDENCE_REGISTRY.list(limit=limit):
+            payload = evidence.get("evidence") or {}
+            events.append({
+                "event_type": "SEGMENTED_TOOL_PERFORMANCE_EVIDENCE",
+                "event_id": evidence.get("evidence_id"),
+                "recorded_at": evidence.get("recorded_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": payload.get("family"),
+                "priority": "HIGH" if payload.get("source_trust") != "VENDOR_AUTHENTICATED" else "NORMAL",
+                "summary": evidence,
+                "source_ref": evidence.get("evidence_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for invention in INVENTION_REGISTRY.list(limit=limit):
+            invention_id = invention.get("invention_id")
+            for assessment in INVENTION_EVALUATION_REGISTRY.list(invention_id, limit=limit):
+                result = assessment.get("assessment") or {}
+                events.append({
+                    "event_type": "INVENTION_INDEPENDENT_ASSESSMENT",
+                    "event_id": assessment.get("assessment_id"),
+                    "recorded_at": assessment.get("assessed_at"),
+                    "recipient": "CHIEF-DECISION-ENGINEER-001",
+                    "family": invention.get("family"),
+                    "priority": "HIGH" if result.get("verdict") in {"REJECT", "FAIL"} else "NORMAL",
+                    "summary": assessment,
+                    "source_ref": assessment.get("assessment_id"),
+                    "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+                })
         for evaluation in FINAL_CHAIN_REGISTRY.list(limit=limit):
             result = evaluation.get("evaluation") or {}
             events.append({
@@ -382,6 +416,8 @@ def chief_decision_inbox(
                 "INDEPENDENT_ORGANIZATION_AUDIT",
                 "WEEKLY_QUALITY_OFFICE_REVIEW",
                 "TOOL_OOS_SPECIALIZATION_EVIDENCE",
+                "SEGMENTED_TOOL_PERFORMANCE_EVIDENCE",
+                "INVENTION_INDEPENDENT_ASSESSMENT",
                 "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
                 "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",
             ],

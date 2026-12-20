@@ -372,3 +372,12 @@
 - It also includes candidate-specific evidence generation, source-indexed temporal checks, UTC timestamp/date-cluster checks, p-value caller rejection, append-only registry tests and the prior full research suite.
 - This is code/test/package validation only. It does not validate real data-vendor authenticity/licensing, prove any trading method, create an independent repository, connect external AI specialists or authorize production/live operation.
 - Earlier failed runs in this series are superseded by this exact-head successful run; retain their logs as regression history rather than treating them as current status.
+
+
+### 2026-12-20 — Provider exact-host egress policy
+
+- Added shared `app/data/egress_policy.py` for exact-host allowlisting of HTTPS provider origins. It rejects missing/non-HTTPS hosts, embedded credentials, query/fragment, non-443 ports, path prefixes, non-allowlisted hosts, local/internal hostnames and non-public IP literals.
+- Market-data configuration now requires `IMI_ALLOWED_PROVIDER_HOSTS`; NEWS/MACRO context configuration now requires `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`. Both adapters revalidate their target before requests and continue to disable redirects.
+- Added regression tests for exact-host mismatch, private IP destinations, nonstandard ports and path prefixes.
+- This does not pin DNS resolution or prevent a permitted hostname from resolving to a private address after configuration. Network-level outbound DNS/IP egress rules remain mandatory before any real vendor credentials are installed. Host allowlisting is not vendor authentication or licence proof.
+- No real provider or allowlist is configured; all provider calls remain disabled/fail-closed.

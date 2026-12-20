@@ -202,3 +202,15 @@ def test_parameter_grid_api_rejects_unregistered_scientific_plan(monkeypatch, tm
     response = client.post("/api/research/parameter-grid-preregistrations",
                            json={"specification": spec})
     assert response.status_code == 404
+
+
+
+def test_parameter_grid_api_rejects_candidate_ids_outside_frozen_multiplicity_family(monkeypatch, tmp_path):
+    main, registered, _, stored = setup_api(monkeypatch, tmp_path)
+    client = TestClient(main.app)
+    spec = make_grid_spec(registered, stored)
+    spec["candidate_grid"][1]["hypothesis_id"] = "unregistered-candidate"
+    response = client.post("/api/research/parameter-grid-preregistrations",
+                           json={"specification": spec})
+    assert response.status_code == 422
+    assert "one-to-one" in response.text.lower()

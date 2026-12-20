@@ -45,7 +45,6 @@ def test_candidate_registration_and_server_side_outcome_resolution(monkeypatch, 
     assert client.post("/unused").status_code == 404
     saved = outcome_api.SNAPSHOTS.save(decision_snapshot)
     assert saved["status"] == "STORED"
-    outcome_api.SNAPSHOTS.save(outcome_snapshot)
 
     response = client.post("/api/research/outcomes/candidates", json={
         "family": "SCALP", "snapshot_id": "decision-1",
@@ -59,6 +58,7 @@ def test_candidate_registration_and_server_side_outcome_resolution(monkeypatch, 
     })
     assert response.status_code == 201
     candidate_id = response.json()["candidate_id"]
+    outcome_api.SNAPSHOTS.save(outcome_snapshot)
 
     resolved = client.post(
         f"/api/research/outcomes/candidates/{candidate_id}/resolve",
@@ -128,3 +128,24 @@ def test_candidate_registration_is_idempotent_when_key_is_reused(monkeypatch, tm
     changed = {**payload, "prediction": {"direction": "SELL"}}
     conflict = client.post("/api/research/outcomes/candidates", json=changed)
     assert conflict.status_code == 409
+
+
+def test_outcome_snapshot_preloaded_before_candidate_is_rejected(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    outcome_api.SNAPSHOTS.save(_snapshot("decision-preloaded", 120, "2026-01-01T10:00:00Z"))
+    outcome_api.SNAPSHOTS.save(_snapshot("outcome-preloaded", 123, "2026-01-01T10:15:00Z"))
+    response = client.post("/api/research/outcomes/candidates", json={
+        "family": "SCALP", "snapshot_id": "decision-preloaded",
+        "decision_time": "2026-01-01T10:00:00Z", "horizon_bars": 2,
+        "prediction": {"direction": "BUY"},
+        "cost_model_bps": {"spread_bps": 1, "commission_bps": 0.5,
+                           "slippage_bps": 0.5, "swap_bps": 0},
+        "engine_version": "e1", "scanner_version": "s1", "policy_version": "p1",
+    })
+    candidate_id = response.json()["candidate_id"]
+    rejected = client.post(
+        f"/api/research/outcomes/candidates/{candidate_id}/resolve",
+        json={"outcome_snapshot_id": "outcome-preloaded"},
+    )
+    assert rejected.status_code == 422
+    assert "after candidate registration" in rejected.json()["detail"]

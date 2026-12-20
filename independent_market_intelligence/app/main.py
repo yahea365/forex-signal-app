@@ -1917,6 +1917,13 @@ def assess_registered_candidate_evidence(
         preregistration=SCIENTIFIC_PREREGISTRATIONS.get(record["scientific_preregistration_id"])
         if preregistration is None:
             raise HTTPException(status_code=409,detail="Candidate evidence scientific preregistration is missing")
+        multiple=preregistration["specification"]["multiple_testing"]
+        family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
+        if (family is None or
+            family["spec_sha256"] != multiple["family_preregistration_sha256"]):
+            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
+        if record["hypothesis_id"] not in family["specification"]["hypothesis_ids"]:
+            raise HTTPException(status_code=422,detail="Candidate hypothesis is not a member of the frozen multiplicity family")
         snapshot=SNAPSHOTS.get(record["snapshot_id"])
         if snapshot is None:
             raise HTTPException(status_code=409,detail="Candidate evidence source snapshot is missing")

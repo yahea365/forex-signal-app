@@ -710,7 +710,7 @@ class OrganizationReportRegistry:
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise ValueError("limit must be a positive integer")
         limit = min(limit, 2000)
-        query = "SELECT report_json, report_sha256 FROM family_manager_reports"
+        query = "SELECT report_json, report_sha256, created_at FROM family_manager_reports"
         params: tuple[Any, ...] = ()
         if family:
             query += " WHERE family=?"
@@ -719,12 +719,12 @@ class OrganizationReportRegistry:
         with sqlite3.connect(self.path) as db:
             rows = db.execute(query, (*params, limit)).fetchall()
         result = []
-        for encoded, digest in rows:
+        for encoded, digest, created_at in rows:
             item = json.loads(encoded)
             content = {key: value for key, value in item.items() if key not in {"report_id", "report_sha256"}}
             if canonical_sha256(content) != digest or item.get("report_sha256") != digest:
                 raise RuntimeError("family-manager report integrity check failed")
-            result.append(item)
+            result.append({**item, "recorded_at": created_at})
         return result
 
     def get(self, report_id: str) -> dict[str, Any] | None:

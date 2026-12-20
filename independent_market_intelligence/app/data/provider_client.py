@@ -1,0 +1,125 @@
+"""Configured HTTPS market-data provider adapter; never synthesizes candles."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from app.data.snapshot_registry import SnapshotRegistry
+
+
+class ProviderNotConfigured(RuntimeError):
+    pass
+
+
+class ProviderContractError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class ProviderConfig:
+    base_url: str
+    token: str
+    provider_id: str
+    license_reference: str
+    dataset_id: str
+    timeout_seconds: float = 20.0
+
+    @classmethod
+    def from_env(cls) -> "ProviderConfig":
+        values = {
+            "IMI_MARKET_DATA_URL": os.getenv("IMI_MARKET_DATA_URL", "").strip(),
+            "IMI_MARKET_DATA_TOKEN": os.getenv("IMI_MARKET_DATA_TOKEN", "").strip(),
+            "IMI_PROVIDER_ID": os.getenv("IMI_PROVIDER_ID", "").strip(),
+            "IMI_PROVIDER_LICENSE_REF": os.getenv("IMI_PROVIDER_LICENSE_REF", "").strip(),
+            "IMI_PROVIDER_DATASET_ID": os.getenv("IMI_PROVIDER_DATASET_ID", "").strip(),
+        }
+        missing = [key for key, value in values.items() if not value]
+        if missing:
+            raise ProviderNotConfigured("Market-data provider configuration is incomplete: " + ", ".join(missing))
+        if not values["IMI_MARKET_DATA_URL"].startswith("https://"):
+            raise ProviderNotConfigured("Market-data provider URL must use HTTPS")
+        return cls(
+            base_url=values["IMI_MARKET_DATA_URL"].rstrip("/"),
+            token=values["IMI_MARKET_DATA_TOKEN"],
+            provider_id=values["IMI_PROVIDER_ID"],
+            license_reference=values["IMI_PROVIDER_LICENSE_REF"],
+            dataset_id=values["IMI_PROVIDER_DATASET_ID"],
+        )
+
+
+def validate_provider_payload(
+    payload: Any, *, config: ProviderConfig, symbol: str, timeframe: str,
+) -> dict:
+    if not isinstance(payload, dict):
+        raise ProviderContractError("Provider response must be a JSON object")
+    required = ("provider_id", "dataset_id", "license_reference", "snapshot_id",
+                "source_timestamp", "symbol", "timeframe", "candles")
+    if any(not payload.get(key) for key in required):
+        raise ProviderContractError("Provider response is missing required provenance or candle fields")
+    if payload["provider_id"] != config.provider_id:
+        raise ProviderContractError("Provider identity does not match server configuration")
+    if payload["dataset_id"] != config.dataset_id:
+        raise ProviderContractError("Dataset identity does not match server configuration")
+    if payload["license_reference"] != config.license_reference:
+        raise ProviderContractError("Provider license reference does not match server configuration")
+    if str(payload["symbol"]).upper() != symbol.upper():
+        raise ProviderContractError("Provider returned a different symbol than requested")
+    if str(payload["timeframe"]).upper() != timeframe.upper():
+        raise ProviderContractError("Provider returned a different timeframe than requested")
+
+    snapshot = {
+        "snapshot_id": str(payload["snapshot_id"]),
+        "symbol": str(payload["symbol"]),
+        "timeframe": str(payload["timeframe"]),
+        "source": config.provider_id,
+        "source_timestamp": payload["source_timestamp"],
+        "source_license_ref": payload["license_reference"],
+        "provider_dataset_id": payload["dataset_id"],
+        "candles": payload["candles"],
+    }
+    try:
+        SnapshotRegistry.normalize_and_validate(snapshot)
+    except (ValueError, TypeError) as exc:
+        raise ProviderContractError(f"Provider candle contract failed: {exc}") from exc
+    return snapshot
+
+
+def fetch_provider_snapshot(
+    symbol: str,
+    timeframe: str,
+    *,
+    config: ProviderConfig | None = None,
+    client: httpx.Client | None = None,
+) -> dict:
+    """Fetch only from configured licensed HTTPS provider and validate its payload."""
+    config = config or ProviderConfig.from_env()
+    symbol = symbol.strip().upper()
+    timeframe = timeframe.strip().upper()
+    if not symbol or not timeframe:
+        raise ValueError("symbol and timeframe are required")
+    owned_client = client is None
+    http = client or httpx.Client(timeout=config.timeout_seconds)
+    try:
+        response = http.get(
+            f"{config.base_url}/v1/candles/snapshot",
+            params={"symbol": symbol, "timeframe": timeframe},
+            headers={"Authorization": f"Bearer {config.token}",
+                     "Accept": "application/json"},
+        )
+        response.raise_for_status()
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise ProviderContractError("Provider response is not valid JSON") from exc
+        return validate_provider_payload(payload, config=config,
+                                         symbol=symbol, timeframe=timeframe)
+    except httpx.HTTPStatusError as exc:
+        raise ProviderContractError(f"Market-data provider returned HTTP {exc.response.status_code}") from exc
+    except httpx.RequestError as exc:
+        raise ProviderContractError("Market-data provider request failed; no fallback or synthetic candles used") from exc
+    finally:
+        if owned_client:
+            http.close()

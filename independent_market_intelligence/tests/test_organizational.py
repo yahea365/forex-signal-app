@@ -464,3 +464,29 @@ def test_family_manager_quarantines_late_results_from_chief_acceptance():
     decision = arbitrate_family_reports([report])["family_decisions"][0]
     assert decision["shadow_direction"] == "WAIT"
     assert "did not complete a review" in " ".join(decision["reasons"])
+
+
+
+def test_family_ai_specialist_rosters_are_distinct_and_never_grant_decision_authority():
+    from app.research.organizational import FAMILY_AI_ROLE_ASSIGNMENTS, build_family_team_manifest
+
+    manifests = {family: build_family_team_manifest(family) for family in FAMILIES}
+    assert set(manifests) == set(FAMILIES)
+    assert manifests["SCALP"]["specialist_roles"] != manifests["MULTI_DAY"]["specialist_roles"]
+    for family, manifest in manifests.items():
+        roles = {item["role"] for item in manifest["specialist_roles"]}
+        assert roles == set(FAMILY_AI_ROLE_ASSIGNMENTS[family])
+        assert all(item["provider_status"] == "NOT_CONFIGURED" for item in manifest["specialist_roles"])
+        assert all(item["authority"] == "ADVISORY_EVIDENCE_NO_VOTE_NO_VETO"
+                   for item in manifest["specialist_roles"])
+        assert manifest["cross_family_evidence_borrowing"] == "FORBIDDEN"
+        assert manifest["signal_emission"] == "DISABLED"
+
+
+def test_family_ai_specialist_roster_reports_operator_approved_provider_without_claiming_model_health():
+    from app.research.organizational import build_family_team_manifest
+
+    manifest = build_family_team_manifest("SCALP", {"approved-provider"})
+    assert all(item["provider_status"] == "CONFIGURED" for item in manifest["specialist_roles"])
+    assert all(item["provider_ids"] == ["approved-provider"] for item in manifest["specialist_roles"])
+    assert manifest["production_promotion"] == "FORBIDDEN"

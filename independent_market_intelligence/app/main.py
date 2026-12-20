@@ -115,6 +115,7 @@ class SpecialistEvidenceInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     evidence_refs:list[dict]
+    output:dict
 
 
 class SpecialistPanelInput(BaseModel):

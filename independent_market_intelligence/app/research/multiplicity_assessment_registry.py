@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import math
 import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -16,6 +17,93 @@ def _digest(value):
 
 
 class MultiplicityAssessmentRegistry:
+    @staticmethod
+    def _validate_payload(candidates, result, family_id, family_spec_sha256):
+        if not isinstance(family_id,str) or not family_id.strip():
+            raise ValueError("multiplicity assessment family ID is invalid")
+        if (not isinstance(family_spec_sha256,str) or len(family_spec_sha256)!=64
+                or any(char not in "0123456789abcdef" for char in family_spec_sha256)):
+            raise ValueError("multiplicity assessment family digest is invalid")
+        if not isinstance(candidates,list) or not candidates or not isinstance(result,dict):
+            raise ValueError("multiplicity assessment candidates and result are required")
+        expected={"hypothesis_id","evidence_sha256","scientific_assessment_id"}
+        observed=[]
+        by_hypothesis={}
+        for candidate in candidates:
+            if not isinstance(candidate,dict) or set(candidate) not in (expected,expected|{"p_value"}):
+                raise ValueError("multiplicity candidate does not match the registered evidence contract")
+            hypothesis=candidate.get("hypothesis_id")
+            evidence_sha=candidate.get("evidence_sha256")
+            assessment_id=candidate.get("scientific_assessment_id")
+            if (not isinstance(hypothesis,str) or not hypothesis.strip()
+                    or not isinstance(assessment_id,str) or not assessment_id.strip()
+                    or not isinstance(evidence_sha,str) or len(evidence_sha)!=64
+                    or any(char not in "0123456789abcdef" for char in evidence_sha)):
+                raise ValueError("multiplicity candidate identity or evidence digest is invalid")
+            if hypothesis in by_hypothesis:
+                raise ValueError("multiplicity candidate hypotheses must be unique")
+            if "p_value" in candidate:
+                p=candidate["p_value"]
+                if isinstance(p,bool) or not isinstance(p,(int,float)) or not math.isfinite(p) or not 0<=p<=1:
+                    raise ValueError("multiplicity candidate p-value is invalid")
+            by_hypothesis[hypothesis]=candidate
+            observed.append(hypothesis)
+
+        hypotheses=result.get("hypotheses")
+        results=result.get("results")
+        if (result.get("contract_version")!="imi-familywise-assessment-v1"
+                or result.get("family_complete") is not True
+                or result.get("promotion")!="FORBIDDEN"
+                or result.get("signal_emission")!="DISABLED"
+                or result.get("correction_method") not in {"holm","bonferroni","benjamini-hochberg"}
+                or isinstance(result.get("family_alpha"),bool)
+                or not isinstance(result.get("family_alpha"),(int,float))
+                or not math.isfinite(result.get("family_alpha"))
+                or not 0<result["family_alpha"]<0.5
+                or not isinstance(hypotheses,list)
+                or hypotheses!=sorted(set(hypotheses))
+                or len(hypotheses)!=result.get("registered_family_size")
+                or set(observed)!=set(hypotheses)
+                or not isinstance(results,list) or len(results)!=len(hypotheses)):
+            raise ValueError("multiplicity family result is incomplete or inconsistent")
+        result_by_hypothesis={}
+        for item in results:
+            if not isinstance(item,dict) or set(item)!={
+                "hypothesis_id","raw_p_value","adjusted_p_value",
+                "reject_null_at_family_alpha","evidence_sha256",
+            }:
+                raise ValueError("multiplicity corrected result entry is invalid")
+            hypothesis=item["hypothesis_id"]
+            if hypothesis in result_by_hypothesis or hypothesis not in by_hypothesis:
+                raise ValueError("multiplicity corrected result has a duplicate or unknown hypothesis")
+            for key in ("raw_p_value","adjusted_p_value"):
+                value=item[key]
+                if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not 0<=value<=1:
+                    raise ValueError("multiplicity corrected p-value is invalid")
+            if not isinstance(item["reject_null_at_family_alpha"],bool):
+                raise ValueError("multiplicity rejection decision must be boolean")
+            candidate=by_hypothesis[hypothesis]
+            if item["evidence_sha256"]!=candidate["evidence_sha256"]:
+                raise ValueError("multiplicity result evidence digest differs from its candidate")
+            if "p_value" in candidate and item["raw_p_value"]!=candidate["p_value"]:
+                raise ValueError("multiplicity result raw p-value differs from its candidate")
+            if item["reject_null_at_family_alpha"] != (item["adjusted_p_value"]<=result["family_alpha"]):
+                raise ValueError("multiplicity rejection decision does not match adjusted p-value and alpha")
+            result_by_hypothesis[hypothesis]=item
+        if set(result_by_hypothesis)!=set(hypotheses):
+            raise ValueError("multiplicity result does not cover the complete hypothesis family")
+        if result.get("family_preregistration_id") not in (None,family_id):
+            raise ValueError("multiplicity result family ID wrapper mismatch")
+        if result.get("family_preregistration_sha256") not in (None,family_spec_sha256):
+            raise ValueError("multiplicity result family digest wrapper mismatch")
+        result_digest=result.get("assessment_sha256")
+        digest_payload=dict(result)
+        digest_payload.pop("assessment_sha256",None)
+        for key in ("family_preregistration_id","family_preregistration_sha256","assessment_scope"):
+            digest_payload.pop(key,None)
+        if not isinstance(result_digest,str) or _digest(digest_payload)!=result_digest:
+            raise ValueError("multiplicity result inner digest integrity failure")
+
     def __init__(self, path):
         self.path = path
         with sqlite3.connect(path) as db:
@@ -39,6 +127,7 @@ class MultiplicityAssessmentRegistry:
             raise ValueError("assessment candidates must be a non-empty list")
         if not isinstance(result, dict):
             raise ValueError("assessment result must be an object")
+        self._validate_payload(candidates,result,family_id,family_spec_sha256)
         for value in (family_spec_sha256,):
             if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value.lower()):
                 raise ValueError("family preregistration digest must be SHA-256")
@@ -73,6 +162,10 @@ class MultiplicityAssessmentRegistry:
         if (not isinstance(family_digest, str) or len(family_digest) != 64 or
             any(char not in "0123456789abcdef" for char in family_digest)):
             raise RuntimeError("multiplicity assessment family digest integrity failure")
+        try:
+            self._validate_payload(candidates,result,row[2],row[3])
+        except (TypeError,ValueError) as exc:
+            raise RuntimeError("multiplicity assessment schema or semantic integrity failure") from exc
         if _digest(candidates) != row[4] or _digest(result) != row[5]:
             raise RuntimeError("multiplicity assessment ledger integrity failure")
         return {
@@ -100,6 +193,10 @@ class MultiplicityAssessmentRegistry:
             if (not isinstance(family_digest, str) or len(family_digest) != 64 or
                 any(char not in "0123456789abcdef" for char in family_digest)):
                 raise RuntimeError("multiplicity assessment family digest integrity failure")
+            try:
+                self._validate_payload(inputs,result,row[2],row[3])
+            except (TypeError,ValueError) as exc:
+                raise RuntimeError("multiplicity assessment schema or semantic integrity failure") from exc
             if _digest(inputs) != row[4] or _digest(result) != row[5]:
                 raise RuntimeError("multiplicity assessment ledger integrity failure")
             items.append({"assessment_id":row[0],"created_at":row[1],"family_id":row[2],

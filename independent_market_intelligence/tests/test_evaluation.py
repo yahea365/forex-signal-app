@@ -21,6 +21,10 @@ def test_walk_forward_runs_multiple_out_of_sample_folds():
     result=evaluate_walk_forward(snapshot(),"SCALP",cost_bps=2,min_oos_trades=1,folds=3)
     assert result["folds"]>=2
     assert result["oos_trades"]>0
+    assert len(result["fold_oos_summaries"]) == result["folds"]
+    assert all(item["interpretation"] == "DESCRIPTIVE_FOLD_RESULT_NOT_INDEPENDENT_CONFIRMATION"
+               for item in result["fold_oos_summaries"])
+    assert sum(item["oos_trade_count"] for item in result["fold_oos_summaries"]) == result["oos_trades"]
     assert len(result["temporal_fold_boundaries"]) == result["folds"]
     for boundary in result["temporal_fold_boundaries"]:
         assert boundary["verified"] is True

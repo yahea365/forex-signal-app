@@ -90,6 +90,10 @@ def test_registry_persists_profiles_and_append_only_evidence(tmp_path):
     p = registry.list_profiles()[0]
     saved = registry.append_evidence(evidence(p))
     assert saved["promotion"] == "FORBIDDEN"
+    replay = registry.append_evidence(evidence(p))
+    assert replay["idempotent_replay"] is True
+    assert replay["evidence_id"] == saved["evidence_id"]
+    assert len(registry.list_evidence()) == 1
     assert registry.list_evidence()[0]["evidence_sha256"] == saved["evidence_sha256"]
     with sqlite3.connect(registry.path) as db:
         with pytest.raises(sqlite3.IntegrityError):
@@ -154,7 +158,7 @@ def test_duplicate_profile_evidence_is_not_double_counted():
     p = normalize_profile(profile())
     result = select_specialized_tools(CONTEXT, [p], [evidence(p), evidence(p)])
     assert len(result["selected_tools"]) == 0
-    assert "duplicate_profile_evidence_record" in result["rejected_evidence"][0]["reasons"]
+    assert "duplicate_evidence_record" in result["rejected_evidence"][0]["reasons"]
 
 
 def test_authenticated_specialization_api_registers_and_selects_without_execution(monkeypatch, tmp_path):
@@ -200,3 +204,19 @@ def test_specialization_api_rejects_unauthenticated_production_requests(monkeypa
     allowed = client.get("/api/research/tools/specializations/profiles",
                          headers={"Authorization": "Bearer test-token"})
     assert allowed.status_code == 200
+
+
+
+def test_distinct_oos_reports_for_one_profile_are_not_combined_or_double_counted():
+    p = normalize_profile(profile())
+    first = evidence(p)
+    second = evidence(
+        p,
+        net_expectancy_lcb_bps=0.25,
+        evidence_refs=[{"reference": "oos-report-002", "sha256": "c" * 64}],
+    )
+    result = select_specialized_tools(CONTEXT, [p], [first, second])
+    assert len(result["selected_tools"]) == 1
+    assert result["selected_tools"][0]["profile_id"] == p["profile_id"]
+    assert result["selected_tools"][0]["effective_oos_n"] == 80
+    assert result["selected_tools"][0]["net_expectancy_lcb_bps"] == 0.35

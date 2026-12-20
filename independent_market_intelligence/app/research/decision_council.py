@@ -16,14 +16,49 @@ def _specialist(name: str, status: str, findings: list[str] | None = None) -> di
 
 
 def _asof_valid(item: dict[str, Any], snapshot_timestamp: str) -> bool:
+    """Validate when information became knowable, not when a future event occurs.
+
+    Legacy records use timestamp as publication time. Calendar records use
+    published_at (must be <= snapshot) and scheduled_at (may be in the future).
+    """
     try:
-        event = datetime.fromisoformat(str(item["timestamp"]).replace("Z", "+00:00"))
+        published_raw = item.get("published_at", item.get("timestamp"))
+        published = datetime.fromisoformat(str(published_raw).replace("Z", "+00:00"))
         snap = datetime.fromisoformat(snapshot_timestamp.replace("Z", "+00:00"))
-        if event.tzinfo is None or snap.tzinfo is None:
+        if published.tzinfo is None or snap.tzinfo is None or published > snap:
             return False
-        return event <= snap
+        if item.get("scheduled_at") is not None:
+            scheduled = datetime.fromisoformat(str(item["scheduled_at"]).replace("Z", "+00:00"))
+            if scheduled.tzinfo is None:
+                return False
+        return True
     except (KeyError, TypeError, ValueError):
         return False
+
+
+def _high_impact_event_window(events: list[dict[str, Any]], snapshot_timestamp: str,
+                              window_minutes: int = 30) -> list[dict[str, Any]]:
+    try:
+        snapshot_time = datetime.fromisoformat(snapshot_timestamp.replace("Z", "+00:00"))
+        if snapshot_time.tzinfo is None:
+            return []
+    except (AttributeError, TypeError, ValueError):
+        return []
+    active = []
+    for item in events:
+        if str(item.get("impact", "")).upper() != "HIGH":
+            continue
+        raw = item.get("scheduled_at", item.get("timestamp"))
+        try:
+            event_time = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if event_time.tzinfo is None:
+                continue
+        except (TypeError, ValueError):
+            continue
+        minutes = (event_time - snapshot_time).total_seconds() / 60
+        if -window_minutes <= minutes <= window_minutes:
+            active.append({**item, "minutes_to_release": minutes})
+    return active
 
 
 def classify_session(timestamp: str) -> str:
@@ -77,25 +112,25 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
                     [candidate.rationale]),
         _specialist("Regime Scientist", "CONTEXT_ONLY", [evidence.get("regime", "UNKNOWN")]),
         _specialist("News Analyst",
-                    "PASS" if evidence.get("news_asof_valid") is True else "BLOCK",
+                    "CONTEXT_VERIFIED" if evidence.get("news_asof_valid") is True else "CONTEXT_MISSING",
                     [] if evidence.get("news_asof_valid") is True else
-                    ["A complete, timestamp-safe economic-news feed is not verified."]),
+                    ["News context is unavailable; this is not a blanket veto outside a verified event-risk window."]),
         _specialist("Macro Analyst",
-                    "PASS" if evidence.get("macro_asof_valid") is True else "BLOCK",
+                    "CONTEXT_VERIFIED" if evidence.get("macro_asof_valid") is True else "CONTEXT_MISSING",
                     [] if evidence.get("macro_asof_valid") is True else
-                    ["A complete, timestamp-safe macro/rates feed is not verified."]),
+                    ["Macro context is unavailable; family-specific research must quantify the missing context."]),
         _specialist("Cross-Asset Analyst",
-                    "PASS" if evidence.get("cross_asset_asof_valid") is True else "BLOCK",
+                    "CONTEXT_VERIFIED" if evidence.get("cross_asset_asof_valid") is True else "CONTEXT_MISSING",
                     [] if evidence.get("cross_asset_asof_valid") is True else
-                    ["Cross-asset/index context is not available or not as-of validated."]),
+                    ["Cross-asset context is unavailable; it is retained as uncertainty rather than a universal veto."]),
         _specialist("Microstructure Analyst",
                     "PASS" if evidence.get("microstructure_review") is True else "BLOCK",
                     [] if evidence.get("microstructure_review") is True else
                     ["Spread, liquidity and slippage evidence is missing."]),
         _specialist("Session Analyst",
-                    "PASS" if evidence.get("session_evidence") is True else "BLOCK",
+                    "CONTEXT_VERIFIED" if evidence.get("session_evidence") is True else "CONTEXT_MISSING",
                     [] if evidence.get("session_evidence") is True else
-                    ["Session-specific OOS evidence is missing."]),
+                    ["Session-specific OOS evidence is missing; the candidate remains research-only until segmented evidence exists."]),
         _specialist("Quant Statistician",
                     "PASS" if evidence.get("statistical_validity") is True and evidence.get("temporal_oos") is True else "BLOCK",
                     [] if evidence.get("statistical_validity") is True and evidence.get("temporal_oos") is True else
@@ -130,9 +165,11 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
                     [] if evidence.get("adversarial_review") is True else
                     ["Independent adversarial review is outstanding."]),
     ]
+    # Context specialists inform the chief but do not vote or veto every
+    # family. Only execution, statistical, risk and adversarial evidence are
+    # universal gates. High-impact event windows add a dedicated event gate.
     critical = {
-        "News Analyst", "Macro Analyst", "Cross-Asset Analyst",
-        "Microstructure Analyst", "Session Analyst", "Quant Statistician",
+        "Microstructure Analyst", "Quant Statistician",
         "Risk & Execution Engineer", "Performance Quality Auditor",
         "Adversarial Auditor",
     }
@@ -140,7 +177,14 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
         item["status"] == "PASS" for item in specialists
         if item["specialist"] in critical
     )
-    approved = gate.approved and specialists_pass and candidate.direction in ("BUY", "SELL")
+    event_window_active = evidence.get("high_impact_event_window_active") is True
+    event_model_pass = (
+        evidence.get("event_model_validated") is True
+        and evidence.get("event_risk_assessed") is True
+        and evidence.get("news_asof_valid") is True
+    )
+    event_gate = (not event_window_active) or event_model_pass
+    approved = gate.approved and specialists_pass and event_gate and candidate.direction in ("BUY", "SELL")
     return {
         "family": family,
         "lane_id": family,
@@ -154,6 +198,11 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
                             "findings": list(x.findings)} for x in base_reviews],
         "gate_result": {"approved": gate.approved, "failed": list(gate.reasons)},
         "critical_specialists_passed": specialists_pass,
+        "event_window_active": event_window_active,
+        "event_model_gate": {"required": event_window_active, "passed": event_gate,
+                             "failed_reasons": [] if event_gate else
+                             ["High-impact event window requires validated pre-release/event model and event-risk assessment."]},
+        "context_specialists_are_vetoes": False,
         "independence": "FAMILY_EVIDENCE_AND_HISTORY_MUST_BE_EVALUATED_SEPARATELY",
     }
 
@@ -171,6 +220,7 @@ class ChiefDecisionEngineer:
         snapshot_time = snapshot.source_timestamp
         news_valid = news_feed_verified and all(_asof_valid(x, snapshot_time) for x in (news or []))
         macro_valid = macro_feed_verified and all(_asof_valid(x, snapshot_time) for x in (macro or []))
+        active_event_windows = _high_impact_event_window(news or [], snapshot_time)
         regime = _market_regime(snapshot)
         session = classify_session(snapshot_time)
         lanes = {}
@@ -180,6 +230,7 @@ class ChiefDecisionEngineer:
             evidence["news_asof_valid"] = news_valid
             evidence["macro_asof_valid"] = macro_valid
             evidence["cross_asset_asof_valid"] = evidence.get("cross_asset_asof_valid") is True
+            evidence["high_impact_event_window_active"] = bool(active_event_windows)
             lanes[family] = _independent_lane(family, snapshot, evidence)
         approved = [name for name, lane in lanes.items() if lane["decision"] == "APPROVED_SHADOW_SIGNAL"]
         return {
@@ -192,11 +243,14 @@ class ChiefDecisionEngineer:
                                "news_feed_verified": news_feed_verified,
                                "news_items_asof_valid": news_valid,
                                "macro_feed_verified": macro_feed_verified,
-                               "macro_items_asof_valid": macro_valid},
+                               "macro_items_asof_valid": macro_valid,
+                               "high_impact_event_window_active": bool(active_event_windows),
+                               "active_high_impact_events": active_event_windows,
+                               "event_policy": "EVENTS_ARE_CONTEXT_NOT_VOTES; A_HIGH_IMPACT_WINDOW_REQUIRES_VALIDATED_EVENT_MODEL_EVIDENCE"},
             "family_lanes": lanes,
             "approved_shadow_signal_families": approved,
             "final_count": len(approved),
             "production_execution": "DISABLED",
-            "decision_rule": "No majority vote. Each family independently passes all five gates, all critical specialists and its pre-registered performance target; missing critical evidence blocks that family's directional output.",
+            "decision_rule": "No majority vote. Each family independently passes all five scientific gates and critical execution/statistical/risk/adversarial checks. Context specialists do not impose universal vetoes. A verified high-impact event window adds a dedicated validated event-model gate.",
             "evidence_warning": "Evidence supplied to this preview endpoint is not independently attested by the API. Do not treat caller-supplied booleans as verified proof.",
         }

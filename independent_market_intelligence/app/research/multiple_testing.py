@@ -112,6 +112,6 @@ def evaluate_preregistered_family(
         "signal_emission": "DISABLED",
     }
     payload["assessment_sha256"] = hashlib.sha256(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
     ).hexdigest()
     return payload

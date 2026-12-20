@@ -274,3 +274,11 @@
 - Added authenticated API in `app/main.py`: POST context evidence validates against `IMI_APPROVED_DATA_SOURCES` then stores receipt; GET list supports NEWS/MACRO filtering; GET by digest verifies identity on read. Added registry and API tests. Commits `8d6b863fed3d012cd8c6757b4110fa27cc24037f` and `96f42f3ff7093358e83c6a5c958f495d1d376720`, `68c355e033ae8758effcf14b64604f8046426351`.
 - Updated README with API contract and storage semantics (`df1fd71faaad1443ea2b09c4329d2dfdd0a4912a`).
 - Immediate validation: poll latest branch CI after API, registry and README changes; fix failures and confirm source package build. Then continue with real vendor connector integration only after provider/license approval. No real feed or vendor credentials exist yet.
+
+
+### 2026-12-20 — generic HTTPS provider connector added
+- Added `app/data/context_provider_client.py`: configurable HTTPS-only GET adapter for `/v1/context/snapshot?kind=NEWS|MACRO`, server-side bearer token, explicit provider/license/dataset identity matching, redirects disabled, errors fail closed, no synthetic fallback. Missing configuration raises 503 boundary; malformed provider responses raise contract errors.
+- Added `POST /api/data/provider/context?kind=NEWS|MACRO` to fetch provider package, run the established allowlist/evidence validation and append immutable receipt. Added adapter and API tests.
+- Required env keys: `IMI_CONTEXT_PROVIDER_URL`, `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, `IMI_CONTEXT_PROVIDER_DATASET_ID`. Documented provider contract and safety boundary in README.
+- Commits: adapter `c624895a8cf5259cb37e77a78904772f64e383bd`; API `3821f1fdd442ffc049d8984a164f19a2a11f2b4a`; adapter tests `d0727abd335ecc5d5c2c08802ee2be31d460f9f8`; API tests `e050dee6b8169c82ed6da304d585f8992433b9a4`; README `d41cbed1f464220c75c86e33f7b90a5d5f9526ec`.
+- Still pending: latest CI after these API/provider commits, source-package build confirmation, real vendor selection/contract/licensing/credentials, true separate repository migration, independent scientific review and external AI specialist services. No live feed is connected yet.

@@ -189,6 +189,25 @@ def evaluate_final_chain(
             global_reasons.append("candidate evidence hypothesis or parameter values are outside the frozen grid")
         if scientific_assessment.get("source_snapshot_id") != snapshot.get("snapshot_id") or scientific_assessment.get("source_snapshot_sha256") != snapshot.get("checksum_sha256"):
             global_reasons.append("scientific assessment snapshot reference mismatch")
+        if (evidence_record.get("source") != snapshot.get("source")
+                or evidence_record.get("source_license_ref") != snapshot.get("source_license_ref")
+                or evidence_record.get("provider_dataset_id") != snapshot.get("provider_dataset_id")):
+            global_reasons.append("candidate evidence source/license/dataset provenance mismatch")
+        if evidence_record.get("family") != prereg.get("family"):
+            global_reasons.append("candidate evidence family does not match scientific preregistration")
+        grid_costs=grid_spec.get("cost_model",{})
+        evidence_costs=evidence_record.get("costs_bps",{})
+        prereg_costs=prereg.get("cost_model",{})
+        cost_map={"spread":"spread_bps","commission":"commission_bps",
+                  "slippage":"slippage_bps","swap":"swap_bps"}
+        if any(evidence_costs.get(k) != prereg_costs.get(v)
+               or grid_costs.get(v) != prereg_costs.get(v)
+               for k,v in cost_map.items()):
+            global_reasons.append("candidate evidence, parameter grid and preregistration cost models do not match")
+        if evidence_record.get("hold_bars") != grid_spec.get("hold_bars"):
+            global_reasons.append("candidate evidence holding period does not match frozen parameter grid")
+        if not isinstance(evidence_record.get("folds"),list) or len(evidence_record["folds"]) != grid_spec.get("folds"):
+            global_reasons.append("candidate evidence fold count does not match frozen parameter grid")
     if sandbox_run is None or snapshot is None:
         global_reasons.append("resolved immutable sandbox OOS run and snapshot are required")
     else:

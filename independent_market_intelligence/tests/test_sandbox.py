@@ -236,6 +236,10 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     class FakeInventions:
         def list(self, limit=500):
             return [{"invention_id":invention_id,"family":"SCALP","specification":specification}]
+        def get(self, requested_id):
+            if requested_id != invention_id:
+                return None
+            return {"invention_id":invention_id,"family":"SCALP","specification":specification}
 
     class FakeSnapshots:
         def get(self, snapshot_id):
@@ -313,3 +317,11 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     assert run["payload"]["preregistration_id"]==prereg["preregistration_id"]
     assert run["payload"]["preregistration_sha256"]==prereg["preregistration_sha256"]
     assert run["payload"]["report"]["program_sha256"]==run["payload"]["evidence"]["program_sha256"]
+    fetched=client.get("/api/research/sandbox-runs/"+payload["run_ledger"]["run_id"])
+    assert fetched.status_code==200, fetched.text
+    class MissingPreregs:
+        def get(self, record_id):
+            return None
+    monkeypatch.setattr(main,"SCIENTIFIC_PREREGISTRATIONS",MissingPreregs())
+    missing_prereg=client.get("/api/research/sandbox-runs/"+payload["run_ledger"]["run_id"])
+    assert missing_prereg.status_code==409

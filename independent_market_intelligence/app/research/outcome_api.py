@@ -436,6 +436,8 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
     if candidate_event is None:
         raise HTTPException(status_code=404, detail="Candidate not found")
     candidate = candidate_event["payload"]
+    if candidate.get("evaluation_protocol") == "OHLC_BRACKET_CONSERVATIVE_V1":
+        raise HTTPException(status_code=409, detail="Bracket candidate must use the resolve-bracket endpoint")
     decision_snapshot = SNAPSHOTS.get(candidate["snapshot_id"])
     if decision_snapshot is None:
         raise HTTPException(status_code=409, detail="Original decision snapshot is no longer available")

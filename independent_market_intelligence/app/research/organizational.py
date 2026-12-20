@@ -650,6 +650,8 @@ def arbitrate_family_reports(
             reasons.append("Preliminary chief direction does not match the family candidate.")
         if exit_plan.get("status") != "RESEARCH_PLAN_AVAILABLE":
             reasons.append("Family-specific risk/exit geometry is unavailable.")
+        if exit_plan.get("policy_validation") != "SCIENTIFICALLY_APPROVED":
+            reasons.append("Family-specific exit policy has not passed independent scientific approval.")
         accepted = not reasons
         decisions.append({
             "family": family,

@@ -269,3 +269,16 @@ def test_exit_plan_ledger_is_append_only_and_replay_safe(tmp_path):
     with sqlite3.connect(ledger.path) as db:
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM family_exit_plans WHERE plan_id=?", (first["plan_id"],))
+
+
+
+def test_super_trader_does_not_call_buy_plus_wait_full_alignment():
+    snapshot = _snapshot()
+    reports = []
+    for family in FAMILIES:
+        lane = _lane(family)
+        if family == "FUTURE_TURNING_POINT":
+            lane["candidate_direction"] = "WAIT"
+        reports.append(FamilyManager(family).review(snapshot, lane, persist=False))
+    synthesis = OpportunitySynthesizer().synthesize(reports, symbol="EURUSD")
+    assert synthesis["alignment_state"] == "MIXED_DIRECTIONAL_AND_WAIT"

@@ -45,7 +45,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "analysis_depth": "FAST_SCREEN_THEN_TARGETED_DEEPENING",
             "deadline_policy": "STRICT_FRESHNESS_AND_LATENCY_BUDGET",
             "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
-            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+            "profile_enforcement": "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE",
         },
         "exit_policy": {"min_reward_risk": 1.5, "max_reward_risk": 3.0, "structure_lookback": 12},
         "specialists": (
@@ -67,7 +67,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "analysis_depth": "MULTI_STAGE_STRUCTURAL_REVIEW",
             "deadline_policy": "BOUNDED_ANALYSIS_WITH_FRESHNESS_CHECKS",
             "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
-            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+            "profile_enforcement": "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE",
         },
         "exit_policy": {"min_reward_risk": 1.6, "max_reward_risk": 3.5, "structure_lookback": 18},
         "specialists": (
@@ -89,7 +89,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "analysis_depth": "DEEP_MULTI_TIMEFRAME_AND_MACRO",
             "deadline_policy": "DEEP_REVIEW_WITH_SOURCE_AS_OF_VALIDATION",
             "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
-            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+            "profile_enforcement": "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE",
         },
         "exit_policy": {"min_reward_risk": 1.8, "max_reward_risk": 4.0, "structure_lookback": 24},
         "specialists": (
@@ -111,7 +111,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "analysis_depth": "DEEP_ADVERSARIAL_STRUCTURAL_RESEARCH",
             "deadline_policy": "DEEP_REVIEW_WITH_TEMPORAL_LEAKAGE_CONTROLS",
             "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
-            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+            "profile_enforcement": "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE",
         },
         "exit_policy": {"min_reward_risk": 2.0, "max_reward_risk": 5.0, "structure_lookback": 30},
         "specialists": (

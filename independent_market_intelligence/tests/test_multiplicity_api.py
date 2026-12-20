@@ -28,6 +28,8 @@ def test_api_preregisters_complete_family_and_assesses_only_registered_members(m
         main.SCIENTIFIC_ASSESSMENTS.append({
             "artifact_sha256": digest, "preregistration_sha256": "d" * 64,
             "status": "RESEARCH_ONLY_BLOCKED", "gates": gates,
+            "registered_preregistration_id": "registered-" + digest[0],
+            "primary_hypothesis_id": "m" + str(("a","b","c").index(digest[0]) + 1),
             "details": {"raw_p_value_one_sided": p},
         })
         for digest, p in (("a" * 64, 0.001), ("b" * 64, 0.02), ("c" * 64, 0.15))

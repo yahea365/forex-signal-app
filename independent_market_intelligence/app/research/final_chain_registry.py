@@ -121,8 +121,17 @@ class FinalChainEvaluationRegistry:
         if evaluation.get("references") != references:
             raise ValueError("evaluation references do not match registry references")
         for gate in gates.values():
-            if not isinstance(gate, dict) or gate.get("status") not in {"PASS", "FAIL", "BLOCKED", "LEGACY"}:
-                raise ValueError("every final chain gate requires an explicit status")
+            if (not isinstance(gate,dict)
+                    or set(gate)!={"status","reasons","evidence"}
+                    or gate.get("status") not in {"PASS","FAIL","BLOCKED","LEGACY"}
+                    or not isinstance(gate.get("reasons"),list)
+                    or any(not isinstance(reason,str) or not reason.strip() for reason in gate["reasons"])
+                    or not isinstance(gate.get("evidence"),dict)):
+                raise ValueError("every final chain gate requires a versioned status, reasons list and evidence object")
+            if gate["status"]=="PASS" and gate["reasons"]:
+                raise ValueError("a PASS gate cannot contain blocking reasons")
+            if gate["status"]!="PASS" and not gate["reasons"]:
+                raise ValueError("a non-PASS gate must explain its blocking or legacy status")
         global_reasons = evaluation.get("global_reasons", [])
         if (not isinstance(global_reasons,list)
                 or any(not isinstance(reason,str) or not reason.strip() for reason in global_reasons)):

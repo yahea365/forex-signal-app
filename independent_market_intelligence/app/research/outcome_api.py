@@ -332,7 +332,7 @@ def register_candidate(body: CandidateRegistrationInput,
         if decision_epoch < available_epoch:
             raise ValueError("decision_time cannot precede snapshot availability")
         feature_manifest = validate_feature_manifest(
-            body.feature_provenance or snapshot_feature_manifest(snapshot),
+            snapshot_feature_manifest(snapshot) + body.feature_provenance,
             body.decision_time,
         )
     except ValueError as exc:

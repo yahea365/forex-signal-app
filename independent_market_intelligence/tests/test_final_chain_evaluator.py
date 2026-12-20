@@ -608,3 +608,19 @@ def test_final_chain_digest_uses_utf8_canonical_json_for_unicode_identifiers():
                    ensure_ascii=False,allow_nan=False).encode("utf-8")
     ).hexdigest()
     assert digest(payload) == expected
+
+
+def test_final_chain_registry_rejects_gate_without_structured_reasons_or_evidence(tmp_path):
+    registry = FinalChainEvaluationRegistry(str(tmp_path / "gate-contract.sqlite3"))
+    data = fixtures()
+    evaluation = evaluate(data)
+    broken = json.loads(json.dumps(evaluation))
+    broken["gates"]["statistical_validity"]["evidence"] = None
+    with pytest.raises(ValueError, match="versioned status"):
+        registry.append(data["references"], broken)
+
+    broken = json.loads(json.dumps(evaluation))
+    broken["gates"]["statistical_validity"]["status"] = "BLOCKED"
+    broken["gates"]["statistical_validity"]["reasons"] = []
+    with pytest.raises(ValueError, match="non-PASS gate"):
+        registry.append(data["references"], broken)

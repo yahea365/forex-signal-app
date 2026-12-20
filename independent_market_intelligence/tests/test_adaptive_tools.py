@@ -79,3 +79,17 @@ def test_invalid_selector_inputs_raise():
             pass
         else:
             raise AssertionError("invalid segmentation accepted")
+
+
+def test_tool_selection_is_exact_to_event_window_and_does_not_borrow():
+    records = [
+        valid("pre-release-tool", event_context="PRE_RELEASE", net_expectancy_lcb_bps=0.7),
+        valid("no-event-tool", event_context="NO_EVENT", net_expectancy_lcb_bps=9.0),
+        valid("post-release-tool", event_context="POST_RELEASE", net_expectancy_lcb_bps=8.0),
+    ]
+    result = select_research_tools(
+        FAMILY, SESSION, REGIME, records, event_context="PRE_RELEASE"
+    )
+    assert result["selected_tool"] == "pre-release-tool"
+    assert result["eligible_tools"] == ["pre-release-tool"]
+    assert result["event_context"] == "PRE_RELEASE"

@@ -24,7 +24,7 @@ Use `ANY` only to describe a deliberately broad profile. Crucially, every eviden
 - Profile IDs are deterministic content-addressed identifiers derived from the tool ID and full scope.
 - One base tool may have multiple profiles; several tools may compete for the same context.
 - Profiles do not clone code or create a Cartesian product of every possible market dimension.
-- Evidence is append-only, content-addressed and stores metadata/references only, not raw candles, prices, trades or returns.
+- Evidence is append-only, content-addressed and stores metadata/references only, not raw candles, prices, trades or returns. Exact replay is idempotent; the same source references cannot be relabelled with altered metrics for the same profile/context. Distinct OOS reports may be recorded separately, but their sample sizes are not pooled: selection compares each report independently.
 
 ## Selection and quality controls
 

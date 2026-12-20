@@ -2540,6 +2540,7 @@ def _resolve_final_chain_references(references:dict):
         provenance_attestation=provenance_attestation,
         independent_review=independent_review,
         candidate_artifact_sha256=candidate_artifact_sha256,
+        candidate_artifact_error=candidate_artifact_error,
         multiplicity_candidate_chains=multiplicity_candidate_chains,
     )
 

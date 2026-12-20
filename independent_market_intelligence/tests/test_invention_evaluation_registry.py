@@ -23,6 +23,11 @@ def _assessment(invention_id):
     return result
 
 
+def _evidence_hash(evidence):
+    canonical = json.dumps(evidence, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def test_assessment_registry_is_idempotent_and_append_only(tmp_path):
     db_path = tmp_path / "assessments.sqlite3"
     registry = InventionEvaluationRegistry(str(db_path))
@@ -35,11 +40,14 @@ def test_assessment_registry_is_idempotent_and_append_only(tmp_path):
     assert first["idempotent_replay"] is False
     assert replay["idempotent_replay"] is True
     assert replay["assessed_at"] == first["assessed_at"]
+    assert replay["evidence_integrity_status"] == "VERIFIED"
     assert registry.list(invention_id) == [{
         "assessment_id": first["assessment_id"],
         "invention_id": invention_id,
         "assessed_at": first["assessed_at"],
         "evidence_sha256": first["evidence_sha256"],
+        "evidence": evidence,
+        "evidence_integrity_status": "VERIFIED",
         "assessment": assessment,
     }]
 
@@ -87,3 +95,48 @@ def test_assessment_registry_detects_out_of_band_assessment_tampering(tmp_path):
 
     with pytest.raises(RuntimeError, match="integrity check failed"):
         registry.list(invention_id)
+
+
+def test_assessment_registry_detects_out_of_band_evidence_tampering(tmp_path):
+    db_path = tmp_path / "assessments.sqlite3"
+    registry = InventionEvaluationRegistry(str(db_path))
+    invention_id = "e" * 64
+    evidence = {"snapshot_id": "snap-1", "source": "unverified"}
+    assessment = _assessment(invention_id)
+    stored = registry.record(invention_id, evidence, assessment)
+
+    with sqlite3.connect(db_path) as db:
+        db.execute("DROP TRIGGER invention_assessments_no_update")
+        db.execute("UPDATE invention_assessments SET evidence_json=? WHERE assessment_id=?",
+                   (json.dumps({"snapshot_id": "tampered"}), stored["assessment_id"]))
+
+    with pytest.raises(RuntimeError, match="evidence digest mismatch"):
+        registry.list(invention_id)
+
+
+def test_legacy_assessments_are_migrated_without_fabricating_missing_evidence(tmp_path):
+    db_path = tmp_path / "legacy.sqlite3"
+    invention_id = "f" * 64
+    assessment = _assessment(invention_id)
+    evidence = {"legacy": "payload-not-retained"}
+    with sqlite3.connect(db_path) as db:
+        db.execute("""
+            CREATE TABLE invention_assessments (
+                assessment_id TEXT PRIMARY KEY,
+                invention_id TEXT NOT NULL,
+                assessed_at TEXT NOT NULL,
+                evidence_sha256 TEXT NOT NULL,
+                assessment_json TEXT NOT NULL
+            )
+        """)
+        db.execute("INSERT INTO invention_assessments VALUES (?, ?, ?, ?, ?)", (
+            assessment["assessment_id"], invention_id, "2026-12-20T00:00:00+00:00",
+            _evidence_hash(evidence),
+            json.dumps(assessment, sort_keys=True, separators=(",", ":"), ensure_ascii=False),
+        ))
+
+    registry = InventionEvaluationRegistry(str(db_path))
+    items = registry.list(invention_id)
+    assert len(items) == 1
+    assert items[0]["evidence"] is None
+    assert items[0]["evidence_integrity_status"] == "LEGACY_NOT_RETAINED"

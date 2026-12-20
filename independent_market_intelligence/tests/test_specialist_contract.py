@@ -111,3 +111,15 @@ def test_specialist_calibrated_confidence_requires_verified_assessment_reference
     })
     with pytest.raises(ValueError, match="verified scientific-assessment"):
         validate_specialist_output(item, manifest(), {"approved-ai-vendor"})
+    # Even a referenced scientific assessment is not automatically a calibration report.
+    calibrated_manifest = build_input_manifest(snapshot(), "SWING", "SWING", [
+        {"kind": "MARKET_SNAPSHOT", "reference": "snap-1", "sha256": "a" * 64},
+        {"kind": "SCIENTIFIC_ASSESSMENT", "reference": "assessment-1", "sha256": "c" * 64},
+    ])
+    item = output(calibrated_manifest)
+    item.update({"assessment": "SUPPORT", "abstain_reason": None,
+                 "confidence": 0.75, "calibration_status": "CALIBRATED",
+                 "calibration_ref": "c" * 64})
+    with pytest.raises(ValueError, match="verified scientific-assessment"):
+        validate_specialist_output(item, calibrated_manifest, {"approved-ai-vendor"},
+                                   verified_calibration_refs=set())

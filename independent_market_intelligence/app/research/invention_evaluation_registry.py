@@ -145,6 +145,49 @@ class InventionEvaluationRegistry:
             "idempotent_replay": False,
         }
 
+    def get(self, assessment_id: str) -> dict[str, Any] | None:
+        if not isinstance(assessment_id, str) or not re.fullmatch(r"[0-9a-f]{64}", assessment_id):
+            raise ValueError("assessment_id must be a lowercase SHA-256 digest")
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT assessment_id,invention_id,assessed_at,evidence_sha256,assessment_json,evidence_json "
+                "FROM invention_assessments WHERE assessment_id=?",
+                (assessment_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            assessment = json.loads(row["assessment_json"])
+            self._validate_assessment(assessment, row["invention_id"])
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("invention assessment ledger integrity check failed") from exc
+        if assessment.get("assessment_id") != row["assessment_id"]:
+            raise RuntimeError("invention assessment ledger indexed metadata mismatch")
+        evidence = None
+        evidence_status = "LEGACY_NOT_RETAINED"
+        if row["evidence_json"] is not None:
+            try:
+                evidence = json.loads(row["evidence_json"])
+                if not isinstance(evidence, dict):
+                    raise ValueError("evidence payload must be an object")
+                observed_hash = self._evidence_hash(self._canonical(evidence))
+            except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise RuntimeError("invention assessment evidence integrity check failed") from exc
+            if observed_hash != row["evidence_sha256"]:
+                raise RuntimeError("invention assessment evidence digest mismatch")
+            evidence_status = "VERIFIED"
+        elif not re.fullmatch(r"[0-9a-f]{64}", row["evidence_sha256"] or ""):
+            raise RuntimeError("legacy invention assessment evidence digest is invalid")
+        return {
+            "assessment_id": row["assessment_id"],
+            "invention_id": row["invention_id"],
+            "assessed_at": row["assessed_at"],
+            "evidence_sha256": row["evidence_sha256"],
+            "evidence": evidence,
+            "evidence_integrity_status": evidence_status,
+            "assessment": assessment,
+        }
+
     def list(self, invention_id: str, limit: int = 100) -> list[dict[str, Any]]:
         if not isinstance(invention_id, str) or not invention_id:
             raise ValueError("invention_id is required")

@@ -59,6 +59,7 @@ from app.research.specialist_contract import build_input_manifest, validate_spec
 from app.research.specialist_provider_client import (SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistGatewayContractError, request_specialist_review)
 from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
+from app.research.outcome_api import router as outcome_router
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -107,6 +108,7 @@ app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
 app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
 app.include_router(tool_specialization_router)
 app.include_router(organizational_router)
+app.include_router(outcome_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

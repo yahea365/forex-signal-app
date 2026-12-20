@@ -105,9 +105,14 @@ class ParameterGridPreregistrationRegistry:
         if not isinstance(candidates, list) or not 2 <= len(candidates) <= 64:
             raise ValueError("candidate_grid must contain between 2 and 64 candidates")
         seen = set()
+        seen_hypotheses = set()
         for candidate in candidates:
-            if not isinstance(candidate, dict) or set(candidate) != {"fast", "slow"}:
-                raise ValueError("each candidate must contain exactly fast and slow")
+            if not isinstance(candidate, dict) or set(candidate) != {"fast", "slow", "hypothesis_id"}:
+                raise ValueError("each candidate must contain fast, slow and a preregistered hypothesis_id")
+            hypothesis_id = _nonempty(candidate.get("hypothesis_id"), "candidate hypothesis_id")
+            if hypothesis_id in seen_hypotheses:
+                raise ValueError("candidate hypothesis_id values must be unique")
+            seen_hypotheses.add(hypothesis_id)
             fast, slow = candidate["fast"], candidate["slow"]
             if (isinstance(fast, bool) or not isinstance(fast, int) or
                 isinstance(slow, bool) or not isinstance(slow, int) or

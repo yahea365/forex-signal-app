@@ -325,7 +325,10 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
             matched_profiles.append(profile)
     profile_map = {p["profile_id"]: p for p in matched_profiles}
     eligible, rejected = [], []
-    seen_profiles: set[str] = set()
+    profile_counts: dict[str, int] = {}
+    for candidate in evidence_records:
+        if isinstance(candidate, dict) and isinstance(candidate.get("profile_id"), str):
+            profile_counts[candidate["profile_id"]] = profile_counts.get(candidate["profile_id"], 0) + 1
     for item in evidence_records:
         if not isinstance(item, dict):
             rejected.append({"profile_id": None, "reasons": ["malformed_evidence_record"]})
@@ -335,9 +338,10 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
         if profile is None:
             continue
         reasons = []
-        if pid in seen_profiles:
-            reasons.append("duplicate_profile_evidence_record")
-        seen_profiles.add(pid)
+        if profile_counts.get(pid, 0) > 1:
+            rejected.append({"profile_id": pid, "tool_id": profile["tool_id"],
+                             "reasons": ["duplicate_profile_evidence_record"]})
+            continue
         try:
             clean = _validate_evidence(item, profile)
         except (TypeError, ValueError) as exc:

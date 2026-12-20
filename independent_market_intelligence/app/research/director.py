@@ -165,7 +165,7 @@ class ResearchDirector:
                         "family_manager_report": manager_report,
                         "manager_report_id": manager_report.get("report_id"),
                     })
-                except (ValueError, KeyError, TypeError) as exc:
+                except (AttributeError, ValueError, KeyError, TypeError) as exc:
                     results.append({
                         "family": family, "symbol": symbol, "direction": "WAIT",
                         "candidate_direction": "WAIT", "data_status": "INVALID",

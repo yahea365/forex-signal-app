@@ -97,7 +97,7 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
         range(len(recent)),
         key=lambda index: abs(recent[index]) / max(recent_vol, 1e-12),
     )
-    origin_candle_index = len(candles) - window + recent_origin_index + 1
+    origin_candle_index = len(candles) - window + recent_origin_index
     origin_timestamp = candles[origin_candle_index].get("timestamp")
 
     prior_high = max(highs[-2 * window:-window])
@@ -105,6 +105,9 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
     latest_close = closes[-1]
     bullish_break = latest_close > prior_high
     bearish_break = latest_close < prior_low
+    bullish_reversal_break = bullish_break and prior_direction == "DOWN"
+    bearish_reversal_break = bearish_break and prior_direction == "UP"
+    continuation_break = (bullish_break and prior_direction == "UP") or (bearish_break and prior_direction == "DOWN")
     retracement_ratio = (
         abs(recent_drift) / abs(prior_drift) if prior_drift else None
     )
@@ -120,8 +123,10 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
         and direction in {"UP", "DOWN"}
         and prior_direction != direction
     )
-    if bullish_break or bearish_break:
+    if bullish_reversal_break or bearish_reversal_break:
         phase = "REVERSAL_BREAKOUT_WATCH"
+    elif continuation_break:
+        phase = "CONTINUATION_BREAKOUT_WATCH"
     elif opposing_move and retracement_ratio is not None and retracement_ratio >= 0.65:
         phase = "DEEP_COUNTER_WAVE_WATCH"
     elif opposing_move:
@@ -186,8 +191,8 @@ def analyze_wave_formation(snapshot: dict, *, window: int = 20) -> dict:
                 else []
             ),
             "reversal_evidence": (
-                ["BREAK_OF_PRECEDING_SWING_HIGH"] if bullish_break else
-                ["BREAK_OF_PRECEDING_SWING_LOW"] if bearish_break else []
+                ["BREAK_OF_PRECEDING_SWING_HIGH"] if bullish_reversal_break else
+                ["BREAK_OF_PRECEDING_SWING_LOW"] if bearish_reversal_break else []
             ),
         },
         "epistemic_status": {

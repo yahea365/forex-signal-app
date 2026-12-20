@@ -338,3 +338,88 @@ def test_complete_family_assessment_refuses_missing_candidate_evidence(monkeypat
         f"/api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family")
     assert response.status_code == 422
     assert "every frozen hypothesis" in response.text.lower()
+
+
+
+def test_complete_family_assessment_uses_only_all_stored_candidate_assessments(monkeypatch, tmp_path):
+    import hashlib
+    from datetime import datetime
+    from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
+    from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
+    from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
+
+    main, registered, snapshot, stored = setup_api(monkeypatch, tmp_path)
+    evidence_registry = ParameterCandidateEvidenceRegistry(str(tmp_path / "candidate-evidence.sqlite"))
+    assessments = ScientificAssessmentRegistry(str(tmp_path / "candidate-assessments.sqlite"))
+    monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE", evidence_registry)
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS", assessments)
+    monkeypatch.setattr(main, "MULTIPLICITY_ASSESSMENTS",
+        MultiplicityAssessmentRegistry(str(tmp_path / "multiplicity-assessments.sqlite")))
+    client = TestClient(main.app)
+    created = client.post(
+        "/api/research/parameter-grid-preregistrations",
+        json={"specification": make_grid_spec(registered, stored)})
+    assert created.status_code == 200, created.text
+    grid = created.json()
+    family = main.MULTIPLICITY_FAMILIES.get(
+        registered["specification"]["multiple_testing"]["family_preregistration_id"])
+    gates = {"mathematical_validity": True, "data_sufficiency": True,
+             "temporal_oos": True, "net_economic_validity": True,
+             "statistical_validity": False}
+    for candidate, raw_p in zip(
+        make_grid_spec(registered, stored)["candidate_grid"], (0.01, 0.02, 0.15)
+    ):
+        timestamps = [snapshot["candles"][30]["timestamp"], snapshot["candles"][80]["timestamp"]]
+        record = {
+            "grid_id": grid["grid_id"], "grid_sha256": grid["grid_sha256"],
+            "scientific_preregistration_id": registered["preregistration_id"],
+            "scientific_preregistration_sha256": registered["preregistration_sha256"],
+            "snapshot_id": stored["snapshot_id"], "snapshot_sha256": stored["checksum_sha256"],
+            "hypothesis_id": candidate["hypothesis_id"],
+            "candidate": {"fast": candidate["fast"], "slow": candidate["slow"]},
+            "family": "SWING", "source": "trusted-feed",
+            "source_license_ref": "license-v1", "provider_dataset_id": "EURUSD-M5-v1",
+            "costs_bps": {"spread": 0.2, "commission": 0.1, "slippage": 0.2, "swap": 0.1},
+            "hold_bars": 3,
+            "folds": [
+                {"fold": 0, "train_end_index_exclusive": 20,
+                 "latest_possible_train_signal_origin": 16, "latest_train_label_end_index": 19,
+                 "first_oos_signal_origin": 20, "first_oos_entry_index": 21,
+                 "test_end_index_exclusive": 60, "purge_gap_observations": 3},
+                {"fold": 1, "train_end_index_exclusive": 60,
+                 "latest_possible_train_signal_origin": 56, "latest_train_label_end_index": 59,
+                 "first_oos_signal_origin": 60, "first_oos_entry_index": 61,
+                 "test_end_index_exclusive": 120, "purge_gap_observations": 3},
+            ],
+            "observations": [
+                {"fold": 0, "bar_index": 30, "timestamp": timestamps[0],
+                 "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
+                {"fold": 1, "bar_index": 80, "timestamp": timestamps[1],
+                 "gross_return_bps": 1.0, "net_return_bps": 0.4, "date_cluster": "2026-01-01"},
+            ],
+            "evaluation_status": "RESEARCH_PASS_PENDING_INDEPENDENT_REVIEW",
+        }
+        evidence = evidence_registry.append(record)
+        artifact_sha = hashlib.sha256(candidate["hypothesis_id"].encode()).hexdigest()
+        assessments.append({
+            "artifact_sha256": artifact_sha,
+            "preregistration_sha256": registered["preregistration_sha256"],
+            "status": "RESEARCH_ONLY_BLOCKED", "gates": gates,
+            "registered_preregistration_id": registered["preregistration_id"],
+            "primary_hypothesis_id": candidate["hypothesis_id"],
+            "multiplicity_family_preregistration_id": family["family_id"],
+            "multiplicity_family_preregistration_sha256": family["spec_sha256"],
+            "parameter_grid_id": grid["grid_id"],
+            "parameter_candidate_evidence_id": evidence["evidence_id"],
+            "parameter_candidate_evidence_sha256": evidence["evidence_sha256"],
+            "details": {"raw_p_value_one_sided": raw_p},
+        })
+    response = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/assess-complete-family")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["result"]["family_complete"] is True
+    assert result["result"]["correction_method"] == "holm"
+    assert result["result"]["hypotheses"] == sorted(
+        item["hypothesis_id"] for item in make_grid_spec(registered, stored)["candidate_grid"])
+    assert result["immutable"] is True

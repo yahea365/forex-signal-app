@@ -42,6 +42,12 @@ class ScientificPreregistrationRegistry:
                 method_sha256 TEXT NOT NULL,
                 family TEXT NOT NULL,
                 preregistration_json TEXT NOT NULL)""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS scientific_preregistrations_no_update
+                BEFORE UPDATE ON scientific_preregistrations
+                BEGIN SELECT RAISE(ABORT, 'scientific preregistration ledger is append-only'); END""")
+            db.execute("""CREATE TRIGGER IF NOT EXISTS scientific_preregistrations_no_delete
+                BEFORE DELETE ON scientific_preregistrations
+                BEGIN SELECT RAISE(ABORT, 'scientific preregistration ledger is append-only'); END""")
 
     @staticmethod
     def validate(spec: dict) -> dict:
@@ -149,6 +155,7 @@ class ScientificPreregistrationRegistry:
         created_at = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path) as db:
             try:
+                db.execute("BEGIN IMMEDIATE")
                 db.execute("INSERT INTO scientific_preregistrations VALUES(?,?,?,?,?,?,?)",
                     (record_id, created_at, digest, spec["method_id"],
                      spec["method_sha256"], spec["family"], encoded))

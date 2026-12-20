@@ -317,3 +317,24 @@ def test_candidate_evidence_endpoint_rejects_unregistered_hypothesis(monkeypatch
         f"/api/research/parameter-grid-preregistrations/{grid['grid_id']}/candidate-evidence",
         json={"hypothesis_id": "not-registered"})
     assert response.status_code == 404
+
+
+
+def test_complete_family_assessment_refuses_missing_candidate_evidence(monkeypatch, tmp_path):
+    from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry
+    from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
+    main, registered, _, stored = setup_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(main, "PARAMETER_CANDIDATE_EVIDENCE",
+        ParameterCandidateEvidenceRegistry(str(tmp_path / "candidate-evidence.sqlite")))
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS",
+        ScientificAssessmentRegistry(str(tmp_path / "candidate-assessments.sqlite")))
+    client = TestClient(main.app)
+    created = client.post(
+        "/api/research/parameter-grid-preregistrations",
+        json={"specification": make_grid_spec(registered, stored)})
+    assert created.status_code == 200, created.text
+    grid_id = created.json()["grid_id"]
+    response = client.post(
+        f"/api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family")
+    assert response.status_code == 422
+    assert "every frozen hypothesis" in response.text.lower()

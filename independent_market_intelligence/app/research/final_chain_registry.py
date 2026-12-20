@@ -66,6 +66,21 @@ class FinalChainEvaluationRegistry:
     def _validate(references: dict[str, Any], evaluation: dict[str, Any]) -> None:
         if not isinstance(references, dict) or not isinstance(evaluation, dict):
             raise ValueError("final chain references and evaluation must be objects")
+        allowed_reference_keys = {
+            "invention_id","preregistration_id","snapshot_id","sandbox_run_id",
+            "parameter_grid_id","candidate_evidence_id","multiplicity_family_id",
+            "multiplicity_assessment_id","scientific_assessment_id",
+            "mathematical_receipt_id","provenance_attestation_id","independent_review_id",
+        }
+        required_reference_keys = {
+            "invention_id","preregistration_id","snapshot_id","sandbox_run_id",
+        }
+        if (set(references)-allowed_reference_keys
+                or not required_reference_keys.issubset(references)
+                or any(not isinstance(key,str) or not key for key in references)
+                or any(value is not None and (not isinstance(value,str) or not value.strip())
+                       for value in references.values())):
+            raise ValueError("final chain references do not match the versioned reference contract")
         if evaluation.get("contract_version") != CONTRACT_VERSION:
             raise ValueError("unsupported final chain evaluation contract")
         gates = evaluation.get("gates")
@@ -85,6 +100,13 @@ class FinalChainEvaluationRegistry:
         for gate in gates.values():
             if not isinstance(gate, dict) or gate.get("status") not in {"PASS", "FAIL", "BLOCKED", "LEGACY"}:
                 raise ValueError("every final chain gate requires an explicit status")
+        global_reasons = evaluation.get("global_reasons", [])
+        if (not isinstance(global_reasons,list)
+                or any(not isinstance(reason,str) or not reason.strip() for reason in global_reasons)):
+            raise ValueError("final chain global reasons must be a list of non-empty strings")
+        all_gates_pass = all(gate["status"] == "PASS" for gate in gates.values())
+        if evaluation.get("overall_status") == "BLOCKED" and all_gates_pass and not global_reasons:
+            raise ValueError("overall BLOCKED requires at least one blocked gate or global blocker")
         if evaluation.get("overall_status") == "PASS" and (
             any(gate["status"] != "PASS" for gate in gates.values())
             or evaluation.get("global_reasons")

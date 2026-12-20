@@ -250,7 +250,7 @@ connected or data is currently flowing.
 
 ### Configurable real news/macro provider adapter (integration boundary)
 - `POST /api/data/provider/context?kind=NEWS` or `kind=MACRO` calls the configured provider adapter, validates the returned envelope against the operator-approved source list, and stores the immutable receipt.
-- Required server environment: `IMI_CONTEXT_PROVIDER_URL` (HTTPS only), `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, and `IMI_CONTEXT_PROVIDER_DATASET_ID`. Never place provider secrets in client-side code or repository files.
+- Required server environment: `IMI_CONTEXT_PROVIDER_URL` (HTTPS only), `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, `IMI_CONTEXT_PROVIDER_DATASET_ID`, and exact-host allowlist `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`. Never place provider secrets in client-side code or repository files.
 - Provider contract: GET `{base_url}/v1/context/snapshot?kind=NEWS|MACRO`, Bearer token, JSON evidence envelope matching `app/research/context_evidence.py`. Response provider/license/dataset IDs must match configured values; redirects are disabled, errors fail closed, and no fabricated fallback is used.
 - Missing configuration returns 503; HTTP/contract mismatch returns 502; source not allowlisted or malformed evidence returns 422; immutable receipt conflict returns 409. This is a generic adapter contract, not an already-connected commercial feed. No vendor URL, credentials or real data are configured. News/macro remains context only and cannot generate/promote trades.
 

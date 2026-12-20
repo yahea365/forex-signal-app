@@ -7,9 +7,9 @@ contract and return the evidence envelope unchanged.
 from __future__ import annotations
 
 import os
-from urllib.parse import urlparse
 
 import httpx
+from app.data.egress_policy import validate_https_provider_target
 
 
 class ContextProviderNotConfigured(RuntimeError):
@@ -28,19 +28,16 @@ def provider_config(env: dict[str, str] | None = None) -> dict[str, str]:
         "provider_id": env.get("IMI_CONTEXT_PROVIDER_ID", "").strip(),
         "license_ref": env.get("IMI_CONTEXT_PROVIDER_LICENSE_REF", "").strip(),
         "dataset_id": env.get("IMI_CONTEXT_PROVIDER_DATASET_ID", "").strip(),
+        "allowed_hosts": env.get("IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS", "").strip(),
     }
     if not all(cfg.values()):
         raise ContextProviderNotConfigured("news/macro provider configuration is incomplete")
-    parsed = urlparse(cfg["url"])
+    allowed_hosts = tuple(item.strip() for item in cfg["allowed_hosts"].split(",") if item.strip())
     try:
-        _ = parsed.port
+        validate_https_provider_target(cfg["url"], allowed_hosts, label="Context provider")
     except ValueError as exc:
-        raise ContextProviderContractError("context provider URL has an invalid port") from exc
-    if (parsed.scheme != "https" or not parsed.hostname or not parsed.netloc or
-        parsed.username or parsed.password or parsed.query or parsed.fragment):
-        raise ContextProviderContractError(
-            "context provider URL must be HTTPS with a host and without embedded credentials, query or fragment"
-        )
+        raise ContextProviderContractError(str(exc)) from exc
+    cfg["allowed_hosts"] = allowed_hosts
     return cfg
 
 

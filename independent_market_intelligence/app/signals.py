@@ -15,9 +15,11 @@ class SignalStore:
                 entry_low REAL, entry_high REAL, stop_loss REAL, targets TEXT NOT NULL,
                 horizon TEXT NOT NULL, probability REAL, data_status TEXT NOT NULL,
                 rationale TEXT NOT NULL, status TEXT NOT NULL, outcome_note TEXT NOT NULL,
-                source TEXT, source_timestamp TEXT, snapshot_id TEXT)""")
+                source TEXT, source_timestamp TEXT, snapshot_id TEXT,
+                session TEXT, regime TEXT, event_context TEXT, event_type TEXT, tool_id TEXT)""")
             cols={r[1] for r in db.execute("PRAGMA table_info(signals)")}
-            for col in ("source TEXT","source_timestamp TEXT","snapshot_id TEXT"):
+            for col in ("source TEXT","source_timestamp TEXT","snapshot_id TEXT",
+                        "session TEXT","regime TEXT","event_context TEXT","event_type TEXT","tool_id TEXT"):
                 if col.split()[0] not in cols: db.execute("ALTER TABLE signals ADD COLUMN "+col)
 
     def add(self,item):
@@ -34,12 +36,36 @@ class SignalStore:
         if probability is not None and not 0<=probability<=1: raise ValueError("probability must be between 0 and 1")
         if item.get("entry_low") is not None and item.get("entry_high") is not None and item["entry_low"]>item["entry_high"]:
             raise ValueError("entry_low cannot exceed entry_high")
+        session=item.get("session")
+        if session is not None:
+            session=str(session).strip().upper()
+            if session not in {"ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"}:
+                raise ValueError("invalid session")
+        regime=item.get("regime")
+        if regime is not None:
+            regime=str(regime).strip().upper()
+            if regime not in {"TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"}:
+                raise ValueError("invalid regime")
+        event_context=item.get("event_context")
+        if event_context is not None:
+            event_context=str(event_context).strip().upper()
+            if event_context not in {"PRE_RELEASE","RELEASE","POST_RELEASE","NO_EVENT","UNKNOWN"}:
+                raise ValueError("invalid event_context")
+        event_type=item.get("event_type")
+        if event_type is not None:
+            if not isinstance(event_type,str) or not event_type.strip() or len(event_type) > 64:
+                raise ValueError("event_type must be a non-empty identifier of at most 64 characters")
+            event_type=" ".join(event_type.strip().upper().split())
+        tool_id=item.get("tool_id")
+        if tool_id is not None and (not isinstance(tool_id,str) or not tool_id.strip() or len(tool_id)>128):
+            raise ValueError("tool_id must be a non-empty identifier of at most 128 characters")
         sid=str(uuid4()); created=datetime.now(timezone.utc).isoformat()
         values=(sid,created,family,item["symbol"].upper(),direction,item.get("reference_price"),
             item.get("entry_low"),item.get("entry_high"),item.get("stop_loss"),
             json.dumps(item.get("targets",[])),item.get("horizon","unspecified"),probability,
             data_status,item.get("rationale",""),"WAIT" if direction=="WAIT" else "ACTIVE","",
-            item.get("source"),item.get("source_timestamp"),item.get("snapshot_id"))
+            item.get("source"),item.get("source_timestamp"),item.get("snapshot_id"),
+            session,regime,event_context,event_type,tool_id.strip() if tool_id else None)
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO signals VALUES("+",".join("?" for _ in values)+")",values)
         return self.get(sid)
@@ -65,5 +91,5 @@ class SignalStore:
         if not r:return None
         keys=("id","created_at","family","symbol","direction","reference_price","entry_low","entry_high",
             "stop_loss","targets","horizon","probability","data_status","rationale","status","outcome_note",
-            "source","source_timestamp","snapshot_id")
+            "source","source_timestamp","snapshot_id","session","regime","event_context","event_type","tool_id")
         out=dict(zip(keys,r));out["targets"]=json.loads(out["targets"]);return out

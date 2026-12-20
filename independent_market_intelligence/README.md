@@ -283,3 +283,15 @@ connected or data is currently flowing.
 - This is a structural timestamp check, not proof that upstream feature engineering, labels or model fitting are free of every possible leakage source.
 - Runtime now defaults to `IMI_ENV=production`; without an API token protected routes return 401. Development bypass requires explicitly setting `IMI_ENV=development` and is for trusted local use only. The test harness sets this explicitly and production behavior is tested separately.
 - Latest tested code/test commit: `156bd79d1110124777956b2a22356501dc8a30a4`; CI run `50598275846`: **285 passed, 1 warning**, with both test and source-package jobs successful.
+
+
+## Restricted server-side mathematical verification (2026-12-20)
+
+- Added versioned verifier `imi-restricted-math-verifier@1.0.0` with an explicit allowlist. Its first supported theorem is the log-return telescoping identity, bound to the exact canonical method definition and SHA-256 identity.
+- Proof input contract `imi-math-proof-v1` requires the theorem ID, matching method digest, finite strictly positive price observations, and one finite log return per price transition. The verifier computes returns and the endpoint telescoping identity independently with a fixed server-side absolute tolerance of `1e-10`; caller-supplied tolerance and pass booleans are not accepted.
+- The verifier uses log differences rather than price ratios to avoid overflow/underflow in intermediate ratios. Proof objects must match the exact schema.
+- The evaluator's mathematical gate can pass only for this exact supported theorem with a valid proof and valid artifact identity. Unsupported or free-text methods remain BLOCKED. This is a narrow deterministic identity checker, **not** a general-purpose symbolic theorem prover and not a validation of arbitrary quantitative models.
+- Registered assessments bind the method ID/digest to the frozen preregistration. Every mathematical verification attempt, including failed attempts, is recorded in a separate append-only SQLite ledger with a content digest and integrity-checked retrieval.
+- Authenticated read endpoints expose the verifier manifest and immutable receipts. Promotion remains FORBIDDEN and signal emission remains DISABLED even if this mathematical gate passes; the other scientific gates and independent review remain mandatory.
+- New tests cover deterministic success, wrong method/proof binding, tampered returns, invalid/non-finite price domains, unsupported methods, append-only mutation rejection, tamper detection and API audit receipts.
+- Latest tested commit and CI result are pending; do not treat this implementation as validated until both workflow jobs pass.

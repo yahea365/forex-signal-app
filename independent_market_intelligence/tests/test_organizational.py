@@ -487,6 +487,6 @@ def test_family_ai_specialist_roster_reports_operator_approved_provider_without_
     from app.research.organizational import build_family_team_manifest
 
     manifest = build_family_team_manifest("SCALP", {"approved-provider"})
-    assert all(item["provider_status"] == "OPERATOR_APPROVED_NOT_HEALTH_CHECKED" for item in manifest["specialist_roles"])
+    assert all(item["provider_status"] == "APPROVED_PROVIDER_PRESENT_ROLE_CAPABILITY_UNVERIFIED" for item in manifest["specialist_roles"])
     assert all(item["provider_ids"] == ["approved-provider"] for item in manifest["specialist_roles"])
     assert manifest["production_promotion"] == "FORBIDDEN"

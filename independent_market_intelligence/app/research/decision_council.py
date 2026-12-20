@@ -222,6 +222,17 @@ class ChiefDecisionEngineer:
         news_valid = news_feed_verified and all(_asof_valid(x, snapshot_time) for x in (news or []))
         macro_valid = macro_feed_verified and all(_asof_valid(x, snapshot_time) for x in (macro or []))
         active_event_windows = _high_impact_event_window(news or [], snapshot_time) if news_valid else []
+        if active_event_windows:
+            nearest_minutes = min(abs(item["minutes_to_release"]) for item in active_event_windows)
+            nearest = min(active_event_windows, key=lambda item: abs(item["minutes_to_release"]))
+            if nearest_minutes <= 2:
+                event_context = "RELEASE"
+            elif nearest["minutes_to_release"] > 0:
+                event_context = "PRE_RELEASE"
+            else:
+                event_context = "POST_RELEASE"
+        else:
+            event_context = "NO_EVENT" if news_valid else "UNKNOWN"
         regime = _market_regime(snapshot)
         session = classify_session(snapshot_time)
         lanes = {}
@@ -232,6 +243,7 @@ class ChiefDecisionEngineer:
             evidence["macro_asof_valid"] = macro_valid
             evidence["cross_asset_asof_valid"] = evidence.get("cross_asset_asof_valid") is True
             evidence["high_impact_event_window_active"] = bool(active_event_windows)
+            evidence["event_context"] = event_context
             lane = _independent_lane(family, snapshot, evidence)
             external = []
             for record in (specialist_evidence or []):
@@ -269,6 +281,7 @@ class ChiefDecisionEngineer:
                                "macro_items_asof_valid": macro_valid,
                                "high_impact_event_window_active": bool(active_event_windows),
                                "active_high_impact_events": active_event_windows,
+                               "event_context": event_context,
                                "event_policy": "EVENTS_ARE_CONTEXT_NOT_VOTES; A_HIGH_IMPACT_WINDOW_REQUIRES_VALIDATED_EVENT_MODEL_EVIDENCE"},
             "family_lanes": lanes,
             "approved_shadow_signal_families": approved,

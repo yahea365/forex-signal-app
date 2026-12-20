@@ -282,6 +282,7 @@ class ToolSpecializationRegistry:
         now = datetime.now(timezone.utc).isoformat()
         context_digest = canonical_sha256(clean["context"])
         with sqlite3.connect(self.path) as db:
+            db.execute("BEGIN IMMEDIATE")
             existing = db.execute(
                 "SELECT evidence_id,recorded_at,evidence_json FROM tool_specialization_evidence WHERE evidence_sha256=?",
                 (digest,),

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.research.engines import ENGINES
 from app.research.gates import acceptance_gates
@@ -65,21 +66,30 @@ def _high_impact_event_window(events: list[dict[str, Any]], snapshot_timestamp: 
 
 
 def classify_session(timestamp: str) -> str:
-    """Approximate UTC session buckets; broker/venue calendars and DST are not inferred."""
+    """Classify major FX clock sessions using IANA zones and daylight-saving rules.
+
+    This is a clock-window approximation, not a broker/venue holiday calendar.
+    """
     try:
         dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         if dt.tzinfo is None:
             return "UNKNOWN"
-        hour = dt.hour
-    except (TypeError, ValueError):
+        london = dt.astimezone(ZoneInfo("Europe/London"))
+        new_york = dt.astimezone(ZoneInfo("America/New_York"))
+        tokyo = dt.astimezone(ZoneInfo("Asia/Tokyo"))
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return "UNKNOWN"
-    if 7 <= hour < 12:
-        return "LONDON"
-    if 12 <= hour < 16:
+
+    london_open = 8 <= london.hour < 17
+    new_york_open = 8 <= new_york.hour < 17
+    tokyo_open = 9 <= tokyo.hour < 18
+    if london_open and new_york_open:
         return "OVERLAP"
-    if 16 <= hour < 21:
+    if london_open:
+        return "LONDON"
+    if new_york_open:
         return "NEW_YORK"
-    if 0 <= hour < 7:
+    if tokyo_open:
         return "ASIA"
     return "OFF_HOURS"
 

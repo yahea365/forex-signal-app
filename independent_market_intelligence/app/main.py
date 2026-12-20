@@ -530,10 +530,13 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
         raw_trades=result.pop("trades")
         assessment={
             **result,
-            "assessment_id":uuid.uuid4().hex,
             "raw_trade_records_persisted":False,
             "ledger_status":"APPENDED",
         }
+        assessment["assessment_id"]=hashlib.sha256(
+            json.dumps(assessment,sort_keys=True,separators=(",",":"),
+                       ensure_ascii=False,allow_nan=False).encode("utf-8")
+        ).hexdigest()
         ledger=INVENTION_ASSESSMENTS.record(
             invention_id,
             {

@@ -80,7 +80,7 @@ def simulate_trade(
 ) -> dict[str, Any]:
     """Replay one signal through chronological OHLC candles, stop-first on ambiguity.
 
-    The signal entry is assumed to be reached before the first supplied candle.
+    The signal entry is assumed filled at entry_price at issued_at; only candles timestamped at or after issued_at are eligible for outcome evaluation.
     A candle touching both SL and TP resolves to SL (conservative, OHLC cannot
     reveal intrabar ordering). Gap exits fill at the worse of open and trigger.
     """
@@ -107,6 +107,7 @@ def simulate_trade(
         raise SimulationInputError("at least one real OHLC candle is required")
     costs.validate()
 
+    issued = _timestamp(issued_at, "issued_at")
     previous = None
     validated = []
     for index, candle in enumerate(candles):
@@ -116,6 +117,8 @@ def simulate_trade(
         if previous is not None and ts <= previous:
             raise SimulationInputError("candle timestamps must be strictly increasing")
         previous = ts
+        if ts < issued:
+            continue
         o = _number(candle.get("open"), f"candle[{index}].open", positive=True)
         h = _number(candle.get("high"), f"candle[{index}].high", positive=True)
         low = _number(candle.get("low"), f"candle[{index}].low", positive=True)
@@ -123,6 +126,21 @@ def simulate_trade(
         if h < max(o, low, close) or low > min(o, h, close):
             raise SimulationInputError(f"invalid OHLC range in candle {index}")
         validated.append((ts, o, h, low, close))
+
+    if not validated:
+        return {
+            "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
+            "direction": direction, "status": "OPEN_UNRESOLVED",
+            "starting_equity_usd": equity, "ending_equity_usd": equity,
+            "lot_size": FIXED_LOT, "entry_price": entry, "stop_loss": stop,
+            "take_profit": target, "exit_price": None, "gross_pnl_usd": None,
+            "net_pnl_usd": None, "exit_reason": "NO_POST_SIGNAL_CANDLES",
+            "exit_time": None, "costs": {"spread_price": costs.spread_price,
+                "slippage_price_per_side": costs.slippage_price_per_side,
+                "commission_usd_round_turn": costs.commission_usd_round_turn,
+                "swap_usd": costs.swap_usd},
+            "assumptions": ["No candle at or after issued_at; no outcome is inferred."],
+        }
 
     exit_price = None
     exit_reason = "OPEN_AT_END_OF_AVAILABLE_DATA"

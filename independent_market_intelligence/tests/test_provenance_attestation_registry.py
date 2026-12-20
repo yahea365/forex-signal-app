@@ -160,6 +160,7 @@ def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeyp
     from fastapi.testclient import TestClient
     from app import main
     from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.evidence_content_registry import EvidenceContentVerificationRegistry
 
     private, public = keypair()
     snapshots = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
@@ -186,6 +187,8 @@ def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeyp
     monkeypatch.setattr(main, "API_TOKEN", "")
     monkeypatch.setattr(main, "SNAPSHOTS", snapshots)
     monkeypatch.setattr(main, "PROVENANCE_ATTESTATIONS", registry)
+    monkeypatch.setattr(main, "EVIDENCE_CONTENT_VERIFICATIONS",
+                        EvidenceContentVerificationRegistry(str(tmp_path / "evidence-content.sqlite3")))
     monkeypatch.setattr(main, "PROVENANCE_TRUSTED_KEYS",
                         {"trusted-auditor-key-1": {
                             "public_key": public, "issuer_id": "auditor-api-001",
@@ -217,9 +220,18 @@ def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeyp
     assert response.status_code == 200, response.text
     created = response.json()
     assert created["status"] == INDEPENDENT_STATUS
+    upload = client.post("/api/research/evidence-content/verify", json={
+        "attestation_type": "PROVENANCE_ATTESTATION",
+        "attestation_id": created["attestation_id"],
+        "evidence_role": "SOURCE_LICENSE_DOCUMENT",
+        "content_base64": base64.b64encode(b"api license document").decode("ascii"),
+    })
+    assert upload.status_code == 200, upload.text
+    assert upload.json()["status"] == "HASH_MATCHED_TO_SIGNED_CLAIM"
     fetched = client.get("/api/research/provenance/attestations/" + created["attestation_id"])
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["attestation_id"] == created["attestation_id"]
+    assert fetched.json()["evidence_content_status"] == "HASH_MATCHED_TO_SIGNED_CLAIM"
     listed = client.get("/api/research/snapshots/" + stored["snapshot_id"] + "/provenance-attestations")
     assert listed.status_code == 200, listed.text
     assert len(listed.json()["items"]) == 1

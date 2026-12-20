@@ -25,6 +25,11 @@ def test_chief_routes_only_event_segment_tools_to_matching_family(tmp_path, monk
         "candles": candles,
     }
     snapshots.save(payload)
+    context_payload = {**payload,
+        "snapshot_id": "chief-context-h1", "timeframe": "H1",
+        "source_timestamp": (start + timedelta(minutes=600)).isoformat(),
+    }
+    snapshots.save(context_payload)
     monkeypatch.setattr(main, "SNAPSHOTS", snapshots)
     monkeypatch.setattr(main, "SPECIALIST_EVIDENCE",
         SpecialistEvidenceRegistry(str(tmp_path / "specialists.sqlite")))
@@ -54,11 +59,16 @@ def test_chief_routes_only_event_segment_tools_to_matching_family(tmp_path, monk
     }
     response = TestClient(main.app).post(
         "/api/research/decision/chief-pre-release-tool-routing",
-        json={"news": [event], "news_feed_verified": True},
+        json={"news": [event], "news_feed_verified": True,
+              "context_snapshot_ids": ["chief-context-h1"],
+              "expected_context_timeframes": ["H1", "H4"]},
     )
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["market_context"]["event_context"] == "PRE_RELEASE"
+    assert result["multi_timeframe_scan"]["status"] == "PARTIAL"
+    assert result["multi_timeframe_scan"]["timeframe_count"] == 2
+    assert result["multi_timeframe_scan"]["missing_context_timeframes"] == ["H4"]
     assert result["family_lanes"]["SCALP"]["adaptive_tool_selection"]["selected_tool"] == "pre-release-model-v3"
     assert result["family_lanes"]["SCALP"]["adaptive_tool_evidence_ids"] == ["tool-evidence-1"]
     assert result["family_lanes"]["SWING"]["adaptive_tool_selection"]["selected_tool"] == "BASELINE_ONLY"

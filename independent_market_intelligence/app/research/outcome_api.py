@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_ledger import (
-    OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome,
+    OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome, _aware_epoch,
 )
 
 router = APIRouter(prefix="/api/research/outcomes", tags=["research-outcomes"])
@@ -64,6 +64,10 @@ class OutcomeResolutionInput(BaseModel):
 
 def register_discovery_candidates(snapshot_payload: dict, opportunities: list[dict]) -> dict:
     """Freeze discovery diagnostics as research candidates when a complete cost model exists."""
+    integrity = LEDGER.verify()
+    if not integrity["valid"]:
+        return {"status": "FAILED_LEDGER_INTEGRITY", "registered": 0,
+                "already_registered": 0, "integrity": integrity}
     raw_costs = {key: os.getenv("IMI_" + key.upper()) for key in COST_KEYS}
     if any(value is None or value.strip() == "" for value in raw_costs.values()):
         return {

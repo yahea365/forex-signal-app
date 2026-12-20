@@ -142,6 +142,20 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     assert stored[0]["evidence_integrity_status"] == "VERIFIED"
     assert stored[0]["assessment"]["raw_trade_records_persisted"] is False
     assert "trades" not in stored[0]["assessment"]
+    assessment_id=payload["ledger"]["assessment_id"]
+    fetched=client.get(
+        "/api/research/inventions/"+invention_id+"/evaluations/"+assessment_id)
+    assert fetched.status_code==200, fetched.text
+    fetched_payload=fetched.json()
+    assert fetched_payload["assessment_id"]==assessment_id
+    assert fetched_payload["evidence_integrity_status"]=="VERIFIED"
+    assert fetched_payload["evidence"]==stored[0]["evidence"]
+    wrong_owner=client.get(
+        "/api/research/inventions/"+"d"*64+"/evaluations/"+assessment_id)
+    assert wrong_owner.status_code==404
+    missing_assessment=client.get(
+        "/api/research/inventions/"+invention_id+"/evaluations/"+"f"*64)
+    assert missing_assessment.status_code==404
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
         "snapshot_id":"snap-api"})
     assert missing.status_code==404

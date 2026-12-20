@@ -23,6 +23,7 @@ SESSIONS = {"ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN"}
 REGIMES = {"TRENDING", "RANGING", "HIGH_VOLATILITY", "LOW_VOLATILITY", "TRANSITION", "UNKNOWN"}
 EVENT_CONTEXTS = {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}
 ANY = "ANY"
+REGISTRY_ID = "TOOL-SPECIALIZATION-REGISTRY-001"
 TOOL_ID_RE = re.compile(r"^[A-Z][A-Z0-9._-]{2,63}$")
 SYMBOL_RE = re.compile(r"^[A-Z0-9._-]{2,24}$")
 DIMENSIONS = ("symbol", "family", "horizon", "session", "regime", "event_context", "event_type")
@@ -48,7 +49,7 @@ def _event_token(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
     result = " ".join(value.strip().upper().split())
-    if len(result) > 64 or not re.fullmatch(r"[A-Z0-9][A-Z0-9 ._:/+-]*", result):
+    if len(result) > 64 or any(ord(char) < 32 for char in result):
         raise ValueError(f"{name} has an invalid identifier")
     return result
 
@@ -66,6 +67,10 @@ def normalize_context(context: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(pair_families, (list, tuple)):
         raise ValueError("pair_families must be a list")
     normalized_families = sorted({_token(x, "pair family") for x in pair_families})
+    if ANY in normalized_families:
+        raise ValueError("ANY is a profile wildcard and cannot describe an observed pair family")
+    if len(normalized_families) > 32:
+        raise ValueError("pair_families exceeds the maximum of 32 labels")
     return {
         "symbol": symbol,
         "pair_families": normalized_families,
@@ -97,6 +102,8 @@ def normalize_profile(profile: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(pair_families, (list, tuple)) or not pair_families:
         raise ValueError("pair_families must be a non-empty list; use ['ANY'] for a general profile")
     families = sorted({_token(x, "pair family") for x in pair_families})
+    if len(families) > 32:
+        raise ValueError("pair_families exceeds the maximum of 32 labels")
     if ANY in families and len(families) != 1:
         raise ValueError("ANY cannot be combined with named pair families")
 
@@ -153,16 +160,16 @@ def _validate_evidence(record: dict[str, Any], profile: dict[str, Any]) -> dict[
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("net_expectancy_lcb_bps must be finite")
     refs = record["evidence_refs"]
-    if not isinstance(refs, list) or not refs:
-        raise ValueError("at least one content-addressed evidence reference is required")
+    if not isinstance(refs, list) or not refs or len(refs) > 50:
+        raise ValueError("between 1 and 50 content-addressed evidence references are required")
     normalized_refs = []
     seen = set()
     for ref in refs:
         if not isinstance(ref, dict) or set(ref) != {"reference", "sha256"}:
             raise ValueError("evidence refs must contain exactly reference and sha256")
         reference, digest = ref["reference"], ref["sha256"]
-        if not isinstance(reference, str) or not reference.strip():
-            raise ValueError("evidence reference is required")
+        if not isinstance(reference, str) or not reference.strip() or len(reference.strip()) > 256:
+            raise ValueError("evidence reference is required and must be at most 256 characters")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
             raise ValueError("evidence reference requires a SHA-256 digest")
         key = (reference.strip(), digest.lower())
@@ -273,6 +280,7 @@ class ToolSpecializationRegistry:
         digest = canonical_sha256(clean)
         evidence_id = str(uuid4())
         now = datetime.now(timezone.utc).isoformat()
+        context_digest = canonical_sha256(clean["context"])
         with sqlite3.connect(self.path) as db:
             existing = db.execute(
                 "SELECT evidence_id,recorded_at,evidence_json FROM tool_specialization_evidence WHERE evidence_sha256=?",
@@ -288,8 +296,16 @@ class ToolSpecializationRegistry:
                     "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
                     "promotion": "FORBIDDEN",
                 }
+            prior_rows = db.execute(
+                "SELECT evidence_id,recorded_at,evidence_json FROM tool_specialization_evidence WHERE profile_id=? AND context_sha256=?",
+                (profile["profile_id"], context_digest),
+            ).fetchall()
+            for prior in prior_rows:
+                prior_evidence = json.loads(prior[2])
+                if prior_evidence.get("evidence_refs") == clean["evidence_refs"]:
+                    raise ValueError("the same evidence references are already bound to this profile and context")
             db.execute("INSERT INTO tool_specialization_evidence VALUES(?,?,?,?,?,?)",
-                       (evidence_id, profile["profile_id"], canonical_sha256(clean["context"]), digest, encoded, now))
+                       (evidence_id, profile["profile_id"], context_digest, digest, encoded, now))
         return {
             "evidence_id": evidence_id, "profile_id": profile["profile_id"],
             "evidence_sha256": digest, "recorded_at": now, "evidence": clean,
@@ -351,18 +367,25 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
     profile_map = {p["profile_id"]: p for p in matched_profiles}
     eligible_by_profile: dict[str, dict[str, Any]] = {}
     rejected = []
-    evidence_counts: dict[str, int] = {}
+    evidence_identity_counts: dict[str, int] = {}
     for candidate in evidence_records:
         if not isinstance(candidate, dict):
             continue
+        profile = profile_map.get(candidate.get("profile_id"))
+        if profile is None:
+            continue
         try:
-            candidate_context = normalize_context(candidate.get("context", {}))
-            if candidate_context == observed:
-                digest = canonical_sha256(candidate)
-                evidence_counts[digest] = evidence_counts.get(digest, 0) + 1
+            candidate_clean = _validate_evidence(candidate, profile)
         except (TypeError, ValueError):
             continue
-
+        if candidate_clean["context"] != observed:
+            continue
+        identity = canonical_sha256({
+            "profile_id": candidate_clean["profile_id"],
+            "context": candidate_clean["context"],
+            "evidence_refs": candidate_clean["evidence_refs"],
+        })
+        evidence_identity_counts[identity] = evidence_identity_counts.get(identity, 0) + 1
     for item in evidence_records:
         if not isinstance(item, dict):
             rejected.append({"profile_id": None, "reasons": ["malformed_evidence_record"]})
@@ -379,18 +402,18 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
         if candidate_context != observed:
             continue
         try:
-            raw_digest = canonical_sha256(item)
-        except (TypeError, ValueError):
-            rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:non_canonical_payload"]})
-            continue
-        if evidence_counts.get(raw_digest, 0) > 1:
-            rejected.append({"profile_id": pid, "tool_id": profile["tool_id"],
-                             "reasons": ["duplicate_evidence_record"]})
-            continue
-        try:
             clean = _validate_evidence(item, profile)
         except (TypeError, ValueError) as exc:
             rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:" + str(exc)]})
+            continue
+        identity = canonical_sha256({
+            "profile_id": clean["profile_id"],
+            "context": clean["context"],
+            "evidence_refs": clean["evidence_refs"],
+        })
+        if evidence_identity_counts.get(identity, 0) > 1:
+            rejected.append({"profile_id": pid, "tool_id": profile["tool_id"],
+                             "reasons": ["duplicate_evidence_source_references"]})
             continue
         reasons = []
         if clean["effective_oos_n"] < min_effective_n:
@@ -435,6 +458,7 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
     eligible.sort(key=lambda x: (x["specificity"], x["net_expectancy_lcb_bps"],
                                  x["effective_oos_n"], x["tool_id"], x["profile_id"]), reverse=True)
     return {
+        "registry_id": REGISTRY_ID,
         "context": observed,
         "selected_tools": eligible,
         "eligible_tool_ids": list(dict.fromkeys(x["tool_id"] for x in eligible)),

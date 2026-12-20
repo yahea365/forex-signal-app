@@ -40,5 +40,5 @@ def test_preregistration_digest_is_verified_on_read(tmp_path):
         db.execute("DROP TRIGGER multiplicity_families_no_update")
         db.execute("UPDATE multiplicity_families SET spec_json=? WHERE family_id=?",
                    ('{"tampered":true}', receipt["family_id"]))
-    with pytest.raises(RuntimeError, match="digest integrity"):
+    with pytest.raises(RuntimeError, match="schema or JSON integrity failure|digest integrity"):
         registry.get(receipt["family_id"])

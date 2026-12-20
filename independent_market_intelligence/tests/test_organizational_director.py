@@ -82,6 +82,9 @@ def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path
     assert result["organization_id"] == "IMI-FOUR-FAMILY-ORGANIZATION-001"
     assert result["trading"] == "DISABLED"
     assert len(result["items"]) == 4
+    assert len(result["super_trader_syntheses"]) == 1
+    assert result["super_trader_syntheses"][0]["alignment_state"] == "DIRECTIONAL_ALIGNMENT_OBSERVED"
+    assert result["super_trader_syntheses"][0]["signal_emission"] == "DISABLED"
     assert {item["family"] for item in result["items"]} == set(FAMILIES)
     for item in result["items"]:
         report = item["family_manager_report"]

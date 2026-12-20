@@ -79,7 +79,7 @@ CONTEXT_EVIDENCE=ContextEvidenceRegistry(str(DATA_DIR/"context_evidence.sqlite3"
 SPECIALIST_EVIDENCE=SpecialistEvidenceRegistry(str(DATA_DIR/"specialist_evidence.sqlite3"))
 MATH_VERIFICATIONS=MathematicalVerificationRegistry(str(DATA_DIR/"math_verifications.sqlite3"))
 CHIEF_ENGINEER=ChiefDecisionEngineer()
-DIRECTOR=ResearchDirector()
+DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE)
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
 

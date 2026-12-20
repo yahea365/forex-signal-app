@@ -107,14 +107,13 @@ def _return_observations(candles,family,params,start,end,cost_bps,hold_bars):
         exit_price=float(candles[i+hold_bars]["close"])
         gross=direction*(exit_price/entry-1)
         ts=candles[i+1]["timestamp"]
-        # Date clusters are a conservative calendar-session grouping for FX.
         epoch = _timestamp_epoch(ts)
         cluster=datetime.fromtimestamp(epoch,timezone.utc).date().isoformat()
-        outcomes.append((gross-(cost_bps/10000.0),cluster,epoch))
+        outcomes.append((gross-(cost_bps/10000.0),cluster,epoch,i+1))
     return outcomes
 
 def _returns(candles,family,params,start,end,cost_bps,hold_bars):
-    return [value for value,_,_ in _return_observations(
+    return [value for value,_,_,_ in _return_observations(
         candles,family,params,start,end,cost_bps,hold_bars)]
 
 def _drawdown(returns):
@@ -155,6 +154,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
     if len(set(grid))!=len(grid):
         raise ValueError("Parameter candidate set must not contain duplicates")
     candidate_oos={params:[] for params in grid}
+    candidate_oos_records={params:[] for params in grid}
     regime_diagnostics=[]
     temporal_fold_boundaries=[]
     for fold in range(folds):
@@ -174,6 +174,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
             "latest_train_label_end_index":latest_train_label_end_index,
             "first_oos_signal_origin":first_oos_signal_origin,
             "first_oos_entry_index":first_oos_entry_index,
+            "test_end_index_exclusive":test_end,
             "purge_gap_observations":purge_gap_origins,
             "label_overlap":False,
             "verified":True,
@@ -227,7 +228,7 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         observations=_return_observations(candles,family,best,test_start,test_end,cost_bps,hold)
         fold_aligned={_timestamp_epoch(candles[i]["timestamp"]):0.0
                       for i in range(test_start,test_end)}
-        for value,cluster,epoch in observations:
+        for value,cluster,epoch,_bar_index in observations:
             all_oos.append(value)
             oos_clusters.append(cluster)
             if epoch not in fold_aligned:
@@ -239,8 +240,19 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         # Test every pre-declared candidate on the same untouched fold. Holm
         # correction below controls family-wise error across this search grid.
         for candidate in grid:
-            candidate_oos[candidate].extend(_returns(
-                candles,family,candidate,test_start,test_end,cost_bps,hold))
+            candidate_observations=_return_observations(
+                candles,family,candidate,test_start,test_end,cost_bps,hold)
+            candidate_oos[candidate].extend(value for value,_,_,_ in candidate_observations)
+            for value,cluster,epoch,bar_index in candidate_observations:
+                gross_bps=(value+cost_bps/10000.0)*10000.0
+                candidate_oos_records[candidate].append({
+                    "fold":fold,
+                    "bar_index":bar_index,
+                    "timestamp":candles[bar_index]["timestamp"],
+                    "gross_return_bps":gross_bps,
+                    "net_return_bps":value*10000.0,
+                    "date_cluster":cluster,
+                })
     baseline=[]
     for fold in range(folds):
         start=block*(fold+2); end=min(start+block,n)
@@ -351,4 +363,9 @@ def evaluate_walk_forward(snapshot:dict[str,Any],family:str,cost_bps:float=2.0,
         out["oos_return_samples"]=list(all_oos)
         out["oos_aligned_returns"]=[[timestamp, aligned_oos_returns[timestamp]]
                                     for timestamp in sorted(aligned_oos_returns)]
+        out["candidate_oos_evidence"]=[
+            {"fast":candidate[0],"slow":candidate[1],
+             "observations":candidate_oos_records[candidate]}
+            for candidate in grid
+        ]
     return out

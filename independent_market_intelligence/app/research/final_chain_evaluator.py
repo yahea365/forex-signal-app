@@ -823,7 +823,9 @@ def evaluate_final_chain(
     }
     all_five_pass = all(gates[name]["status"] == "PASS" for name in GATE_NAMES)
     overall = (
-        "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS"
+        "PASS" if all_five_pass
+        and gates["independent_review"]["status"] == "PASS"
+        and method_implementation_binding["independent_equivalence_verified"] is True
         and not global_reasons else "BLOCKED"
     )
     return {

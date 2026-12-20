@@ -321,3 +321,24 @@
 - Added regression tests for immutability of both study tables.
 - Latest test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509; CI run 50602556703: **321 passed, 1 warning**; test and source-package jobs succeeded.
 - These triggers do not protect against privileged database replacement. No confirmatory assessment, merge, deployment, broker, signal emission or trading operation is enabled.
+
+
+### 2026-12-20 — Parameter-grid binding to the complete multiplicity family
+
+- Verified CI run `50604169850` on commit `260f452de55263e9e10407131e2d39c6a6ec8038`: both `test` and `source-package` jobs completed successfully. The workflow includes dependency installation, Python compileall, dashboard JavaScript syntax validation, pytest diagnostics and clean source-package creation.
+- Audited the frozen parameter-grid route and found a scientific provenance gap: candidate pairs were frozen, but candidate hypotheses were not individually named or bound to the immutable multiplicity-family preregistration. The route also did not verify that the scientific preregistration's correction method, alpha and complete hypothesis family matched the registered multiplicity family.
+- Upgraded the parameter-grid contract to `imi-parameter-grid-v2`. Each candidate now requires a unique `hypothesis_id`; the API checks the referenced multiplicity-family record and digest, correction method, scientific alpha, exact candidate-to-hypothesis set equality, and primary-hypothesis membership before accepting the grid.
+- Added registry and API tests, including rejection when a candidate hypothesis is outside the frozen multiplicity family.
+- Commits in this change series: `f1e85ea3d226089993ffc84b633e3e25f868b4c7`, `8070726978622bd32143c1227443417e886f3811`, `59d12a6b0f4af1a2d9ac0dc1781ca395da36b1c2`, `711ea5b435746031d03411fbb7454562ae2ec295`, `576b01a98d6e6cd897bee931c4700f515d5dbfec`, `eefe9d5c2d2a0c06522d6a8e7ac4f795521505b1`, `8ebdbcea7fdbda7a1a58f141b52cc3193f06e5ab`.
+- Latest code/test CI run `50604741426` on `8ebdbcea7fdbda7a1a58f141b52cc3193f06e5ab` was queued at the time of this update. Do not mark the change validated until this exact-head run completes successfully; diagnose any failure and rerun.
+- Important remaining boundary: this binding freezes the multiplicity family but does not yet create a candidate-specific scientific evidence artifact/assessment for every grid member. Confirmatory inference must remain blocked until each candidate's stored evidence and p-value are generated from its own preregistered OOS record and the complete multiplicity family is assessed from those stored records. Do not accept caller-supplied p-values.
+- No real data provider, NEWS/MACRO vendor credentials or verified licence are configured. The project still resides as a folder/branch in the shared ELIA QUANT repository; physical repository isolation remains incomplete. No merge, deploy, broker, signal emission or trading operation is enabled.
+
+### Next execution order
+
+1. Poll CI run `50604741426` for the exact latest code/test head; inspect both jobs and fix/retest any failure.
+2. Build candidate-specific evidence artifacts and immutable scientific assessments from the frozen grid, preserving each candidate's OOS return provenance, costs, preregistration ID, hypothesis ID, p-value and confidence interval. Verify the complete multiplicity family is assessed only from these stored records.
+3. Add adversarial tests for mismatched multiplicity digest, correction method, alpha, missing/extra candidate hypotheses, replay, and evidence tampering.
+4. Keep external data-provider onboarding blocked until a named vendor, allowed-use licence, dataset contract and credentials are explicitly approved/configured.
+5. Complete physical GitHub repository isolation only after the destination repository name/visibility and migration permissions are confirmed; do not merge this branch into `main`.
+6. External AI specialists remain unconnected until their evidence I/O contract, service identity, data access and audit trail are independently defined.

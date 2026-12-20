@@ -14,12 +14,17 @@ from app.research.sandbox_run_registry import (
 
 
 def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha256=None):
+    program = {"dsl_version": "imi-sandbox-dsl-v1"}
+    program_sha256 = hashlib.sha256(json.dumps(
+        program,sort_keys=True,separators=(",",":"),ensure_ascii=False,
+        allow_nan=False).encode("utf-8")).hexdigest()
     report = {
         "status": "SANDBOX_EXECUTED_RESEARCH_ONLY",
         "invention_id": invention_id,
         "snapshot_id": "snapshot-001",
         "snapshot_checksum_sha256": "b" * 64,
-        "program_sha256": "c" * 64,
+        "program_sha256": program_sha256,
+        "trade_count": 2,
         "fold_count": 2,
         "fold_summaries": [
             {"fold": 1, "start_timestamp": "2026-01-01T00:00:00+00:00",
@@ -41,7 +46,7 @@ def sample(invention_id="a" * 64, preregistration_id=None, preregistration_sha25
         "snapshot_id": report["snapshot_id"],
         "snapshot_checksum_sha256": report["snapshot_checksum_sha256"],
         "program_sha256": report["program_sha256"],
-        "program": {"dsl_version": "imi-sandbox-dsl-v1"},
+        "program": program,
         "preregistration_id": preregistration_id,
         "preregistration_sha256": preregistration_sha256,
     }
@@ -135,3 +140,11 @@ def test_sandbox_run_registry_sqlite_triggers_prevent_update_and_delete(tmp_path
                        (item["run_id"],))
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM sandbox_oos_runs WHERE run_id=?", (item["run_id"],))
+
+
+def test_sandbox_run_registry_rejects_program_digest_mismatch(tmp_path):
+    registry = SandboxRunRegistry(str(tmp_path / "program-mismatch.sqlite3"))
+    report, evidence = sample()
+    evidence["program"] = {"dsl_version": "different-version"}
+    with pytest.raises(ValueError, match="program digest"):
+        registry.append(invention_id="a" * 64, report=report, evidence=evidence)

@@ -555,25 +555,6 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
         result["preregistration_id"]=body.preregistration_id
         result["preregistration_sha256"]=preregistration_sha256
         result["preregistration_linkage_status"]=preregistration_linkage_status
-        assessment={
-            **result,
-            "raw_trade_records_persisted":False,
-            "ledger_status":"APPENDED",
-        }
-        assessment["assessment_id"]=hashlib.sha256(
-            json.dumps(assessment,sort_keys=True,separators=(",",":"),
-                       ensure_ascii=False,allow_nan=False).encode("utf-8")
-        ).hexdigest()
-        ledger=INVENTION_ASSESSMENTS.record(
-            invention_id,
-            {
-                "snapshot_id":snapshot["snapshot_id"],
-                "snapshot_checksum_sha256":snapshot["checksum_sha256"],
-                "program_sha256":result["program_sha256"],
-                "program":compiled_program,
-            },
-            assessment,
-        )
         full_report={**result,"trades":raw_trades}
         run_evidence={
             "invention_id":invention_id,
@@ -596,6 +577,27 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
             invention_id=invention_id,report=full_report,evidence=run_evidence,
             preregistration_id=body.preregistration_id,
             preregistration_sha256=preregistration_sha256,
+        )
+        assessment={
+            **result,
+            "sandbox_run_id":run_record["run_id"],
+            "raw_trade_records_persisted":False,
+            "ledger_status":"APPENDED",
+        }
+        assessment["assessment_id"]=hashlib.sha256(
+            json.dumps(assessment,sort_keys=True,separators=(",",":"),
+                       ensure_ascii=False,allow_nan=False).encode("utf-8")
+        ).hexdigest()
+        ledger=INVENTION_ASSESSMENTS.record(
+            invention_id,
+            {
+                "snapshot_id":snapshot["snapshot_id"],
+                "snapshot_checksum_sha256":snapshot["checksum_sha256"],
+                "program_sha256":result["program_sha256"],
+                "program":compiled_program,
+                "sandbox_run_id":run_record["run_id"],
+            },
+            assessment,
         )
         return {
             **result,

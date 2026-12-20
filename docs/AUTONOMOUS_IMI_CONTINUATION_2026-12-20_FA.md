@@ -244,3 +244,24 @@
 - Run 50582712164 checked out b68f40b and reported 191 passed, 1 failed. The remaining failure was a test asserting snapshot digest verified; its hand-written digest serialization differed from the evaluator canonical helper in that run's fixture. Test now calls evaluator's `_artifact_fingerprint` helper for the same canonical rule (commit 1fe0dfe84decdd1d1574eed6d693971f0fe6d91a).
 - Provider CI run 50582771400 checked out cda8723 and reported 201 passed, 1 failed, same older digest test mismatch; adapter tests themselves did not fail. Current CI run 50582840878 is queued/in progress for evaluator commit 4d46ceae568727d2379a6d3217f35460c9d61a8a, which includes the canonical helper test correction; awaiting final result.
 - The current code still has no provider configured and must remain research-only. The latest CI must pass before this work is described as validated.
+
+
+### 2026-12-20 continuation — verified CI failure and fixture correction
+- Polled run 50582840878 to completion: failed at commit 4d46ceae568727d2379a6d3217f35460c9d61a8a with 204 passed / 1 failed. Failing test: `test_snapshot_payload_must_align_with_assessed_return_series` expected payload digest verified while assessed-series alignment was false.
+- Root cause: test fixture assigned the artifact's timestamp/return/cost lists and dict directly into snapshot payload, so mutating assessed returns also mutated the supposedly separate payload after its digest was computed. The evaluator's separate digest-versus-alignment semantics were right; test fixture needed independent copies.
+- Corrected fixture copies lists and costs dict before fingerprinting. Commit `e700d629b00fbb3fdabc51d238eaefd71a2fbabf`. This makes digest integrity and assessed-series alignment independently testable.
+
+### News/macro evidence validation boundary added
+- Added `app/research/context_evidence.py`: fail-closed NEWS/MACRO evidence envelope validation; canonical SHA-256, operator-approved provider ID, explicit license and dataset refs, timezone-aware observation/release times, freshness check, unique item IDs, news impact/currency/released fields, macro metric/currency and finite actual/consensus/previous values.
+- Returns a content-addressed evidence receipt marked provider-data-only, not a forecast or signal; promotion remains forbidden. It does not fetch external news/macro feeds, authenticate vendors, or independently prove license compliance.
+- Added tests in `tests/test_context_evidence.py` for valid news/macro packages, invalid digest/source/license/time/freshness, malformed impact/duplicate IDs, and nonfinite macro values. Updated the IMI README with this boundary and its outstanding provider-integration status.
+- Commits: context validator `87ae49102735c0afc12fe38959ca88894214f800`; tests `0289c7a8a2bd4a8d5a4c838966f557bc86ada151`; README `6f888bcee189dbd5cc22dba53645b816b9e45e81`.
+- Latest CI run `50583182808` is queued/in progress on the test commit. Poll and resolve all failures before marking the branch CI-green.
+
+### Immediate next steps
+1. Poll CI run 50583182808; fix any failures and rerun.
+2. Add immutable persistence/API for the context evidence receipts and verify retrieval checksum, matching the market snapshot pattern.
+3. Connect only a real, operator-approved licensed news/macro vendor after credentials and allowed-use are verified; do not mock this as a live feed.
+4. Establish separate GitHub repository isolation from the ELIA QUANT repo (branch folder is not true repo isolation), then port only this project's files and re-run CI.
+5. Integrate external AI specialist services only behind a documented evidence input/output contract; current roles remain deterministic in-process checks, not independent LLM agents.
+6. Keep all method promotion, trading, broker execution, and production deployment disabled until independent OOS review and explicit user approval.

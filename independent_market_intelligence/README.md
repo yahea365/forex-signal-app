@@ -6,7 +6,7 @@ Standalone research application code under `independent_market_intelligence/`. *
 
 - `GET /api/operations/readiness` reports a fail-closed checklist for deployment readiness.
 - It reports whether production mode, a strong API token, a source allowlist, and all four transaction-cost variables are configured.
-- It explicitly lists non-configurable blockers that still require implementation or independent verification: licensed live market-data adapter, verified news and macro/cross-asset providers, independent AI agents, physical repository isolation, real-market validation and external scientific review.
+- It explicitly lists non-configurable blockers that still require implementation or independent verification: vendor-specific licensed market-data integration and independently verified news/macro/cross-asset feeds, independent AI agents, physical repository isolation, real-market validation and external scientific review.
 - This route is diagnostic only. It never enables trading, broker execution, strategy promotion, or deployment. `/health` is a liveness check, not an operational approval.
 
 ## Run locally
@@ -81,7 +81,7 @@ The walk-forward evaluator also rejects a snapshot whose declared source timesta
 ## Security and operational boundaries
 - Local development is open by default. Before network exposure set `IMI_ENV=production` and a strong `IMI_API_TOKEN`; API calls then require `Authorization: Bearer <token>`. To make a dataset eligible for the data-sufficiency gate, explicitly configure `IMI_APPROVED_DATA_SOURCES` with exact provider identifiers and submit `source_license_ref` plus `provider_dataset_id` with each snapshot/evaluation. Leave this setting empty until licence and lineage have been independently checked.
 - No broker connection, order endpoint, or live execution exists.
-- No live data provider is configured. Provider integration requires independent source licensing, timestamp/data-quality checks and credentials.
+- Generic HTTPS adapters for candles and NEWS/MACRO context are implemented, but no provider endpoint or credentials are configured by default. Configuration is not proof of feed completeness, vendor authenticity or licensing; source contracts, timestamp/data-quality checks and independent verification remain mandatory.
 - `IMI_ENABLE_SCHEDULER=true` enables the 22:30 `Europe/Berlin` daily cycle. Set `IMI_SPREAD_BPS`, `IMI_COMMISSION_BPS`, `IMI_SLIPPAGE_BPS` and `IMI_SWAP_BPS` explicitly to enable nightly stored-snapshot evaluation; otherwise that stage records a skip reason. JSON reports are written under `data/audits/`.
 - The current system can run bounded parameter-grid experiments and generate constrained non-executable hypotheses. It does not yet autonomously write and execute arbitrary new source code, train deep learning models, allocate cloud supercomputers, or replace a strategy. Those capabilities need a secured sandbox, compute budget, reproducible dataset registry, formal statistical controls, independent review and rollback.
 - No win-rate, accuracy, or profitability claim is made. Synthetic data is used only in unit tests and is never a market feed.

@@ -133,3 +133,18 @@ def test_artifact_builder_rejects_timestamp_not_in_snapshot():
     with pytest.raises(ValueError, match="timestamp"):
         build_registered_candidate_artifact(
             "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
+
+
+def test_artifact_carries_optional_invention_reference_without_inventing_one():
+    record, grid, snapshot, prereg = fixture_chain()
+    prereg["specification"]["invention_id"] = "a" * 64
+    artifact = build_registered_candidate_artifact(
+        "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
+    assert artifact["invention_id"] == "a" * 64
+    assert artifact["invention_linkage_status"] == "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW"
+
+    prereg["specification"].pop("invention_id")
+    artifact = build_registered_candidate_artifact(
+        "evidence-1", evidence_sha(record), record, grid, snapshot, prereg)
+    assert "invention_id" not in artifact
+    assert artifact["invention_linkage_status"] == "UNLINKED_LEGACY"

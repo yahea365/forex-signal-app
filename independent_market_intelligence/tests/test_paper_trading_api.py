@@ -33,3 +33,57 @@ def test_paper_replay_registry_is_append_only_and_checksum_verified(tmp_path, mo
     from fastapi import HTTPException
     with pytest.raises(HTTPException):
         _load(stored["run_id"])
+
+
+def test_replay_api_uses_only_stored_snapshot_provenance(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.paper_trading_api import PaperReplayInput, create_paper_replay
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    rows = []
+    for i in range(120):
+        price = 1.1000
+        rows.append({
+            "timestamp": (base + timedelta(minutes=i)).isoformat(),
+            "open": price, "high": 1.1030 if i == 119 else 1.1005,
+            "low": 1.0995, "close": 1.1020 if i == 119 else price,
+        })
+    SnapshotRegistry(str(tmp_path / "snapshots.sqlite3")).save({
+        "snapshot_id": "SNAP-API-001", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "approved-test-provider", "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
+        "source_license_ref": "licence-ref-001", "provider_dataset_id": "dataset-001",
+        "candles": rows,
+    })
+    request = PaperReplayInput(trades=[{
+        "trade_id": "T-API-001", "snapshot_id": "SNAP-API-001", "symbol": "EURUSD",
+        "direction": "BUY", "entry_price": 1.1000, "stop_loss": 1.0990,
+        "take_profit": 1.1020, "issued_at": base.isoformat(),
+        "quote_to_usd_rate_at_exit": 1.0,
+        "costs": {"spread_price": 0.0001, "slippage_price_per_side": 0.00001,
+                  "commission_usd_round_turn": 0.07, "swap_usd": 0.0},
+    }])
+    result = create_paper_replay(request, authorization=None)
+    assert result["starting_capital_usd"] == 100.0
+    assert result["fixed_lot_per_trade"] == 0.01
+    assert result["results"][0]["source_snapshot_id"] == "SNAP-API-001"
+    assert result["results"][0]["provider_dataset_id"] == "dataset-001"
+    assert result["results"][0]["status"] == "CLOSED"
+
+
+def test_replay_api_rejects_caller_supplied_market_candles(tmp_path, monkeypatch):
+    from app.research.paper_trading_api import PaperReplayInput, create_paper_replay
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
+    body = PaperReplayInput(trades=[{"trade_id": "T-X", "candles": []}])
+    with pytest.raises(HTTPException) as exc:
+        create_paper_replay(body, authorization=None)
+    assert exc.value.status_code == 422

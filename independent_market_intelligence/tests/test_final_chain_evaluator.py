@@ -315,3 +315,12 @@ def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verifi
     assert result["gates"]["independent_review"]["status"] == "BLOCKED"
     assert any("credential" in reason for reason in result["gates"]["independent_review"]["reasons"])
     assert result["overall_status"] == "BLOCKED"
+
+
+def test_final_chain_blocks_oos_gate_until_source_document_bytes_match_signed_digest():
+    data = fixtures()
+    data["provenance"].pop("evidence_content_status")
+    result = evaluate(data)
+    assert result["gates"]["oos_information_validity"]["status"] == "BLOCKED"
+    assert any("evidence bytes" in reason
+               for reason in result["gates"]["oos_information_validity"]["reasons"])

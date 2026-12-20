@@ -4411,3 +4411,49 @@ def list_scientific_assessments(limit:int=Query(default=100,ge=1,le=500),
                                 authorization:str|None=Header(default=None)):
     authorize(authorization)
     return {"items":SCIENTIFIC_ASSESSMENTS.list(limit)}
+
+@app.get("/api/audit/history")
+def audit_history(
+    limit: int = Query(default=30, ge=1, le=100),
+    authorization: str | None = Header(default=None),
+):
+    """Read persisted nightly-cycle and daily-audit reports; never triggers an audit."""
+    authorize(authorization)
+    audit_dir = DATA_DIR / "audits"
+    if not audit_dir.exists():
+        return {"items": [], "count": 0, "source": "PERSISTED_AUDIT_FILES_ONLY"}
+    items = []
+    nightly = audit_dir / "nightly_research_report.json"
+    if nightly.is_file():
+        try:
+            payload = json.loads(nightly.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                items.append({
+                    **payload,
+                    "report_type": "NIGHTLY_RESEARCH_AND_MODEL_HEALTH_AUDIT",
+                })
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail="Nightly audit report is unreadable") from exc
+    for path in sorted(audit_dir.glob("????-??-??.json"), reverse=True):
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=500, detail=f"Daily audit report is unreadable: {path.name}") from exc
+        if isinstance(payload, dict):
+            items.append({
+                **payload,
+                "report_type": "DAILY_SIGNAL_OUTCOME_AUDIT",
+            })
+    items.sort(
+        key=lambda item: str(item.get("finished_at") or item.get("generated_at") or item.get("audit_date") or ""),
+        reverse=True,
+    )
+    return {
+        "items": items[:limit],
+        "count": min(len(items), limit),
+        "available_reports": len(items),
+        "source": "PERSISTED_AUDIT_FILES_ONLY",
+        "audit_generation_triggered": False,
+    }

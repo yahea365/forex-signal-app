@@ -68,9 +68,20 @@ def circular_block_bootstrap_mean(
 
     observed_mean = mean(values)
     lower_bound = _quantile(block_means, alpha)
-    p_value = (1 + sum(value <= target_bps for value in block_means)) / (replicates + 1)
+    # Approximate one-sided test under H0: mean <= target by centering
+    # observations at the null boundary before resampling blocks.
+    null_centered = [value - observed_mean for value in values]
+    null_means = []
+    for _ in range(replicates):
+        sample = []
+        while len(sample) < n:
+            start = rng.randrange(n)
+            sample.extend(null_centered[(start + offset) % n] for offset in range(block_length))
+        null_means.append(mean(sample[:n]))
+    observed_excess = observed_mean - target_bps
+    p_value = (1 + sum(value >= observed_excess for value in null_means)) / (replicates + 1)
     return {
-        "method": "circular_moving_block_bootstrap_percentile_lower_bound",
+        "method": "circular_moving_block_bootstrap_percentile_lower_bound_and_centered_null_test",
         "observed_mean_bps": observed_mean,
         "preregistered_target_bps": target_bps,
         "one_sided_alpha": alpha,
@@ -78,7 +89,9 @@ def circular_block_bootstrap_mean(
         "block_length": block_length,
         "seed": seed,
         "lower_confidence_bound_bps": lower_bound,
-        "bootstrap_probability_mean_at_or_below_target": p_value,
+        "centered_null_one_sided_p_value": p_value,
+        "null_hypothesis": "mean_net_return_bps <= preregistered_target_bps",
+        "reject_null_at_alpha": p_value <= alpha,
         "target_exceeded_by_lower_bound": lower_bound > target_bps,
         "reproducible": True,
         "limitations": [

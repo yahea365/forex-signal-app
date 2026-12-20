@@ -59,3 +59,18 @@ def test_database_records_are_append_only_summaries(tmp_path):
     assert row[0] == result["evidence_fingerprint"]
     parsed = json.loads(row[1])
     assert "returns" not in parsed and "candles" not in parsed
+
+
+def test_event_context_is_persisted_and_can_be_filtered_exactly(tmp_path):
+    registry = ToolEvidenceRegistry(str(tmp_path / "event-tools.sqlite"))
+    base = {
+        "family": "SCALP", "session": "LONDON", "regime": "TRENDING",
+        "tool": "event-alpha", "effective_oos_n": 80,
+        "independent_date_clusters": 20, "net_expectancy_lcb_bps": 0.6,
+        "event_context": "PRE_RELEASE",
+    }
+    registry.append(base)
+    registry.append({**base, "tool": "normal-alpha", "event_context": "NO_EVENT"})
+    pre = registry.list("SCALP", "LONDON", "TRENDING", limit=20, event_context="PRE_RELEASE")
+    assert len(pre) == 1
+    assert pre[0]["evidence"]["tool"] == "event-alpha"

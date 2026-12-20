@@ -215,3 +215,10 @@
 - Run 50582519142 checked out commit 610b19f551ef29c156b9ac013b6ccdd8c1432c06 and reported **188 passed, 1 failed**. Failure: baseline evaluator test expected data gate pass but that checkout's fixture did not yet include the newly required content-addressed `snapshot_payload`; evaluator's fail-closed behavior was correct, test fixture was behind the new contract.
 - Added canonical snapshot payload + hash construction and provenance-tampering/alignment tests in later test commits cad9176166a3bb681e0c8d832ec7fc59accce941 and 67d26fe8b09c42e3bcf77f80d2b9edfd2aaf6baf; added explicit snapshot contract version in evaluator commit bde5d53d39551fdfb8763b2697f58a4c2fee7f7b.
 - The failing run did not include these later fixture/test corrections. No green CI yet for the current branch HEAD after these changes. Must get a fresh CI run on current code and tests, then inspect logs and fix further failures; do not mark as resolved until successful.
+
+
+### Evidence snapshot envelope versioning and latest CI
+- Snapshot payload must explicitly carry `contract_version=imi-evidence-snapshot-v1`; evaluator rejects missing version even when digest is valid. Details report verified contract version only after this check. Added test for correctly hashed but unversioned payload.
+- Commits: 5394a7074e954e7ca950544f148c0056e4a7a47b (enforce version), 476704ece420d0115a5bb6e1394b864bf839b65a (tests), a77737dfbd499ad95238548cbd4359c171087fb0 (README), 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c (report only verified version).
+- CI run 50582614514 was in progress for code commit 5394a707 at last poll; its checkout predates the new explicit-version test update, so it may not cover the final fixture. Await/inspect its result and obtain CI on current HEAD.
+- Current CI history is mixed: 50582462091 succeeded on earlier HAC/cluster code (187 passed, 1 warning); 50582519142 failed on older snapshot-gate commit (188 passed, 1 failed because the fixture lacked snapshot_payload); later fixture and envelope-version corrections are committed but not yet confirmed green.

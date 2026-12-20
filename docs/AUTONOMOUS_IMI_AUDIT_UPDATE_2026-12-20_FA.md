@@ -181,3 +181,28 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 4. Continue API route/error-code, authorization, immutable provenance and replay audits.
 5. Keep real providers disabled until vendor, credentials, dataset identity and licence are verified.
 6. Maintain no merge, deploy, broker, signal emission or real-money execution.
+
+
+## 2026-12-20 — End-to-end structural feature/label temporal boundary checks
+
+### Supervised feature and target construction
+- The supervised dataset builder uses only the prior lookback returns for features at each origin; the label is the sum of the next horizon returns starting at that origin.
+- The train/validation/test partition now calculates the final training target-end origin, first validation origin, final validation target-end origin and first test origin. It raises if target intervals overlap. It reports both observed purge gaps.
+- Input validation now rejects booleans masquerading as integer parameters or numeric return observations.
+- Added causal mutation tests: changes strictly after a sample's target horizon do not alter its features or target; changes inside the target horizon do not alter the pre-origin feature vector.
+
+### Walk-forward trade/label boundaries
+- Walk-forward parameter fitting uses only candles before each fold's train_end. Training trades are constrained by end - hold_bars, so their latest possible label exit is before the first OOS signal origin.
+- Each fold now records latest possible training signal origin, latest training label-end index, first OOS signal origin, first OOS entry index and purge-gap observations.
+- Runtime checks reject a fold if the latest possible training label overlaps the OOS signal or if the purge gap is shorter than the holding horizon.
+- Tests assert every fold's boundary receipt is verified and non-overlapping.
+
+### CI
+- Code/test commit: 7be6abf9d9fab5ef3ef148f66c2a9271144e764f.
+- Run 50600320094: **305 passed, 1 warning**; compileall, dashboard JavaScript syntax, test and source-package jobs succeeded.
+
+### Remaining leakage review
+1. The checks cover the currently inspected supervised and walk-forward paths only; all future feature/label builders must implement the same explicit contract.
+2. The legacy walk-forward parameter_candidates input is not yet cryptographically bound to an immutable scientific preregistration. Selection after observing OOS results must remain prohibited and needs an explicit API/registry binding.
+3. Continue auditing label definitions, snapshot revisions, data-vintage availability, survivorship, regime-based selection and repeated-look adaptation.
+4. This structural audit is not an independent external proof of no leakage.

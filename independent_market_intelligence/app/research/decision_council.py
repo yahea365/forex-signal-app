@@ -300,9 +300,21 @@ class ChiefDecisionEngineer:
             contradictions = [item for item in external if item["assessment"] == "CONTRADICT"]
             lane["external_specialist_evidence"] = external
             lane["external_specialist_count"] = len(external)
-            lane["chief_attention_flags"] = (
-                ["EXTERNAL_SPECIALIST_DISSENT_REQUIRES_CHIEF_REVIEW"] if contradictions else []
-            )
+            lane["diagnostic_scanners"] = [
+                {"scanner_id": item["scanner_id"], "status": item["status"]}
+                for item in specialist_scans["scanners"]
+            ]
+            lane["multi_timeframe_context"] = multi_timeframe_scan
+            attention_flags = []
+            if contradictions:
+                attention_flags.append("EXTERNAL_SPECIALIST_DISSENT_REQUIRES_CHIEF_REVIEW")
+            if specialist_scans["suite_status"] != "COMPLETED":
+                attention_flags.append("SPECIALIST_SCANNER_COVERAGE_PARTIAL")
+            if multi_timeframe_scan["directional_context"] == "MIXED":
+                attention_flags.append("MULTI_TIMEFRAME_DIRECTIONAL_DISAGREEMENT")
+            if multi_timeframe_scan["status"] != "COMPLETED":
+                attention_flags.append("MULTI_TIMEFRAME_CONTEXT_INCOMPLETE")
+            lane["chief_attention_flags"] = attention_flags
             lane["external_specialist_semantics"] = "ADVISORY_CONTEXT_NOT_VOTES_OR_AUTOMATIC_VETOES"
             lanes[family] = lane
         approved = [name for name, lane in lanes.items() if lane["decision"] == "APPROVED_SHADOW_SIGNAL"]

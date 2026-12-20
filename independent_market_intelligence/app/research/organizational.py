@@ -455,4 +455,91 @@ class OrganizationReportRegistry:
         return item
 
 
+class OpportunitySynthesizer:
+    """Cross-family scenario mapper; it never votes or merges family evidence."""
+
+    def synthesize(self, reports: list[dict[str, Any]], symbol: str | None = None) -> dict[str, Any]:
+        if not isinstance(reports, list):
+            raise ValueError("family manager reports must be a list")
+        by_family: dict[str, dict[str, Any]] = {}
+        observed_symbols = set()
+        for report in reports:
+            if not isinstance(report, dict) or report.get("family") not in FAMILIES:
+                raise ValueError("all synthesis inputs must be valid family-manager reports")
+            family = report["family"]
+            if family in by_family:
+                raise ValueError("duplicate family report in one opportunity synthesis")
+            report_symbol = report.get("snapshot", {}).get("symbol")
+            if report_symbol:
+                observed_symbols.add(str(report_symbol).upper())
+            by_family[family] = report
+        if len(observed_symbols) > 1:
+            raise ValueError("cross-family synthesis cannot mix different symbols")
+        normalized_symbol = (symbol or (next(iter(observed_symbols)) if observed_symbols else None))
+        if normalized_symbol and observed_symbols and normalized_symbol.upper() not in observed_symbols:
+            raise ValueError("requested synthesis symbol does not match family reports")
+
+        scenarios = []
+        directional = set()
+        missing = []
+        for family in FAMILIES:
+            report = by_family.get(family)
+            if report is None:
+                missing.append(family)
+                scenarios.append({
+                    "family": family,
+                    "status": "NO_MANAGER_REPORT",
+                    "candidate_direction": "UNKNOWN",
+                    "scenario": None,
+                    "report_ref": None,
+                })
+                continue
+            candidate = report.get("candidate", {})
+            direction = str(candidate.get("direction", "WAIT")).upper()
+            if direction in {"BUY", "SELL"}:
+                directional.add(direction)
+            exit_plan = report.get("risk_exit_review", {})
+            scenarios.append({
+                "family": family,
+                "status": report.get("manager_status", "UNKNOWN"),
+                "candidate_direction": direction,
+                "horizon": candidate.get("horizon"),
+                "reference_price": candidate.get("reference_price"),
+                "stop_loss": exit_plan.get("stop_loss"),
+                "take_profit": exit_plan.get("take_profit"),
+                "risk_geometry_status": exit_plan.get("status", "UNKNOWN"),
+                "snapshot_id": report.get("snapshot", {}).get("snapshot_id"),
+                "snapshot_timestamp": report.get("snapshot", {}).get("source_timestamp"),
+                "report_ref": report.get("report_id"),
+            })
+
+        if not directional:
+            alignment = "NO_DIRECTIONAL_CANDIDATE"
+        elif directional == {"BUY", "SELL"}:
+            alignment = "HORIZON_DIVERGENCE"
+        elif len(directional) == 1 and len(by_family) == len(FAMILIES):
+            alignment = "DIRECTIONAL_ALIGNMENT_OBSERVED"
+        else:
+            alignment = "INSUFFICIENT_CROSS_FAMILY_COVERAGE"
+
+        return {
+            "synthesizer_id": "SUPER-TRADER-SYNTHESIZER-001",
+            "synthesizer_version": "0.1.0",
+            "symbol": normalized_symbol,
+            "status": "COMPLETE" if not missing else "PARTIAL",
+            "family_coverage": len(by_family),
+            "missing_families": missing,
+            "alignment_state": alignment,
+            "family_scenarios": scenarios,
+            "interpretation": (
+                "This is a scenario map, not a majority vote. Family evidence, "
+                "snapshots, stop/target policies and uncertainty remain separate."
+            ),
+            "cross_family_price_comparison": "NOT_PERFORMED_ACROSS_INDEPENDENT_TIMEFRAME_SNAPSHOTS",
+            "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+
+
 FAMILY_MANAGERS = {family: FamilyManager(family) for family in FAMILIES}

@@ -129,3 +129,17 @@ def test_unversioned_or_missing_method_definition_fails_math_gate():
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["mathematical_validity"] is False
+
+
+def test_oos_folds_must_not_overlap_or_run_out_of_timestamp_series():
+    artifact = fixture()
+    artifact["folds"][1]["test_start"] = artifact["folds"][0]["test_start"]
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["temporal_oos"] is False
+
+    artifact = fixture()
+    artifact["folds"][0]["test_start"] = "2024-02-01T12:00:00+00:00"
+    result = evaluate_scientific_evidence(artifact, preregistration(),
+                                          {"licensed-provider"})
+    assert result["gates"]["temporal_oos"] is False

@@ -6,7 +6,9 @@ def test_readiness_is_fail_closed_and_never_enables_trading():
     assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
     assert result["mode"] == "SHADOW_RESEARCH_ONLY"
     assert result["trading"] == "DISABLED"
-    assert result["live_market_data"] == "NOT_IMPLEMENTED"
+    assert result["configured"]["generic_market_data_adapter_configured"] is False
+    assert result["configured"]["generic_context_adapter_configured"] is False
+    assert result["live_market_data"] == "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED"
     assert result["blockers"]
     assert result["readiness_is_diagnostic_only"] is True
 
@@ -26,7 +28,7 @@ def test_configured_secrets_costs_and_allowlist_are_reported_without_claiming_li
     assert result["configured"]["allowlisted_market_sources"] == ["provider-a", "provider-b"]
     assert result["configured"]["all_transaction_costs_present"] is True
     assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
-    assert "No live market-data adapter is implemented or configured" in result["blockers"]
+    assert any("market-data adapter" in item for item in result["blockers"])
     assert result["trading"] == "DISABLED"
 
 

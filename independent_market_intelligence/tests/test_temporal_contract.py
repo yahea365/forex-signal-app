@@ -53,8 +53,9 @@ def test_snapshot_feature_manifest_uses_snapshot_hash_and_availability():
     }
     manifest = validate_feature_manifest(snapshot_feature_manifest(snapshot),
                                          "2026-01-01T10:06:00Z")
-    assert manifest["status"] == "POINT_IN_TIME_VALIDATED"
+    assert manifest["status"] == "TEMPORAL_ORDER_VALIDATED"
     assert manifest["features"][0]["source_sha256"] == HASH
+    assert manifest["features"][0]["source_integrity_status"] == "SNAPSHOT_REGISTRY_CHECKSUM_VERIFIED"
 
 
 def test_snapshot_manifest_normalizes_epoch_candle_timestamps():
@@ -65,4 +66,4 @@ def test_snapshot_manifest_normalizes_epoch_candle_timestamps():
     }
     manifest = snapshot_feature_manifest(snapshot)
     assert manifest[0]["event_time"].endswith("+00:00")
-    assert validate_feature_manifest(manifest, "2026-01-01T10:06:00Z")["status"] == "POINT_IN_TIME_VALIDATED"
+    assert validate_feature_manifest(manifest, "2026-01-01T10:06:00Z")["status"] == "TEMPORAL_ORDER_VALIDATED"

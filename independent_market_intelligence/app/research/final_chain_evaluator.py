@@ -1,0 +1,313 @@
+"""Fail-closed final chain evaluator for the five scientific acceptance gates.
+
+This evaluator reconciles immutable references. It never promotes a method.
+A gate PASS means the corresponding registered evidence contract was satisfied;
+it does not convert an unsupported scientific claim into a proven result.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import datetime
+from typing import Any
+
+
+CONTRACT_VERSION = "imi-final-scientific-chain-v1"
+GATE_NAMES = (
+    "mathematical_validity",
+    "statistical_validity",
+    "oos_information_validity",
+    "temporal_validity",
+    "economic_validity",
+)
+
+
+def canonical_json(value: Any) -> str:
+    try:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("final-chain payload must be finite canonical JSON") from exc
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _gate(status: str, reasons: list[str], evidence: dict[str, Any] | None = None) -> dict[str, Any]:
+    if status not in {"PASS", "FAIL", "BLOCKED", "LEGACY"}:
+        raise ValueError("unsupported final-chain gate status")
+    return {"status": status, "reasons": reasons, "evidence": evidence or {}}
+
+
+def _parse_aware(value: Any) -> float | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            return None
+        return parsed.timestamp()
+    except (ValueError, OverflowError):
+        return None
+
+
+def _temporal_integrity(report: dict[str, Any]) -> tuple[bool, list[str]]:
+    reasons: list[str] = []
+    folds = report.get("fold_summaries")
+    trades = report.get("trades")
+    if not isinstance(folds, list) or not folds or not isinstance(trades, list):
+        return False, ["complete fold summaries and OOS observations are missing"]
+    by_fold = {item.get("fold"): item for item in folds if isinstance(item, dict)}
+    if len(by_fold) != len(folds):
+        return False, ["fold identifiers are missing or duplicated"]
+    last_fold_end = None
+    for expected, fold in enumerate(folds, start=1):
+        if fold.get("fold") != expected:
+            reasons.append("folds are not ordered and contiguous by identifier")
+        start = _parse_aware(fold.get("start_timestamp"))
+        end = _parse_aware(fold.get("end_timestamp"))
+        if start is None or end is None or start >= end:
+            reasons.append(f"fold {expected} has invalid temporal boundaries")
+        if last_fold_end is not None and start is not None and start <= last_fold_end:
+            reasons.append("chronological folds overlap or are out of order")
+        if end is not None:
+            last_fold_end = end
+    last_exit_by_fold: dict[int, float] = {}
+    observed_by_fold: dict[int, int] = {key: 0 for key in by_fold}
+    for item in trades:
+        if not isinstance(item, dict):
+            reasons.append("OOS observation is not an object")
+            continue
+        fold_id = item.get("fold")
+        fold = by_fold.get(fold_id)
+        if fold is None:
+            reasons.append("OOS observation references an unknown fold")
+            continue
+        start = _parse_aware(fold.get("start_timestamp"))
+        end = _parse_aware(fold.get("end_timestamp"))
+        signal = _parse_aware(item.get("signal_timestamp"))
+        entry = _parse_aware(item.get("entry_timestamp"))
+        exit_time = _parse_aware(item.get("exit_timestamp"))
+        if None in (start, end, signal, entry, exit_time):
+            reasons.append("OOS observation has invalid timezone-aware timestamps")
+            continue
+        if not (start <= signal < entry <= exit_time <= end):
+            reasons.append("OOS observation crosses its registered fold boundary")
+        previous_exit = last_exit_by_fold.get(fold_id)
+        if previous_exit is not None and entry <= previous_exit:
+            reasons.append("OOS positions overlap within a fold")
+        last_exit_by_fold[fold_id] = exit_time
+        observed_by_fold[fold_id] += 1
+    for fold_id, fold in by_fold.items():
+        if observed_by_fold.get(fold_id, 0) != fold.get("trade_count"):
+            reasons.append(f"fold {fold_id} observation count does not reconcile")
+    return not reasons, reasons
+
+
+def evaluate_final_chain(
+    *,
+    references: dict[str, str | None],
+    invention: dict[str, Any] | None,
+    preregistration: dict[str, Any] | None,
+    snapshot: dict[str, Any] | None,
+    sandbox_run: dict[str, Any] | None,
+    multiplicity_assessment: dict[str, Any] | None,
+    scientific_assessment: dict[str, Any] | None,
+    mathematical_receipt: dict[str, Any] | None,
+    provenance_attestation: dict[str, Any] | None,
+    independent_review: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Evaluate a resolved chain and return explicit gate decisions and blockers."""
+    gates: dict[str, dict[str, Any]] = {}
+    global_reasons: list[str] = []
+
+    if invention is None or preregistration is None:
+        global_reasons.append("registered invention and immutable scientific preregistration are both required")
+    else:
+        spec = preregistration.get("specification", {})
+        if spec.get("invention_id") != invention.get("invention_id"):
+            global_reasons.append("preregistration invention reference mismatch")
+        if spec.get("family") != invention.get("family"):
+            global_reasons.append("preregistration and invention family mismatch")
+        binding = spec.get("invention_method_binding")
+        if not isinstance(binding, dict) or binding.get("invention_id") != invention.get("invention_id"):
+            global_reasons.append("versioned invention-to-method binding is missing or mismatched")
+
+    if sandbox_run is None or snapshot is None:
+        global_reasons.append("resolved immutable sandbox OOS run and snapshot are required")
+    else:
+        payload = sandbox_run["payload"]
+        report = payload["report"]
+        evidence = payload["evidence"]
+        if payload["snapshot_id"] != snapshot.get("snapshot_id"):
+            global_reasons.append("sandbox run snapshot ID mismatch")
+        if payload["snapshot_checksum_sha256"] != snapshot.get("checksum_sha256"):
+            global_reasons.append("sandbox run snapshot checksum mismatch")
+        if payload["invention_id"] != references.get("invention_id"):
+            global_reasons.append("sandbox run invention ID mismatch")
+        if payload.get("preregistration_id") != references.get("preregistration_id"):
+            global_reasons.append("sandbox run preregistration ID mismatch")
+        if payload.get("preregistration_sha256") != (
+            preregistration.get("preregistration_sha256") if preregistration else None
+        ):
+            global_reasons.append("sandbox run preregistration digest mismatch")
+        if report.get("promotion") != "FORBIDDEN" or report.get("signal_emission") != "DISABLED":
+            global_reasons.append("sandbox run attempted to enable forbidden promotion or signal emission")
+        if evidence.get("provenance_attestation_id") != references.get("provenance_attestation_id"):
+            global_reasons.append("sandbox run provenance attestation reference mismatch")
+
+    math_reasons: list[str] = []
+    if not mathematical_receipt or not scientific_assessment:
+        math_reasons.append("immutable mathematical receipt and scientific assessment are required")
+    else:
+        verifier = mathematical_receipt.get("verifier_receipt", {})
+        audit = scientific_assessment.get("details", {}).get("mathematical_verification_audit", {})
+        spec = preregistration.get("specification", {}) if preregistration else {}
+        if mathematical_receipt.get("status") != "VERIFIED" or verifier.get("verified") is not True:
+            math_reasons.append("server mathematical verifier did not return VERIFIED")
+        if mathematical_receipt.get("artifact_sha256") != scientific_assessment.get("artifact_sha256"):
+            math_reasons.append("mathematical receipt is not bound to this scientific assessment artifact")
+        if audit.get("receipt_id") != mathematical_receipt.get("receipt_id"):
+            math_reasons.append("scientific assessment does not reference the supplied mathematical receipt")
+        if verifier.get("method_sha256") != spec.get("method_sha256"):
+            math_reasons.append("mathematical receipt method digest differs from frozen preregistration")
+        if verifier.get("theorem_id") != "log-return-telescoping-v1":
+            math_reasons.append("receipt theorem is outside the currently allow-listed theorem contract")
+    gates["mathematical_validity"] = _gate(
+        "PASS" if not math_reasons else "BLOCKED", math_reasons,
+        {"receipt_id": references.get("mathematical_receipt_id")},
+    )
+
+    statistical_reasons: list[str] = []
+    if not multiplicity_assessment or not preregistration or not scientific_assessment:
+        statistical_reasons.append("complete multiplicity assessment, preregistration and scientific assessment are required")
+    else:
+        spec = preregistration["specification"]
+        multiple = spec.get("multiple_testing", {})
+        result = multiplicity_assessment.get("result", {})
+        family_id = multiple.get("family_preregistration_id")
+        if multiplicity_assessment.get("family_id") != family_id:
+            statistical_reasons.append("multiplicity assessment family ID mismatch")
+        if multiplicity_assessment.get("family_spec_sha256") != multiple.get("family_preregistration_sha256"):
+            statistical_reasons.append("multiplicity assessment family digest mismatch")
+        if result.get("family_complete") is not True:
+            statistical_reasons.append("multiplicity assessment does not cover the complete registered family")
+        if result.get("correction_method") != str(multiple.get("method", "")).lower():
+            statistical_reasons.append("multiplicity correction method mismatch")
+        if result.get("family_alpha") != spec.get("alpha"):
+            statistical_reasons.append("multiplicity alpha differs from scientific preregistration")
+        if result.get("registered_family_size") != len(result.get("hypotheses", [])):
+            statistical_reasons.append("multiplicity family size and hypothesis list do not reconcile")
+        if result.get("assessment_sha256") is None:
+            statistical_reasons.append("multiplicity result lacks its internal content digest")
+        gates_report = scientific_assessment.get("gates", {})
+        if gates_report.get("statistical_validity") is not True:
+            statistical_reasons.append("scientific assessment statistical gate is not PASS")
+    gates["statistical_validity"] = _gate(
+        "PASS" if not statistical_reasons else "BLOCKED", statistical_reasons,
+        {"multiplicity_assessment_id": references.get("multiplicity_assessment_id")},
+    )
+
+    oos_reasons: list[str] = []
+    if not sandbox_run or not preregistration or not provenance_attestation:
+        oos_reasons.append("sandbox run, frozen preregistration and independent provenance attestation are required")
+    else:
+        report = sandbox_run["payload"]["report"]
+        spec = preregistration["specification"]
+        if sandbox_run["payload"].get("preregistration_id") != preregistration.get("preregistration_id"):
+            oos_reasons.append("OOS run is not bound to the frozen preregistration")
+        if provenance_attestation.get("status") != "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY":
+            oos_reasons.append("source/license attestation lacks a trusted independent signature")
+        if (provenance_attestation.get("snapshot_id") != sandbox_run["payload"]["snapshot_id"]
+                or provenance_attestation.get("snapshot_checksum_sha256") != sandbox_run["payload"]["snapshot_checksum_sha256"]):
+            oos_reasons.append("provenance attestation does not cover the OOS snapshot")
+        if report.get("trade_count", 0) < spec.get("minimum_observations", 0):
+            oos_reasons.append("OOS observation count is below the preregistered minimum")
+        if not scientific_assessment or scientific_assessment.get("gates", {}).get("data_sufficiency") is not True:
+            oos_reasons.append("scientific assessment data-sufficiency gate is not PASS")
+        if not isinstance(report.get("independent_cluster_count"), int):
+            oos_reasons.append("independent cluster evidence is absent from the sandbox OOS report")
+        elif report["independent_cluster_count"] < spec.get("minimum_independent_clusters", 0):
+            oos_reasons.append("OOS independent cluster count is below the preregistered minimum")
+    gates["oos_information_validity"] = _gate(
+        "PASS" if not oos_reasons else "BLOCKED", oos_reasons,
+        {"sandbox_run_id": references.get("sandbox_run_id"),
+         "provenance_attestation_id": references.get("provenance_attestation_id")},
+    )
+
+    temporal_reasons: list[str] = []
+    if not sandbox_run or not preregistration:
+        temporal_reasons.append("sandbox run and temporal preregistration are required")
+    else:
+        report = sandbox_run["payload"]["report"]
+        temporal = preregistration["specification"].get("temporal_split")
+        if not isinstance(temporal, dict):
+            temporal_reasons.append("frozen temporal split contract is missing")
+        temporal_ok, temporal_errors = _temporal_integrity(report)
+        if not temporal_ok:
+            temporal_reasons.extend(temporal_errors)
+    gates["temporal_validity"] = _gate(
+        "PASS" if not temporal_reasons else "BLOCKED", temporal_reasons,
+        {"sandbox_run_id": references.get("sandbox_run_id")},
+    )
+
+    economic_reasons = [
+        "declared transaction costs are not independently verified against broker fills, market impact and financing records",
+        "the bounded sandbox does not model portfolio-level execution, liquidity impact or broker-specific cost realization",
+    ]
+    if sandbox_run and preregistration:
+        program_costs = sandbox_run["payload"]["evidence"].get("program", {}).get("costs_bps", {})
+        prereg_costs = preregistration["specification"].get("cost_model", {})
+        mapping = {
+            "spread": "spread_bps", "commission": "commission_bps",
+            "slippage": "slippage_bps", "swap": "swap_bps",
+        }
+        if any(program_costs.get(k) != prereg_costs.get(v) for k, v in mapping.items()):
+            economic_reasons.insert(0, "sandbox program costs do not exactly match the frozen preregistered cost model")
+    else:
+        economic_reasons.insert(0, "sandbox run and frozen cost model are required")
+    gates["economic_validity"] = _gate(
+        "BLOCKED", economic_reasons,
+        {"sandbox_run_id": references.get("sandbox_run_id")},
+    )
+
+    review_reasons: list[str] = []
+    if independent_review is None:
+        review_reasons.append("signed independent review is missing")
+    else:
+        review_receipt = independent_review.get("receipt", {})
+        if independent_review.get("status") != "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY":
+            review_reasons.append("reviewer signature is not independently trusted")
+        if review_receipt.get("subject_type") != "SANDBOX_OOS_RUN" or review_receipt.get("subject_id") != references.get("sandbox_run_id"):
+            review_reasons.append("review is not bound to this sandbox OOS run")
+        if "FULL_CHAIN" not in review_receipt.get("review_scope", []):
+            review_reasons.append("review scope does not include FULL_CHAIN")
+        if review_receipt.get("review_outcome") != "PASS":
+            review_reasons.append("reviewer outcome is not PASS")
+        if review_receipt.get("coi_status") != "DECLARED_NO_KNOWN_CONFLICT":
+            review_reasons.append("reviewer did not declare no known conflict")
+        review_reasons.append("reviewer credentials and COI declaration remain signed claims whose evidence bytes are not independently verified")
+    gates["independent_review"] = _gate(
+        "PASS" if not review_reasons else "BLOCKED", review_reasons,
+        {"independent_review_id": references.get("independent_review_id")},
+    )
+
+    all_five_pass = all(gates[name]["status"] == "PASS" for name in GATE_NAMES)
+    overall = "PASS" if all_five_pass and gates["independent_review"]["status"] == "PASS" else "BLOCKED"
+    return {
+        "contract_version": CONTRACT_VERSION,
+        "references": references,
+        "gates": gates,
+        "overall_status": overall,
+        "promotion": "FORBIDDEN",
+        "signal_emission": "DISABLED",
+        "limitations": [
+            "The current sandbox is a restricted experimental DSL and not a general method executor.",
+            "A PASS is an evidence-contract result, not a guarantee of future performance.",
+            "Economic validity remains blocked until actual execution and financing costs are independently evidenced.",
+            "OOS information validity remains blocked until independent cluster evidence is retained and validated.",
+        ],
+        "global_reasons": global_reasons,
+    }

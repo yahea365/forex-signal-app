@@ -13,7 +13,7 @@ from app.data.egress_policy import validate_https_provider_target
 
 
 ECB_HOST = "data-api.ecb.europa.eu"
-ECB_BASE_URL = f"https://{ECB_HOST}/service"
+ECB_BASE_URL = f"https://{ECB_HOST}"
 ALLOWED_SERIES = {
     # Daily ECB reference rate: USD per EUR. Not a bid/ask quote or intraday feed.
     "EURUSD_REFERENCE": ("EXR", "D.USD.EUR.SP00.A", "USD per EUR"),
@@ -94,7 +94,7 @@ def fetch_ecb_reference_rates(
         raise ValueError("last_n must be an integer between 1 and 500")
     validate_https_provider_target(ECB_BASE_URL, (ECB_HOST,), label="ECB public macro source")
     flow, key, _ = ALLOWED_SERIES[series_id]
-    url = f"{ECB_BASE_URL}/data/{flow}/{key}"
+    url = f"{ECB_BASE_URL}/service/data/{flow}/{key}"
     owned_client = client is None
     http = client or httpx.Client(timeout=20.0, follow_redirects=False)
     try:

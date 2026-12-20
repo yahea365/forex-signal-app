@@ -381,3 +381,12 @@
 - Added regression tests for exact-host mismatch, private IP destinations, nonstandard ports and path prefixes.
 - This does not pin DNS resolution or prevent a permitted hostname from resolving to a private address after configuration. Network-level outbound DNS/IP egress rules remain mandatory before any real vendor credentials are installed. Host allowlisting is not vendor authentication or licence proof.
 - No real provider or allowlist is configured; all provider calls remain disabled/fail-closed.
+
+
+### 2026-12-20 — Exact-host provider egress CI verified
+
+- Code/test commit `d3117fb5ade830099655cfd16b30e627fe3c1631` passed CI run `50606361568`: **356 passed, 1 warning**; Python compileall and dashboard JavaScript validation succeeded; both `test` and `source-package` jobs completed successfully.
+- The successful suite includes the shared exact-host HTTPS egress policy and market-data/NEWS-MACRO adapter tests for allowlist mismatch, non-public IPs, nonstandard ports, path prefixes, credentials, query strings, fragments, redirects-disabled behavior and fail-closed provider errors.
+- The provider adapters now require exact allowlist settings `IMI_ALLOWED_PROVIDER_HOSTS` and `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`. These settings are documented in `.env.example`; no actual host allowlist or credentials were populated.
+- DNS resolution is not pinned in application code. A permitted hostname could still resolve to an internal/private address after validation; outbound DNS/IP firewall rules remain required at the deployment/network layer. No provider is connected.
+- Later changes after this CI run are documentation and `.env.example` only; no provider credentials, vendor endpoint, merge, deploy or trading operation was added.

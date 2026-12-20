@@ -400,3 +400,12 @@
 - Added authenticated input-manifest, append-evidence and list APIs. The server verifies market snapshot, context receipt and scientific assessment references against their ledgers; external provider ID must be in `IMI_APPROVED_SPECIALIST_PROVIDERS`.
 - Responses are explicitly tagged `EXTERNAL_MODEL_OUTPUT_UNVERIFIED`, `ADVISORY_EVIDENCE_NOT_A_VOTE`, promotion forbidden and signal emission disabled. The chief decision council does not automatically consume this ledger; no hard-veto or decision authority is granted.
 - `IMI_APPROVED_SPECIALIST_PROVIDERS` is empty in `.env.example`. No external AI model/service has been connected; this is a contract and evidence-storage boundary only.
+
+
+### 2026-12-20 — External specialist contract and readiness CI verified
+
+- Exact code/test commit `189d4305b80f5d78e525075e09dfc87e3940418b` passed CI run `50607087305`: **371 passed, 1 warning**; Python compileall/dashboard JavaScript validation succeeded; both `test` and `source-package` jobs completed successfully.
+- The passing suite includes the external specialist contract, exact snapshot/input-manifest binding, provider allowlisting, uncalibrated-confidence rejection, future-dated output rejection, ABSTAIN reason enforcement, no signal/order fields, append-only registry replay and API authorization.
+- Readiness now reports the external-specialist provider allowlist separately from actual connection status; it never reports an external AI specialist as connected merely because a provider ID is allowlisted.
+- Repository branch-safety correction: three test-only specialist files were briefly created on the default `main` ref because their create-file calls omitted the explicit target branch. No application/runtime code was changed on `main`. The default branch was immediately restored with an expected-head lease to its exact pre-change commit `8666ee4b7db7d518fc6b47ee360f1615eed966d8`; the three test files were recreated on `independent-market-intelligence/bootstrap`. The current `main` ref was re-read and verified at `8666ee4b...`, and the test files are absent from its tree. PR #15 remains open, Draft and unmerged.
+- This correction is recorded for audit transparency. No merge, deploy, Railway/Render operation, provider credential, external AI connection, signal emission or trading action occurred.

@@ -31,7 +31,10 @@ def valid_spec():
                       "snapshot_policy": "content-addressed immutable snapshots"},
         "temporal_split": {"training_window": "2022-2024", "purge_gap": "3 bars",
                            "oos_window": "2025", "holdout_policy": "sealed final holdout"},
-        "multiple_testing": {"method": "Holm", "hypothesis_family": "predeclared methods v1"},
+        "multiple_testing": {"method": "Holm", "hypothesis_family": "predeclared methods v1",
+                             "family_preregistration_id": "family-record-1",
+                             "family_preregistration_sha256": "a" * 64,
+                             "primary_hypothesis_id": "alpha-primary"},
     }
 
 

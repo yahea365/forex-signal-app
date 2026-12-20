@@ -1178,6 +1178,14 @@ def create_scientific_preregistration(body:ScientificPreregistrationInput,
                 raise ValueError("linked invention does not exist in the immutable invention registry")
             if invention["family"] != spec.get("family"):
                 raise ValueError("linked invention family does not match scientific preregistration family")
+        sandbox_assessment_id=spec.get("invention_assessment_id")
+        if sandbox_assessment_id is not None:
+            sandbox_assessment=INVENTION_ASSESSMENTS.get(sandbox_assessment_id)
+            if (sandbox_assessment is None
+                    or sandbox_assessment["invention_id"] != invention_id
+                    or sandbox_assessment["evidence_sha256"] != spec.get("invention_evidence_sha256")
+                    or sandbox_assessment["evidence_integrity_status"] != "VERIFIED"):
+                raise ValueError("linked sandbox assessment is missing, unverifiable or does not match invention evidence")
         return SCIENTIFIC_PREREGISTRATIONS.append(spec)
     except (ValueError,TypeError,RuntimeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc))

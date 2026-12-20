@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
-    build_organization_manifest,
+    build_organization_manifest, build_family_team_manifest,
 )
 
 BASE = Path(__file__).resolve().parents[2]
@@ -37,6 +37,23 @@ def _authorize(authorization: str | None) -> None:
 def organization_manifest(authorization: str | None = Header(default=None)):
     _authorize(authorization)
     return build_organization_manifest()
+
+
+@router.get("/families/{family}/team")
+def get_family_specialist_team(family: str, authorization: str | None = Header(default=None)):
+    """Read-only roster of family-owned specialist roles and provider readiness."""
+    _authorize(authorization)
+    key = family.strip().upper()
+    if key not in FAMILY_SPECS:
+        raise HTTPException(status_code=404, detail="Unknown research family")
+    approved = {
+        item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
+        if item.strip()
+    }
+    try:
+        return build_family_team_manifest(key, approved)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Unknown research family") from exc
 
 
 @router.get("/families")

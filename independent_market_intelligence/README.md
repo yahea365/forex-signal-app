@@ -128,3 +128,17 @@ All work is on `independent-market-intelligence/bootstrap` in a dedicated subdir
 - Approved source names are read from server-side `IMI_APPROVED_DATA_SOURCES`; callers cannot self-approve a source through the request body.
 - Each result is appended to `data/scientific_assessments.sqlite3`; `GET /api/research/scientific-assessments` retrieves the audit history.
 - The API reports artifact authenticity as unverified. A screen pass is not proof of profitability, does not independently verify vendor licenses or input provenance, and never enables signal emission, production promotion, or live execution.
+
+
+### Versioned scientific method-artifact identity (2026-12-20)
+
+The five-gate evaluator now requires method artifacts to declare
+`artifact_contract_version=imi-method-artifact-v1`, a stable method ID, DSL
+version, and canonical method-definition text. The supplied SHA-256 must match
+the UTF-8 bytes of that exact definition; a caller-supplied digest by itself
+is not sufficient for the mathematical-validity gate. Missing, unversioned,
+oversized, or digest-mismatched method definitions fail that gate closed.
+
+This verifies artifact identity/integrity within the submitted payload only. It
+does not authenticate who authored the method, prove its mathematical claims,
+verify provider data or licensing, or replace independent scientific review.

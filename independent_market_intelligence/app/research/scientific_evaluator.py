@@ -145,6 +145,8 @@ def evaluate_scientific_evidence(
         temporal_ok = False
         reasons["temporal_oos"].append("chronological OOS fold records are missing")
     else:
+        previous_test_end = None
+        timestamp_set = set(epochs)
         for fold in folds:
             if not isinstance(fold, dict):
                 temporal_ok = False
@@ -155,15 +157,20 @@ def evaluate_scientific_evidence(
                 test_end = _utc_epoch(fold["test_end"])
                 if not train_end < test_start < test_end:
                     temporal_ok = False
+                if train_end not in timestamp_set or test_start not in timestamp_set or test_end not in timestamp_set:
+                    temporal_ok = False
+                if previous_test_end is not None and test_start <= previous_test_end:
+                    temporal_ok = False
                 if fold.get("purged") is not True:
                     temporal_ok = False
+                previous_test_end = test_end
             except (KeyError, ValueError, OverflowError):
                 temporal_ok = False
     if boundaries is not None and not isinstance(boundaries, dict):
         temporal_ok = False
     if not temporal_ok:
         reasons["temporal_oos"].append(
-            "strict chronology, non-overlapping purged OOS folds and timestamp alignment required"
+            "strict chronology, fold timestamps aligned to observed data, non-overlapping purged OOS folds required"
         )
 
     source = artifact.get("source")

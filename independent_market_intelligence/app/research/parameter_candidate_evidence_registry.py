@@ -104,6 +104,8 @@ class ParameterCandidateEvidenceRegistry:
                    (fid, train_end, latest_origin, latest_label_end, first_origin, start, end, purge)):
                 raise ValueError("fold indices and purge gap must be integers")
             if (fid in fold_by_id or not (0 <= latest_origin <= latest_label_end < first_origin < start < end)
+                or latest_origin != train_end - hold - 1
+                or first_origin != train_end
                 or latest_label_end != latest_origin + hold
                 or first_origin - latest_origin - 1 != purge
                 or purge < hold or start != first_origin + 1 or start <= previous_end):

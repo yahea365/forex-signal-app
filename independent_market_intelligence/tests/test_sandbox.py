@@ -219,6 +219,10 @@ def test_sandbox_rejects_insufficient_bars_per_requested_fold():
 
 def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, tmp_path):
     import hashlib
+    import base64
+    from datetime import datetime, timezone
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from fastapi.testclient import TestClient
     from app import main
     from app.research.invention import generate_inventions
@@ -226,6 +230,9 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     from app.research.multiplicity_registry import MultiplicityFamilyRegistry
     from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
     from app.research.sandbox_run_registry import SandboxRunRegistry
+    from app.data.provenance_attestation_registry import (
+        ProvenanceAttestationRegistry, canonical_json,
+    )
 
     specification=next(
         item for item in generate_inventions("SCALP",limit=32)
@@ -257,6 +264,13 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",InventionEvaluationRegistry(str(tmp_path/"assessments.sqlite")))
     monkeypatch.setattr(main,"SANDBOX_RUNS",SandboxRunRegistry(str(tmp_path/"runs.sqlite")))
+    provenance_registry=ProvenanceAttestationRegistry(str(tmp_path/"provenance.sqlite"))
+    private_key=Ed25519PrivateKey.generate()
+    public_bytes=private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw,format=serialization.PublicFormat.Raw)
+    trusted_keys={"auditor-key-1":base64.b64encode(public_bytes).decode("ascii")}
+    monkeypatch.setattr(main,"PROVENANCE_ATTESTATIONS",provenance_registry)
+    monkeypatch.setattr(main,"PROVENANCE_TRUSTED_KEYS",trusted_keys)
 
     family=main.MULTIPLICITY_FAMILIES.append({
         "contract_version":"imi-multiplicity-prereg-v1",
@@ -303,10 +317,33 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
             "primary_hypothesis_id":"hypothesis-primary",
         },
     })
+    snap=FakeSnapshots().get("snap-linked")
+    signed_receipt={
+        "contract_version":"imi-source-license-attestation-v1",
+        "attestation_scope":"SNAPSHOT_SOURCE_AND_LICENSE_REFERENCE",
+        "snapshot_id":snap["snapshot_id"],
+        "snapshot_checksum_sha256":snap["checksum_sha256"],
+        "provider_id":snap["source"],
+        "dataset_id":snap["provider_dataset_id"],
+        "license_reference":snap["source_license_ref"],
+        "source_timestamp":snap["source_timestamp"],
+        "evidence_uri":"https://evidence.example.org/lic-001.pdf",
+        "evidence_sha256":hashlib.sha256(b"license document reference").hexdigest(),
+        "issuer_id":"independent-auditor-001",
+        "issuer_role":"INDEPENDENT_AUDITOR",
+        "issued_at":datetime.now(timezone.utc).isoformat(),
+        "key_id":"auditor-key-1",
+    }
+    signed_receipt["signature"]=base64.b64encode(
+        private_key.sign(canonical_json(signed_receipt).encode("utf-8"))
+    ).decode("ascii")
+    attestation=provenance_registry.append(snap,signed_receipt,trusted_keys)
+    assert attestation["status"]=="INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY"
     client=TestClient(main.app)
     response=client.post(
         "/api/research/inventions/"+invention_id+"/sandbox",
         json={"snapshot_id":"snap-linked","preregistration_id":prereg["preregistration_id"],
+              "provenance_attestation_id":attestation["attestation_id"],
               "parameter_values":{"short_window":5},
               "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}},
     )
@@ -317,6 +354,8 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     assert run["payload"]["preregistration_id"]==prereg["preregistration_id"]
     assert run["payload"]["preregistration_sha256"]==prereg["preregistration_sha256"]
     assert run["payload"]["report"]["program_sha256"]==run["payload"]["evidence"]["program_sha256"]
+    assert run["payload"]["evidence"]["provenance_attestation_id"]==attestation["attestation_id"]
+    assert run["payload"]["report"]["provenance_attestation_status"]=="INDEPENDENT_ATTESTATION_VERIFIED_CLAIM_ONLY"
     fetched=client.get("/api/research/sandbox-runs/"+payload["run_ledger"]["run_id"])
     assert fetched.status_code==200, fetched.text
     class MissingPreregs:

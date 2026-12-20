@@ -20,3 +20,54 @@ def test_multiple_testing_rejects_invalid_values_and_method():
         adjust_pvalues([0.01,1.1])
     with pytest.raises(ValueError):
         adjust_pvalues([0.01],"invalid")
+
+
+from app.research.multiple_testing import evaluate_preregistered_family
+
+
+def family():
+    return [
+        {"hypothesis_id": "h-a", "p_value": 0.001, "evidence_sha256": "a" * 64},
+        {"hypothesis_id": "h-b", "p_value": 0.02, "evidence_sha256": "b" * 64},
+        {"hypothesis_id": "h-c", "p_value": 0.15, "evidence_sha256": "c" * 64},
+    ]
+
+
+def test_preregistered_family_requires_every_registered_method():
+    with pytest.raises(ValueError, match="complete registered family"):
+        evaluate_preregistered_family(
+            family()[:2], method="holm", alpha=0.05,
+            expected_family_ids=["h-a", "h-b", "h-c"],
+        )
+
+
+def test_preregistered_family_rejects_unregistered_method():
+    candidates = family()
+    candidates[2]["hypothesis_id"] = "posthoc-h"
+    with pytest.raises(ValueError, match="unregistered"):
+        evaluate_preregistered_family(
+            candidates, method="holm", alpha=0.05,
+            expected_family_ids=["h-a", "h-b", "h-c"],
+        )
+
+
+def test_complete_family_assessment_is_fingerprinted_and_research_only():
+    result = evaluate_preregistered_family(
+        family(), method="holm", alpha=0.05,
+        expected_family_ids=["h-a", "h-b", "h-c"],
+    )
+    assert result["family_complete"] is True
+    assert len(result["assessment_sha256"]) == 64
+    assert result["promotion"] == "FORBIDDEN"
+    assert result["signal_emission"] == "DISABLED"
+    assert result["results"][0]["adjusted_p_value"] == pytest.approx(0.003)
+
+
+def test_duplicate_hypothesis_fails_closed():
+    candidates = family()
+    candidates[1]["hypothesis_id"] = "h-a"
+    with pytest.raises(ValueError, match="duplicate"):
+        evaluate_preregistered_family(
+            candidates, method="holm", alpha=0.05,
+            expected_family_ids=["h-a", "h-b", "h-c"],
+        )

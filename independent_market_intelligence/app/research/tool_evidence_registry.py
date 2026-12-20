@@ -44,6 +44,9 @@ class ToolEvidenceRegistry:
             raise ValueError("missing required segmented tool evidence fields")
         clean = dict(record)
         clean.setdefault("event_context", "UNKNOWN")
+        if not isinstance(clean["event_context"], str):
+            raise ValueError("event_context is invalid")
+        clean["event_context"] = clean["event_context"].upper()
         if clean["event_context"] not in {"PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN"}:
             raise ValueError("event_context is invalid")
         for key in ("family", "session", "regime", "tool"):

@@ -263,9 +263,15 @@ class ChiefDecisionEngineer:
         snapshot.validate()
         evidence_by_family = evidence_by_family or {}
         snapshot_time = snapshot.source_timestamp
-        news_valid = news_feed_verified and all(_asof_valid(x, snapshot_time) for x in (news or []))
-        macro_valid = macro_feed_verified and all(_asof_valid(x, snapshot_time) for x in (macro or []))
-        active_event_windows = _high_impact_event_window(news or [], snapshot_time) if news_valid else []
+        news_records = news if isinstance(news, list) else []
+        macro_records = macro if isinstance(macro, list) else []
+        news_valid = news_feed_verified is True and bool(news_records) and all(
+            _asof_valid(x, snapshot_time) for x in news_records
+        )
+        macro_valid = macro_feed_verified is True and bool(macro_records) and all(
+            _asof_valid(x, snapshot_time) for x in macro_records
+        )
+        active_event_windows = _high_impact_event_window(news_records, snapshot_time) if news_valid else []
         if active_event_windows:
             nearest_minutes = min(abs(item["minutes_to_release"]) for item in active_event_windows)
             nearest = min(active_event_windows, key=lambda item: abs(item["minutes_to_release"]))

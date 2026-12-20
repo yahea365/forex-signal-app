@@ -6,12 +6,37 @@ from pathlib import Path
 BERLIN=ZoneInfo("Europe/Berlin")
 FAMILIES=("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
 
-def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=None):
+
+def _session_from_timestamp(value):
+    if not isinstance(value, str):
+        return "UNKNOWN"
+    try:
+        dt=datetime.fromisoformat(value.replace("Z","+00:00"))
+        if dt.tzinfo is None:
+            return "UNKNOWN"
+        hour=dt.astimezone(timezone.utc).hour
+    except (TypeError,ValueError):
+        return "UNKNOWN"
+    if 7 <= hour < 12:
+        return "LONDON"
+    if 12 <= hour < 16:
+        return "OVERLAP"
+    if 16 <= hour < 21:
+        return "NEW_YORK"
+    if 0 <= hour < 7:
+        return "ASIA"
+    return "OFF_HOURS"
+
+
+def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=None,
+                      scheduled_local_time="22:30"):
     now=now or datetime.now(timezone.utc)
     local=now.astimezone(BERLIN)
     rows=signal_store.list(limit=500)
     counts={}
     per_family={}
+    segment_groups={}
+    tool_groups={}
     for family in FAMILIES:
         family_rows=[r for r in rows if r["family"]==family]
         outcomes={"HIT_TP":0,"HIT_SL":0,"EXPIRED":0,"ACTIVE":0,"WAIT":0,"CANCELLED":0}
@@ -28,6 +53,32 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
     for row in rows:
         key=f'{row["family"]}:{row["status"]}'
         counts[key]=counts.get(key,0)+1
+        session=row.get("session") or _session_from_timestamp(row.get("created_at"))
+        regime=row.get("regime") or "UNKNOWN"
+        event_context=row.get("event_context") or "UNKNOWN"
+        tool=row.get("tool_id") or row.get("tool") or "BASELINE_ONLY"
+        segment=(row.get("family","UNKNOWN"),session,regime,event_context)
+        for target,key_tuple in ((segment_groups,segment),(tool_groups,segment+(tool,))):
+            item=target.setdefault(key_tuple,{"total":0,"HIT_TP":0,"HIT_SL":0,"ACTIVE":0,
+                                             "EXPIRED":0,"WAIT":0,"CANCELLED":0})
+            item["total"]+=1
+            item[row["status"]]=item.get(row["status"],0)+1
+    def summarize(groups, include_tool=False):
+        result=[]
+        for key,item in sorted(groups.items()):
+            resolved=item["HIT_TP"]+item["HIT_SL"]
+            record={
+                "family":key[0],"session":key[1],"regime":key[2],
+                "event_context":key[3],
+                "total":item["total"],"resolved":resolved,
+                "take_profits":item["HIT_TP"],"stop_losses":item["HIT_SL"],
+                "observed_win_rate":item["HIT_TP"]/resolved if resolved else None,
+                "evidence_status":"DESCRIPTIVE_ONLY",
+            }
+            if include_tool:
+                record["tool_id"]=key[4]
+            result.append(record)
+        return result
     experiments=experiment_store.list(limit=500) if experiment_store else []
     experiment_counts={}
     for item in experiments:
@@ -35,15 +86,19 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
         experiment_counts[status]=experiment_counts.get(status,0)+1
     report={
         "audit_date":local.date().isoformat(),"timezone":"Europe/Berlin",
-        "scheduled_local_time":"22:30","generated_at":now.isoformat(),
+        "scheduled_local_time":scheduled_local_time,"generated_at":now.isoformat(),
         "signals_reviewed":len(rows),"status_counts":counts,"per_family":per_family,
+        "segment_reviews":summarize(segment_groups),
+        "tool_attribution":summarize(tool_groups,include_tool=True),
         "experiments_reviewed":len(experiments),"experiment_status_counts":experiment_counts,
         "limitations":["No validated market feed is configured by default.",
           "Observed win rate is descriptive only and is not a validated forecast.",
+          "Missing session/regime/event metadata is labeled UNKNOWN and is never inferred as a verified segment.",
           "Walk-forward experiments are research screens; formal multiple-testing control and independent review remain required.",
           "No net performance can be claimed until spread, commission, slippage and swap are fully represented.",
           "Automatic method promotion is disabled."],
         "actions":["Investigate families with HIT_SL outcomes before changing their methods.",
+          "Review family/session/regime/event/tool segments with adequate independent observations.",
           "Review rejected/insufficient experiments and collect more independent evidence.",
           "Run temporal out-of-sample and net-of-cost evaluation before any promotion."]
     }

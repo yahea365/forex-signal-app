@@ -274,3 +274,12 @@ connected or data is currently flowing.
 - The unauthenticated local-development bypass exists only when the operator explicitly sets `IMI_ENV=development` and leaves `IMI_API_TOKEN` empty. Never expose development mode to a public network.
 - The committed `.env.example` now defaults to production. Test-only development mode is isolated in `tests/conftest.py`; production-auth behavior is covered by dedicated security tests.
 - Readiness remains `NOT_READY_FOR_LIVE_OPERATION` until all external data, licence, independent-review and repository-isolation blockers are resolved.
+
+
+## Verified temporal purge and secure-default validation (2026-12-20)
+
+- Scientific preregistration now accepts a purge gap only as a positive integer number of bars, candles or observations (for example `3 bars`); zero, free-form or non-numeric gaps are rejected before the plan is stored.
+- The temporal evaluator independently counts the actual observations between each fold's `train_end` and `test_start` timestamps and compares that count with the frozen purge gap. A caller-supplied `purged=true` flag alone cannot satisfy this check.
+- This is a structural timestamp check, not proof that upstream feature engineering, labels or model fitting are free of every possible leakage source.
+- Runtime now defaults to `IMI_ENV=production`; without an API token protected routes return 401. Development bypass requires explicitly setting `IMI_ENV=development` and is for trusted local use only. The test harness sets this explicitly and production behavior is tested separately.
+- Latest tested code/test commit: `156bd79d1110124777956b2a22356501dc8a30a4`; CI run `50598275846`: **285 passed, 1 warning**, with both test and source-package jobs successful.

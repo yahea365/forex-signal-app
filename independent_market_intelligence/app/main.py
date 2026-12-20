@@ -2385,6 +2385,7 @@ def _with_review_content_status(record:dict):
 
 
 def _resolve_final_chain_references(references:dict):
+    references=dict(references)
     invention=INVENTIONS.get(references["invention_id"])
     preregistration=SCIENTIFIC_PREREGISTRATIONS.get(references["preregistration_id"])
     snapshot=SNAPSHOTS.get(references["snapshot_id"])
@@ -2443,6 +2444,77 @@ def _resolve_final_chain_references(references:dict):
     )
     if independent_review is not None:
         independent_review=_with_review_content_status(independent_review)
+
+    candidate_artifact_sha256=None
+    if (scientific_assessment is not None and parameter_grid is not None
+            and candidate_evidence is not None and snapshot is not None
+            and preregistration is not None):
+        rebuilt_artifact=build_registered_candidate_artifact(
+            candidate_evidence["evidence_id"],
+            candidate_evidence["evidence_sha256"],
+            candidate_evidence["record"],
+            parameter_grid,
+            snapshot,
+            preregistration,
+        )
+        candidate_artifact_sha256=hashlib.sha256(
+            json.dumps(rebuilt_artifact,sort_keys=True,separators=(",",":"),
+                       ensure_ascii=False,allow_nan=False).encode("utf-8")
+        ).hexdigest()
+
+    multiplicity_candidate_chains=[]
+    if isinstance(multiplicity_assessment,dict):
+        for candidate in multiplicity_assessment.get("candidates",[]):
+            chain={"candidate":candidate,"scientific_assessment":None,
+                   "candidate_evidence":None,"parameter_grid":None,
+                   "reconstructed_artifact_sha256":None,"resolution_error":None}
+            if not isinstance(candidate,dict):
+                chain["resolution_error"]="multiplicity candidate entry is not an object"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            assessment_id=candidate.get("scientific_assessment_id")
+            if not isinstance(assessment_id,str) or not assessment_id:
+                chain["resolution_error"]="multiplicity candidate has no scientific assessment ID"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            candidate_assessment=SCIENTIFIC_ASSESSMENTS.get(assessment_id)
+            chain["scientific_assessment"]=candidate_assessment
+            if candidate_assessment is None:
+                chain["resolution_error"]="linked scientific assessment was not found"
+                multiplicity_candidate_chains.append(chain)
+                continue
+            evidence_id=candidate_assessment.get("parameter_candidate_evidence_id")
+            grid_id=candidate_assessment.get("parameter_grid_id")
+            candidate_evidence_record=(
+                PARAMETER_CANDIDATE_EVIDENCE.get(evidence_id)
+                if isinstance(evidence_id,str) and evidence_id else None
+            )
+            candidate_grid_record=(
+                PARAMETER_GRIDS.get(grid_id)
+                if isinstance(grid_id,str) and grid_id else None
+            )
+            chain["candidate_evidence"]=candidate_evidence_record
+            chain["parameter_grid"]=candidate_grid_record
+            if candidate_evidence_record is None or candidate_grid_record is None:
+                chain["resolution_error"]="candidate parameter grid or immutable candidate evidence was not found"
+            else:
+                try:
+                    candidate_artifact=build_registered_candidate_artifact(
+                        candidate_evidence_record["evidence_id"],
+                        candidate_evidence_record["evidence_sha256"],
+                        candidate_evidence_record["record"],
+                        candidate_grid_record,
+                        snapshot,
+                        preregistration,
+                    )
+                    chain["reconstructed_artifact_sha256"]=hashlib.sha256(
+                        json.dumps(candidate_artifact,sort_keys=True,separators=(",",":"),
+                                   ensure_ascii=False,allow_nan=False).encode("utf-8")
+                    ).hexdigest()
+                except (ValueError,TypeError,KeyError) as exc:
+                    chain["resolution_error"]=str(exc)
+            multiplicity_candidate_chains.append(chain)
+
     if references.get("independent_review_id") and independent_review is not None:
         review_receipt=independent_review["receipt"]
         if (review_receipt.get("subject_type") != "SANDBOX_OOS_RUN"
@@ -2463,6 +2535,8 @@ def _resolve_final_chain_references(references:dict):
         mathematical_receipt=mathematical_receipt,
         provenance_attestation=provenance_attestation,
         independent_review=independent_review,
+        candidate_artifact_sha256=candidate_artifact_sha256,
+        multiplicity_candidate_chains=multiplicity_candidate_chains,
     )
 
 

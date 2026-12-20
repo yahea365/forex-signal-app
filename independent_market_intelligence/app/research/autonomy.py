@@ -268,8 +268,21 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
         # evidence across sessions, regimes, or economic-event contexts.
         segment_rows: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
         for row in items:
+            session_value = row.get("session")
+            if not session_value and row.get("created_at"):
+                try:
+                    stamp = datetime.fromisoformat(str(row["created_at"]).replace("Z", "+00:00"))
+                    session_hour = stamp.astimezone(timezone.utc).hour
+                    session_value = (
+                        "LONDON" if 7 <= session_hour < 12 else
+                        "OVERLAP" if 12 <= session_hour < 16 else
+                        "NEW_YORK" if 16 <= session_hour < 21 else
+                        "ASIA" if 0 <= session_hour < 7 else "OFF_HOURS"
+                    )
+                except (TypeError, ValueError):
+                    session_value = "UNKNOWN"
             key = (
-                str(row.get("session") or "UNKNOWN").upper(),
+                str(session_value or "UNKNOWN").upper(),
                 str(row.get("regime") or "UNKNOWN").upper(),
                 str(row.get("event_context") or "UNKNOWN").upper(),
                 str(row.get("event_type") or "UNKNOWN").strip().upper()[:64] or "UNKNOWN",

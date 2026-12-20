@@ -214,7 +214,9 @@ def evaluate_scientific_evidence(
                     continue
                 actual_gap = first_oos_origin - latest_train_origin - 1
                 observed_purge_gaps.append(actual_gap)
-                if (latest_train_origin < 0 or latest_train_label_end != latest_train_origin + hold_bars
+                if (latest_train_origin < 0 or latest_train_origin != fold["train_end_index_exclusive"] - hold_bars - 1
+                    or first_oos_origin != fold["train_end_index_exclusive"]
+                    or latest_train_label_end != latest_train_origin + hold_bars
                     or latest_train_label_end >= first_oos_origin
                     or first_entry != first_oos_origin + 1
                     or first_oos_origin >= test_end

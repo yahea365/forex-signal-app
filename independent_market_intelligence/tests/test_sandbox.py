@@ -122,15 +122,8 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
             data["checksum_sha256"]=hashlib.sha256(json.dumps(normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
             return data
 
-    class FakeAssessmentLedger:
-        def __init__(self):
-            self.recorded=None
-        def record(self, invention_id, evidence, assessment):
-            self.recorded=(invention_id,evidence,assessment)
-            return {"assessment_id":assessment["assessment_id"],
-                    "evidence_sha256":"f"*64,"assessed_at":"2026-12-19T00:00:00+00:00"}
-
-    ledger=FakeAssessmentLedger()
+    from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+    ledger=InventionEvaluationRegistry(str(tmp_path / "invention-assessments.sqlite"))
     monkeypatch.setattr(main,"INVENTIONS",FakeInventions())
     monkeypatch.setattr(main,"SNAPSHOTS",FakeSnapshots())
     monkeypatch.setattr(main,"INVENTION_ASSESSMENTS",ledger)
@@ -142,9 +135,13 @@ def test_sandbox_api_requires_registered_invention_and_stored_snapshot(monkeypat
     payload=response.json()
     assert payload["promotion"]=="FORBIDDEN"
     assert payload["relationship_note"].startswith("The compiler used only")
-    assert payload["ledger"]["assessment_id"]
-    assert ledger.recorded[2]["raw_trade_records_persisted"] is False
-    assert "trades" not in ledger.recorded[2]
+    assert len(payload["ledger"]["assessment_id"]) == 64
+    stored = ledger.list(invention_id, 10)
+    assert len(stored) == 1
+    assert stored[0]["assessment_id"] == payload["ledger"]["assessment_id"]
+    assert stored[0]["evidence_integrity_status"] == "VERIFIED"
+    assert stored[0]["assessment"]["raw_trade_records_persisted"] is False
+    assert "trades" not in stored[0]["assessment"]
     missing=client.post("/api/research/inventions/"+"d"*64+"/sandbox",json={
         "snapshot_id":"snap-api"})
     assert missing.status_code==404

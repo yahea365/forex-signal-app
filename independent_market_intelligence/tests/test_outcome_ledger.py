@@ -104,7 +104,7 @@ def test_outcome_rejects_snapshot_with_wrong_instrument():
 
 def test_outcome_rejects_unelapsed_horizon():
     data = outcome_snapshot()
-    data["candles"] = data["candles"][:3]
+    data["candles"] = data["candles"][:4]
     data["source_timestamp"] = "2026-01-01T00:30:00Z"
     with pytest.raises(ValueError, match="horizon has not elapsed"):
         resolve_fixed_horizon_outcome(candidate(), data)

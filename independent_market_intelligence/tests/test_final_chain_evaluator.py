@@ -173,6 +173,7 @@ def fixtures():
         "attestation_id": provenance_id, "snapshot_id": "snapshot-001",
         "snapshot_checksum_sha256": snapshot_sha,
         "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
+        "evidence_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",
     }
     return locals()
 
@@ -290,6 +291,8 @@ def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verifi
     data = fixtures()
     review = {
         "status": "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY",
+        "credential_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",
+        "review_evidence_content_status": "HASH_MATCHED_TO_SIGNED_CLAIM",
         "receipt": {
             "subject_type": "SANDBOX_OOS_RUN",
             "subject_id": data["references"]["sandbox_run_id"],

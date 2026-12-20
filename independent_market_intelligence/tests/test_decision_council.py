@@ -67,8 +67,6 @@ def test_future_timestamped_news_or_macro_blocks_feed_validation():
     )
     assert result["market_context"]["news_items_asof_valid"] is False
     assert result["market_context"]["macro_items_asof_valid"] is True
-    # Invalid/unverified news context is surfaced, not used as a blanket
-    # veto when no verified high-impact release window is established.
     assert result["market_context"]["high_impact_event_window_active"] is False
     assert result["family_lanes"]["SCALP"]["final_direction"] in {"BUY", "SELL"}
 
@@ -198,3 +196,24 @@ def test_risk_exit_specialist_is_advisory_and_does_not_veto_horizon_candidate():
     assert "Risk & Exit Engineer" not in lane["failed_critical_specialists"]
     assert lane["final_direction"] in {"BUY", "SELL"}
     assert "OPPOSING_DIRECTIONS_ARE_ALLOWED" in result["cross_horizon_policy"]
+
+
+def test_empty_news_and_macro_lists_never_validate_as_complete_feeds():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), news=[], macro=[],
+        news_feed_verified=True, macro_feed_verified=True,
+    )
+    assert result["market_context"]["news_items_asof_valid"] is False
+    assert result["market_context"]["macro_items_asof_valid"] is False
+    assert result["market_context"]["event_context"] == "UNKNOWN"
+    assert result["market_context"]["event_type"] == "UNKNOWN"
+
+
+def test_truthy_non_boolean_feed_attestations_are_not_accepted():
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), news=[{"timestamp": "2026-01-01T11:00:00Z"}],
+        macro=[{"timestamp": "2026-01-01T11:00:00Z"}],
+        news_feed_verified=1, macro_feed_verified="yes",
+    )
+    assert result["market_context"]["news_items_asof_valid"] is False
+    assert result["market_context"]["macro_items_asof_valid"] is False

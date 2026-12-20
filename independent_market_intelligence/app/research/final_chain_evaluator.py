@@ -94,6 +94,17 @@ def _build_timestamp_manifest(
         event_time=provenance_receipt.get("issued_at"))
     add("independent_review",independent_review,"review_id","review_id",
         event_time=review_receipt.get("reviewed_at"))
+    if isinstance(provenance_attestation,dict):
+        add("provenance_content_verification",
+            provenance_attestation.get("evidence_content_verification"),
+            "verification_id","verification_id")
+    if isinstance(independent_review,dict):
+        add("reviewer_credential_content_verification",
+            independent_review.get("credential_content_verification"),
+            "verification_id","verification_id")
+        add("review_evidence_content_verification",
+            independent_review.get("review_evidence_content_verification"),
+            "verification_id","verification_id")
 
     for chain in multiplicity_candidate_chains or []:
         if not isinstance(chain,dict):

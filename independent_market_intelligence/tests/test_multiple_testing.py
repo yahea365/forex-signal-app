@@ -94,3 +94,23 @@ def test_preregistered_family_rejects_boolean_probability():
             candidates, method="holm", alpha=0.05,
             expected_family_ids=["h-a", "h-b", "h-c"],
         )
+
+
+def test_familywise_digest_uses_canonical_utf8_for_unicode_hypothesis_ids():
+    import hashlib
+    import json
+    candidates = [
+        {"hypothesis_id":"بازگشت-روند","evidence_sha256":"a"*64,"p_value":0.01},
+        {"hypothesis_id":"اتساع-نوسان","evidence_sha256":"b"*64,"p_value":0.20},
+    ]
+    result = evaluate_preregistered_family(
+        candidates,method="holm",alpha=0.05,
+        expected_family_ids=["بازگشت-روند","اتساع-نوسان"],
+    )
+    payload = dict(result)
+    observed = payload.pop("assessment_sha256")
+    expected = hashlib.sha256(
+        json.dumps(payload,sort_keys=True,separators=(",",":"),
+                   ensure_ascii=False,allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    assert observed == expected

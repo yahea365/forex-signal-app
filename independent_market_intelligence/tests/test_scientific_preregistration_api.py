@@ -5,10 +5,17 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
     import app.main as main
     from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
     from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+    from app.research.multiplicity_registry import MultiplicityFamilyRegistry
+    from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
+    from app.research.scientific_evaluator import _artifact_fingerprint
     monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS",
         ScientificAssessmentRegistry(str(tmp_path / "assessments.sqlite")))
     monkeypatch.setattr(main, "SCIENTIFIC_PREREGISTRATIONS",
         ScientificPreregistrationRegistry(str(tmp_path / "prereg.sqlite")))
+    monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES",
+        MultiplicityFamilyRegistry(str(tmp_path / "families.sqlite")))
+    monkeypatch.setattr(main, "MULTIPLICITY_ASSESSMENTS",
+        MultiplicityAssessmentRegistry(str(tmp_path / "multiplicity-assessments.sqlite")))
     monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "trusted-feed")
     method_definition = "method_id=alpha-v1\\nformula=close[t]-close[t-1]"
     spec = {
@@ -34,9 +41,28 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
                       "dataset_version": "data-v1", "snapshot_policy": "sha256 frozen"},
         "temporal_split": {"training_window": "2022-2023", "purge_gap": "3 bars",
                            "oos_window": "2024", "holdout_policy": "sealed"},
-        "multiple_testing": {"method": "Holm", "hypothesis_family": "family-v1"},
+        "multiple_testing": {"method": "Holm", "hypothesis_family": "family-v1",
+                             "family_preregistration_id": family["family_id"],
+                             "family_preregistration_sha256": family["spec_sha256"],
+                             "primary_hypothesis_id": "alpha-primary"},
     }
     client = TestClient(main.app)
+    family_response = client.post("/api/research/multiplicity-families", json={
+        "specification": {
+            "contract_version": "imi-multiplicity-prereg-v1",
+            "correction_method": "holm", "alpha": 0.05,
+            "hypothesis_ids": ["alpha-primary", "alpha-secondary"],
+            "selection_protocol": "Freeze both hypotheses before results.",
+        }
+    })
+    assert family_response.status_code == 200, family_response.text
+    family = family_response.json()
+    spec["multiple_testing"] = {
+        "method": "Holm", "hypothesis_family": "family-v1",
+        "family_preregistration_id": family["family_id"],
+        "family_preregistration_sha256": family["spec_sha256"],
+        "primary_hypothesis_id": "alpha-primary",
+    }
     created = client.post("/api/research/scientific-preregistrations",
                           json={"specification": spec})
     assert created.status_code == 200, created.text
@@ -54,24 +80,37 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
         "temporal_protocol": {"training_window": "2022-2023", "purge_gap": "3 bars",
                               "oos_window": "2024", "holdout_policy": "sealed"},
     }
+    multiplicity = client.post("/api/research/multiplicity-families/assess", json={
+        "family_id": family["family_id"],
+        "candidates": [
+            {"hypothesis_id": "alpha-primary", "p_value": 0.01,
+             "evidence_sha256": _artifact_fingerprint(artifact)},
+            {"hypothesis_id": "alpha-secondary", "p_value": 0.20,
+             "evidence_sha256": "2" * 64},
+        ],
+    })
+    assert multiplicity.status_code == 200, multiplicity.text
+    multiplicity_assessment_id = multiplicity.json()["assessment_id"]
+    linked = {"preregistration_id": prereg_id,
+              "multiplicity_assessment_id": multiplicity_assessment_id}
     wrong = dict(artifact, method_id="different-method")
     rejected = client.post("/api/research/scientific-assessments/registered",
-        json={"preregistration_id": prereg_id, "artifact": wrong})
+        json={**linked, "artifact": wrong})
     assert rejected.status_code == 422
     mismatched_cost = dict(artifact, costs_bps={**artifact["costs_bps"], "spread": 9.0})
     response = client.post("/api/research/scientific-assessments/registered",
-        json={"preregistration_id": prereg_id, "artifact": mismatched_cost})
+        json={**linked, "artifact": mismatched_cost})
     assert response.status_code == 422
     mismatched_source = dict(artifact, source="unregistered-feed")
     response = client.post("/api/research/scientific-assessments/registered",
-        json={"preregistration_id": prereg_id, "artifact": mismatched_source})
+        json={**linked, "artifact": mismatched_source})
     assert response.status_code == 422
     mismatched_temporal = dict(artifact, temporal_protocol={**artifact["temporal_protocol"], "purge_gap": "0"})
     response = client.post("/api/research/scientific-assessments/registered",
-        json={"preregistration_id": prereg_id, "artifact": mismatched_temporal})
+        json={**linked, "artifact": mismatched_temporal})
     assert response.status_code == 422
     accepted = client.post("/api/research/scientific-assessments/registered",
-        json={"preregistration_id": prereg_id, "artifact": artifact})
+        json={**linked, "artifact": artifact})
     assert accepted.status_code == 200, accepted.text
     assert accepted.json()["preregistration_sha256"] == created.json()["preregistration_sha256"]
     assert accepted.json()["promotion"] == "FORBIDDEN"

@@ -312,6 +312,8 @@ def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch,
     assert resolved_result["evidence_chain"]["source_snapshot_sha256"] == stored["checksum_sha256"]
     assert resolved_result["signal_emission"] == "DISABLED"
     assert resolved_result["promotion"] == "FORBIDDEN"
+    assert resolved_result["invention_linkage_status"] == "UNLINKED_LEGACY"
+    assert resolved_result["invention_id"] is None
 
 
 def test_candidate_evidence_endpoint_rejects_unregistered_hypothesis(monkeypatch, tmp_path):

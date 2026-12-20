@@ -414,6 +414,11 @@ def evaluate_final_chain(
                     or candidate_assessment.get("signal_emission") != "DISABLED"
                     or not isinstance(candidate_gates,dict)
                     or set(candidate_gates) != candidate_gate_set
+                    or candidate_assessment.get("status") != (
+                        "RESEARCH_SCREEN_PASS_PENDING_INDEPENDENT_REVIEW"
+                        if all(value is True for value in candidate_gates.values())
+                        else "RESEARCH_ONLY_BLOCKED"
+                    )
                     or candidate_assessment.get("assessment_id") != candidate_id
                     or candidate_assessment.get("primary_hypothesis_id") != hypothesis_id
                     or candidate_assessment.get("artifact_sha256") != stored_candidate.get("evidence_sha256")

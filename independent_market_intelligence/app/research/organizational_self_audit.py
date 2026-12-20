@@ -107,8 +107,10 @@ def audit_family_report(report: dict[str, Any]) -> dict[str, Any]:
         "trading": "DISABLED",
         "promotion": "FORBIDDEN",
     }
-    digest = canonical_sha256(audit_payload)
-    return {**audit_payload, "audit_id": "IMI-AUDIT-" + digest[:20].upper(), "audit_sha256": digest}
+    identity_digest = canonical_sha256(audit_payload)
+    receipt = {**audit_payload, "audit_id": "IMI-AUDIT-" + identity_digest[:20].upper()}
+    receipt["audit_sha256"] = canonical_sha256(receipt)
+    return receipt
 
 
 class OrganizationSelfAuditRegistry:

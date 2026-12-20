@@ -108,6 +108,9 @@ class ParameterGridEvaluationInput(BaseModel):
 class ParameterCandidateEvidenceInput(BaseModel):
     hypothesis_id:str=Field(min_length=1,max_length=128)
 
+class CandidateEvidenceAssessmentInput(BaseModel):
+    multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
+
 class RegisteredScientificEvidenceInput(BaseModel):
     preregistration_id:str=Field(min_length=1,max_length=128)
     multiplicity_assessment_id:str|None=Field(default=None,min_length=1,max_length=128)
@@ -1255,6 +1258,79 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
         raise HTTPException(status_code=422,detail=str(exc))
 
 
+@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family")
+def assess_complete_parameter_grid_family(grid_id:str,
+                                         authorization:str|None=Header(default=None)):
+    """Assess the complete frozen hypothesis family using stored scientific assessments only."""
+    authorize(authorization)
+    try:
+        grid=PARAMETER_GRIDS.get(grid_id)
+        if grid is None:
+            raise HTTPException(status_code=404,detail="Parameter-grid preregistration not found")
+        spec=grid["specification"]
+        scientific=SCIENTIFIC_PREREGISTRATIONS.get(spec["scientific_preregistration_id"])
+        if scientific is None or scientific["preregistration_sha256"]!=spec["scientific_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration is missing or its identity changed")
+        multiple=scientific["specification"]["multiple_testing"]
+        family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
+        if family is None or family["spec_sha256"]!=multiple["family_preregistration_sha256"]:
+            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
+        grid_hypotheses=[item["hypothesis_id"] for item in spec["candidate_grid"]]
+        expected_hypotheses=family["specification"]["hypothesis_ids"]
+        if len(grid_hypotheses)!=len(set(grid_hypotheses)) or set(grid_hypotheses)!=set(expected_hypotheses):
+            raise HTTPException(status_code=422,detail="Parameter grid does not match the complete frozen multiplicity family")
+        stored_assessments=SCIENTIFIC_ASSESSMENTS.list(500)
+        derived_candidates=[]
+        for hypothesis_id in expected_hypotheses:
+            evidence=PARAMETER_CANDIDATE_EVIDENCE.get_for_hypothesis(grid_id,hypothesis_id)
+            if evidence is None:
+                raise HTTPException(status_code=422,detail="Every frozen hypothesis must have stored candidate OOS evidence before family assessment")
+            matches=[item for item in stored_assessments
+                     if item.get("parameter_candidate_evidence_id")==evidence["evidence_id"]
+                     and item.get("primary_hypothesis_id")==hypothesis_id]
+            if not matches:
+                raise HTTPException(status_code=422,detail="Every frozen hypothesis must have a stored scientific assessment before family assessment")
+            assessment=matches[0]
+            if any(item.get("artifact_sha256")!=assessment.get("artifact_sha256") or
+                   item.get("details",{}).get("raw_p_value_one_sided")!=assessment.get("details",{}).get("raw_p_value_one_sided")
+                   for item in matches[1:]):
+                raise HTTPException(status_code=409,detail="Repeated candidate assessments disagree on immutable evidence")
+            gates=assessment.get("gates",{})
+            if (assessment.get("registered_preregistration_id")!=scientific["preregistration_id"] or
+                assessment.get("multiplicity_family_preregistration_id")!=family["family_id"] or
+                assessment.get("multiplicity_family_preregistration_sha256")!=family["spec_sha256"] or
+                assessment.get("artifact_sha256")!=evidence["evidence_sha256"] and
+                    assessment.get("parameter_candidate_evidence_sha256")!=evidence["evidence_sha256"]):
+                # The scientific artifact digest is distinct from the raw evidence-ledger digest.
+                if (assessment.get("registered_preregistration_id")!=scientific["preregistration_id"] or
+                    assessment.get("multiplicity_family_preregistration_id")!=family["family_id"] or
+                    assessment.get("multiplicity_family_preregistration_sha256")!=family["spec_sha256"]):
+                    raise HTTPException(status_code=422,detail="Candidate scientific assessment provenance does not match the registered family")
+            if not all(gates.get(name) is True for name in
+                       ("mathematical_validity","data_sufficiency","temporal_oos","net_economic_validity")):
+                raise HTTPException(status_code=422,detail="Every candidate must pass mathematical, data, temporal and net-economic screens before family adjustment")
+            raw_p=assessment.get("details",{}).get("raw_p_value_one_sided")
+            if isinstance(raw_p,bool) or not isinstance(raw_p,(int,float)) or not math.isfinite(raw_p) or not 0<=raw_p<=1:
+                raise HTTPException(status_code=422,detail="Stored candidate scientific assessment has no valid server-computed raw p-value")
+            derived_candidates.append({
+                "hypothesis_id":hypothesis_id,"evidence_sha256":assessment["artifact_sha256"],
+                "scientific_assessment_id":assessment["assessment_id"],"p_value":float(raw_p),
+            })
+        result=evaluate_preregistered_family(derived_candidates,method=family["specification"]["correction_method"],
+                                            alpha=family["specification"]["alpha"],
+                                            expected_family_ids=expected_hypotheses)
+        result["family_preregistration_id"]=family["family_id"]
+        result["family_preregistration_sha256"]=family["spec_sha256"]
+        result["assessment_scope"]="RESEARCH_MULTIPLICITY_SCREEN_ONLY"
+        persisted=MULTIPLICITY_ASSESSMENTS.append(family["family_id"],family["spec_sha256"],
+                                                  derived_candidates,result)
+        return persisted
+    except HTTPException:
+        raise
+    except (ValueError,TypeError,RuntimeError,KeyError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc))
+
+
 @app.get("/api/research/multiplicity-assessments")
 def list_multiplicity_assessments(
     limit:int=Query(default=100,ge=1,le=500),
@@ -1270,6 +1346,7 @@ def list_multiplicity_assessments(
 
 @app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence/{hypothesis_id}/assess")
 def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
+                                                body:CandidateEvidenceAssessmentInput|None=None,
                                                 authorization:str|None=Header(default=None)):
     """Assess server-stored candidate OOS observations against the frozen science contract."""
     authorize(authorization)
@@ -1359,6 +1436,26 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
             "multiplicity_assessment":None,"cost_model":scientific_spec["cost_model"],
             "data_plan":scientific_spec["data_plan"],"temporal_split":scientific_spec["temporal_split"],
         }
+        if body is not None and body.multiplicity_assessment_id is not None:
+            if hypothesis_id != scientific_spec["multiple_testing"]["primary_hypothesis_id"]:
+                raise HTTPException(status_code=422,detail="A complete-family multiplicity assessment can only be linked to the preregistered primary hypothesis")
+            try:
+                linked_multiplicity=MULTIPLICITY_ASSESSMENTS.get(body.multiplicity_assessment_id)
+            except (ValueError,RuntimeError,TypeError) as exc:
+                raise HTTPException(status_code=500,detail="Multiplicity assessment integrity check failed") from exc
+            if linked_multiplicity is None:
+                raise HTTPException(status_code=404,detail="Linked multiplicity assessment not found")
+            linked_result=linked_multiplicity["result"]
+            expected_ids=family["specification"]["hypothesis_ids"]
+            if (linked_multiplicity["family_id"]!=family["family_id"] or
+                linked_multiplicity["family_spec_sha256"]!=family["spec_sha256"] or
+                linked_result.get("family_complete") is not True or
+                linked_result.get("correction_method")!=scientific_spec["multiple_testing"]["method"].lower() or
+                linked_result.get("family_alpha")!=scientific_spec["alpha"] or
+                linked_result.get("hypotheses")!=sorted(expected_ids) or
+                linked_result.get("registered_family_size")!=len(expected_ids)):
+                raise HTTPException(status_code=422,detail="Linked multiplicity assessment does not match the complete frozen family")
+            prereg["multiplicity_assessment"]=linked_multiplicity
         approved_sources={item.strip() for item in os.getenv("IMI_APPROVED_DATA_SOURCES","").split(",") if item.strip()}
         result=evaluate_scientific_evidence(artifact,prereg,approved_sources)
         result["registered_preregistration_id"]=scientific["preregistration_id"]

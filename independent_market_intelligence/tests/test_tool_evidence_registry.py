@@ -74,3 +74,19 @@ def test_event_context_is_persisted_and_can_be_filtered_exactly(tmp_path):
     pre = registry.list("SCALP", "LONDON", "TRENDING", limit=20, event_context="PRE_RELEASE")
     assert len(pre) == 1
     assert pre[0]["evidence"]["tool"] == "event-alpha"
+
+
+def test_event_type_is_persisted_and_filtered_exactly(tmp_path):
+    registry = ToolEvidenceRegistry(str(tmp_path / "event-types.sqlite"))
+    base = {
+        "family": "SCALP", "session": "LONDON", "regime": "TRENDING",
+        "tool": "indicator-tool", "effective_oos_n": 80,
+        "independent_date_clusters": 20, "net_expectancy_lcb_bps": 0.6,
+        "event_context": "PRE_RELEASE", "event_type": "CPI",
+    }
+    registry.append(base)
+    registry.append({**base, "tool": "nfp-tool", "event_type": "NFP"})
+    cpi = registry.list("SCALP", "LONDON", "TRENDING", limit=20,
+                        event_context="PRE_RELEASE", event_type="CPI")
+    assert len(cpi) == 1
+    assert cpi[0]["evidence"]["tool"] == "indicator-tool"

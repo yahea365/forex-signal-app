@@ -223,3 +223,13 @@ def test_provenance_attestation_api_resolves_snapshot_and_signed_receipt(monkeyp
     listed = client.get("/api/research/snapshots/" + stored["snapshot_id"] + "/provenance-attestations")
     assert listed.status_code == 200, listed.text
     assert len(listed.json()["items"]) == 1
+
+
+def test_provenance_registry_rejects_key_used_by_different_attestor_identity(tmp_path):
+    private, public = keypair()
+    registry = ProvenanceAttestationRegistry(str(tmp_path / "identity-mismatch.sqlite3"))
+    with pytest.raises(ValueError, match="identity or role"):
+        registry.append(
+            snapshot(), receipt(private),
+            trusted_keys(public, issuer_id="someone-else", issuer_role="INDEPENDENT_AUDITOR"),
+        )

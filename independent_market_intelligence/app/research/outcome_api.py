@@ -26,6 +26,15 @@ FAMILIES = {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
 COST_KEYS = ("spread_bps", "commission_bps", "slippage_bps", "swap_bps")
 
 
+def _ensure_integrity() -> None:
+    result = LEDGER.verify()
+    if not result["valid"]:
+        raise HTTPException(status_code=500, detail={
+            "message": "Outcome ledger integrity verification failed",
+            "integrity": result,
+        })
+
+
 def _authorize(authorization: str | None) -> None:
     if ENV == "development" and not API_TOKEN:
         return
@@ -71,6 +80,7 @@ def register_candidate(body: CandidateRegistrationInput,
                        authorization: str | None = Header(default=None)):
     """Freeze a candidate and its evaluation protocol before future outcome observations."""
     _authorize(authorization)
+    _ensure_integrity()
     snapshot = SNAPSHOTS.get(body.snapshot_id)
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Decision snapshot not found")
@@ -129,6 +139,7 @@ def list_candidates(
     authorization: str | None = Header(default=None),
 ):
     _authorize(authorization)
+    _ensure_integrity()
     try:
         events = LEDGER.list(limit=limit, event_type="CANDIDATE_REGISTERED")
         items = []
@@ -153,6 +164,7 @@ def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
                       authorization: str | None = Header(default=None)):
     """Resolve only from a separately stored later snapshot; client-supplied prices are never accepted."""
     _authorize(authorization)
+    _ensure_integrity()
     candidate_event = LEDGER.get_candidate(candidate_id)
     if candidate_event is None:
         raise HTTPException(status_code=404, detail="Candidate not found")

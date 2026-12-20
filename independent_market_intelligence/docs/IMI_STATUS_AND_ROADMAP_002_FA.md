@@ -125,3 +125,22 @@
 - مسیر API outcome: `independent_market_intelligence/app/research/outcome_api.py`
 
 **پایان — IMI-STATUS-ROADMAP-002 نسخهٔ 1.1**
+
+
+## 8. نتیجهٔ اعتبارسنجی اصلاح risk-exit
+
+- CI run `50642495895` (#1977) روی commit کد `11c547424066c4915d705799030a974ff6260b55` با وضعیت **SUCCESS** پایان یافت.
+- تست‌ها: **621 passed, 0 failed, 1 warning**.
+- `compileall` و بررسی syntax جاوااسکریپت داشبورد موفق بودند.
+- job ساخت بستهٔ source-package نیز موفق شد و artifact تست/بسته‌بندی آپلود شد.
+- این نتیجه فقط رفتار نرم‌افزار و بسته‌بندی را برای همان commit تأیید می‌کند؛ اعتبار علمی stop/target، سودآوری، مجوز داده یا آمادگی عملیاتی را اثبات نمی‌کند.
+- CI run بعدی `50642576925` (#1978) برای commit مستندات جاری در زمان ثبت این یادداشت هنوز در حال اجرا بود؛ کد runtime آن نسبت به commit کد تست‌شده تغییر نکرده است.
+
+### وضعیت دقیق کار بعدی
+- [x] رفع ناسازگاری default `structure_lookback` با validator.
+- [x] اجرای کامل تست‌ها و source-package روی commit اصلاح کد.
+- [ ] اتصال کنترل‌شدهٔ risk-exit plan معتبر Family Manager به ثبت خودکار candidate با پروتکل `OHLC_BRACKET_CONSERVATIVE_V1`.
+- [ ] تست‌های منفی برای plan نامعتبر، جهت ناسازگار، snapshot/hash متفاوت و stop/target نامعتبر.
+- [ ] بررسی مبنای هزینه‌های bps و جلوگیری از دوباره‌شماری.
+- [ ] ارزیابی walk-forward تفکیک‌شده بر اساس outcome protocol.
+

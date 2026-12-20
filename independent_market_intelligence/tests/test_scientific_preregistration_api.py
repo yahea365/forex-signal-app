@@ -84,11 +84,13 @@ def test_registered_assessment_binds_artifact_to_immutable_plan(monkeypatch, tmp
     primary_assessment = main.SCIENTIFIC_ASSESSMENTS.append({
         "artifact_sha256": primary_digest, "preregistration_sha256": "a" * 64,
         "status": "RESEARCH_ONLY_BLOCKED", "gates": candidate_gates,
+        "registered_preregistration_id": prereg_id, "primary_hypothesis_id": "alpha-primary",
         "details": {"raw_p_value_one_sided": 0.01},
     })
     secondary_assessment = main.SCIENTIFIC_ASSESSMENTS.append({
         "artifact_sha256": "2" * 64, "preregistration_sha256": "b" * 64,
         "status": "RESEARCH_ONLY_BLOCKED", "gates": candidate_gates,
+        "registered_preregistration_id": prereg_id, "primary_hypothesis_id": "alpha-secondary",
         "details": {"raw_p_value_one_sided": 0.20},
     })
     multiplicity = client.post("/api/research/multiplicity-families/assess", json={

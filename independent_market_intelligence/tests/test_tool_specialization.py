@@ -155,3 +155,48 @@ def test_duplicate_profile_evidence_is_not_double_counted():
     result = select_specialized_tools(CONTEXT, [p], [evidence(p), evidence(p)])
     assert len(result["selected_tools"]) == 0
     assert "duplicate_profile_evidence_record" in result["rejected_evidence"][0]["reasons"]
+
+
+def test_authenticated_specialization_api_registers_and_selects_without_execution(monkeypatch, tmp_path):
+    import app.main as main
+    import app.research.specialization_api as api
+    from fastapi.testclient import TestClient
+    from app.research.tool_specialization import ToolSpecializationRegistry
+
+    monkeypatch.setattr(
+        api, "REGISTRY",
+        ToolSpecializationRegistry(str(tmp_path / "api-specialization.sqlite3")),
+    )
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    client = TestClient(main.app)
+    created = client.post("/api/research/tools/specializations/profiles",
+                          json={"profile": profile()})
+    assert created.status_code == 200
+    registered = created.json()
+    record = evidence(registered)
+    saved = client.post("/api/research/tools/specializations/evidence",
+                        json={"evidence": record})
+    assert saved.status_code == 200
+    selected = client.post("/api/research/tools/specializations/select",
+                           json={"context": CONTEXT})
+    assert selected.status_code == 200
+    result = selected.json()
+    assert result["eligible_tool_ids"] == [registered["tool_id"]]
+    assert result["baseline_retained"] is True
+    assert result["operational_promotion"] == "FORBIDDEN"
+    assert result["signal_emission"] == "DISABLED"
+
+
+def test_specialization_api_rejects_unauthenticated_production_requests(monkeypatch):
+    import app.main as main
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.setenv("IMI_API_TOKEN", "test-token")
+    client = TestClient(main.app)
+    denied = client.get("/api/research/tools/specializations/profiles")
+    assert denied.status_code == 401
+    allowed = client.get("/api/research/tools/specializations/profiles",
+                         headers={"Authorization": "Bearer test-token"})
+    assert allowed.status_code == 200

@@ -295,3 +295,17 @@ connected or data is currently flowing.
 - Authenticated read endpoints expose the verifier manifest and immutable receipts. Promotion remains FORBIDDEN and signal emission remains DISABLED even if this mathematical gate passes; the other scientific gates and independent review remain mandatory.
 - New tests cover deterministic success, wrong method/proof binding, tampered returns, invalid/non-finite price domains, unsupported methods, append-only mutation rejection, tamper detection and API audit receipts.
 - Latest tested commit and CI result are pending; do not treat this implementation as validated until both workflow jobs pass.
+
+
+## Frozen multiplicity family is now a statistical-gate dependency (2026-12-20)
+
+- Scientific preregistration now freezes a reference to a separately registered multiplicity family: family ID, SHA-256, correction method, alpha and primary hypothesis ID. The family must exist first; its correction method and alpha must match the scientific preregistration.
+- The registered scientific assessment endpoint supports a preliminary mode when `multiplicity_assessment_id` is omitted. It records a registered candidate assessment and computes its raw one-sided p-value, but the statistical gate remains BLOCKED until a complete-family assessment is linked.
+- Multiplicity-family assessment now requires every candidate to reference a stored, content-addressed scientific assessment created through the registered assessment path. The candidate's artifact digest and raw p-value must match that stored assessment; the assessment must have passed mathematical, data, temporal and net-economic gates. Caller-entered p-values alone are rejected.
+- Candidate assessments are bound to their registered primary hypothesis and the exact frozen family ID/digest. The family correction is performed only after every preregistered hypothesis is present.
+- The final registered scientific assessment requires the stored family assessment ID. It verifies family identity/completeness, primary evidence digest, server-computed raw p-value, adjusted p-value and frozen family alpha. Missing, mismatched or non-significant family evidence keeps the statistical gate BLOCKED.
+- Direct, unregistered assessment requests explicitly discard caller-supplied multiplicity receipts; they cannot manufacture a statistical PASS.
+- Scientific assessment ledger now has append-only update/delete triggers, content-addressed records and integrity-checked reads; it supports safe migration of existing rows.
+- Statistical inference uses a stable one-sided normal survival calculation via `erfc` to avoid cancellation in `1-CDF(z)`.
+- This is still a research screening dependency. Provider authenticity, data independence, external scientific review and all other gates remain separate requirements; no promotion or signal emission is enabled.
+- Latest verified code/test commit: `65b0e35bb155a4f2ee6e16d66dbe7dd40a90aa15`; CI run `50600032861`: **300 passed, 1 warning**, with compileall, dashboard JS validation, test and source-package jobs successful.

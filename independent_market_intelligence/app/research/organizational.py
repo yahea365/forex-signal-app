@@ -578,6 +578,7 @@ class OpportunitySynthesizer:
 
         scenarios = []
         directional = set()
+        observed_directions = set()
         missing = []
         for family in FAMILIES:
             report = by_family.get(family)
@@ -595,6 +596,9 @@ class OpportunitySynthesizer:
             direction = str(candidate.get("direction", "WAIT")).upper()
             if direction in {"BUY", "SELL"}:
                 directional.add(direction)
+                observed_directions.add(direction)
+            elif direction == "WAIT":
+                observed_directions.add("WAIT")
             exit_plan = report.get("risk_exit_review", {})
             scenarios.append({
                 "family": family,
@@ -614,7 +618,11 @@ class OpportunitySynthesizer:
             alignment = "NO_DIRECTIONAL_CANDIDATE"
         elif directional == {"BUY", "SELL"}:
             alignment = "HORIZON_DIVERGENCE"
-        elif len(directional) == 1 and len(by_family) == len(FAMILIES):
+        elif len(directional) == 1 and len(by_family) < len(FAMILIES):
+            alignment = "INSUFFICIENT_CROSS_FAMILY_COVERAGE"
+        elif len(directional) == 1 and observed_directions != directional:
+            alignment = "MIXED_DIRECTIONAL_AND_WAIT"
+        elif len(directional) == 1:
             alignment = "DIRECTIONAL_ALIGNMENT_OBSERVED"
         else:
             alignment = "INSUFFICIENT_CROSS_FAMILY_COVERAGE"

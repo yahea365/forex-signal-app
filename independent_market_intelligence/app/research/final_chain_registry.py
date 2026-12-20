@@ -195,6 +195,7 @@ class FinalChainEvaluationRegistry:
             "references": references,
             "evaluation": evaluation,
             "integrity_status": "VERIFIED",
+            "timestamp_manifest_integrity": "VERIFIED",
             "immutable": True,
             "idempotent_replay": idempotent_replay,
         }

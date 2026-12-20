@@ -16,12 +16,16 @@ def test_operations_readiness_api_is_diagnostic_and_fail_closed(monkeypatch):
     assert response.status_code == 401
 
 
-def test_wait_signal_api():
+def test_signal_emission_api_is_disabled(monkeypatch):
+    class NoWriteStore:
+        def add(self, payload):
+            raise AssertionError("signal store must never be called")
+    monkeypatch.setattr(main, "STORE", NoWriteStore())
     client=TestClient(app)
     r=client.post("/api/signals",json={"family":"SCALP","symbol":"EURUSD",
         "direction":"WAIT","data_status":"NO_DATA"})
-    assert r.status_code==200
-    assert r.json()["status"]=="WAIT"
+    assert r.status_code==403
+    assert "Signal emission is disabled" in r.json()["detail"]
 
 
 def test_evaluate_api_returns_four_family_comparison_without_persisting_raw_samples(monkeypatch):

@@ -363,3 +363,12 @@
 - Candidate scientific assessment can optionally receive a `multiplicity_assessment_id`; this is allowed only for the preregistered primary hypothesis and only when the stored receipt matches the complete frozen family. The scientific evaluator then verifies the primary evidence digest, server-computed raw p-value and family-adjusted decision.
 - Candidate evidence timestamp validation now parses timezone-aware ISO-8601 values, enforces increasing UTC instants and source-bar indices, and verifies that the date-cluster label matches the UTC observation date.
 - This orchestration intentionally fails closed if any candidate has missing evidence, missing assessment, unapproved/unlicensed data, insufficient sample/cluster counts, or an unverified mathematical method. A family-adjusted result is not available until all gates required for family inclusion are met.
+
+
+### 2026-12-20 — Complete-family candidate workflow CI verified
+
+- Exact code/test commit `71f059fb3a81d5e57f577ea49aefa124ec90da3d` passed GitHub Actions run `50606121993`: **354 passed, 1 warning** in the full pytest suite; Python compileall and dashboard JavaScript validation succeeded; both `test` and `source-package` jobs completed successfully.
+- The successful run includes the complete-family orchestration test: no family adjustment is accepted when candidate evidence is missing, and a complete registered family can be adjusted only from stored candidate assessments and their server-derived raw p-values.
+- It also includes candidate-specific evidence generation, source-indexed temporal checks, UTC timestamp/date-cluster checks, p-value caller rejection, append-only registry tests and the prior full research suite.
+- This is code/test/package validation only. It does not validate real data-vendor authenticity/licensing, prove any trading method, create an independent repository, connect external AI specialists or authorize production/live operation.
+- Earlier failed runs in this series are superseded by this exact-head successful run; retain their logs as regression history rather than treating them as current status.

@@ -49,6 +49,11 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
     assert listed.status_code == 200
     assert listed.json()["items"][0]["assessment_id"] == receipt["assessment_id"]
     assert listed.json()["items"][0]["result_sha256"] == receipt["result_sha256"]
+    forged = [dict(candidates[0], p_value=0.02), candidates[1]]
+    rejected = client.post("/api/research/multiplicity-families/assess",
+        json={"family_id":family["family_id"],"candidates":forged})
+    assert rejected.status_code == 422
+
 
 
 def test_multiplicity_assessment_ledger_detects_tampering(tmp_path):

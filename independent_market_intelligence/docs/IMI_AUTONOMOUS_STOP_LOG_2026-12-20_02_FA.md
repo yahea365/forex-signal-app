@@ -127,3 +127,13 @@
 - مانع تکمیل مراحل علمی/بازار/زیرساخت همچنان B-01 تا B-08 است. هیچ‌یک با حدس یا fixture بسته نشده‌اند. هیچ merge، deployment، ایجاد هزینه، انتقال repository، اتصال broker، سفارش یا معامله‌ای انجام نشد.
 
 **وضعیت: LAST_VERIFIED_CI_GREEN_ON_E36AF29; GOVERNANCE_DOCS_UPDATED; DOCS_CI_PENDING_OR_UNCONFIRMED; B-01_TO_B-08_BLOCKED; RESEARCH_ONLY.**
+
+
+## بررسی مجدد پس از ادامهٔ اجرا — ۲۰۲۶-۱۲-۲۰
+
+- CI شمارهٔ ۱۹۵۳ / run `50638779943` مربوط به commit `a2d4267caa4fb48f2b3a5a0b2df85e2e456b2a83`: job `test` با شناسهٔ `156253950588` اکنون `success` شده است؛ job `source-package` با شناسهٔ `156254411982` هنوز `queued` است. اجرای workflow به‌عنوان یک کل هنوز نهایی و سبز نیست.
+- روی آخرین HEAD ثبت‌شدهٔ شاخه، commit `6f57af0a616c327d03b971cdd157fecd26bcba49`، workflow شمارهٔ ۱۹۵۵ / run `50638822993` پیدا شد. job `test` با شناسهٔ `156254089775` موفق شده و مراحل نصب وابستگی‌ها، compileall، syntax داشبورد و اجرای تست‌ها را گذرانده است؛ job `source-package` با شناسهٔ `156254464681` هنوز `queued` است.
+- در نتیجه CI کامل برای آخرین HEAD هنوز تأیید نشده و B-09 در سطح «کل workflow نهایی روی HEAD جاری» بسته اعلام نمی‌شود. نتیجهٔ موفق job آزمون به‌تنهایی جای بسته‌بندی منبع یا gateهای علمی/بازار را نمی‌گیرد.
+- موانع B-01 تا B-08 همچنان باز هستند. هیچ اتصال feed/broker، credential، dataset، حساب دمو، deployment، merge، هزینه، سفارش یا معامله انجام نشد؛ پروژه همچنان پژوهشی و مسدود از نظر ورودی‌های بیرونی/تصویب‌های لازم است.
+
+**وضعیت بررسی فعلی: LATEST_HEAD_TEST_JOB_GREEN; SOURCE_PACKAGE_QUEUED; FULL_CI_PENDING; B-01_TO_B-08_BLOCKED; RESEARCH_ONLY; NO_DEPLOYMENT_OR_TRADING.**

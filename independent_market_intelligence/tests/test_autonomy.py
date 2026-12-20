@@ -145,3 +145,34 @@ def test_nightly_review_keeps_auditing_but_pauses_all_invention_on_christmas(tmp
     assert report["inventions_persisted"] == 0
     assert report["family_reviews"]["SCALP"]["signals"] == 1
     assert report["proposals"] == []
+
+def test_nightly_inventor_keeps_session_regime_and_event_types_separate(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [
+                {"family": "SCALP", "status": "HIT_TP", "session": "LONDON",
+                 "regime": "TRENDING", "event_context": "PRE_RELEASE", "event_type": "CPI"},
+                {"family": "SCALP", "status": "HIT_SL", "session": "NEW_YORK",
+                 "regime": "HIGH_VOLATILITY", "event_context": "RELEASE", "event_type": "NFP"},
+            ]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+    )
+    scalp = report["family_reviews"]["SCALP"]["segment_reviews"]
+    assert len(scalp) == 2
+    assert {(x["session"], x["regime"], x["event_context"], x["event_type"])
+            for x in scalp} == {
+        ("LONDON", "TRENDING", "PRE_RELEASE", "CPI"),
+        ("NEW_YORK", "HIGH_VOLATILITY", "RELEASE", "NFP"),
+    }
+    assert len({x["diagnostic_id"] for x in scalp}) == 2
+    assert report["inventions_persisted"] == 32 + 24

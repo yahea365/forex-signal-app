@@ -285,3 +285,13 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 - Added regression tests verifying that neither preregistration nor assessment rows can be updated or deleted through ordinary SQL operations.
 - Test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509; CI run 50602556703: **321 passed, 1 warning**, test and source-package jobs succeeded.
 - This is local SQLite immutability, not external tamper-proof storage. No confirmatory inference is enabled through the legacy study API.
+
+
+### ممیزی بستهٔ منبع و حفظ فایل تنظیمات نمونه — ۲۰۲۶-۱۲-۲۰
+
+- در گردش‌کار ساخت بسته مشخص شد الگوی حذف عمومی `*/.env.*` فایل غیرمحرمانهٔ `.env.example` را نیز از آرشیو حذف می‌کرد.
+- بسته‌بندی به فهرست صریح فایل‌های مجاز تغییر کرد: `.env.example` حفظ می‌شود؛ فایل‌های واقعی `.env` و سایر فایل‌های محیطی، پایگاه‌های داده SQLite و فایل‌های WAL/SHM، محیط مجازی و cacheها حذف می‌شوند.
+- گردش‌کار پس از ساخت ZIP، حضور `.env.example` و نبود فایل‌های محرمانه/اجرایی را در خود آرشیو کنترل می‌کند.
+- Commit اصلاح گردش‌کار: `9be8be612418254112d844cacde050769aa28d89`؛ CI شمارهٔ `50608258779`: **۳۷۲ تست موفق، یک هشدار** و هر دو Job تست و source-package موفق.
+- آرشیو شامل ۱۳۹ فایل منبع امن بود و با موفقیت بارگذاری شد؛ Artifact ID: `17358378303`.
+- این تغییر فقط در گردش‌کار بسته‌بندی بود؛ هیچ فایل runtime، هیچ کد ELIA QUANT/ELIA98/YK65 و هیچ سرویس Railway/Render تغییر نکرد.

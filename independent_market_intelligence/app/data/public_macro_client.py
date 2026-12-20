@@ -30,7 +30,7 @@ class PublicMacroObservation:
     period: str
     value: float
     unit: str
-    source: str = "ECB_SD​​MX".replace("\u200b", "")
+    source: str = "ECB_SDMX"
     source_url: str = ""
     retrieved_at: str = ""
     observation_status: str | None = None

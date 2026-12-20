@@ -141,8 +141,10 @@ def _verify_signature(receipt: dict[str, Any], trusted_keys: dict[str, dict[str,
     trusted = trusted_keys.get(receipt["key_id"])
     if trusted is None:
         return PENDING_STATUS, None
-    if (trusted.get("issuer_id") != receipt["issuer_id"]
-            or trusted.get("issuer_role") != receipt["issuer_role"]):
+    claimed_issuer_id=receipt.get("issuer_id",receipt.get("reviewer_id"))
+    claimed_issuer_role=receipt.get("issuer_role",receipt.get("reviewer_role"))
+    if (trusted.get("issuer_id") != claimed_issuer_id
+            or trusted.get("issuer_role") != claimed_issuer_role):
         raise ValueError("attestation issuer identity or role does not match the configured trust anchor")
     try:
         public_bytes = base64.b64decode(trusted["public_key"], validate=True)

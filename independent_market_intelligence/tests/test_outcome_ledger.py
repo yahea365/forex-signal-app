@@ -139,3 +139,26 @@ def test_append_fails_closed_after_ledger_tampering(tmp_path):
         ledger.append("CANDIDATE_REGISTERED", "cand-002", {
             **candidate(), "candidate_id": "cand-002"
         })
+
+
+def test_candidate_outcome_event_query_returns_only_ordered_pairs(tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "ordered-pairs.sqlite3"))
+    ledger.append("OUTCOME_RESOLVED", "orphan", {
+        "candidate_id": "orphan", "status": "RESOLVED",
+        "exit_timestamp": "2026-01-01T00:01:00Z",
+    })
+    ledger.append("CANDIDATE_REGISTERED", "orphan", {
+        "candidate_id": "orphan", "family": "SCALP",
+    })
+    ledger.append("CANDIDATE_REGISTERED", "valid-pair", {
+        "candidate_id": "valid-pair", "family": "SCALP",
+    })
+    ledger.append("OUTCOME_RESOLVED", "valid-pair", {
+        "candidate_id": "valid-pair", "status": "RESOLVED",
+        "exit_timestamp": "2026-01-01T00:01:00Z",
+    })
+    events = ledger.candidate_outcome_events()
+    assert [event["candidate_id"] for event in events] == ["valid-pair", "valid-pair"]
+    assert [event["event_type"] for event in events] == [
+        "CANDIDATE_REGISTERED", "OUTCOME_RESOLVED"
+    ]

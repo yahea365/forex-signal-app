@@ -103,12 +103,16 @@ def build_historical_probability_forecast(
             continue
         if not isinstance(outcome_provenance, dict) or outcome_provenance.get("status") != APPROVED_PROVENANCE:
             continue
-        candidate_time = _time(candidate.get("decision_time"), "training candidate decision_time")
-        registered_at = _time(candidate_events[candidate_id].get("created_at"),
-                              "candidate event created_at")
-        exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
-        resolved_at = _time(outcome_events[candidate_id].get("created_at"),
-                            "outcome event created_at")
+        try:
+            candidate_time = _time(candidate.get("decision_time"), "training candidate decision_time")
+            registered_at = _time(candidate_events[candidate_id].get("created_at"),
+                                  "candidate event created_at")
+            exit_time = _time(outcome.get("exit_timestamp"), "training outcome exit_timestamp")
+            resolved_at = _time(outcome_events[candidate_id].get("created_at"),
+                                "outcome event created_at")
+        except (TypeError, ValueError, OverflowError):
+            # One malformed immutable record must not poison otherwise valid training pairs.
+            continue
         candidate_seq = candidate_events[candidate_id].get("seq")
         outcome_seq = outcome_events[candidate_id].get("seq")
         if candidate_time > registered_at or registered_at > exit_time or resolved_at < exit_time:

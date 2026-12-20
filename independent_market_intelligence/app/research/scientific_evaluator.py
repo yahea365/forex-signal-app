@@ -176,6 +176,26 @@ def evaluate_scientific_evidence(
         )
 
     source = artifact.get("source")
+    snapshot_payload = artifact.get("snapshot_payload")
+    snapshot_digest_ok = False
+    snapshot_alignment_ok = False
+    if isinstance(snapshot_payload, dict):
+        try:
+            snapshot_digest = _artifact_fingerprint(snapshot_payload)
+            snapshot_digest_ok = (
+                isinstance(artifact.get("snapshot_sha256"), str)
+                and artifact["snapshot_sha256"] == snapshot_digest
+            )
+            snapshot_alignment_ok = (
+                snapshot_payload.get("timestamps") == timestamps
+                and snapshot_payload.get("gross_returns_bps") == artifact.get("gross_returns_bps")
+                and snapshot_payload.get("net_returns_bps") == artifact.get("net_returns_bps")
+                and snapshot_payload.get("costs_bps") == costs
+                and snapshot_payload.get("provider_dataset_id") == artifact.get("provider_dataset_id")
+            )
+        except (ValueError, TypeError):
+            snapshot_digest_ok = False
+            snapshot_alignment_ok = False
     provenance_ok = (
         isinstance(source, str) and source.strip().casefold() in
         {item.strip().casefold() for item in approved_sources if isinstance(item, str)}
@@ -183,9 +203,18 @@ def evaluate_scientific_evidence(
         and bool(artifact["source_license_ref"].strip())
         and isinstance(artifact.get("provider_dataset_id"), str)
         and bool(artifact["provider_dataset_id"].strip())
-        and isinstance(artifact.get("snapshot_sha256"), str)
-        and len(artifact["snapshot_sha256"]) == 64
+        and snapshot_digest_ok and snapshot_alignment_ok
     )
+    details["snapshot_digest_verified"] = snapshot_digest_ok
+    details["snapshot_return_series_alignment_verified"] = snapshot_alignment_ok
+    if not snapshot_digest_ok:
+        reasons["data_sufficiency"].append(
+            "snapshot_sha256 must match canonical snapshot_payload content"
+        )
+    if not snapshot_alignment_ok:
+        reasons["data_sufficiency"].append(
+            "snapshot payload timestamps, gross/net returns, costs and provider dataset must match assessed series"
+        )
     enough = valid_prereg and n >= prereg_n and len(clusters) >= prereg_clusters
     if not provenance_ok:
         reasons["data_sufficiency"].append(

@@ -1,9 +1,32 @@
 import pytest
+from datetime import datetime, timezone, timedelta
+from app.data.snapshot_registry import SnapshotRegistry
 from app.research.temporal_contract import (
     validate_temporal_feature, validate_feature_manifest, snapshot_feature_manifest,
 )
 
 HASH = "a" * 64
+
+def _valid_snapshot(snapshot_id="snapshot-1", start="2026-01-01T00:00:00Z"):
+    start_dt = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    candles = []
+    price = 1.1
+    for index in range(120):
+        ts = start_dt + timedelta(minutes=5 * index)
+        close = price + 0.00001
+        candles.append({"timestamp": ts.isoformat(), "open": price,
+                        "high": close + 0.0001, "low": price - 0.0001,
+                        "close": close})
+        price = close
+    payload = {
+        "snapshot_id": snapshot_id, "symbol": "EURUSD", "timeframe": "M5",
+        "source": "test-provider", "source_timestamp": (start_dt + timedelta(minutes=5*120)).isoformat(),
+        "source_license_ref": "test-license", "provider_dataset_id": "test-dataset",
+        "candles": candles,
+    }
+    normalized, digest, _ = SnapshotRegistry.normalize_and_validate(payload)
+    return {**normalized, "checksum_sha256": digest}
+
 BASE = {
     "feature_name": "close_m5", "source_id": "snapshot-1",
     "source_sha256": HASH, "event_time": "2026-01-01T10:00:00Z",
@@ -46,24 +69,20 @@ def test_feature_manifest_rejects_duplicate_names_and_invalid_hashes():
 
 
 def test_snapshot_feature_manifest_uses_snapshot_hash_and_availability():
-    snapshot = {
-        "snapshot_id": "snapshot-1", "checksum_sha256": HASH,
-        "source_timestamp": "2026-01-01T10:05:00Z",
-        "candles": [{"timestamp": "2026-01-01T10:00:00Z"}],
-    }
+    snapshot = _valid_snapshot()
     manifest = validate_feature_manifest(snapshot_feature_manifest(snapshot),
-                                         "2026-01-01T10:06:00Z")
+                                         "2026-01-01T11:00:00Z")
     assert manifest["status"] == "TEMPORAL_ORDER_VALIDATED"
     assert manifest["features"][0]["source_sha256"] == HASH
     assert manifest["features"][0]["source_integrity_status"] == "SNAPSHOT_REGISTRY_CHECKSUM_VERIFIED"
 
 
 def test_snapshot_manifest_normalizes_epoch_candle_timestamps():
-    snapshot = {
-        "snapshot_id": "epoch-snapshot", "checksum_sha256": HASH,
-        "source_timestamp": "2026-01-01T10:05:00Z",
-        "candles": [{"timestamp": 1767261600}],
-    }
+    snapshot = _valid_snapshot("epoch-snapshot")
+    snapshot["candles"][-1]["timestamp"] = 1767261600
+    # Rebuild a registry-consistent snapshot after changing the candle timestamp.
+    normalized, digest, _ = SnapshotRegistry.normalize_and_validate(snapshot)
+    snapshot = {**normalized, "checksum_sha256": digest}
     manifest = snapshot_feature_manifest(snapshot)
     assert manifest[0]["event_time"].endswith("+00:00")
-    assert validate_feature_manifest(manifest, "2026-01-01T10:06:00Z")["status"] == "TEMPORAL_ORDER_VALIDATED"
+    assert validate_feature_manifest(manifest, "2026-01-01T11:00:00Z")["status"] == "TEMPORAL_ORDER_VALIDATED"

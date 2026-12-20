@@ -329,3 +329,13 @@ connected or data is currently flowing.
 - Tests assert both routes remain disabled and verify the signal store is never invoked. The previous test that expected a WAIT signal to be stored was replaced by the disabled-emission assertion.
 - Latest tested commit: `6c2a7fcb1cca0432f134ac23c3a808a85a1b1cac`; CI run `50600604633`: **307 passed, 1 warning**, both test and source-package jobs successful.
 - No broker, order routing, execution or deployment endpoint is configured. This is still a research-only service.
+
+
+## Request-body and API mutation hardening (2026-12-20)
+
+- Added a pure ASGI request-size middleware with a 64 MiB maximum body. It rejects oversized declared Content-Length before application parsing and also counts streamed chunks when Content-Length is absent or misleading.
+- Invalid or negative Content-Length returns HTTP 400; oversized bodies return HTTP 413. Tests cover declared-size rejection, streamed-size rejection and malformed headers.
+- The API authorization AST test covers all route declarations and allows only the health endpoint and dashboard root to remain unauthenticated.
+- Signal creation and signal lifecycle mutation routes return 403; historical signal listing remains read-only.
+- Latest tested commit: `836157325b4bbe75bc6908c17afe308b41b1e04c`; CI run `50600801951`: **310 passed, 1 warning**, both test and source-package jobs successful.
+- No application-level rate limiter is installed; rate limiting and TLS/host policy must be enforced at the deployment edge before any staging deployment. No staging deployment is currently authorized.

@@ -9,6 +9,7 @@ from app.research.gates import acceptance_gates
 from app.research.specialists import review_candidate
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.multi_timeframe_imaging import scan_timeframe_stack
+from app.research.risk_exit_engine import build_risk_exit_plan
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 
@@ -102,6 +103,10 @@ def _market_regime(snapshot: Any) -> str:
 def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> dict[str, Any]:
     candidate = ENGINES[family](snapshot)
     gate = acceptance_gates(evidence)
+    risk_exit_plan = build_risk_exit_plan(
+        family=family, direction=candidate.direction,
+        entry_price=candidate.reference_price, candles=list(snapshot.candles),
+    )
     base_reviews = review_candidate({
         "family": family, "direction": candidate.direction,
         "data_status": candidate.data_status, "source": candidate.source,
@@ -141,6 +146,9 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
                     "PASS" if evidence.get("net_economic_validity") is True and evidence.get("risk_review") is True else "BLOCK",
                     [] if evidence.get("net_economic_validity") is True and evidence.get("risk_review") is True else
                     ["Net-of-cost expectancy and risk controls are not demonstrated."]),
+        _specialist("Risk & Exit Engineer",
+                    "RESEARCH_PLAN_AVAILABLE" if risk_exit_plan["status"] == "RESEARCH_PLAN_AVAILABLE" else "GEOMETRY_UNAVAILABLE",
+                    [risk_exit_plan.get("reason", "No risk/exit geometry.")]),
         _specialist("Performance Quality Auditor",
                     "PASS" if (
                         isinstance(evidence.get("oos_win_rate"), (int, float))
@@ -208,6 +216,7 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
         "decision": "APPROVED_SHADOW_SIGNAL" if approved else "RESEARCH_CANDIDATE_RETAINED" if has_directional_opportunity else "BLOCKED_OR_WAIT",
         "failed_critical_specialists": failed_critical,
         "reference_price": candidate.reference_price,
+        "risk_exit_plan": risk_exit_plan,
         "horizon": candidate.horizon,
         "specialists": specialists,
         "legacy_reviews": [{"specialist": x.specialist, "verdict": x.verdict,
@@ -353,6 +362,7 @@ class ChiefDecisionEngineer:
             ),
             "candidate_retention_policy": "Do not discard directional candidates merely because evidence gates are incomplete; retain them for diagnosis and future re-evaluation. Retention does not make them approved signals.",
             "production_execution": "DISABLED",
+            "cross_horizon_policy": "SCALP_SWING_AND_MULTI_DAY_ARE_SEPARATE_HORIZON_HYPOTHESES; OPPOSING_DIRECTIONS_ARE_ALLOWED_AND_MUST_BE_RECORDED_AS_HORIZON_CONFLICT_CONTEXT_NOT_UNIVERSAL_VETOES",
             "decision_rule": "No majority vote. Each family independently passes all five scientific gates and critical execution/statistical/risk/adversarial checks. Context specialists do not impose universal vetoes. A verified high-impact event window adds a dedicated validated event-model gate.",
             "evidence_warning": "Evidence supplied to this preview endpoint is not independently attested by the API. Do not treat caller-supplied booleans as verified proof.",
         }

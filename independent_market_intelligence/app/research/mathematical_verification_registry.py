@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -11,6 +12,9 @@ from typing import Any
 
 
 RECEIPT_CONTRACT_VERSION = "imi-math-verification-receipt-v1"
+VERIFIER_ID = "imi-restricted-math-verifier"
+VERIFIER_VERSION = "1.0.0"
+PROOF_CONTRACT_VERSION = "imi-math-proof-v1"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _REQUIRED_VERIFIER_FIELDS = {
     "verifier_id", "verifier_version", "proof_contract_version", "verified",
@@ -79,17 +83,40 @@ class MathematicalVerificationRegistry:
     def _validate_verifier_receipt(receipt: dict[str, Any]) -> None:
         if not isinstance(receipt, dict) or not _REQUIRED_VERIFIER_FIELDS.issubset(receipt):
             raise ValueError("complete restricted mathematical verifier receipt is required")
-        if (not isinstance(receipt["verifier_id"], str) or not receipt["verifier_id"].strip()
-                or not isinstance(receipt["verifier_version"], str) or not receipt["verifier_version"].strip()):
-            raise ValueError("versioned verifier identity is required")
+        if (receipt["verifier_id"] != VERIFIER_ID
+                or receipt["verifier_version"] != VERIFIER_VERSION
+                or receipt["proof_contract_version"] != PROOF_CONTRACT_VERSION):
+            raise ValueError("receipt verifier identity or proof contract is not allow-listed")
+        if receipt["theorem_id"] is not None and not isinstance(receipt["theorem_id"], str):
+            raise ValueError("theorem_id must be null or a string")
         if not isinstance(receipt["verified"], bool):
             raise ValueError("verifier verified field must be boolean")
         if isinstance(receipt["observations"], bool) or not isinstance(receipt["observations"], int) or receipt["observations"] < 0:
             raise ValueError("verifier observation count must be a non-negative integer")
         if (isinstance(receipt["absolute_tolerance"], bool)
                 or not isinstance(receipt["absolute_tolerance"], (int, float))
+                or not math.isfinite(receipt["absolute_tolerance"])
                 or receipt["absolute_tolerance"] <= 0):
-            raise ValueError("fixed verifier tolerance must be positive and numeric")
+            raise ValueError("fixed verifier tolerance must be finite, positive and numeric")
+        error=receipt["max_absolute_error"]
+        if error is not None and (
+            isinstance(error,bool) or not isinstance(error,(int,float))
+            or not math.isfinite(error) or error < 0
+        ):
+            raise ValueError("max_absolute_error must be null or a finite non-negative number")
+        if receipt["verified"] and (
+            not isinstance(receipt["theorem_id"],str)
+            or receipt["method_sha256"] is None
+            or receipt["proof_sha256"] is None
+            or receipt["observations"] < 2
+            or error is None
+            or error > receipt["absolute_tolerance"]
+        ):
+            raise ValueError("a verified mathematical receipt lacks complete theorem and proof evidence")
+        if receipt.get("promotion") not in (None,"FORBIDDEN"):
+            raise ValueError("mathematical receipt cannot enable promotion")
+        if receipt.get("signal_emission") not in (None,"DISABLED"):
+            raise ValueError("mathematical receipt cannot enable signal emission")
         if receipt["method_sha256"] is not None and (
             not isinstance(receipt["method_sha256"], str)
             or not _SHA256.fullmatch(receipt["method_sha256"])
@@ -134,7 +161,7 @@ class MathematicalVerificationRegistry:
             if existing is not None:
                 if existing[6] != encoded or existing[5] != receipt_digest:
                     raise MathematicalVerificationConflict("mathematical receipt identity conflicts with stored content")
-                return self._decode(existing)
+                return {**self._decode(existing), "idempotent_replay": True}
             db.execute(
                 "INSERT INTO math_verification_receipts VALUES(?,?,?,?,?,?,?)",
                 (receipt_id, created, artifact_sha256, receipt["verifier_id"],

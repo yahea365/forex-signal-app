@@ -567,7 +567,9 @@ def evaluate_final_chain(
             if multiplicity_time >= assessment_time:
                 temporal_reasons.append("primary scientific assessment must be created after the complete family correction")
 
-            for hypothesis_id,chain in chain_by_hypothesis.items() if "chain_by_hypothesis" in locals() else []:
+            for chain in (multiplicity_candidate_chains or []):
+                candidate_ref=chain.get("candidate",{}) if isinstance(chain,dict) else {}
+                hypothesis_id=candidate_ref.get("hypothesis_id","unknown")
                 member_assessment=chain.get("scientific_assessment") if isinstance(chain,dict) else None
                 member_evidence=chain.get("candidate_evidence") if isinstance(chain,dict) else None
                 member_assessment_time=recorded_time(member_assessment)

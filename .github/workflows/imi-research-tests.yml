@@ -64,20 +64,57 @@ jobs:
           test -f independent_market_intelligence/app/main.py
           test -f independent_market_intelligence/requirements.txt
           test -f independent_market_intelligence/README.md
+          test -f independent_market_intelligence/.env.example
           python - <<'PY'
           from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
           root = Path("independent_market_intelligence")
-          forbidden = {".env", "*.sqlite", "*.sqlite3", "*.db", "__pycache__", ".pytest_cache"}
-          bad = []
+          archive = Path("imi-research-source.zip")
+          excluded_dirs = {"__pycache__", ".pytest_cache", ".venv", "venv"}
+          database_suffixes = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
+                               ".sqlite-wal", ".sqlite-shm", ".sqlite3-wal", ".sqlite3-shm")
+
+          def is_secret_env(path: Path) -> bool:
+              return path.name == ".env" or (
+                  path.name.startswith(".env.") and path.name != ".env.example"
+              )
+
+          files = []
           for path in root.rglob("*"):
-              if any(path.match(pattern) for pattern in forbidden):
-                  bad.append(str(path))
-          if bad:
-              raise SystemExit("Package contains runtime/secrets/cache files: " + ", ".join(bad))
+              if not path.is_file():
+                  continue
+              relative = path.relative_to(root)
+              if excluded_dirs.intersection(relative.parts):
+                  continue
+              if is_secret_env(path) or path.name.lower().endswith(database_suffixes):
+                  continue
+              files.append((path, relative))
+
+          if not any(relative.as_posix() == ".env.example" for _, relative in files):
+              raise SystemExit("Source package must include the non-secret .env.example template")
+
+          with ZipFile(archive, "w", compression=ZIP_DEFLATED) as bundle:
+              for path, relative in files:
+                  bundle.write(path, (root.name / relative).as_posix())
+
+          with ZipFile(archive) as bundle:
+              names = bundle.namelist()
+              if not any(name.endswith("/.env.example") for name in names):
+                  raise SystemExit("Packaged .env.example template is missing")
+              unsafe = [
+                  name for name in names
+                  if Path(name).name == ".env"
+                  or (Path(name).name.startswith(".env.")
+                      and Path(name).name != ".env.example")
+                  or Path(name).name.lower().endswith(database_suffixes)
+                  or excluded_dirs.intersection(Path(name).parts)
+              ]
+              if unsafe:
+                  raise SystemExit("Source package contains secrets/runtime/cache files: "
+                                   + ", ".join(unsafe))
+          print(f"Created {archive} with {len(files)} safe source files")
           PY
-          zip -r imi-research-source.zip independent_market_intelligence \
-            -x "*/.env" "*/.env.*" "*/__pycache__/*" "*/.pytest_cache/*" \
-               "*/.venv/*" "*/venv/*" "*/data/*.db" "*/data/*.sqlite" "*/data/*.sqlite3"
       - uses: actions/upload-artifact@v4
         with:
           name: imi-research-source-${{ github.sha }}

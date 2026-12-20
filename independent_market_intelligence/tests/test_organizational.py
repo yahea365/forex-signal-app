@@ -114,6 +114,8 @@ def test_family_manager_preserves_dissent_and_never_issues_signal():
     assert report["signal_emission"] == "DISABLED"
     assert report["trading"] == "DISABLED"
     assert report["scanner_review"]["suite_id"] == "scanner-suite-test"
+    assert report["manager_status"] == "PARTIAL_SPECIALIST_COVERAGE"
+    assert report["manager_recommendation"] == "ESCALATE_MISSING_SPECIALIST_SCANS"
     assert report["specialist_dissent"][0]["specialist"] == "News Analyst"
     assert report["risk_exit_review"]["engine_id"] == "SCALP-RISK-EXIT-001"
     assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.0"

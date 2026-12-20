@@ -12,6 +12,13 @@
 - Readiness is fail-closed and explicitly keeps trading disabled.
 - A repeatable external specialist connection smoke-test script and verification procedure were added in this branch.
 
+## Latest verification (2026-12-20)
+- Branch head: `94c9b7a4039b62ad2d15b3a11b1da7ad705e4428`.
+- GitHub Actions run [50673266511](https://github.com/yahea365/forex-signal-app/actions/runs/50673266511) completed successfully on this exact head.
+- Both CI jobs succeeded: `test` (dependency install, Python compile, dashboard JavaScript syntax validation, test suite and diagnostics artifact) and `source-package` (clean distributable source archive validation).
+- The latest CI result validates software and packaging only. It does not validate live data, vendor licences, predictive performance, scientific claims, external AI connectivity, infrastructure egress, or production readiness.
+- PR #15 remains open and Draft. No merge or deployment was performed. The current branch remains in the shared repository.
+
 ## Hard blockers — cannot be safely or truthfully completed from repository access alone
 1. **Licensed price feed:** no real vendor, dataset, licence proof, endpoint, or credentials are configured. The generic adapter needs a vendor that implements the documented snapshot contract or a vendor-specific adapter, plus operator-approved instrument/timeframe coverage.
 2. **NEWS/MACRO feed:** no real vendor, licence proof, endpoint, or credentials are configured. A context provider must supply verifiable timestamped, source-attributed evidence and the agreed NEWS/MACRO envelope.

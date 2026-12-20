@@ -87,21 +87,12 @@ def evaluate_scientific_evidence(
 
     checks = artifact.get("mathematical_checks")
     identity_ok, identity_reasons = validate_method_identity(artifact)
-    math_declarations_ok = (
-        isinstance(checks, dict) and len(checks) >= 1
-        and all(isinstance(name, str) and name.strip() for name in checks)
-        and all(value is True for value in checks.values())
-    )
     # Only an exact server-allowlisted theorem contract can pass this gate.
     # Caller booleans are retained as declarations, never treated as proof.
     math_receipt = verify_mathematical_claim(artifact, preregistration)
     math_ok = identity_ok and math_receipt.get("verified") is True
     if not identity_ok:
         reasons["mathematical_validity"].extend(identity_reasons)
-    if not math_declarations_ok:
-        reasons["mathematical_validity"].append(
-            "mathematical check declarations are missing or invalid; declarations are not proof"
-        )
     if not math_receipt.get("verified"):
         reasons["mathematical_validity"].append(
             math_receipt.get("reason") or "restricted server-side mathematical verification failed"

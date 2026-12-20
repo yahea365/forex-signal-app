@@ -59,7 +59,7 @@ from app.research.specialist_contract import build_input_manifest, validate_spec
 from app.research.specialist_provider_client import (SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistGatewayContractError, request_specialist_review)
 from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
-from app.research.outcome_api import router as outcome_router
+from app.research.outcome_api import router as outcome_router, register_discovery_candidates
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -393,11 +393,13 @@ def discover_and_invent_opportunities(
         snapshot_id=payload["snapshot_id"],status="VALID")
     try:
         discovery=discover_opportunities(snapshot)
+        outcome_registration=register_discovery_candidates(payload,discovery["opportunities"])
         calendar=inventor_status()
         proposals=invent_hypotheses(snapshot,family=family,limit=limit) if calendar["inventor_enabled"] else []
         stored=INVENTIONS.add_many(proposals) if proposals else []
         return {
             "discovery":discovery,
+            "outcome_registration":outcome_registration,
             "inventor":{
                 "calendar_status":inventor_status(),
                 "grammar_version":"imi-discovery-invention-grammar-v1",

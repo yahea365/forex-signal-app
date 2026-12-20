@@ -1,7 +1,9 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
 from app.research.decision_council import ChiefDecisionEngineer
-from app.research.organizational import FamilyManager, FAMILIES, OpportunitySynthesizer
+from app.research.organizational import (
+    FamilyManager, FAMILIES, OpportunitySynthesizer, arbitrate_family_reports,
+)
 
 
 FAMILY_TIMEFRAMES = {
@@ -78,6 +80,7 @@ class ResearchDirector:
         super_trader_syntheses = []
         for symbol in symbols:
             symbol_manager_reports = []
+            symbol_result_start = len(results)
             for family in ENGINES:
                 requested_timeframe = mapping[family]
                 expected_context = [item for item in context_mapping[family] if item != requested_timeframe]
@@ -169,9 +172,25 @@ class ResearchDirector:
                         "rationale": "Snapshot rejected: " + str(exc),
                         "reviews": [], "decision": "BLOCKED_INVALID_SNAPSHOT",
                     })
-            super_trader_syntheses.append(
-                self.super_trader.synthesize(symbol_manager_reports, symbol=symbol)
-            )
+            synthesis = self.super_trader.synthesize(symbol_manager_reports, symbol=symbol)
+            if hasattr(self.chief_engineer, "arbitrate_family_reports"):
+                chief_review = self.chief_engineer.arbitrate_family_reports(
+                    symbol_manager_reports, synthesis
+                )
+            else:
+                chief_review = arbitrate_family_reports(symbol_manager_reports, synthesis)
+            synthesis["chief_arbitration"] = chief_review
+            decisions_by_family = {
+                item["family"]: item for item in chief_review["family_decisions"]
+            }
+            for result_item in results[symbol_result_start:]:
+                if result_item.get("symbol") != symbol:
+                    continue
+                family_decision = decisions_by_family.get(result_item.get("family"), {})
+                result_item["direction"] = family_decision.get("shadow_direction", "WAIT")
+                result_item["chief_arbitration_status"] = family_decision.get("status", "WAIT")
+                result_item["chief_arbitration_reasons"] = family_decision.get("reasons", [])
+            super_trader_syntheses.append(synthesis)
         return {
             "mode": "CHIEF_ENGINEER_SHADOW_RESEARCH",
             "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",

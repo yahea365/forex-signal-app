@@ -1,0 +1,98 @@
+"""Authenticated read-only organization and family-manager report API."""
+from __future__ import annotations
+
+import hmac
+import os
+from pathlib import Path
+
+from fastapi import APIRouter, Header, HTTPException, Query
+
+from app.research.organizational import (
+    FAMILY_SPECS, FAMILIES, OrganizationReportRegistry,
+    build_organization_manifest,
+)
+
+BASE = Path(__file__).resolve().parents[2]
+DATA_DIR = BASE / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
+router = APIRouter(prefix="/api/research/organization", tags=["research-organization"])
+
+
+def _authorize(authorization: str | None) -> None:
+    token = os.getenv("IMI_API_TOKEN", "")
+    environment = os.getenv("IMI_ENV", "production")
+    if environment == "development" and not token:
+        return
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(supplied, token):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@router.get("/manifest")
+def organization_manifest(authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return build_organization_manifest()
+
+
+@router.get("/families")
+def list_organization_families(authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return {"items": [
+        {
+            "family": family,
+            "manager": FAMILY_SPECS[family]["manager_id"],
+            "primary_timeframe": FAMILY_SPECS[family]["primary_timeframe"],
+            "analysis_mode": FAMILY_SPECS[family]["analysis_mode"],
+            "risk_exit_unit": FAMILY_SPECS[family]["exit_unit_id"],
+            "risk_exit_policy_version": FAMILY_SPECS[family]["exit_policy_version"],
+            "policy_validation": "UNVALIDATED_RESEARCH_POLICY",
+        } for family in FAMILIES
+    ]}
+
+
+@router.get("/families/{family}/exit-policy")
+def get_family_exit_policy(family: str, authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    key = family.strip().upper()
+    if key not in FAMILY_SPECS:
+        raise HTTPException(status_code=404, detail="Unknown research family")
+    spec = FAMILY_SPECS[key]
+    return {
+        "family": key,
+        "unit_id": spec["exit_unit_id"],
+        "policy_version": spec["exit_policy_version"],
+        "policy": dict(spec["exit_policy"]),
+        "validation_status": "UNVALIDATED_RESEARCH_POLICY",
+        "trading": "DISABLED",
+    }
+
+
+@router.get("/reports")
+def list_family_manager_reports(
+    family: str | None = None,
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        key = family.strip().upper() if family else None
+        return {"items": REGISTRY.list(key, limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Organization report ledger integrity error") from exc
+
+
+@router.get("/reports/{report_id}")
+def get_family_manager_report(report_id: str, authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    try:
+        report = REGISTRY.get(report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Organization report ledger integrity error") from exc
+    if report is None:
+        raise HTTPException(status_code=404, detail="Family-manager report not found")
+    return report

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
 from app.research.probability_calibration import evaluate_ledger_probability_calibration
+from app.research.historical_probability_forecaster import build_historical_probability_forecast
 from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
 from app.research.walk_forward import build_walk_forward_folds
 from app.research.outcome_walk_forward import evaluate_candidate_walk_forward
@@ -262,7 +263,20 @@ def register_family_manager_candidate(snapshot_payload: dict, manager_report: di
             manager_report.get("probability_forecast"), decision_time,
             prediction_payload["direction"],
         )
-    except ValueError as exc:
+        if probability_forecast is None and prediction_payload["direction"] in {"BUY", "SELL"}:
+            market_context = manager_report.get("market_context") or {}
+            probability_forecast = build_historical_probability_forecast(
+                LEDGER,
+                family=family,
+                symbol=str(snapshot_payload["symbol"]),
+                session=str(market_context.get("session") or "UNKNOWN"),
+                decision_time=decision_time,
+            )
+            if probability_forecast is not None:
+                probability_forecast = _validate_probability_forecast(
+                    probability_forecast, decision_time, prediction_payload["direction"],
+                )
+    except (ValueError, RuntimeError) as exc:
         return {"status": "SKIPPED_INVALID_PROBABILITY_FORECAST",
                 "registered": False, "reason": str(exc)[:240]}
     if probability_forecast is not None:

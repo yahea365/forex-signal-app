@@ -96,10 +96,29 @@ def test_math_verification_registry_rejects_receipt_from_unallowlisted_verifier(
 
 
 def test_math_verification_registry_persists_actual_server_verifier_result(tmp_path):
-    from app.research.mathematical_verifier import verify_mathematical_claim
-    from test_mathematical_verifier import artifact
-
-    verified_receipt = verify_mathematical_claim(artifact())
+    import hashlib
+    import math
+    from app.research.mathematical_verifier import (
+        LOG_RETURN_METHOD_DEFINITION, LOG_RETURN_METHOD_ID,
+        LOG_RETURN_THEOREM_ID, PROOF_CONTRACT_VERSION,
+        verify_mathematical_claim,
+    )
+    prices = [100.0, 101.0, 99.5, 105.0]
+    method_sha = hashlib.sha256(LOG_RETURN_METHOD_DEFINITION.encode()).hexdigest()
+    proof = {
+        "contract_version": PROOF_CONTRACT_VERSION,
+        "theorem_id": LOG_RETURN_THEOREM_ID,
+        "method_sha256": method_sha,
+        "prices": prices,
+        "log_returns": [math.log(prices[i] / prices[i-1]) for i in range(1, len(prices))],
+    }
+    artifact = {
+        "method_id": LOG_RETURN_METHOD_ID,
+        "method_definition": LOG_RETURN_METHOD_DEFINITION,
+        "method_sha256": method_sha,
+        "mathematical_proof": proof,
+    }
+    verified_receipt = verify_mathematical_claim(artifact)
     assert verified_receipt["verified"] is True
     registry = MathematicalVerificationRegistry(str(tmp_path / "verified.sqlite3"))
     stored = registry.append("9" * 64, verified_receipt)

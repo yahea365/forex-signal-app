@@ -14,9 +14,8 @@ class Settings:
     timezone: str = os.getenv("IMI_TIMEZONE", "Europe/Berlin")
     audit_hour: int = int(os.getenv("IMI_AUDIT_HOUR", "22"))
     audit_minute: int = int(os.getenv("IMI_AUDIT_MINUTE", "30"))
-    # Background research scheduling is opt-in; production startup must not
-    # silently start recurring work unless the operator explicitly enables it.
-    enable_scheduler: bool = os.getenv("IMI_ENABLE_SCHEDULER", "false").strip().lower() in {"1", "true", "yes"}
+    # Nightly research audits are enabled by default; set IMI_ENABLE_SCHEDULER=false to disable.
+    enable_scheduler: bool = os.getenv("IMI_ENABLE_SCHEDULER", "true").strip().lower() in {"1", "true", "yes"}
 
 
 settings = Settings()

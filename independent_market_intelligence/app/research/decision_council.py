@@ -185,12 +185,26 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
     )
     event_gate = (not event_window_active) or event_model_pass
     approved = gate.approved and specialists_pass and event_gate and candidate.direction in ("BUY", "SELL")
+    has_directional_opportunity = candidate.direction in ("BUY", "SELL")
+    opportunity_status = (
+        "SHADOW_APPROVED" if approved else
+        "RESEARCH_CANDIDATE_GATE_INCOMPLETE" if has_directional_opportunity else
+        "NO_SETUP"
+    )
+    failed_critical = [
+        item["specialist"] for item in specialists
+        if item["specialist"] in critical and item["status"] != "PASS"
+    ]
     return {
         "family": family,
         "lane_id": family,
         "candidate_direction": candidate.direction,
+        "has_directional_opportunity": has_directional_opportunity,
+        "opportunity_status": opportunity_status,
+        "opportunity_retention": "RETAIN_FOR_AUDIT_AND_REASSESSMENT",
         "final_direction": candidate.direction if approved else "WAIT",
-        "decision": "APPROVED_SHADOW_SIGNAL" if approved else "BLOCKED_OR_WAIT",
+        "decision": "APPROVED_SHADOW_SIGNAL" if approved else "RESEARCH_CANDIDATE_RETAINED" if has_directional_opportunity else "BLOCKED_OR_WAIT",
+        "failed_critical_specialists": failed_critical,
         "reference_price": candidate.reference_price,
         "horizon": candidate.horizon,
         "specialists": specialists,
@@ -291,6 +305,18 @@ class ChiefDecisionEngineer:
             "family_lanes": lanes,
             "approved_shadow_signal_families": approved,
             "final_count": len(approved),
+            "directional_opportunity_families": [
+                family for family, lane in lanes.items()
+                if lane["has_directional_opportunity"]
+            ],
+            "directional_opportunity_count": sum(
+                1 for lane in lanes.values() if lane["has_directional_opportunity"]
+            ),
+            "retained_research_candidate_count": sum(
+                1 for lane in lanes.values()
+                if lane["opportunity_status"] == "RESEARCH_CANDIDATE_GATE_INCOMPLETE"
+            ),
+            "candidate_retention_policy": "Do not discard directional candidates merely because evidence gates are incomplete; retain them for diagnosis and future re-evaluation. Retention does not make them approved signals.",
             "production_execution": "DISABLED",
             "decision_rule": "No majority vote. Each family independently passes all five scientific gates and critical execution/statistical/risk/adversarial checks. Context specialists do not impose universal vetoes. A verified high-impact event window adds a dedicated validated event-model gate.",
             "evidence_warning": "Evidence supplied to this preview endpoint is not independently attested by the API. Do not treat caller-supplied booleans as verified proof.",

@@ -5,6 +5,8 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from app.data.snapshot_registry import SnapshotRegistry
+
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -94,18 +96,22 @@ def snapshot_feature_manifest(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     """Build a minimal auditable OHLC feature provenance record from an immutable snapshot."""
     if not isinstance(snapshot, dict):
         raise ValueError("snapshot must be an object")
-    candles = snapshot.get("candles")
-    if not isinstance(candles, list) or not candles:
-        raise ValueError("snapshot has no OHLC candles")
+    try:
+        normalized, calculated_digest, _ = SnapshotRegistry.normalize_and_validate(snapshot)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("snapshot failed registry validation: " + str(exc)) from exc
+    if calculated_digest != snapshot.get("checksum_sha256"):
+        raise ValueError("snapshot checksum does not match its canonical stored payload")
+    candles = normalized["candles"]
     last = candles[-1]
     event_time = last.get("timestamp")
     if isinstance(event_time, (int, float)) and not isinstance(event_time, bool):
         if not math.isfinite(float(event_time)):
             raise ValueError("snapshot candle timestamp must be finite")
         event_time = datetime.fromtimestamp(float(event_time), timezone.utc).isoformat()
-    source_timestamp = snapshot.get("source_timestamp")
-    snapshot_id = snapshot.get("snapshot_id")
-    digest = snapshot.get("checksum_sha256")
+    source_timestamp = normalized.get("source_timestamp")
+    snapshot_id = normalized.get("snapshot_id")
+    digest = calculated_digest
     if not snapshot_id or not digest:
         raise ValueError("snapshot identity or checksum is missing")
     return [{

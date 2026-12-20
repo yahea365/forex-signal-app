@@ -586,6 +586,8 @@ def arbitrate_family_reports(
             raise ValueError("chief arbitration requires valid family-manager reports")
         if report["family"] in by_family:
             raise ValueError("chief arbitration received duplicate family reports")
+        if report.get("manager_id") != FAMILY_SPECS[report["family"]]["manager_id"]:
+            raise ValueError("chief arbitration received a mismatched family-manager identity")
         if report.get("manager_authority") != "FAMILY_REVIEW_AND_REPORT_ONLY":
             raise ValueError("chief arbitration requires a valid family-manager authority contract")
         if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
@@ -659,6 +661,10 @@ class OpportunitySynthesizer:
             if not isinstance(report, dict) or report.get("family") not in FAMILIES:
                 raise ValueError("all synthesis inputs must be valid family-manager reports")
             family = report["family"]
+            if report.get("manager_id") != FAMILY_SPECS[family]["manager_id"]:
+                raise ValueError("opportunity synthesis received a mismatched family-manager identity")
+            if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
+                raise ValueError("opportunity synthesis accepts research-only manager reports")
             if family in by_family:
                 raise ValueError("duplicate family report in one opportunity synthesis")
             report_symbol = report.get("snapshot", {}).get("symbol")

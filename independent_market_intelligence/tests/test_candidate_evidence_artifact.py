@@ -73,7 +73,7 @@ def fixture_chain():
         "grid_id": "grid-1", "grid_sha256": "d" * 64,
         "scientific_preregistration_id": "science-1",
         "scientific_preregistration_sha256": "b" * 64,
-        "snapshot_id": "snapshot-1", "snapshot_sha256": "c" * 64,
+        "snapshot_id": "snapshot-1", "snapshot_sha256": snapshot["checksum_sha256"],
         "hypothesis_id": "alpha-primary", "candidate": {"fast": 5, "slow": 12},
         "family": "SWING", "source": "licensed-feed",
         "source_license_ref": "license-v1", "provider_dataset_id": "EURUSD-M5-v1",

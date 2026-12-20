@@ -117,6 +117,9 @@ def test_family_manager_preserves_dissent_and_never_issues_signal():
     assert report["manager_status"] == "REVIEW_COMPLETE_WITH_SCANNER_GAPS"
     assert report["manager_recommendation"] == "FOR_CHIEF_REVIEW_WITH_SCANNER_GAPS"
     assert report["specialist_dissent"][0]["specialist"] == "News Analyst"
+    assert report["manager_escalation_packet"]["recipient"] == "CHIEF-DECISION-ENGINEER-001"
+    assert report["manager_escalation_packet"]["execution"] == "RESEARCH_ONLY_NO_ORDER_NO_EXECUTION"
+    assert report["tool_usage_context"][0]["tool_id"] == "MOMENTUM"
     assert report["risk_exit_review"]["engine_id"] == "SCALP-RISK-EXIT-001"
     assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.1"
 

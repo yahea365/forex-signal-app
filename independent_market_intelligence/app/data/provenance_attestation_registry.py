@@ -56,17 +56,28 @@ def load_trusted_ed25519_keys(raw: str | None) -> dict[str, str]:
         raise ValueError("IMI_PROVENANCE_TRUSTED_ED25519_KEYS must be a JSON object") from exc
     if not isinstance(value, dict):
         raise ValueError("trusted provenance keys must be a JSON object")
-    result: dict[str, str] = {}
-    for key_id, encoded in value.items():
-        if not isinstance(key_id, str) or not key_id.strip() or not isinstance(encoded, str):
-            raise ValueError("trusted provenance key IDs and values must be non-empty strings")
+    result: dict[str, dict[str, str]] = {}
+    for key_id, entry in value.items():
+        if not isinstance(key_id, str) or not key_id.strip() or not isinstance(entry, dict):
+            raise ValueError("trusted provenance keys must map key IDs to identity-bound key objects")
+        if set(entry) != {"public_key", "issuer_id", "issuer_role"}:
+            raise ValueError(f"trusted key {key_id} must define public_key, issuer_id and issuer_role")
+        encoded = entry["public_key"]
+        issuer_id = entry["issuer_id"]
+        issuer_role = entry["issuer_role"]
+        if not isinstance(encoded, str) or not isinstance(issuer_id, str) or not issuer_id.strip():
+            raise ValueError(f"trusted key {key_id} has invalid public key or issuer identity")
+        if issuer_role not in {"INDEPENDENT_AUDITOR", "PROVIDER", "LICENSOR"}:
+            raise ValueError(f"trusted key {key_id} has an unsupported issuer role")
         try:
             key_bytes = base64.b64decode(encoded, validate=True)
         except (ValueError, TypeError) as exc:
             raise ValueError(f"trusted key {key_id} is not valid base64") from exc
         if len(key_bytes) != 32:
             raise ValueError(f"trusted Ed25519 public key {key_id} must be 32 bytes")
-        result[key_id] = encoded
+        result[key_id] = {
+            "public_key": encoded, "issuer_id": issuer_id, "issuer_role": issuer_role,
+        }
     return result
 
 
@@ -126,12 +137,15 @@ def _signed_payload(receipt: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in receipt.items() if key != "signature"}
 
 
-def _verify_signature(receipt: dict[str, Any], trusted_keys: dict[str, str]) -> tuple[str, str | None]:
-    encoded = trusted_keys.get(receipt["key_id"])
-    if encoded is None:
+def _verify_signature(receipt: dict[str, Any], trusted_keys: dict[str, dict[str, str]]) -> tuple[str, str | None]:
+    trusted = trusted_keys.get(receipt["key_id"])
+    if trusted is None:
         return PENDING_STATUS, None
+    if (trusted.get("issuer_id") != receipt["issuer_id"]
+            or trusted.get("issuer_role") != receipt["issuer_role"]):
+        raise ValueError("attestation issuer identity or role does not match the configured trust anchor")
     try:
-        public_bytes = base64.b64decode(encoded, validate=True)
+        public_bytes = base64.b64decode(trusted["public_key"], validate=True)
         public_key = Ed25519PublicKey.from_public_bytes(public_bytes)
         signature = base64.b64decode(receipt["signature"], validate=True)
         public_key.verify(signature, canonical_json(_signed_payload(receipt)).encode("utf-8"))

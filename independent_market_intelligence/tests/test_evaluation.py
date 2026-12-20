@@ -153,3 +153,33 @@ def test_direct_evaluator_rejects_invalid_numeric_timestamps(bad_timestamp):
     data["candles"][10]["timestamp"]=bad_timestamp
     with pytest.raises(ValueError,match="timestamp"):
         evaluate_walk_forward(data,"SCALP")
+
+
+@pytest.mark.parametrize("bad_cost", [float("nan"), float("inf"), True, -0.1, 100.1])
+def test_evaluator_rejects_or_blocks_invalid_cost_components(bad_cost):
+    data = snapshot()
+    costs = {"spread_bps": 1.0, "commission_bps": 0.5,
+             "slippage_bps": 1.0, "swap_bps": 0.5}
+    costs["spread_bps"] = bad_cost
+    result = evaluate_walk_forward(data, "SCALP", cost_bps=3.0,
+                                   min_oos_trades=1, folds=3,
+                                   cost_components=costs)
+    assert result["economic_costs_complete"] is False
+    assert result["evidence"]["net_economic_validity"] is False
+
+
+def test_evaluator_blocks_cost_component_total_mismatch():
+    data = snapshot()
+    costs = {"spread_bps": 1.0, "commission_bps": 0.5,
+             "slippage_bps": 1.0, "swap_bps": 0.5}
+    result = evaluate_walk_forward(data, "SCALP", cost_bps=2.0,
+                                   min_oos_trades=1, folds=3,
+                                   cost_components=costs)
+    assert result["economic_costs_complete"] is False
+    assert result["evidence"]["net_economic_validity"] is False
+
+
+@pytest.mark.parametrize("bad_total", [True, float("nan"), float("inf")])
+def test_evaluator_rejects_boolean_or_nonfinite_total_cost(bad_total):
+    with pytest.raises(ValueError, match="total cost_bps"):
+        evaluate_walk_forward(snapshot(), "SCALP", cost_bps=bad_total)

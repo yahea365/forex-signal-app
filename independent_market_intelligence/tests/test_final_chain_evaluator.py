@@ -487,6 +487,14 @@ def test_final_chain_api_persists_and_resolves_current_references(monkeypatch, t
     fetched = client.get("/api/research/final-chain/evaluations/" + created["evaluation_id"])
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["current_reference_evaluation"]["overall_status"] == "BLOCKED"
+    assert fetched.json()["timestamp_manifest_integrity"] == "VERIFIED"
+    data["grid"]["created_at"] = "2026-01-01T00:00:00+00:00"
+    changed = client.get("/api/research/final-chain/evaluations/" + created["evaluation_id"])
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["timestamp_manifest_integrity"] == "MISMATCH"
+    assert changed.json()["current_reference_evaluation"]["gates"]["temporal_validity"]["status"] == "BLOCKED"
+    assert any("changed since the immutable final-chain evaluation" in reason
+               for reason in changed.json()["current_reference_evaluation"]["global_reasons"])
 
 
 def test_final_chain_does_not_upgrade_signed_reviewer_claim_to_credential_verification():

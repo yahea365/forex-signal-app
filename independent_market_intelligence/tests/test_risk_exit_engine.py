@@ -46,3 +46,53 @@ def test_unknown_direction_never_generates_exits():
     plan = build_risk_exit_plan(family="SWING", direction="WAIT",
                                 entry_price=1.1, candles=_candles())
     assert plan["status"] == "UNAVAILABLE"
+
+
+def test_invalid_reward_risk_parameters_fail_closed():
+    rows = _candles()
+    for kwargs in (
+        {"min_reward_risk": 0},
+        {"min_reward_risk": float("nan")},
+        {"max_reward_risk": float("inf")},
+        {"min_reward_risk": 2.0, "max_reward_risk": 1.0},
+        {"structure_lookback": 0},
+        {"structure_lookback": -1},
+        {"structure_lookback": 2.5},
+        {"structure_lookback": True},
+    ):
+        plan = build_risk_exit_plan(
+            family="SCALP", direction="BUY",
+            entry_price=rows[-1]["close"], candles=rows, **kwargs,
+        )
+        assert plan["status"] == "UNAVAILABLE"
+        assert plan["stop_loss"] is None
+        assert plan["take_profit"] is None
+
+
+def test_non_list_and_malformed_ohlc_fail_closed():
+    plan = build_risk_exit_plan(
+        family="SCALP", direction="BUY", entry_price=1.1, candles=(),
+    )
+    assert plan["status"] == "UNAVAILABLE"
+    rows = _candles()
+    rows[-1]["high"] = float("nan")
+    plan = build_risk_exit_plan(
+        family="SCALP", direction="BUY", entry_price=1.1, candles=rows,
+    )
+    assert plan["status"] == "UNAVAILABLE"
+    assert plan["stop_loss"] is None
+
+
+def test_infinite_and_boolean_reward_risk_parameters_are_rejected():
+    rows = _candles()
+    for kwargs in (
+        {"min_reward_risk": True},
+        {"max_reward_risk": False},
+        {"min_reward_risk": float("-inf")},
+        {"max_reward_risk": float("nan")},
+    ):
+        plan = build_risk_exit_plan(
+            family="SWING", direction="SELL",
+            entry_price=rows[-1]["close"], candles=rows, **kwargs,
+        )
+        assert plan["status"] == "UNAVAILABLE"

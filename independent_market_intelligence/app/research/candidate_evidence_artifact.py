@@ -219,7 +219,12 @@ def build_registered_candidate_artifact(
     }
     if spec.get("invention_id"):
         artifact["invention_id"] = spec["invention_id"]
-        artifact["invention_linkage_status"] = "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW"
+        if spec.get("invention_assessment_id"):
+            artifact["invention_assessment_id"] = spec["invention_assessment_id"]
+            artifact["invention_evidence_sha256"] = spec["invention_evidence_sha256"]
+            artifact["invention_linkage_status"] = "SANDBOX_RUN_LINKED_PENDING_REVIEW"
+        else:
+            artifact["invention_linkage_status"] = "REGISTERED_REFERENCE_PENDING_CHAIN_REVIEW"
     else:
         artifact["invention_linkage_status"] = "UNLINKED_LEGACY"
     return artifact

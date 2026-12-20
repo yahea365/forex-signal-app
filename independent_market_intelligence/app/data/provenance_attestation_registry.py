@@ -207,7 +207,7 @@ class ProvenanceAttestationRegistry:
         return hashlib.sha256(canonical_json(receipt).encode("utf-8")).hexdigest()
 
     def append(self, snapshot: dict[str, Any], receipt: dict[str, Any],
-               trusted_keys: dict[str, str]) -> dict[str, Any]:
+               trusted_keys: dict[str, dict[str, str]]) -> dict[str, Any]:
         normalized = _validate_receipt(receipt, snapshot)
         status, key_digest = _verify_signature(normalized, trusted_keys)
         receipt_json = canonical_json(normalized)
@@ -238,7 +238,7 @@ class ProvenanceAttestationRegistry:
             ).fetchone()
             return self._decode(row, trusted_keys)
 
-    def _decode(self, row: sqlite3.Row, trusted_keys: dict[str, str]) -> dict[str, Any]:
+    def _decode(self, row: sqlite3.Row, trusted_keys: dict[str, dict[str, str]]) -> dict[str, Any]:
         try:
             receipt = json.loads(row["receipt_json"])
             if self._identity(receipt) != row["attestation_id"]:
@@ -276,7 +276,7 @@ class ProvenanceAttestationRegistry:
             "license_legal_status": "NOT_A_LEGAL_OPINION",
         }
 
-    def get(self, attestation_id: str, trusted_keys: dict[str, str]) -> dict[str, Any] | None:
+    def get(self, attestation_id: str, trusted_keys: dict[str, dict[str, str]]) -> dict[str, Any] | None:
         if not isinstance(attestation_id, str) or not _SHA256.fullmatch(attestation_id):
             raise ValueError("attestation_id must be a lowercase SHA-256 digest")
         with self._connect() as db:
@@ -286,7 +286,7 @@ class ProvenanceAttestationRegistry:
             ).fetchone()
         return None if row is None else self._decode(row, trusted_keys)
 
-    def list(self, snapshot_id: str, trusted_keys: dict[str, str],
+    def list(self, snapshot_id: str, trusted_keys: dict[str, dict[str, str]],
              limit: int = 100) -> list[dict[str, Any]]:
         if not isinstance(snapshot_id, str) or not snapshot_id.strip():
             raise ValueError("snapshot_id is required")

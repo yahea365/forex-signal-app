@@ -562,11 +562,31 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
                 raise ValueError("preregistration invention-to-method binding does not match frozen method identity")
             preregistration_sha256=preregistration["preregistration_sha256"]
             preregistration_linkage_status="DECLARED_PENDING_INDEPENDENT_REVIEW"
+        provenance_attestation=None
+        provenance_attestation_sha256=None
+        provenance_attestation_status="UNVERIFIED_NO_INDEPENDENT_ATTESTATION"
+        if body.provenance_attestation_id is not None:
+            provenance_attestation=PROVENANCE_ATTESTATIONS.get(
+                body.provenance_attestation_id,PROVENANCE_TRUSTED_KEYS)
+            if provenance_attestation is None:
+                raise HTTPException(status_code=404,detail="Provenance attestation not found")
+            if provenance_attestation["status"] != PROVENANCE_INDEPENDENT_STATUS:
+                raise ValueError("provenance attestation lacks a configured independent trusted signature")
+            if (provenance_attestation["snapshot_id"] != snapshot["snapshot_id"]
+                    or provenance_attestation["snapshot_checksum_sha256"] != snapshot["checksum_sha256"]):
+                raise ValueError("provenance attestation does not match the execution snapshot")
+            provenance_attestation_sha256=provenance_attestation["attestation_id"]
+            provenance_attestation_status="INDEPENDENT_ATTESTATION_VERIFIED_CLAIM_ONLY"
+        elif body.preregistration_id is not None:
+            raise ValueError("preregistered OOS execution requires a trusted independent provenance attestation")
         result=execute_sandbox(snapshot,compiled_program,invention_id)
         raw_trades=result.pop("trades")
         result["preregistration_id"]=body.preregistration_id
         result["preregistration_sha256"]=preregistration_sha256
         result["preregistration_linkage_status"]=preregistration_linkage_status
+        result["provenance_attestation_id"]=body.provenance_attestation_id
+        result["provenance_attestation_sha256"]=provenance_attestation_sha256
+        result["provenance_attestation_status"]=provenance_attestation_status
         full_report={**result,"trades":raw_trades}
         run_evidence={
             "invention_id":invention_id,
@@ -577,6 +597,9 @@ def execute_invention_in_sandbox(invention_id:str,body:SandboxExecutionInput,
             "preregistration_id":body.preregistration_id,
             "preregistration_sha256":preregistration_sha256,
             "preregistration_linkage_status":preregistration_linkage_status,
+            "provenance_attestation_id":body.provenance_attestation_id,
+            "provenance_attestation_sha256":provenance_attestation_sha256,
+            "provenance_attestation_status":provenance_attestation_status,
             "source_provider":snapshot.get("source"),
             "source_timestamp":snapshot.get("source_timestamp"),
             "source_license_ref":snapshot.get("source_license_ref"),
@@ -652,6 +675,18 @@ def _verify_sandbox_run_references(record:dict):
             or snapshot.get("snapshot_id") != payload["snapshot_id"]
             or snapshot.get("checksum_sha256") != payload["snapshot_checksum_sha256"]):
         raise RuntimeError("sandbox run snapshot reference is missing or its checksum changed")
+    attestation_id=payload["evidence"].get("provenance_attestation_id")
+    attestation_sha=payload["evidence"].get("provenance_attestation_sha256")
+    if attestation_id is not None:
+        attestation=PROVENANCE_ATTESTATIONS.get(attestation_id,PROVENANCE_TRUSTED_KEYS)
+        if (attestation is None
+                or attestation["status"] != PROVENANCE_INDEPENDENT_STATUS
+                or attestation["attestation_id"] != attestation_sha
+                or attestation["snapshot_id"] != payload["snapshot_id"]
+                or attestation["snapshot_checksum_sha256"] != payload["snapshot_checksum_sha256"]):
+            raise RuntimeError("sandbox run provenance attestation is missing or mismatched")
+    elif payload.get("preregistration_id") is not None:
+        raise RuntimeError("preregistered sandbox run has no independent provenance attestation")
     preregistration_id=payload.get("preregistration_id")
     if preregistration_id is not None:
         preregistration=SCIENTIFIC_PREREGISTRATIONS.get(preregistration_id)

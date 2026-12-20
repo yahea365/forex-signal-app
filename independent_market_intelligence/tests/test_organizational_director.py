@@ -179,5 +179,5 @@ def test_director_preregisters_each_family_report_when_snapshot_and_costs_are_av
                for item in candidates)
     assert all(item["payload"]["gate_status"]["statistical_validity"] == "NOT_EVALUATED"
                for item in candidates)
-    assert all(item["payload"]["feature_provenance"]["status"] == "POINT_IN_TIME_VALIDATED"
+    assert all(item["payload"]["feature_provenance"]["status"] == "TEMPORAL_ORDER_VALIDATED"
                for item in candidates)

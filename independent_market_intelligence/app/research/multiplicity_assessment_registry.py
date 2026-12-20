@@ -4,6 +4,8 @@ import hashlib
 import json
 import math
 import sqlite3
+
+from app.research.multiple_testing import evaluate_preregistered_family
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -96,6 +98,22 @@ class MultiplicityAssessmentRegistry:
             raise ValueError("multiplicity result family ID wrapper mismatch")
         if result.get("family_preregistration_sha256") not in (None,family_spec_sha256):
             raise ValueError("multiplicity result family digest wrapper mismatch")
+        if ("family_preregistration_id" in result) != ("family_preregistration_sha256" in result):
+            raise ValueError("multiplicity result family wrapper must contain both ID and digest")
+        if result.get("assessment_scope") not in (None,"RESEARCH_MULTIPLICITY_SCREEN_ONLY"):
+            raise ValueError("multiplicity assessment scope must remain research-only")
+        recomputed=evaluate_preregistered_family(
+            [{
+                "hypothesis_id":candidate["hypothesis_id"],
+                "evidence_sha256":candidate["evidence_sha256"],
+                "p_value":result_by_hypothesis[candidate["hypothesis_id"]]["raw_p_value"],
+            } for candidate in candidates],
+            method=result["correction_method"],
+            alpha=result["family_alpha"],
+            expected_family_ids=hypotheses,
+        )
+        if any(result.get(key)!=value for key,value in recomputed.items()):
+            raise ValueError("multiplicity adjusted results do not reproduce from the registered raw p-values")
         result_digest=result.get("assessment_sha256")
         digest_payload=dict(result)
         digest_payload.pop("assessment_sha256",None)

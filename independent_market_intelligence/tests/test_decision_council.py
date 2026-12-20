@@ -165,3 +165,17 @@ def test_directional_opportunities_are_retained_without_relaxing_approval_gates(
             assert lane["opportunity_status"] == "RESEARCH_CANDIDATE_GATE_INCOMPLETE"
             assert lane["final_direction"] == "WAIT"
             assert lane["decision"] == "RESEARCH_CANDIDATE_RETAINED"
+
+
+def test_event_type_falls_back_to_published_indicator_title_for_segment_isolation():
+    event = {
+        "event_id": "cpi-fallback", "timestamp": "2026-01-01T11:00:00Z",
+        "published_at": "2026-01-01T11:00:00Z",
+        "scheduled_at": "2026-01-01T12:45:00Z",
+        "impact": "HIGH", "currency": "USD", "title": "US CPI",
+    }
+    result = ChiefDecisionEngineer().decide(
+        _snapshot(), evidence_by_family={"SCALP": _passed_evidence()},
+        news=[event], news_feed_verified=True,
+    )
+    assert result["market_context"]["event_type"] == "US CPI"

@@ -23,9 +23,12 @@ def _atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
         return None
     ranges = []
     for previous, current in zip(candles[-period-1:-1], candles[-period:]):
-        high, low = float(current["high"]), float(current["low"])
-        previous_close = float(previous["close"])
-        if not all(isfinite(x) for x in (high, low, previous_close)) or high < low:
+        try:
+            high, low = float(current["high"]), float(current["low"])
+            previous_close = float(previous["close"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+        if not all(isfinite(x) and x > 0 for x in (high, low, previous_close)) or high < low:
             return None
         ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
     value = sum(ranges) / len(ranges)
@@ -57,9 +60,24 @@ def build_risk_exit_plan(
     }
     if family not in FAMILY_ATR_BOUNDS or direction not in {"BUY", "SELL"}:
         return {**base, "reason": "UNSUPPORTED_FAMILY_OR_DIRECTION"}
+    if (
+        isinstance(structure_lookback, bool)
+        or not isinstance(structure_lookback, int)
+        or structure_lookback < 15
+        or isinstance(min_reward_risk, bool)
+        or isinstance(max_reward_risk, bool)
+    ):
+        return {**base, "reason": "INVALID_RISK_PARAMETER_TYPES_OR_BOUNDS"}
     try:
+        minimum_rr, maximum_rr = float(min_reward_risk), float(max_reward_risk)
         entry = float(entry_price)
-        if not isfinite(entry) or entry <= 0 or len(candles) < max(15, structure_lookback):
+        if (
+            not isfinite(minimum_rr) or not isfinite(maximum_rr)
+            or minimum_rr <= 0 or maximum_rr < minimum_rr
+            or not isfinite(entry) or entry <= 0
+            or not isinstance(candles, list)
+            or len(candles) < max(15, structure_lookback)
+        ):
             raise ValueError
         for candle in candles[-structure_lookback:]:
             high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
@@ -69,7 +87,7 @@ def build_risk_exit_plan(
         if atr is None:
             raise ValueError
     except (KeyError, TypeError, ValueError, OverflowError):
-        return {**base, "reason": "INSUFFICIENT_OR_INVALID_OHLCV"}
+        return {**base, "reason": "INSUFFICIENT_OR_INVALID_OHLCV_OR_RISK_PARAMETERS"}
 
     recent = candles[-structure_lookback:]
     highs = [float(item["high"]) for item in recent]
@@ -105,13 +123,13 @@ def build_risk_exit_plan(
 
     target_distance = abs(target_level - entry)
     raw_rr = target_distance / stop_distance
-    if raw_rr < min_reward_risk:
+    if raw_rr < minimum_rr:
         return {**base, "status": "NO_VALID_RISK_GEOMETRY",
                 "reason": "NEAREST_STRUCTURE_DOES_NOT_SUPPORT_MINIMUM_REWARD_RISK",
                 "atr": atr, "structural_invalidation": invalidation,
                 "observed_structure_reward_risk": raw_rr}
 
-    planned_reward = min(target_distance, max_reward_risk * stop_distance)
+    planned_reward = min(target_distance, maximum_rr * stop_distance)
     stop = entry - sign * stop_distance
     target = entry + sign * planned_reward
     return {

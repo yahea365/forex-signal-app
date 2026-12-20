@@ -24,7 +24,7 @@ def _snapshot(side="BUY", confirmed=True, far=False):
         # Keep the confirmed reversal close within the engine's declared
         # 1.5-ATR proximity bound; the prior fixture accidentally described
         # a bounce already more than 2 ATR away from the floor.
-        candles[pivot_index]["low"] = base - 0.00028
+        candles[pivot_index]["low"] = base - 0.00022
         candles[pivot_index]["open"] = base - 0.0001
         candles[pivot_index]["close"] = base - 0.0001
         candles[pivot_index]["high"] = base + 0.0001
@@ -43,7 +43,7 @@ def _snapshot(side="BUY", confirmed=True, far=False):
             candles[59]["close"] = base + 0.0010
             candles[59]["high"] = max(candles[59]["high"], candles[59]["close"])
     else:
-        candles[pivot_index]["high"] = base + 0.00028
+        candles[pivot_index]["high"] = base + 0.00022
         candles[pivot_index]["open"] = base + 0.0001
         candles[pivot_index]["close"] = base + 0.0001
         candles[pivot_index]["low"] = base - 0.0001

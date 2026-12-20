@@ -343,6 +343,7 @@ class FamilyManager:
             "snapshot": snapshot_meta,
             "candidate": {
                 "direction": candidate_direction,
+                "chief_preliminary_direction": str(lane.get("final_direction", "WAIT")).upper(),
                 "reference_price": reference_price,
                 "horizon": lane.get("horizon"),
                 "candidate_status": lane.get("opportunity_status", lane.get("decision", "UNKNOWN")),
@@ -557,6 +558,76 @@ class OrganizationReportRegistry:
         if canonical_sha256(content) != row[1]:
             raise RuntimeError("family-manager report integrity check failed")
         return item
+
+
+def arbitrate_family_reports(
+    reports: list[dict[str, Any]],
+    super_trader_synthesis: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Chief-level family-by-family arbitration; never a cross-family vote."""
+    if not isinstance(reports, list):
+        raise ValueError("family manager reports must be a list")
+    by_family: dict[str, dict[str, Any]] = {}
+    for report in reports:
+        if not isinstance(report, dict) or report.get("family") not in FAMILIES:
+            raise ValueError("chief arbitration requires valid family-manager reports")
+        if report["family"] in by_family:
+            raise ValueError("chief arbitration received duplicate family reports")
+        by_family[report["family"]] = report
+
+    decisions = []
+    for family in FAMILIES:
+        report = by_family.get(family)
+        if report is None:
+            decisions.append({
+                "family": family, "shadow_direction": "WAIT",
+                "status": "NO_MANAGER_REPORT",
+                "reasons": ["No validated family-manager report was received."],
+            })
+            continue
+        candidate = report.get("candidate", {})
+        direction = str(candidate.get("direction", "WAIT")).upper()
+        preliminary = str(candidate.get("chief_preliminary_direction", "WAIT")).upper()
+        gate = report.get("gate_result") or {}
+        exit_plan = report.get("risk_exit_review") or {}
+        reasons = []
+        if direction not in {"BUY", "SELL"}:
+            reasons.append("No directional candidate.")
+        if report.get("manager_status") != "REVIEW_COMPLETE":
+            reasons.append("Family manager did not complete a full review.")
+        if gate.get("approved") is not True:
+            reasons.append("Scientific or critical evidence gates are not all approved.")
+        if preliminary != direction:
+            reasons.append("Preliminary chief direction does not match the family candidate.")
+        if exit_plan.get("status") != "RESEARCH_PLAN_AVAILABLE":
+            reasons.append("Family-specific risk/exit geometry is unavailable.")
+        accepted = not reasons
+        decisions.append({
+            "family": family,
+            "shadow_direction": direction if accepted else "WAIT",
+            "status": "SHADOW_RESEARCH_ACCEPTED" if accepted else "WAIT",
+            "manager_report_id": report.get("report_id"),
+            "reasons": reasons,
+            "risk_exit_plan_id": exit_plan.get("plan_id"),
+        })
+
+    return {
+        "chief_role": "CHIEF-DECISION-ENGINEER-001",
+        "status": "SHADOW_RESEARCH_ARBITRATION",
+        "family_decisions": decisions,
+        "super_trader_alignment_context": (
+            super_trader_synthesis.get("alignment_state")
+            if isinstance(super_trader_synthesis, dict) else "NOT_PROVIDED"
+        ),
+        "decision_rule": (
+            "Each family is assessed independently against its own manager report, "
+            "scientific gates and family-specific risk geometry. No majority vote, "
+            "cross-family veto or evidence borrowing is permitted."
+        ),
+        "signal_emission": "DISABLED",
+        "broker_and_order_routing": "DISABLED",
+        "trading": "DISABLED",
+    }
 
 
 class OpportunitySynthesizer:

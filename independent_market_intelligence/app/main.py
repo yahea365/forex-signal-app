@@ -7,6 +7,7 @@ from app.core.request_limits import RequestSizeLimitMiddleware
 from pydantic import BaseModel, Field
 from typing import Literal
 from dotenv import load_dotenv
+from app.research.specialization_api import router as tool_specialization_router
 from app.signals import SignalStore
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
@@ -99,6 +100,7 @@ app=FastAPI(title="Independent Market Intelligence",version="0.5.0",
     description="Independent shadow research. No broker connection and no trade execution.",
     lifespan=lifespan)
 app.add_middleware(RequestSizeLimitMiddleware, max_body_bytes=64 * 1024 * 1024)
+app.include_router(tool_specialization_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

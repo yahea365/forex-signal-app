@@ -84,6 +84,31 @@ class OutcomeLedger:
                 END
             """)
 
+    @staticmethod
+    def _verify_rows(rows: list[tuple]) -> dict[str, Any]:
+        previous_hash = OutcomeLedger.GENESIS_HASH
+        checked = 0
+        for expected_seq, row in enumerate(rows, start=1):
+            seq,event_id,event_type,candidate_id,created_at,payload_json,stored_previous,stored_hash = row
+            if seq != expected_seq or stored_previous != previous_hash:
+                return {"valid": False, "checked": checked, "broken_at_seq": seq,
+                        "reason": "sequence_or_previous_hash_mismatch"}
+            try:
+                payload = json.loads(payload_json)
+                if _canonical(payload) != payload_json or payload.get("candidate_id") != candidate_id:
+                    raise ValueError("payload canonicalization or identity mismatch")
+                expected_hash = _event_hash(seq,event_id,event_type,candidate_id,
+                                            created_at,payload_json,stored_previous)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                return {"valid": False, "checked": checked, "broken_at_seq": seq,
+                        "reason": "invalid_payload"}
+            if expected_hash != stored_hash:
+                return {"valid": False, "checked": checked, "broken_at_seq": seq,
+                        "reason": "entry_hash_mismatch"}
+            previous_hash = stored_hash
+            checked += 1
+        return {"valid": True, "checked": checked, "head_hash": previous_hash}
+
     def append(self, event_type: str, candidate_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         if event_type not in {"CANDIDATE_REGISTERED", "OUTCOME_RESOLVED"}:
             raise ValueError("unsupported outcome ledger event type")
@@ -96,6 +121,14 @@ class OutcomeLedger:
         created_at = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path, timeout=10) as db:
             db.execute("BEGIN IMMEDIATE")
+            prior_rows = db.execute(
+                "SELECT seq,event_id,event_type,candidate_id,created_at,payload_json,previous_hash,entry_hash "
+                "FROM outcome_events ORDER BY seq"
+            ).fetchall()
+            integrity = self._verify_rows(prior_rows)
+            if not integrity["valid"]:
+                db.rollback()
+                raise RuntimeError("outcome ledger integrity verification failed")
             existing = db.execute(
                 "SELECT seq,event_id,event_type,created_at,payload_json,entry_hash "
                 "FROM outcome_events WHERE candidate_id=? AND event_type=? ORDER BY seq DESC LIMIT 1",
@@ -188,28 +221,7 @@ class OutcomeLedger:
                 "SELECT seq,event_id,event_type,candidate_id,created_at,payload_json,previous_hash,entry_hash "
                 "FROM outcome_events ORDER BY seq"
             ).fetchall()
-        previous_hash = self.GENESIS_HASH
-        checked = 0
-        for expected_seq, row in enumerate(rows, start=1):
-            seq,event_id,event_type,candidate_id,created_at,payload_json,stored_previous,stored_hash = row
-            if seq != expected_seq or stored_previous != previous_hash:
-                return {"valid": False, "checked": checked, "broken_at_seq": seq,
-                        "reason": "sequence_or_previous_hash_mismatch"}
-            try:
-                payload = json.loads(payload_json)
-                if _canonical(payload) != payload_json or payload.get("candidate_id") != candidate_id:
-                    raise ValueError("payload canonicalization or identity mismatch")
-                expected_hash = _event_hash(seq,event_id,event_type,candidate_id,
-                                            created_at,payload_json,stored_previous)
-            except (TypeError, ValueError, json.JSONDecodeError):
-                return {"valid": False, "checked": checked, "broken_at_seq": seq,
-                        "reason": "invalid_payload"}
-            if expected_hash != stored_hash:
-                return {"valid": False, "checked": checked, "broken_at_seq": seq,
-                        "reason": "entry_hash_mismatch"}
-            previous_hash = stored_hash
-            checked += 1
-        return {"valid": True, "checked": checked, "head_hash": previous_hash}
+        return self._verify_rows(rows)
 
 
 def resolve_fixed_horizon_outcome(candidate: dict[str, Any],

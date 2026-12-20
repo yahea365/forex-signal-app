@@ -150,6 +150,8 @@ def evaluate_final_chain(
     if scientific_assessment is None:
         global_reasons.append("immutable registered scientific assessment is required")
     else:
+        if scientific_assessment.get("assessment_id") != references.get("scientific_assessment_id"):
+            global_reasons.append("scientific assessment row identity differs from requested immutable reference")
         scientific_gates=scientific_assessment.get("gates",{})
         required_scientific_gates={
             "mathematical_validity","statistical_validity","data_sufficiency",

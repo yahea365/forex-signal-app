@@ -79,3 +79,17 @@ def test_pre_release_analogs_requires_aware_timestamps():
     }
     with pytest.raises(ValueError):
         evaluate_pre_release_analogs(current, [], "2026-01-05T13:00:00Z")
+
+
+def test_pre_release_requires_future_event_and_rejects_outcome_features():
+    current = {
+        "event_type": "CPI", "currency": "USD",
+        "published_at": "2026-01-05T10:00:00Z",
+        "scheduled_at": "2026-01-05T13:30:00Z",
+        "feature_vector": {"actual_surprise": 0.2},
+    }
+    with pytest.raises(ValueError, match="feature names"):
+        evaluate_pre_release_analogs(current, _history(), "2026-01-05T13:00:00Z")
+    current["feature_vector"] = {"prior_surprise": 0.2}
+    with pytest.raises(ValueError, match="future scheduled event"):
+        evaluate_pre_release_analogs(current, _history(), "2026-01-05T14:00:00Z")

@@ -118,7 +118,6 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         lambda: build_daily_audit(
             signal_store, now=now, output_dir=output,
             experiment_store=experiment_store, scheduled_local_time=scheduled_time,
-            tool_evidence_registry=tool_evidence_registry,
             invention_registry=invention_registry,
             outcome_ledger=outcome_ledger,
             tool_evidence_registry=tool_evidence_registry,

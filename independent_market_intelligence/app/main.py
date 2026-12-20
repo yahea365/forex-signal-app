@@ -1124,8 +1124,9 @@ def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvide
             parameter_candidates=((candidate["fast"],candidate["slow"]),),
             include_return_samples=True)
         evidence_items=result.get("candidate_oos_evidence",[])
-        if len(evidence_items)!=1:
-            raise HTTPException(status_code=500,detail="Candidate evaluator did not return exactly one evidence series")
+        if (len(evidence_items)!=1 or evidence_items[0].get("fast")!=candidate["fast"] or
+            evidence_items[0].get("slow")!=candidate["slow"]):
+            raise HTTPException(status_code=500,detail="Candidate evaluator did not return the exact frozen candidate evidence series")
         folds=[{
             "fold":item["fold"],
             "train_end_index_exclusive":item["train_end_index_exclusive"],

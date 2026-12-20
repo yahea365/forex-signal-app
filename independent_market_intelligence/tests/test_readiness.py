@@ -99,3 +99,35 @@ def test_readiness_reports_specialist_allowlist_without_claiming_connection():
     assert result["configured"]["allowlisted_specialist_providers"] == ["vendor-a"]
     assert result["configured"]["external_specialist_contract_configured"] is True
     assert result["external_ai_specialists"] == "NOT_CONNECTED"
+
+
+def test_readiness_reports_configured_specialist_gateway_without_claiming_connection():
+    values = {
+        "IMI_ENV": "production",
+        "IMI_API_TOKEN": "x" * 40,
+        "IMI_APPROVED_DATA_SOURCES": "licensed-feed",
+        "IMI_SPREAD_BPS": "1", "IMI_COMMISSION_BPS": "0.5",
+        "IMI_SLIPPAGE_BPS": "1", "IMI_SWAP_BPS": "0.5",
+        "IMI_MARKET_DATA_URL": "https://market.example.com",
+        "IMI_MARKET_DATA_TOKEN": "market-secret",
+        "IMI_PROVIDER_ID": "market-provider",
+        "IMI_PROVIDER_LICENSE_REF": "license",
+        "IMI_PROVIDER_DATASET_ID": "dataset",
+        "IMI_ALLOWED_PROVIDER_HOSTS": "market.example.com",
+        "IMI_CONTEXT_PROVIDER_URL": "https://context.example.com",
+        "IMI_CONTEXT_PROVIDER_TOKEN": "context-secret",
+        "IMI_CONTEXT_PROVIDER_ID": "context-provider",
+        "IMI_CONTEXT_PROVIDER_LICENSE_REF": "context-license",
+        "IMI_CONTEXT_PROVIDER_DATASET_ID": "context-dataset",
+        "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "context.example.com",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "approved-gateway",
+        "IMI_SPECIALIST_GATEWAY_URL": "https://specialist.example.com",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-secret",
+        "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "approved-gateway",
+        "IMI_SPECIALIST_GATEWAY_MODEL_ID": "multi-agent-router",
+        "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
+        "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "specialist.example.com",
+    }
+    result = operational_readiness(values)
+    assert result["configured"]["specialist_gateway_configured"] is True
+    assert result["external_ai_specialists"] == "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"

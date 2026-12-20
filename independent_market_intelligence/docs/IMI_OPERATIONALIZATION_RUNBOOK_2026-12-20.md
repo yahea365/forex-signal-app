@@ -39,3 +39,12 @@ Provide the chosen vendor(s) and official API/license details or authorize a pro
 - PR #15 remains **OPEN / DRAFT / NOT MERGED**. No deployment, Railway edit, external feed, broker connection, signal emission, or trading was performed or authorized.
 - Current remaining blockers are external/approval-dependent: physical repository separation; named vendor selection plus official credentials/licensing; NEWS/MACRO source; external AI model/provider activation; network egress/DNS controls; licensed real-market OOS validation and independent scientific/security review; and a broker demo implementation only after the preceding gates.
 - Next safe work without credentials or release authorization: prepare a vendor-neutral provider comparison and integration acceptance checklist, using public vendor documentation only; do not select a provider, mark a feed connected, or write secrets into source control.
+
+
+## Nightly family performance & tool audit UI (2026-12-20)
+
+- Dashboard's **Daily Audit** section now displays a family-by-family summary for SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT: signal count, TP/profitable count, SL/loss count, active/waiting count, resolved count, and a 0–100 observed win-rate score.
+- Score definition is explicitly descriptive: `TP / (TP + SL) × 100`. It is not a forecast or scientifically validated family rating; fewer than 20 resolved outcomes are marked `MINIMUM_SAMPLE_NOT_MET`. No resolved trades means score is unavailable.
+- The report lists tool IDs recorded on signals by family, appended tool-evidence records, and same-day registered invention/research proposals. Newly registered invention entries are explicitly labeled as **research proposals, not implemented software tools**. Tool-evidence provenance is marked caller-attested, not vendor-authenticated; promotion remains forbidden.
+- API: `GET /api/audit/latest`. Scheduled nightly run remains `22:30 Europe/Berlin` (configurable via `IMI_AUDIT_HOUR`, `IMI_AUDIT_MINUTE`, `IMI_TIMEZONE`); the dashboard's “show latest audit” button refreshes the report on demand.
+- Added automated test `tests/test_nightly_family_audit.py`. CI for this new commit is pending; do not claim the feature is runtime-verified until the workflow completes.

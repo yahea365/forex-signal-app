@@ -998,7 +998,9 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
             if candidate_assessment is None:
                 raise HTTPException(status_code=422,detail="each multiplicity candidate must reference a stored scientific assessment")
             if (not candidate_assessment.get("registered_preregistration_id") or
-                candidate_assessment.get("primary_hypothesis_id") != candidate.get("hypothesis_id")):
+                candidate_assessment.get("primary_hypothesis_id") != candidate.get("hypothesis_id") or
+                candidate_assessment.get("multiplicity_family_preregistration_id") != registered["family_id"] or
+                candidate_assessment.get("multiplicity_family_preregistration_sha256") != registered["spec_sha256"]):
                 raise HTTPException(status_code=422,detail="multiplicity candidates must originate from registered scientific preregistration assessments")
             candidate_gates=candidate_assessment.get("gates",{})
             candidate_details=candidate_assessment.get("details",{})
@@ -1112,6 +1114,8 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
         result=evaluate_scientific_evidence(body.artifact,prereg,approved_sources)
         result["registered_preregistration_id"]=body.preregistration_id
         result["primary_hypothesis_id"]=multiple["primary_hypothesis_id"]
+        result["multiplicity_family_preregistration_id"]=multiple["family_preregistration_id"]
+        result["multiplicity_family_preregistration_sha256"]=multiple["family_preregistration_sha256"]
         math_audit=MATH_VERIFICATIONS.append(
             result["artifact_sha256"],
             result["details"]["mathematical_verification_receipt"],

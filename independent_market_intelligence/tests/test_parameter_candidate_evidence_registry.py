@@ -100,3 +100,17 @@ def test_candidate_evidence_can_be_resolved_by_immutable_id(tmp_path):
     assert loaded["evidence_sha256"] == created["evidence_sha256"]
     assert loaded["record"] == valid_record()
     assert registry.get("missing-evidence") is None
+
+
+def test_candidate_evidence_read_checks_indexed_metadata_and_schema(tmp_path):
+    import hashlib
+    import json
+    path = tmp_path / "indexed.sqlite"
+    registry = ParameterCandidateEvidenceRegistry(str(path))
+    stored = registry.append(valid_record())
+    with sqlite3.connect(path) as db:
+        db.execute("DROP TRIGGER candidate_evidence_no_update")
+        db.execute("UPDATE parameter_candidate_evidence SET grid_id=? WHERE evidence_id=?",
+                   ("other-grid",stored["evidence_id"]))
+    with pytest.raises(RuntimeError, match="indexed metadata"):
+        registry.get(stored["evidence_id"])

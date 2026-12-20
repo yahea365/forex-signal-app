@@ -124,7 +124,7 @@ def authorize(authorization: str | None):
 @asynccontextmanager
 async def lifespan(app):
     start_daily_audit(STORE,EXPERIMENTS,SNAPSHOTS,INVENTIONS,INVENTION_ASSESSMENTS,
-                      outcome_ledger=OUTCOME_LEDGER)
+                      outcome_ledger=OUTCOME_LEDGER,tool_evidence_registry=TOOL_EVIDENCE)
     yield
     stop_scheduler()
 
@@ -1435,7 +1435,9 @@ def list_experiments(limit:int=Query(default=100,ge=1,le=500),
 @app.get("/api/audit/latest")
 def latest_audit(authorization:str|None=Header(default=None)):
     authorize(authorization)
-    report=build_daily_audit(STORE,experiment_store=EXPERIMENTS)
+    report=build_daily_audit(STORE,experiment_store=EXPERIMENTS,
+        outcome_ledger=OUTCOME_LEDGER,tool_evidence_registry=TOOL_EVIDENCE,
+        invention_registry=INVENTIONS)
     audit_dir=DATA_DIR/"audits"
     audit_dir.mkdir(parents=True,exist_ok=True)
     (audit_dir/f'{report["audit_date"]}.json').write_text(

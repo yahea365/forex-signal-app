@@ -114,3 +114,16 @@
 - وضعیت موانع B-01 تا B-08 تغییر نکرده است. PR #15 باید Open و Draft باقی بماند؛ هیچ merge، deployment، اتصال feed/broker، سفارش یا معامله‌ای انجام نشد.
 
 **وضعیت نهایی پس از راستی‌آزمایی: HEAD_CI_GREEN; SOURCE_PACKAGE_GREEN; RESEARCH_ONLY; B-01_TO_B-08_BLOCKED; NO_DEPLOYMENT_OR_TRADING.**
+
+
+## چرخهٔ تکمیل مستندات و کنترل آخرین CI — ۲۰۲۶-۱۲-۲۰
+
+- اجرای CI شمارهٔ ۱۹۵۲ / run ID `50638584740` روی commit `e36af29cdcc9634e3ae8bd365c51195f4b617712` بررسی شد؛ jobهای `test` و `source-package` هر دو `success` هستند.
+- شناسهٔ job آزمون: `156253335221`؛ شناسهٔ job بسته‌بندی: `156253726372`. نصب وابستگی‌ها، compileall، syntax داشبورد، pytest و ساخت/بارگذاری بسته منبع موفق گزارش شدند. شمار دقیق تست‌ها از خروجی job بازیابی نشد و عمداً عددی درج نشده است.
+- دفتر موانع `IMI_BLOCKERS_AND_REQUIRED_INPUTS_007_FA.md` در commit `a2d4267caa4fb48f2b3a5a0b2df85e2e456b2a83` با وضعیت واقعی CI و B-01 تا B-08 به‌روزرسانی شد.
+- نقشهٔ راه `IMI_CONTINUATION_ROADMAP_004_FA.md` در commit `363c946371169b036cb9d3d28ff382c342521715` با وضعیت gateها و سیاست توقف به‌روزرسانی شد.
+- Push workflow شمارهٔ ۱۹۵۳ / run ID `50638779943` برای commit دفتر موانع در زمان ثبت این الحاقیه در صف اجرا بود؛ نتیجهٔ نهایی آن هنوز قابل تأیید نیست. برای commit نقشهٔ راه نیز اجرای CI قابل انتساب در فهرست runها مشاهده نشد. بنابراین این دو تغییر مستنداتی را سبز اعلام نمی‌کنیم.
+- هیچ کد runtime، قرارداد API، provider، credential، dataset یا زیرساختی در این چرخه تغییر نکرد؛ صرفاً وضعیت اسناد governance با شواهد قابل راستی‌آزمایی هم‌تراز شد.
+- مانع تکمیل مراحل علمی/بازار/زیرساخت همچنان B-01 تا B-08 است. هیچ‌یک با حدس یا fixture بسته نشده‌اند. هیچ merge، deployment، ایجاد هزینه، انتقال repository، اتصال broker، سفارش یا معامله‌ای انجام نشد.
+
+**وضعیت: LAST_VERIFIED_CI_GREEN_ON_E36AF29; GOVERNANCE_DOCS_UPDATED; DOCS_CI_PENDING_OR_UNCONFIRMED; B-01_TO_B-08_BLOCKED; RESEARCH_ONLY.**

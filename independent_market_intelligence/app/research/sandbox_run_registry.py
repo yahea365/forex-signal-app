@@ -124,6 +124,10 @@ class SandboxRunRegistry:
             fold_trade_total += count
         if fold_trade_total != len(report.get("trades",[])):
             raise ValueError("OOS fold trade counts do not reconcile to the retained report")
+        if (evidence.get("fold_summaries") != report.get("fold_summaries")
+                or evidence.get("oos_start_timestamp") != report.get("oos_start_timestamp")
+                or evidence.get("oos_end_timestamp") != report.get("oos_end_timestamp")):
+            raise ValueError("OOS fold boundaries and time range do not match evidence references")
         if report.get("invention_id") != invention_id:
             raise ValueError("report invention_id does not match run reference")
         if evidence.get("invention_id") != invention_id:

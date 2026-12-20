@@ -98,6 +98,12 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
             g["invalid_outcome_count"] += 1
             summary["invalid_outcome_count"] += 1
             continue
+        declared_protocol = candidate.get("evaluation_protocol")
+        resolved_protocol = outcome.get("resolution_method")
+        if declared_protocol and resolved_protocol and declared_protocol != resolved_protocol:
+            g["invalid_outcome_count"] += 1
+            summary["invalid_outcome_count"] += 1
+            continue
         dp = (candidate.get("data_provenance") or {}).get("status")
         op = (outcome.get("outcome_data_provenance") or {}).get("status")
         if dp != APPROVED_PROVENANCE or op != APPROVED_PROVENANCE:

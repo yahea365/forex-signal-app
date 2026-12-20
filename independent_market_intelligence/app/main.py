@@ -2360,6 +2360,7 @@ def _with_provenance_content_status(record:dict):
     enriched["evidence_content_verification_id"]=(
         verification["verification_id"] if verification else None
     )
+    enriched["evidence_content_verification"]=verification
     return enriched
 
 
@@ -2381,6 +2382,8 @@ def _with_review_content_status(record:dict):
     enriched["review_evidence_content_verification_id"]=(
         evidence["verification_id"] if evidence else None
     )
+    enriched["credential_content_verification"]=credential
+    enriched["review_evidence_content_verification"]=evidence
     return enriched
 
 

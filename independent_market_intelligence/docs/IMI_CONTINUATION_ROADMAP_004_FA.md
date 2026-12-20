@@ -1,0 +1,223 @@
+# نقشهٔ راه و جمع‌بندی وضعیت پروژه
+## Independent Market Intelligence — Autonomous Quantitative Research Lab
+تاریخ ثبت: ۲۰ دسامبر ۲۰۲۶
+
+## ۱. هویت و مرزهای غیرقابل‌تغییر پروژه
+
+- نام رسمی: **Independent Market Intelligence — Autonomous Quantitative Research Lab**
+- عنوان فارسی: **پژوهش مستقل هوش پیش‌بینی بازار**
+- مخزن فعلی: `yahea365/forex-signal-app`
+- شاخهٔ توسعه: `independent-market-intelligence/bootstrap`
+- PR: شمارهٔ ۱۵، باز و Draft
+- این پروژه باید از ELIA QUANT، ELIA98 و YK65 مستقل بماند.
+- هیچ تغییری در هستهٔ ELIA QUANT، ELIA98 یا YK65 مجاز نیست.
+- هیچ Merge، انتشار، Deploy، اتصال بروکر، سفارش یا معاملهٔ واقعی انجام نشده است.
+- تا ایجاد مخزن مستقل و بازبینی امنیتی/علمی، کد هنوز از نظر فیزیکی در مخزن مشترک قرار دارد؛ جداسازی مخزن تکمیل نشده است.
+- موفقیت CI فقط کیفیت مهندسی و آزمون نرم‌افزار را نشان می‌دهد، نه اعتبار علمی یا سودآوری.
+
+## ۲. معماری و رفتار سازمانی ثبت‌شده
+
+چهار خانوادهٔ پژوهشی مستقل:
+1. `SCALP`
+2. `SWING`
+3. `MULTI_DAY`
+4. `FUTURE_TURNING_POINT`
+
+اصول اجرایی:
+- هر خانواده هویت، مدیر، افق، گزارش و دفتر شواهد مستقل دارد.
+- مدیران خانواده حق صدور سفارش یا تغییر وضعیت عملیاتی ندارند.
+- اختلاف نظرها، ردها، abstentionها و شکست‌ها باید حفظ شوند.
+- `WAIT` در مسیرهای مربوط به ثبت نتیجه به `ABSTAIN` تبدیل و به‌عنوان خودداری از تصمیم ثبت می‌شود؛ نباید به BUY/SELL تبدیل شود.
+- پنج دروازهٔ علمی تا ارائهٔ شواهد معتبر `NOT_EVALUATED` می‌مانند.
+- داده یا هزینهٔ نامعتبر/ناقص نباید با دادهٔ ساختگی جایگزین شود.
+- نبود شواهد به معنی شکست قطعی روش نیست؛ به معنی «قابل ارزیابی نیست» است.
+- گزارش فرایندی، صحت داده، و عملکرد بازار سه موضوع مجزا هستند.
+
+## ۳. آنچه تا این مرحله پیاده‌سازی شده است
+
+### ۳.۱ زیرساخت و دفتر شواهد
+- رجیستری‌های immutable مبتنی بر SQLite برای snapshotها، آزمایش‌ها، preregistration، parameter grid، شواهد OOS در سطح candidate، ارزیابی علمی، multiplicity، شواهد متخصصان و رسیدهای تأیید ریاضی.
+- دفترهای append-only با کنترل تمامیت و زنجیرهٔ SHA-256.
+- بررسی تمامیت پیش از خواندن/استفاده از شواهد حساس؛ در صورت دستکاری، مسیرهای وابسته fail-closed می‌شوند.
+- idempotency برای جلوگیری از ثبت چندبارهٔ یک candidate با هویت یکسان.
+- ثبت منشأ داده، مرجع مجوز و شناسهٔ dataset؛ متن مرجع واردشده توسط اپراتور به‌تنهایی احراز اصالت فروشنده نیست.
+
+### ۳.۲ ارزیابی علمی و زمانی
+- ارزیابی walk-forward زمان‌مند با جداسازی train/label/purge/OOS و هزینه‌های spread، commission، slippage و swap.
+- تشخیص خوشه‌های تاریخ، وابستگی نمونه‌ها، autocorrelation/effective sample size و HAC/Newey-West.
+- circular moving-block bootstrap برای تحلیل وابستگی زمانی.
+- اصلاح multiple-testing برای خانوادهٔ فرضیه‌های ثبت‌شده و جلوگیری از پذیرش p-valueهای دلخواه caller.
+- verifier ریاضی محدود به هویت canonical جمع‌پذیری log-return؛ روش‌های پشتیبانی‌نشده تأیید ریاضی نمی‌شوند.
+- روش نظری یا روش فاقد شواهد مستقل، به‌عنوان پیاده‌سازی معتبر یا اثبات‌شده معرفی نمی‌شود.
+
+### ۳.۳ داده و کشف فرصت
+- adapterهای provider با allowlist دقیق HTTPS و fail-closed؛ خطای provider به دادهٔ مصنوعی یا fallback ساختگی منجر نمی‌شود.
+- Opportunity Discovery از snapshot ذخیره‌شده استفاده می‌کند.
+- discovery می‌تواند candidateهای چهار خانواده را برای ارزیابی آینده ثبت کند.
+- ثبت خودکار فقط در صورت کامل بودن مدل هزینه و provenance لازم انجام می‌شود.
+- candidateهای تکراری با کلید idempotent دوباره ساخته نمی‌شوند.
+
+### ۳.۴ گزارش مدیران و تخصص ابزار
+- گزارش ResearchDirector و چهار Family Manager در Outcome Ledger قابل ثبت است.
+- هویت report، hash گزارش و snapshot به candidate مرتبط می‌شود.
+- ابزارها و پروفایل‌های تخصصی با دامنهٔ دقیق instrument/family/context و شواهد مستقل مدیریت می‌شوند؛ شواهد یک زمینه به زمینهٔ دیگر قرض داده نمی‌شود.
+- شواهد متخصصان بیرونی دارای قرارداد ورودی/خروجی و دفتر append-only است؛ مدل خارجی واقعی هنوز متصل نشده و confidence عددی تا وجود calibration مستقل غیرفعال است.
+
+### ۳.۵ خودارزیابی outcome
+- ماژول `app/research/outcome_ledger.py` برای ثبت candidate و outcome.
+- ماژول `app/research/outcome_evaluator.py` و مسیر `GET /api/research/outcomes/performance`.
+- تفکیک نتایج بر اساس خانواده، engine، scanner، نماد، timeframe، افق، regime و session (در مواردی که داده واقعاً موجود باشد).
+- حذف provenance نامعتبر از محاسبات عملکردی و گزارش جداگانهٔ pending، abstain، invalid و unverified.
+- محاسبهٔ نرخ بازده خالص مثبت، directional accuracy به‌صورت جداگانه، میانگین/میانه، profit factor و بازه‌های عدم‌قطعیت Wilson.
+- حداقل تعداد outcome و خوشه‌های روز مستقل برای وضعیت گروه.
+- حتی با نمونهٔ کافی خروجی فقط توصیفی و نیازمند بررسی مستقل است؛ evaluator اختیار تأیید علمی یا ارتقای خودکار ندارد.
+
+### ۳.۶ قرارداد point-in-time
+- ماژول `app/research/temporal_contract.py`.
+- هر feature نیازمند نام، source ID، SHA-256، event time، available-at و revision-available-at است.
+- feature مشاهده‌شده‌ای که پس از decision time در دسترس قرار گرفته یا بعداً بازنگری شده باشد رد می‌شود.
+- رویداد آینده فقط با نوع `KNOWN_FUTURE_EVENT` و اگر پیش از تصمیم شناخته‌شده بوده باشد پذیرفته می‌شود.
+- snapshot OHLC حداقل manifest را تولید می‌کند و epoch timestamp به UTC تبدیل می‌شود.
+- قرارداد به ثبت دستی candidate، Opportunity Discovery و گزارش مدیران متصل شده است.
+- این کنترل، تضمین‌کنندهٔ صحت آرشیو revision فروشنده یا کامل بودن همهٔ featureهای بیرونی نیست؛ آن بخش به اتصال واقعی داده و ممیزی منبع نیاز دارد.
+
+### ۳.۷ بسته‌بندی و CI
+آخرین CI کامل و سبز مشاهده‌شده:
+- Workflow run: `50630484651`
+- شمارهٔ اجرا: **1874**
+- نتیجه: **532 passed، صفر failed، یک warning**
+- jobهای `test` و `source-package` هر دو موفق.
+- compileall، اعتبارسنجی JavaScript و ساخت/بارگذاری بستهٔ منبع موفق.
+- CI قبلی شمارهٔ 1871 دو تست discovery/ResearchDirector را به‌علت timestamp ناقص در fixture شکست داد؛ fixture اصلاح و CI شمارهٔ 1874 سبز شد. شکست قبلی در تاریخچه حفظ شده است.
+
+## ۴. چه چیزی هنوز انجام نشده است
+
+### ۴.۱ تکمیل ارزیابی واقعی outcome
+- تکمیل قرارداد outcome برای stop/target path، intrabar ordering، gap، spread متغیر، fill، slippage واقعی، swap و محدودیت نقدشوندگی.
+- تعریف واضح واحد بازده، افق، قیمت ورود/خروج، علامت جهت و قواعد tie/ambiguous bar.
+- جداسازی بازده خام، بازده خالص پس از هزینه، directional accuracy و کیفیت پیش‌بینی عددی.
+- اطمینان از اینکه outcome فقط با دادهٔ پس از زمان تصمیم ساخته شود و هیچ snapshot آینده‌ای پیشاپیش قابل تزریق نباشد.
+
+### ۴.۲ point-in-time و رژیم بازار
+- اتصال vendor واقعی و دارای مجوز، آرشیو نسخه‌ها و revisionها و اثبات available-at واقعی.
+- ثبت زمان دریافت، زمان انتشار، زمان رخداد، زمان اصلاح، timezone و clock-skew.
+- ساخت classifier رژیم/جلسه با دادهٔ قابل مشاهده در همان لحظه؛ `UNKNOWN` نباید برچسب واقعی بازار تلقی شود.
+- ثبت ویژگی‌های DXY، نرخ‌ها، خبر و دادهٔ کلان با provenance و زمان دسترسی معتبر.
+- آزمون end-to-end نشت آینده در کل pipeline، نه فقط validator منفرد.
+
+### ۴.۳ طرح آزمون علمی
+- تثبیت baselineهای ساده و معیارهای اصلی پیش از اجرای مقایسه.
+- تعریف train، validation و untouched temporal holdout که پس از مشاهدهٔ نتیجه تغییر نکند.
+- purged/embargoed walk-forward با کنترل هم‌پوشانی labelها و افق‌ها.
+- ثبت preregistration برای فرضیه، پارامتر، metric، baseline، subgroup و قواعد توقف.
+- کنترل multiple testing، selection bias، researcher degrees of freedom و اثر آزمون‌های تکراری.
+- آزمون robustness در دوره‌ها، نمادها، sessionها و رژیم‌های مختلف.
+- گزارش اندازهٔ نمونه، تعداد خوشه‌های مستقل، بازهٔ اطمینان و توان آزمون؛ عدم قطعیت نباید با یک امتیاز واحد پنهان شود.
+
+### ۴.۴ calibration و drift
+- تعریف قرارداد probability forecast و افق رخداد پیش از محاسبهٔ calibration.
+- ساخت calibration registry مستقل با دادهٔ OOS کافی و نسخه‌بندی‌شده.
+- محاسبهٔ Brier/log loss، reliability diagram و calibration slope/intercept در taskهای متناسب.
+- ساخت drift monitor برای ورودی‌ها، توزیع پیش‌بینی، کیفیت داده، نرخ abstain و outcome.
+- هشدار افت عملکرد با آستانه‌های ازپیش‌ثبت‌شده و جلوگیری از تغییر معیار پس از مشاهدهٔ افت.
+- هیچ هشدار یا متریک به‌تنهایی اجازهٔ promotion نمی‌دهد.
+
+### ۴.۵ نظارت، اختلاف و اصلاح روش
+- نگهداری رأی و شواهد هر متخصص به‌صورت مستقل؛ عدم ادغام رأی‌ها در یک confidence ساختگی.
+- ثبت dissent، رد، شکست، abstain و فرضیه‌های ناموفق.
+- پیشنهاد اصلاح/روش جدید فقط به‌صورت research proposal با شناسه و preregistration جدید.
+- روش جدید تا بررسی مستقل، آزمون OOS و عبور رسمی از پنج gate در وضعیت research-only باقی می‌ماند.
+- ممنوعیت تغییر معیار، حذف شکست‌ها یا بازنویسی ledger برای بهتر جلوه دادن عملکرد.
+
+### ۴.۶ امنیت و جداسازی زیرساخت
+- ایجاد مخزن GitHub مستقل برای IMI و انتقال تاریخچه/فایل‌ها با بازبینی مجوزها و secrets.
+- ممیزی دسترسی، branch protection، signed commits/release provenance و dependency pinning.
+- پیاده‌سازی کنترل outbound egress و DNS/IP pinning؛ allowlist hostname در برنامه به‌تنهایی در برابر DNS rebinding کافی نیست.
+- تنظیم credentialها و مجوزهای حداقلی برای providerها؛ کلید و secret هرگز وارد repo یا بستهٔ منبع نشود.
+- اجرای security review و data-license review مستقل.
+- فقط پس از تکمیل جداسازی و مجوز جداگانه، می‌توان دربارهٔ محیط اجرای shadow research تصمیم گرفت؛ این نقشه مجوز Deploy نیست.
+
+## ۵. ترتیب اجرایی پیشنهادی — گام به گام
+
+### مرحله A — تثبیت پایه و قراردادها
+1. ثبت دقیق commit، CI، فایل‌های تغییرکرده و وضعیت PR.
+2. بازبینی schemaهای candidate/outcome و سازگاری backward-compatible.
+3. تکمیل تعریف outcome و قواعد ambiguous/intrabar.
+4. نوشتن آزمون‌های منفی برای future leakage، duplicate، timestamp، timezone، revisions و provenance.
+5. تثبیت baseline و metricها قبل از دیدن نتایج.
+
+**شرط خروج:** قراردادهای داده و outcome قابل ممیزی و همهٔ آزمون‌های مهندسی سبز باشند.
+
+### مرحله B — دادهٔ واقعی و برچسب‌گذاری point-in-time
+1. انتخاب providerهای مجاز برای قیمت، خبر و macro.
+2. احراز قرارداد و مجوز واقعی dataset؛ ثبت vendor، dataset ID، licence، checksum و زمان دریافت.
+3. آرشیو revision و replay داده به همان شکلی که در زمان تصمیم قابل مشاهده بوده است.
+4. افزودن regime/session و contextهای cross-asset بدون look-ahead.
+5. اجرای تست end-to-end leakage و clock-skew.
+
+**شرط خروج:** بازسازی دادهٔ قابل مشاهده در هر decision time به‌صورت مستقل قابل انجام باشد.
+
+### مرحله C — ارزیابی تاریخی و خارج از نمونه
+1. ثبت preregistration و baseline.
+2. ساخت split زمانی ثابت و untouched holdout.
+3. اجرای purged walk-forward و آزمون robustness.
+4. محاسبهٔ معیارهای متناسب با task و هزینهٔ واقعی.
+5. گزارش عدم‌قطعیت و کنترل multiple testing.
+6. بررسی مستقل نتایج؛ عدم ارتقای خودکار.
+
+**شرط خروج:** گزارش OOS مستقل و قابل تکرار وجود داشته باشد؛ صرفاً سبز بودن CI کافی نیست.
+
+### مرحله D — calibration، drift و چرخهٔ یادگیری
+1. تعریف probability contract و calibration dataset.
+2. ثبت calibration report نسخه‌بندی‌شده.
+3. پیاده‌سازی drift و degradation monitoring.
+4. ثبت پیشنهاد اصلاح یا روش جدید با شناسهٔ جدید.
+5. ارزیابی مجدد روش اصلاح‌شده در آزمون تازه و بدون دست‌کاری holdout قبلی.
+
+**شرط خروج:** سیستم بتواند افت را گزارش کند بدون اینکه معیار یا تاریخچه را تغییر دهد.
+
+### مرحله E — جداسازی و بازبینی مستقل
+1. ساخت repository مستقل.
+2. انتقال و تطبیق commitها و CI در مخزن جدید.
+3. تکمیل security, licence, privacy و infrastructure review.
+4. بررسی مستقل علمی توسط بازبینانی خارج از توسعهٔ روش.
+5. ارائهٔ گزارش نهایی آمادگی پژوهشی و فهرست blockers.
+
+**شرط خروج:** مجوز صریح و جداگانهٔ کاربر برای هرگونه انتشار یا اجرای جدید. این سند هیچ مجوزی صادر نمی‌کند.
+
+## ۶. دروازه‌های علمی و سیاست وضعیت
+
+پنج gate در همهٔ گزارش‌ها جداگانه باقی می‌مانند:
+1. اعتبار ریاضی؛
+2. اعتبار آماری؛
+3. اطلاعاتی/OOS؛
+4. اعتبار زمانی و نبود leakage؛
+5. اعتبار اقتصادی پس از هزینه‌ها.
+
+وضعیت فعلی این gateها در candidateهای تازه: `NOT_EVALUATED` مگر اینکه رسید معتبر و مستقل برای همان روش/نسخه/دامنه ثبت شده باشد. عبور یک روش، به روش یا خانوادهٔ دیگر تعمیم داده نمی‌شود.
+
+وضعیت‌های مجاز باید معنای دقیق داشته باشند:
+- `RESEARCH_ONLY`: فقط پژوهش.
+- `ABSTAIN`: تصمیم صادر نمی‌شود.
+- `PENDING`: outcome هنوز کامل نشده است.
+- `INVALID`: داده/قرارداد نامعتبر است.
+- `UNVERIFIED`: provenance قابل تأیید نیست.
+- `DESCRIPTIVE_ONLY_REQUIRES_INDEPENDENT_REVIEW`: آمار توصیفی، نه تأیید علمی.
+- `NOT_EVALUATED`: gate هنوز ارزیابی نشده است.
+
+هیچ وضعیت یا معیار توصیفی، اجازهٔ سفارش یا معامله نیست.
+
+## ۷. آخرین وضعیت کنترل نسخه
+
+- Branch: `independent-market-intelligence/bootstrap`
+- PR #15: باز و Draft؛ ادغام نشده.
+- آخرین CI سبز تأییدشده در این جمع‌بندی: Run `50630484651` / #1874.
+- نتیجهٔ CI: 532 passed، 0 failed، 1 warning.
+- هیچ Deployment یا اتصال معاملاتی انجام نشده است.
+- توجه: PR metadata در آخرین خواندن، head SHA برابر `4127faa63393f299273ee6e740b214636319e397` گزارش کرده بود، درحالی‌که workflow push روی commit `e3029e127aa2eb6249be1ed22c98cb759bab0e86` سبز شده است. پیش از هر اقدام روی PR باید head ref دوباره از GitHub خوانده و تطبیق داده شود؛ از این اختلاف نباید نتیجهٔ حدسی گرفت.
+
+## ۸. دستور شروع جلسهٔ بعد
+
+ابتدا branch و PR head را دوباره از GitHub بخوان؛ وضعیت CI را برای آخرین SHA قطعی کن؛ سپس فقط یک کار را آغاز کن: تکمیل قرارداد outcome برای intrabar/stop-target/fill و آزمون‌های آن. تا وقتی این قرارداد و دادهٔ point-in-time کامل نشده، سراغ ادعای accuracy، calibration، promotion یا اتصال عملیاتی نرو.
+
+**قاعدهٔ پایانی:** هدف، سازمانی است که بتواند ضعف و شکست خودش را کشف کند؛ نه سازمانی که تعداد خروجی یا امتیاز ساختگی تولید کند. پیچیدگی روش‌ها به‌خودی‌خود ممنوع نیست، اما هر روش باید شواهد متناسب با ادعایش داشته باشد.

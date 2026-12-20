@@ -143,7 +143,7 @@ def test_verified_theorem_does_not_depend_on_caller_boolean_declarations():
     plan.update({"method_id": LOG_RETURN_METHOD_ID, "method_sha256": digest})
     result = evaluate_scientific_evidence(artifact, plan,
                                           {"licensed-provider"})
-    assert result["gates"]["mathematical_validity"] is True
+    assert result["gates"]["mathematical_validity"] is True, result["details"]["mathematical_verification_receipt"]
 
 
 def test_caller_supplied_gate_booleans_and_math_assertions_cannot_pass():

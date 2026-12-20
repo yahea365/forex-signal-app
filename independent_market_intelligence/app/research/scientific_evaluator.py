@@ -17,6 +17,7 @@ from typing import Any
 from app.research.artifact_contract import validate_method_identity
 from app.research.dependence import dependence_diagnostics
 from app.research.block_bootstrap import circular_block_bootstrap_mean
+from app.research.mathematical_verifier import verify_mathematical_claim
 from statistics import NormalDist
 
 GATE_NAMES = (
@@ -90,25 +91,27 @@ def evaluate_scientific_evidence(
         and all(isinstance(name, str) and name.strip() for name in checks)
         and all(value is True for value in checks.values())
     )
-    # A content hash proves only that the submitted definition is unchanged.
-    # Caller-provided booleans cannot prove that the formula is mathematically valid.
-    trusted_math_verifier_configured = False
-    math_ok = False
+    # Only an exact server-allowlisted theorem contract can pass this gate.
+    # Caller booleans are retained as declarations, never treated as proof.
+    math_receipt = verify_mathematical_claim(artifact, preregistration)
+    math_ok = identity_ok and math_receipt.get("verified") is True
     if not identity_ok:
         reasons["mathematical_validity"].extend(identity_reasons)
     if not math_declarations_ok:
         reasons["mathematical_validity"].append(
-            "mathematical check declarations must be named and explicitly true"
+            "mathematical check declarations are missing or invalid; declarations are not proof"
         )
-    if not trusted_math_verifier_configured:
+    if not math_receipt.get("verified"):
         reasons["mathematical_validity"].append(
-            "no trusted server-side mathematical verifier is registered; caller assertions are not proof"
+            math_receipt.get("reason") or "restricted server-side mathematical verification failed"
         )
     details["method_artifact_contract"] = "imi-method-artifact-v1"
     details["method_identity_verified_by_digest"] = identity_ok
     details["mathematical_check_declarations"] = checks if isinstance(checks, dict) else {}
-    details["mathematical_verifier"] = "NOT_CONFIGURED"
-    details["mathematical_claims_independently_verified"] = False
+    details["mathematical_verifier"] = math_receipt["verifier_id"]
+    details["mathematical_verifier_version"] = math_receipt["verifier_version"]
+    details["mathematical_verification_receipt"] = math_receipt
+    details["mathematical_claims_independently_verified"] = math_ok
 
     try:
         net = _finite_series(artifact.get("net_returns_bps"), "net_returns_bps")
@@ -373,7 +376,7 @@ def evaluate_scientific_evidence(
         "signal_emission": "DISABLED",
         "limitations": [
             "Evidence must be independently sourced and immutable; this function validates structure and arithmetic, not vendor authenticity.",
-            "Caller-supplied mathematical check booleans are declarations only; no trusted server-side mathematical verifier is configured, so the mathematical gate remains blocked.",
+            "Mathematical verification is restricted to the exact server-allowlisted theorem contracts; unsupported methods remain blocked and this verifier is not a general theorem prover.",
             "Dependence-aware HAC/cluster and circular block-bootstrap outputs are research screens, not confirmatory inference; cross-method familywise multiplicity requires a separate preregistered family assessment.",
             "A research screen pass is not proof of profitability and cannot authorize live trading.",
         ],

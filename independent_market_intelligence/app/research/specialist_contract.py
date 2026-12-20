@@ -116,10 +116,12 @@ def validate_specialist_output(output: dict, manifest: dict,
     try:
         as_of = datetime.fromisoformat(str(output["as_of"]).replace("Z", "+00:00"))
         snapshot_time = datetime.fromisoformat(str(manifest["snapshot_timestamp"]).replace("Z", "+00:00"))
-        if as_of.tzinfo is None or snapshot_time.tzinfo is None or as_of > snapshot_time:
-            raise ValueError("specialist as_of must be timezone-aware and no later than the snapshot")
     except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("specialist as_of timestamp is invalid or future-dated") from exc
+        raise ValueError("specialist as_of timestamp is invalid") from exc
+    if as_of.tzinfo is None or snapshot_time.tzinfo is None:
+        raise ValueError("specialist as_of and snapshot timestamps must be timezone-aware")
+    if as_of > snapshot_time:
+        raise ValueError("specialist as_of must be no later than the snapshot")
     confidence = output["confidence"]
     calibration_status = output["calibration_status"]
     calibration_ref = output["calibration_ref"]

@@ -204,7 +204,7 @@ def test_snapshot_payload_must_align_with_assessed_return_series():
         __import__("json").dumps(artifact["snapshot_payload"], sort_keys=True,
             separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
     ).hexdigest()
-    artifact["snapshot_payload"]["net_returns_bps"][0] = 999.0
+    artifact["net_returns_bps"][0] = 999.0
     result = evaluate_scientific_evidence(artifact, preregistration(),
                                           {"licensed-provider"})
     assert result["gates"]["data_sufficiency"] is False

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hmac
 import os
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -59,6 +60,115 @@ class CandidateRegistrationInput(BaseModel):
 
 class OutcomeResolutionInput(BaseModel):
     outcome_snapshot_id: str = Field(min_length=1, max_length=128)
+
+
+def register_discovery_candidates(snapshot_payload: dict, opportunities: list[dict]) -> dict:
+    """Freeze discovery diagnostics as research candidates when a complete cost model exists."""
+    raw_costs = {key: os.getenv("IMI_" + key.upper()) for key in COST_KEYS}
+    if any(value is None or value.strip() == "" for value in raw_costs.values()):
+        return {
+            "status": "SKIPPED_COST_MODEL_NOT_CONFIGURED",
+            "registered": 0, "already_registered": 0,
+            "required_environment_variables": ["IMI_" + key.upper() for key in COST_KEYS],
+        }
+    try:
+        costs = _validate_costs({key: float(value) for key, value in raw_costs.items()})
+        available_epoch = _aware_epoch(snapshot_payload.get("source_timestamp"), "snapshot source_timestamp")
+    except (ValueError, TypeError, HTTPException) as exc:
+        return {"status": "SKIPPED_INVALID_PREREQUISITES", "registered": 0,
+                "already_registered": 0, "reason": str(exc)[:240]}
+    decision_time = datetime.now(timezone.utc).isoformat()
+    decision_epoch = _aware_epoch(decision_time, "decision_time")
+    if available_epoch > decision_epoch:
+        return {"status": "SKIPPED_SNAPSHOT_FROM_FUTURE", "registered": 0,
+                "already_registered": 0}
+    snapshot_id = snapshot_payload.get("snapshot_id")
+    snapshot_hash = snapshot_payload.get("checksum_sha256")
+    if not snapshot_id or not snapshot_hash:
+        return {"status": "SKIPPED_SNAPSHOT_IDENTITY_MISSING", "registered": 0,
+                "already_registered": 0}
+    approved_sources = {
+        item.strip().casefold() for item in
+        os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if item.strip()
+    }
+    source = str(snapshot_payload.get("source") or "")
+    license_ref = str(snapshot_payload.get("source_license_ref") or "")
+    dataset_id = str(snapshot_payload.get("provider_dataset_id") or "")
+    provenance_status = (
+        "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+        if source.casefold() in approved_sources and license_ref and dataset_id
+        else "UNVERIFIED_PROVENANCE"
+    )
+    horizons = {"SCALP": 1, "SWING": 3, "MULTI_DAY": 12, "FUTURE_TURNING_POINT": 3}
+    registered = []
+    already = 0
+    for opportunity in opportunities:
+        family = str(opportunity.get("family", "")).upper()
+        direction = opportunity.get("candidate_direction")
+        if family not in horizons or direction not in {"BUY", "SELL", "WAIT"}:
+            continue
+        idempotency_key = f"discovery:{snapshot_id}:{family}:opportunity-discovery-v1"
+        candidate_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "imi-outcome-candidate:" + idempotency_key))
+        existing = LEDGER.get_candidate(candidate_id)
+        if existing is not None:
+            already += 1
+            registered.append({"candidate_id": candidate_id, "family": family,
+                               "status": "ALREADY_RECORDED"})
+            continue
+        candidate = {
+            "candidate_id": candidate_id,
+            "idempotency_key": idempotency_key,
+            "origin": "OPPORTUNITY_DISCOVERY",
+            "family": family,
+            "symbol": snapshot_payload["symbol"],
+            "timeframe": snapshot_payload["timeframe"],
+            "snapshot_id": snapshot_id,
+            "snapshot_sha256": snapshot_hash,
+            "data_available_at": snapshot_payload["source_timestamp"],
+            "decision_time": decision_time,
+            "horizon_bars": horizons[family],
+            "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
+            "prediction": {
+                "direction": "ABSTAIN" if direction == "WAIT" else direction,
+                "diagnostic_priority_score": opportunity.get("diagnostic_priority_score"),
+                "score_semantics": "HEURISTIC_PRIORITY_NOT_PROBABILITY",
+                "research_thesis": opportunity.get("research_thesis"),
+            },
+            "cost_model_bps": costs,
+            "engine_version": "opportunity-discovery-v1",
+            "scanner_version": "momentum-volatility-diagnostics-v1",
+            "policy_version": "discovery-heuristics-v1",
+            "data_provenance": {
+                "source": source, "source_license_ref": license_ref,
+                "provider_dataset_id": dataset_id, "status": provenance_status,
+            },
+            "gate_status": {
+                "mathematical_validity": "NOT_EVALUATED",
+                "statistical_validity": "NOT_EVALUATED",
+                "data_sufficiency": "NOT_EVALUATED",
+                "temporal_oos": "NOT_EVALUATED",
+                "net_economic_validity": "NOT_EVALUATED",
+            },
+            "gate_status_semantics": "NOT_EVALUATED_BY_DISCOVERY",
+            "scientific_status": "RESEARCH_ONLY",
+            "signal_emission": "DISABLED",
+            "promotion": "FORBIDDEN",
+        }
+        saved = LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
+        registered.append({"candidate_id": candidate_id, "family": family,
+                           "status": saved["status"]})
+        if saved["status"] == "RECORDED":
+            pass
+        else:
+            already += 1
+    return {
+        "status": "COMPLETED",
+        "registered": sum(1 for item in registered if item["status"] == "RECORDED"),
+        "already_registered": already,
+        "items": registered,
+        "scientific_status": "RESEARCH_ONLY",
+        "signal_emission": "DISABLED",
+    }
 
 
 def _validate_costs(costs: dict) -> dict:

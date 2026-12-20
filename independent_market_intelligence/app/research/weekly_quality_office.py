@@ -91,7 +91,7 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             ],
             "tool_and_context_traceability": [
                 bool(report.get("tool_ids")),
-                bool(context.get("session") and context.get("regime")),
+                bool(context.get("session") not in {None, "", "UNKNOWN"} and context.get("regime") not in {None, "", "UNKNOWN"}),
                 bool(snapshot.get("symbol") and snapshot.get("timeframe")),
             ],
             "learning_and_chief_escalation": [
@@ -115,7 +115,12 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             tool_id = item.get("scanner_id")
             if not isinstance(tool_id, str) or not tool_id:
                 continue
-            stat = tool_seen.setdefault(tool_id, {"observed": 0, "completed": 0})
+            market = report.get("market_context") if isinstance(report.get("market_context"), dict) else {}
+            key = (tool_id, str(item.get("version") or "UNKNOWN"),
+                   str(snapshot.get("symbol") or "UNKNOWN"), str(snapshot.get("timeframe") or "UNKNOWN"),
+                   str(market.get("session") or "UNKNOWN"), str(market.get("regime") or "UNKNOWN"),
+                   str(market.get("event_context") or "UNKNOWN"), str(market.get("event_id") or "UNKNOWN"))
+            stat = tool_seen.setdefault(key, {"observed": 0, "completed": 0})
             stat["observed"] += 1
             stat["completed"] += int(item.get("status") == "COMPLETED")
 
@@ -143,10 +148,14 @@ def _score_family(family: str, reports: list[dict[str, Any]],
         "PROCESS_CONTROLS_SATISFACTORY"
     )
     tool_scores = []
-    for tool_id, stat in sorted(tool_seen.items()):
+    for tool_key, stat in sorted(tool_seen.items()):
+        tool_id, version, symbol, timeframe, session, regime, event_context, event_id = tool_key
         rate = round(100.0 * stat["completed"] / stat["observed"], 2)
         tool_scores.append({
-            "tool_id": tool_id, "observed_runs": stat["observed"],
+            "tool_id": tool_id, "tool_version": version, "symbol": symbol,
+            "timeframe": timeframe, "session": session, "regime": regime,
+            "event_context": event_context, "event_id": event_id,
+            "observed_runs": stat["observed"],
             "completed_runs": stat["completed"], "completion_score": rate,
             "status": "PROVISIONAL_LOW_SAMPLE" if stat["observed"] < 5 else "OBSERVED_COMPLETION_METRIC_ONLY",
             "predictive_value": "NOT_ASSESSED",

@@ -14,9 +14,10 @@ from app.research.scientific_preregistration_registry import (
     CONTRACT_VERSION as SCIENCE_CONTRACT,
     ScientificPreregistrationRegistry,
 )
+from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 
 
-def make_scientific_spec():
+def make_scientific_spec(family_receipt):
     method = "method_id=alpha-v1\nformula=close[t]-close[t-1]"
     return {
         "contract_version": SCIENCE_CONTRACT,
@@ -53,9 +54,9 @@ def make_scientific_spec():
         "multiple_testing": {
             "method": "Holm",
             "hypothesis_family": "alpha-v1-candidate-grid",
-            "family_preregistration_id": "family-record-1",
-            "family_preregistration_sha256": "d" * 64,
-            "primary_hypothesis_id": "alpha-primary",
+            "family_preregistration_id": family_receipt["family_id"],
+            "family_preregistration_sha256": family_receipt["spec_sha256"],
+            "primary_hypothesis_id": "candidate-5-12",
         },
     }
 
@@ -93,8 +94,17 @@ def setup_api(monkeypatch, tmp_path):
         ScientificPreregistrationRegistry(str(tmp_path / "science.sqlite")))
     monkeypatch.setattr(main, "PARAMETER_GRIDS",
         ParameterGridPreregistrationRegistry(str(tmp_path / "grids.sqlite")))
+    monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES",
+        MultiplicityFamilyRegistry(str(tmp_path / "multiplicity.sqlite")))
     monkeypatch.setattr(main, "EXPERIMENTS", ExperimentRegistry(str(tmp_path / "experiments.sqlite")))
-    registered = main.SCIENTIFIC_PREREGISTRATIONS.append(make_scientific_spec())
+    family_receipt = main.MULTIPLICITY_FAMILIES.append({
+        "contract_version": "imi-multiplicity-prereg-v1",
+        "correction_method": "holm",
+        "alpha": 0.05,
+        "hypothesis_ids": ["candidate-5-12", "candidate-8-18", "candidate-10-24"],
+        "selection_protocol": "All candidates are named and frozen before any OOS results are inspected.",
+    })
+    registered = main.SCIENTIFIC_PREREGISTRATIONS.append(make_scientific_spec(family_receipt))
     snapshot = make_snapshot()
     stored = main.SNAPSHOTS.save(snapshot)
     return main, registered, snapshot, stored
@@ -113,9 +123,9 @@ def make_grid_spec(registered, stored):
         "snapshot_id": stored["snapshot_id"],
         "snapshot_sha256": stored["checksum_sha256"],
         "candidate_grid": [
-            {"fast": 5, "slow": 12},
-            {"fast": 8, "slow": 18},
-            {"fast": 10, "slow": 24},
+            {"fast": 5, "slow": 12, "hypothesis_id": "candidate-5-12"},
+            {"fast": 8, "slow": 18, "hypothesis_id": "candidate-8-18"},
+            {"fast": 10, "slow": 24, "hypothesis_id": "candidate-10-24"},
         ],
         "folds": 3,
         "min_oos_trades": 30,

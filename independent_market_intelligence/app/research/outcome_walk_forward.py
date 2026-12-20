@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from math import isfinite, sqrt
 from statistics import mean, median, stdev
 from typing import Any
@@ -51,7 +51,7 @@ def evaluate_candidate_walk_forward(
     partition = build_walk_forward_folds(
         samples, n_splits=n_splits, min_train_size=min_train_size,
         test_size=test_size,
-        embargo=__import__("datetime").timedelta(seconds=float(embargo_seconds)),
+        embargo=timedelta(seconds=float(embargo_seconds)),
     )
     candidates: dict[str, dict[str, Any]] = {}
     outcomes: dict[str, dict[str, Any] | None] = {}

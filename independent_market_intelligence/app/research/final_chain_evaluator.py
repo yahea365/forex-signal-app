@@ -126,6 +126,7 @@ def evaluate_final_chain(
     provenance_attestation: dict[str, Any] | None,
     independent_review: dict[str, Any] | None,
     candidate_artifact_sha256: str | None = None,
+    candidate_artifact_error: str | None = None,
     multiplicity_candidate_chains: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Evaluate a resolved chain and return explicit gate decisions and blockers."""
@@ -156,7 +157,10 @@ def evaluate_final_chain(
         if expected_evidence_id != references.get("candidate_evidence_id"):
             global_reasons.append("scientific assessment candidate-evidence reference mismatch")
         if candidate_artifact_sha256 is None:
-            global_reasons.append("candidate scientific artifact could not be reconstructed from immutable source registries")
+            reason = "candidate scientific artifact could not be reconstructed from immutable source registries"
+            if candidate_artifact_error:
+                reason += f": {candidate_artifact_error}"
+            global_reasons.append(reason)
         elif candidate_artifact_sha256 != scientific_assessment.get("artifact_sha256"):
             global_reasons.append("reconstructed candidate scientific artifact digest differs from stored assessment")
     if parameter_grid is None or candidate_evidence is None:

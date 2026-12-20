@@ -39,9 +39,9 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
         "multiplicity_family_preregistration_sha256":family["spec_sha256"],
         "details":{"raw_p_value_one_sided":0.4}})
     candidates = [
-        {"hypothesis_id":"h1","p_value":0.01,"evidence_sha256":"1"*64,
+        {"hypothesis_id":"h1","evidence_sha256":"1"*64,
          "scientific_assessment_id":first["assessment_id"]},
-        {"hypothesis_id":"h2","p_value":0.4,"evidence_sha256":"2"*64,
+        {"hypothesis_id":"h2","evidence_sha256":"2"*64,
          "scientific_assessment_id":second["assessment_id"]},
     ]
     assessed = client.post("/api/research/multiplicity-families/assess",

@@ -278,3 +278,10 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 - Corrected code/test head: 2686d2188836aae0505c11aaeae09f4edd0eabb7. CI run 50602242694: **320 passed, 1 warning**; test and source-package jobs succeeded.
 - The proper supported route remains the stored-evidence scientific assessment + complete frozen multiplicity family workflow. The legacy study route is not confirmatory and must not be used to claim statistical significance.
 - Remaining work: implement a fully frozen parameter-grid contract for any future confirmatory walk-forward comparison; bind every tested candidate and selection rule to the immutable preregistration and verify on the server. No method promotion, signal emission, deployment or trading.
+
+## Legacy study ledger mutation controls — 2026-12-20
+
+- Added SQLite update/delete rejection triggers for both study_preregistrations and study_assessments. The legacy study assessment API remains disabled for caller-entered p-values; adaptive walk-forward confirmatory linkage remains blocked until a frozen parameter-grid contract exists.
+- Added regression tests verifying that neither preregistration nor assessment rows can be updated or deleted through ordinary SQL operations.
+- Test commit 64824263d0d98f6716ea8b9a6ad5b6758a942509; CI run 50602556703: **321 passed, 1 warning**, test and source-package jobs succeeded.
+- This is local SQLite immutability, not external tamper-proof storage. No confirmatory inference is enabled through the legacy study API.

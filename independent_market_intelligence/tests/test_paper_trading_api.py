@@ -87,3 +87,117 @@ def test_replay_api_rejects_caller_supplied_market_candles(tmp_path, monkeypatch
     with pytest.raises(HTTPException) as exc:
         create_paper_replay(body, authorization=None)
     assert exc.value.status_code == 422
+
+
+def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.paper_trading_api import (
+        SignalPortfolioReplayInput, replay_registered_signals,
+    )
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    provenance = {
+        "symbol": "EURUSD", "timeframe": "M5", "source": "approved-test-provider",
+        "source_license_ref": "licence-ref-001", "provider_dataset_id": "dataset-001",
+    }
+    before = [{
+        "timestamp": (base + timedelta(minutes=i)).isoformat(),
+        "open": 1.1, "high": 1.1005, "low": 1.0995, "close": 1.1,
+    } for i in range(120)]
+    after = [{
+        "timestamp": (base + timedelta(minutes=120+i)).isoformat(),
+        "open": 1.1, "high": 1.103 if i == 59 else 1.1005,
+        "low": 1.0995, "close": 1.102 if i == 59 else 1.1,
+    } for i in range(120)]
+    registry.save({
+        **provenance, "snapshot_id": "SIGNAL-SNAPSHOT-001",
+        "source_timestamp": (base + timedelta(minutes=119)).isoformat(), "candles": before,
+    })
+    registry.save({
+        **provenance, "snapshot_id": "OUTCOME-SNAPSHOT-001",
+        "source_timestamp": (base + timedelta(minutes=239)).isoformat(), "candles": after,
+    })
+    issued = (base + timedelta(minutes=119)).isoformat()
+    signal = {
+        "id": "SIGNAL-001", "created_at": issued, "family": "SCALP",
+        "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
+        "stop_loss": 1.099, "targets": [1.102], "data_status": "VALID",
+        "status": "ACTIVE", "snapshot_id": "SIGNAL-SNAPSHOT-001",
+    }
+
+    class FakeStore:
+        def get(self, signal_id):
+            return signal if signal_id == "SIGNAL-001" else None
+
+    monkeypatch.setattr("app.main.STORE", FakeStore())
+    request = SignalPortfolioReplayInput(trades=[{
+        "signal_id": "SIGNAL-001", "outcome_snapshot_id": "OUTCOME-SNAPSHOT-001",
+        "quote_to_usd_rate_at_exit": 1.0,
+        "costs": {"spread_price": 0.0001, "slippage_price_per_side": 0.00001,
+                  "commission_usd_round_turn": 0.07, "swap_usd": 0.0},
+    }])
+    result = replay_registered_signals(request, authorization=None)
+    assert result["starting_capital_usd"] == 100.0
+    assert result["fixed_lot_per_trade"] == 0.01
+    assert result["closed_trades"] == 1
+    assert result["results"][0]["exit_reason"] == "TAKE_PROFIT"
+    assert result["results"][0]["source_snapshot_id"] == "OUTCOME-SNAPSHOT-001"
+
+
+def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.paper_trading_api import (
+        SignalPortfolioReplayInput, replay_registered_signals,
+    )
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    def rows(offset):
+        return [{
+            "timestamp": (base + timedelta(minutes=offset+i)).isoformat(),
+            "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+        } for i in range(120)]
+    registry.save({
+        "snapshot_id": "SOURCE-001", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "provider-a", "source_license_ref": "licence-a",
+        "provider_dataset_id": "dataset-a",
+        "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
+        "candles": rows(0),
+    })
+    registry.save({
+        "snapshot_id": "OUTCOME-001", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "provider-b", "source_license_ref": "licence-b",
+        "provider_dataset_id": "dataset-b",
+        "source_timestamp": (base + timedelta(minutes=239)).isoformat(),
+        "candles": rows(120),
+    })
+    signal = {
+        "id": "SIGNAL-002", "created_at": (base + timedelta(minutes=119)).isoformat(),
+        "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
+        "stop_loss": 1.099, "targets": [1.102], "data_status": "VALID",
+        "status": "ACTIVE", "snapshot_id": "SOURCE-001",
+    }
+    class FakeStore:
+        def get(self, signal_id): return signal
+    monkeypatch.setattr("app.main.STORE", FakeStore())
+    request = SignalPortfolioReplayInput(trades=[{
+        "signal_id": "SIGNAL-002", "outcome_snapshot_id": "OUTCOME-001",
+        "quote_to_usd_rate_at_exit": 1.0,
+        "costs": {"spread_price": 0.0001, "slippage_price_per_side": 0.00001,
+                  "commission_usd_round_turn": 0.07, "swap_usd": 0.0},
+    }])
+    with pytest.raises(HTTPException) as exc:
+        replay_registered_signals(request, authorization=None)
+    assert exc.value.status_code == 422

@@ -1,0 +1,139 @@
+# ممیزی اتصال دروازه‌های علمی به دفتر ارزیابی اختراع — IMI-018
+
+**تاریخ ممیزی:** ۲۰۲۶-۱۲-۲۰  
+**شاخه:** `independent-market-intelligence/bootstrap`  
+**دامنه:** فقط ممیزی خواندنی کد موجود؛ بدون تغییر در موتورهای پژوهشی، API، داده یا سرویس عملیاتی.
+
+## خلاصه اجرایی
+
+دفترهای ثبت اختراع و ارزیابی اختراع در ممیزی IMI-017 سخت‌سازی شدند؛ اما این به معنی اتصال معتبر ارزیابی اختراع به پنج دروازه علمی نیست. بررسی کد نشان داد چند رجیستری شواهد مستقل وجود دارند، ولی در حال حاضر زنجیره‌ای که شناسه‌ها و digestهای آن‌ها را به‌صورت اجباری به هم متصل کند، کامل نیست. بنابراین **ساختن یک orchestrator که صرفاً به وضعیت‌ها یا booleanهای ارسالی فراخواننده اعتماد کند، ناایمن و از نظر علمی نامعتبر خواهد بود**.
+
+این ممیزی یک گام پیش‌نیاز است: قرارداد اتصال و شکاف‌های دقیق ثبت می‌شوند تا پیاده‌سازی بعدی بر اساس شواهد واقعی و نه برچسب‌های قابل جعل انجام شود.
+
+## یافته‌های کد
+
+### ۱. ScientificAssessmentRegistry — ارزیابی نهایی هنوز self-attested است
+
+فایل: `app/research/scientific_assessment_registry.py`
+
+- متد `append()` یک دیکشنری با `artifact_sha256` می‌پذیرد و فیلدهای `preregistration_sha256` و `status` را مستقیماً از ورودی می‌خواند.
+- هیچ بازیابی یا تطبیق اجباری با `ScientificPreregistrationRegistry`، `MathematicalVerificationRegistry`، `MultiplicityFamilyRegistry` یا `MultiplicityAssessmentRegistry` انجام نمی‌شود.
+- وجود پنج نتیجهٔ `True` در assessment به‌تنهایی مدرک محسوب نمی‌شود؛ این رجیستری در حال حاضر مرجع اثبات مستقل gateها نیست.
+- read path تمامیت digest رکورد را کنترل می‌کند، اما صحت معنایی و رابطهٔ بین رجیستری‌ها را اثبات نمی‌کند.
+
+**نتیجه:** append این رجیستری نباید به‌تنهایی وضعیت PASS یا اجازه ارتقا ایجاد کند.
+
+### ۲. ScientificPreregistrationRegistry — digest بررسی می‌شود، اما زنجیره قفل نشده است
+
+فایل: `app/research/scientific_preregistration_registry.py`
+
+- مشخصات preregistration شامل تعریف منجمد روش، فرضیه، هزینه‌ها، طرح داده، تقسیم زمانی و ارجاع خانواده آزمون‌های متعدد است.
+- `get()` digest محتوای ذخیره‌شده را بررسی می‌کند.
+- در schema فعلی، triggerهای SQLite برای منع UPDATE/DELETE دیده نشدند؛ بنابراین ادعای append-only باید با triggerهای واقعی تکمیل شود.
+- preregistration به‌صورت خودکار ثابت نمی‌کند که خانواده آزمون‌های متعدد واقعاً ثبت شده یا snapshot پیش از مشاهده نتایج منجمد شده است.
+
+**نتیجه:** پیش از اتصال نهایی، قفل append-only و تطبیق ارجاعات خانواده آزمون باید اضافه شود.
+
+### ۳. MathematicalVerificationRegistry — receipt معتبر از نظر قالب، نه الزاماً اثبات ریاضی
+
+فایل: `app/research/mathematical_verification_registry.py`
+
+- receipt به artifact SHA-256 متصل و با digest محتوا نگهداری می‌شود.
+- `verifier_id` و `verifier_version` الزامی‌اند، اما قرارداد فعلی حداقل schema برای نتیجه، روش بررسی، ورودی‌ها، خروجی‌ها، محدودیت‌ها و نتیجه PASS/FAIL را تحمیل نمی‌کند.
+- ثبت یک receipt با شناسه verifier به‌تنهایی ثابت نمی‌کند verifier مستقل، معتبر یا واقعاً اجرا شده است.
+
+**نتیجه:** قبل از استفاده به‌عنوان gate ریاضی، schema نسخه‌دار receipt و قرارداد verifier لازم است؛ digest فقط تمامیت محتوا را می‌سنجد.
+
+### ۴. Multiplicity registries — دو دفتر وجود دارند، ولی ارجاع متقابل اجباری نیست
+
+فایل‌ها:
+- `app/research/multiplicity_registry.py`
+- `app/research/multiplicity_assessment_registry.py`
+
+مشاهدات:
+- خانواده آزمون می‌تواند با correction method، alpha، فهرست فرضیه‌ها و selection protocol ثبت شود.
+- assessment، شناسه خانواده و digest خانواده را به‌صورت رشته ذخیره می‌کند.
+- `MultiplicityAssessmentRegistry.append()` در زمان ثبت، خانواده را از `MultiplicityFamilyRegistry` بازیابی و digest آن را با رکورد واقعی تطبیق نمی‌دهد.
+- `get()` تمامیت digest ورودی‌ها و نتیجه را بررسی می‌کند، اما وجود خانواده و تطبیق digest آن با رجیستری خانواده را اثبات نمی‌کند.
+- فهرست assessmentها نیز در خروجی فعلی جزئیات candidates را در همه مسیرها به یک شکل برنمی‌گرداند.
+
+**نتیجه:** assessment می‌تواند به family_id غیرموجود یا digest غیرمرتبط اشاره کند؛ این باید fail-closed شود.
+
+### ۵. Temporal/OOS evidence — اجزای اعتبارسنجی موجودند، اما یک chain-of-custody کامل نیست
+
+فایل‌های مرتبط:
+- `app/research/temporal_contract.py`
+- `app/research/sandbox.py`
+- `app/data/snapshot_registry.py` (مرجع snapshot)
+
+- قرارداد زمانی می‌تواند زمان دسترسی ویژگی را با زمان تصمیم مقایسه کند.
+- sandbox فقط DSL محدود و allow-list شده را اجرا می‌کند و خروجی را research-only نگه می‌دارد.
+- checksum snapshot، تطبیق بایت‌به‌بایت با منبع بیرونی یا license را اثبات نمی‌کند.
+- در حال حاضر، رابط نهایی اجباری که preregistration، snapshot، sandbox run، OOS report و multiplicity assessment را با شناسه‌ها و digestهای متقابل به یک پرونده ارزیابی واحد متصل کند، احراز نشد.
+
+**نتیجه:** بدون join اجباری شناسه‌ها، امکان اتصال شواهد متعلق به روش‌ها یا اجراهای متفاوت وجود دارد.
+
+## قرارداد الزامی پیش از ساخت ارزیاب نهایی
+
+ارزیابی نهایی باید یک ورودی مبتنی بر reference داشته باشد، نه دیکشنری آزاد حاوی booleanها. حداقل زنجیره:
+
+1. **Invention:** `invention_id` باید در InventionRegistry بازیابی شود و digest مشخصات دوباره بررسی شود.
+2. **Method artifact:** `method_id`، نسخه DSL، متن تعریف منجمد و `method_sha256` باید با invention و preregistration تطبیق داده شوند.
+3. **Preregistration:** شناسه و digest preregistration باید از رجیستری بازیابی شوند؛ زمان ثبت باید قبل از زمان snapshot و هرگونه اجرای ارزیابی باشد.
+4. **Snapshot:** `snapshot_id` باید از SnapshotRegistry بازیابی شود؛ checksum، symbol، timeframe، provider، dataset version، source timestamp و license reference باید بررسی شوند.
+5. **Sandbox:** اجرای sandbox باید به همان invention، snapshot، checksum و program digest متصل باشد؛ اجرای صرفاً موفق، gate آماری یا اقتصادی را پاس نمی‌کند.
+6. **Mathematical receipt:** receipt باید به همان method artifact متصل باشد و قرارداد verifier نسخه‌دار، نتیجه و حدود بررسی را داشته باشد.
+7. **OOS report:** گزارش باید از همان snapshot و همان preregistration تولید شده باشد؛ fold boundaries، purge gap، holdout و عدم leakage باید قابل بازبینی باشند.
+8. **Multiplicity family:** family_id و family digest باید در رجیستری خانواده موجود و با hypothesis IDs و correction method preregistered منطبق باشند.
+9. **Multiplicity assessment:** assessment باید به همان family_id و digest، همان candidate set و همان OOS result متصل باشد؛ assessment بدون family موجود رد شود.
+10. **Independent review:** reviewer identity، صلاحیت/نقش، استقلال از تولیدکننده روش، timestamp و امضای نظر باید جداگانه ثبت شوند. یک فیلد `reviewed=true` کافی نیست.
+
+## تعریف پنج gate بر اساس شواهد
+
+| Gate | مدرک لازم برای ارزیابی | شرط fail-closed |
+|---|---|---|
+| ریاضی | receipt ساختاریافته verifier + method digest یکسان | نبود receipt معتبر یا عدم تطبیق artifact |
+| آماری | OOS observations، dependence-aware inference، uncertainty و multiplicity-adjusted result | استفاده از نتایج in-sample، نمونه ناکافی یا correction نامعتبر |
+| داده/اطلاعات | snapshot منجمد، provenance، dataset identity، مجوز قابل بررسی و sufficiency | منبع/مجوز نامشخص، synthetic/test data یا snapshot نامعتبر |
+| زمانی | preregistration پیشینی، as-of feature manifest، purge/embargo و holdout بدون leakage | هرگونه look-ahead، overlap یا preregistration پس از نتیجه |
+| اقتصادی | spread، commission، slippage و swap واقعی/مستند، net OOS performance و baseline مقایسه‌پذیر | هزینه ناقص، تخمین بی‌منبع یا عملکرد خالص منفی/غیرقابل‌تأیید |
+
+هیچ gate نباید از boolean خام caller ساخته شود. وضعیت نهایی باید از بازیابی و اعتبارسنجی رکوردهای مرجع مشتق شود. هر reference مفقود، digest ناسازگار، وضعیت legacy یا provenance تأییدنشده باید نتیجه را به `BLOCKED/INSUFFICIENT_EVIDENCE` ببرد، نه PASS.
+
+## برنامه اصلاح مرحله‌ای
+
+### مرحله A — تکمیل integrity رجیستری‌ها
+- افزودن triggerهای append-only به preregistration registry.
+- افزودن read-path integrity verification به هر رجیستری که فقط در append hash می‌سازد.
+- اعتبارسنجی شناسه‌ها و digestها با regex سخت‌گیرانه lowercase SHA-256.
+- افزودن `BEGIN IMMEDIATE` یا transaction مناسب برای ثبت همزمان و جلوگیری از replay/race.
+- حفظ رکوردهای قدیمی بدون جعل evidence؛ legacy باید صریحاً unverifiable باقی بماند.
+
+### مرحله B — قراردادهای داده و verifier
+- تعریف schema نسخه‌دار برای mathematical receipt.
+- تعریف snapshot reference شامل snapshot_id + checksum + provider/dataset/license.
+- تعریف OOS report reference شامل run_id، program digest، snapshot checksum و preregistration digest.
+- جداسازی «تمامیت digest» از «اصالت منبع»، «اعتبار verifier» و «مجوز استفاده».
+
+### مرحله C — ارزیاب زنجیره‌ای
+- ایجاد یک orchestrator صرفاً پژوهشی که referenceها را بازیابی کند.
+- ممنوعیت ورودی آزاد برای پنج gate.
+- تطبیق تمام کلیدهای مشترک بین اختراع، روش، preregistration، snapshot، sandbox، OOS و multiplicity.
+- تولید گزارش قابل بازپخش با فهرست شواهد و دلایل رد هر gate.
+- هیچ endpoint یا مسیر صدور سیگنال/سفارش به این orchestrator متصل نشود.
+
+### مرحله D — تست‌های منفی و CI
+- reference مفقود، ID جعلی، digest ناسازگار، family غیرموجود، artifact اشتباه، snapshot دستکاری‌شده، OOS متعلق به اجرای دیگر، preregistration دیرهنگام، هزینه ناقص و reviewer غیرمستقل باید رد شوند.
+- تست replay، tampering، legacy، concurrency و schema migration.
+- پس از هر تغییر کد، CI کامل اجرا و نتیجه ثبت شود.
+
+## وضعیت تصمیم
+
+- **اتصال پنج gate به رجیستری‌ها:** هنوز انجام نشده؛ تا تکمیل مراحل A و B نباید ادعای اتصال معتبر شود.
+- **تأیید علمی یا عملکردی روش‌ها:** انجام نشده.
+- **ارتقا به معماری عملیاتی ۸ موتور:** ممنوع و خارج از دامنه این ممیزی.
+- **سیگنال، سفارش، بروکر، معامله و deployment:** غیرفعال.
+- **ELIA QUANT، ELIA98 و YK65:** بدون تغییر.
+- **PR #15:** باز و Draft؛ هیچ merge یا deploy مجاز/انجام‌شده نیست.
+
+**جمع‌بندی:** گام بعدی درست، ساخت مستقیم orchestrator نیست. ابتدا باید قراردادهای receipt، provenance و immutable registryها سخت‌سازی شوند؛ سپس اتصال مبتنی بر reference و تست‌های منفی پیاده‌سازی شود. این ترتیب مانع آن می‌شود که برچسب PASS یا boolean ارسالی، جای شواهد علمی واقعی را بگیرد.

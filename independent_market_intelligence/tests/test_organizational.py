@@ -9,6 +9,7 @@ from app.research.organizational import (
     FAMILY_SPECS,
     FAMILIES,
     FamilyManager,
+    FamilyExitPlanRegistry,
     FamilyRiskExitUnit,
     OrganizationReportRegistry,
     OpportunitySynthesizer,
@@ -227,3 +228,44 @@ def test_super_trader_rejects_duplicate_or_cross_symbol_reports():
     other["snapshot"] = {**other["snapshot"], "symbol": "GBPUSD"}
     with pytest.raises(ValueError, match="different symbols"):
         OpportunitySynthesizer().synthesize([report, other])
+
+
+
+def test_each_family_manager_persists_exit_plans_to_its_own_ledger(tmp_path):
+    scalp_ledger = FamilyExitPlanRegistry(
+        str(tmp_path / "scalp-exits.sqlite3"), "SCALP"
+    )
+    swing_ledger = FamilyExitPlanRegistry(
+        str(tmp_path / "swing-exits.sqlite3"), "SWING"
+    )
+    snapshot = _snapshot()
+    scalp_report = FamilyManager("SCALP", exit_registry=scalp_ledger).review(
+        snapshot, _lane("SCALP"), persist=False
+    )
+    swing_report = FamilyManager("SWING", exit_registry=swing_ledger).review(
+        snapshot, _lane("SWING"), persist=False
+    )
+    assert scalp_report["risk_exit_review"]["plan_id"].startswith("FEP-SCALP-")
+    assert swing_report["risk_exit_review"]["plan_id"].startswith("FEP-SWING-")
+    assert len(scalp_ledger.list()) == 1
+    assert len(swing_ledger.list()) == 1
+    assert scalp_ledger.list()[0]["family"] == "SCALP"
+    assert swing_ledger.list()[0]["family"] == "SWING"
+    with pytest.raises(ValueError, match="does not belong"):
+        scalp_ledger.append(swing_report["risk_exit_review"], swing_report["snapshot"])
+
+
+def test_exit_plan_ledger_is_append_only_and_replay_safe(tmp_path):
+    ledger = FamilyExitPlanRegistry(str(tmp_path / "turning.sqlite3"), "FUTURE_TURNING_POINT")
+    snapshot = _snapshot()
+    report = FamilyManager("FUTURE_TURNING_POINT", exit_registry=ledger).review(
+        snapshot, _lane("FUTURE_TURNING_POINT"), persist=False
+    )
+    first = ledger.append(report["risk_exit_review"], report["snapshot"])
+    replay = ledger.append(report["risk_exit_review"], report["snapshot"])
+    assert first["plan_id"] == replay["plan_id"]
+    assert first["idempotent_replay"] is True or replay["idempotent_replay"] is True
+    assert ledger.list()[0]["plan_sha256"] == first["plan_sha256"]
+    with sqlite3.connect(ledger.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM family_exit_plans WHERE plan_id=?", (first["plan_id"],))

@@ -251,3 +251,36 @@
 - independent reviewer، صلاحیت، استقلال و امضای نظر هنوز به final chain وصل نشده‌اند.
 
 **تصمیم:** پیوندهای مرجع‌محور اختراع و sandbox run به preregistration و OOS اضافه و با CI سبز تأیید شدند. این هنوز یک زنجیرهٔ پژوهشی در حال تکمیل است؛ هیچ روش به‌عنوان اثبات‌شده یا آمادهٔ عملیات اعلام نمی‌شود.
+
+
+## تکمیل بازیابی ارزیابی sandbox و قرارداد پیوند روش — ۲۰۲۶-۱۲-۲۰
+
+### مسیر بازیابی تک‌ارزیابی
+
+- endpoint جدید `GET /api/research/inventions/{invention_id}/evaluations/{assessment_id}` اضافه شد.
+- این endpoint فقط رکوردی را برمی‌گرداند که شناسه اختراع آن دقیقاً با مسیر برابر باشد؛ شناسه ارزیابی متعلق به اختراع دیگر به‌صورت 404 پاسخ داده می‌شود.
+- بازیابی از `InventionEvaluationRegistry.get` انجام می‌شود؛ assessment content-addressed و evidence digest دوباره بررسی می‌شوند. رکورد موجود ولی خراب، به‌عنوان خطای integrity گزارش می‌شود و به‌صورت ارزیابی معتبر نمایش داده نمی‌شود.
+- پاسخ شامل assessment، evidence payload، evidence SHA-256 و وضعیت `VERIFIED` یا `LEGACY_NOT_RETAINED` است. این endpoint هیچ معامله یا raw trade record را از ledger بازیابی نمی‌کند.
+
+### قرارداد نسخه‌دار invention-to-method
+
+- قرارداد `imi-invention-method-binding-v1` در Scientific Preregistration تعریف و اعتبارسنجی شد.
+- پیوند باید دقیقاً به invention ID، method ID و method SHA-256 منجمد اشاره کند.
+- رابطه فقط یکی از `DIRECT_IMPLEMENTATION`، `FORMALIZATION` یا `RESEARCH_VARIANT` است.
+- mapping statement محدود و digest-bound است و limitations غیرخالی باید صریح باشند.
+- هر preregistration متصل به sandbox assessment بدون این declaration رد می‌شود.
+- این binding فقط یک declaration نسخه‌دار و قابل ممیزی است؛ به‌خودی‌خود هم‌ارزی الگوریتمی یا تأیید مستقل را اثبات نمی‌کند. وضعیت آن تا بررسی مستقل، `DECLARED_PENDING_INDEPENDENT_REVIEW` باقی می‌ماند.
+
+### آزمون‌های تکمیلی این بخش
+
+- تست sandbox API با SQLite واقعی و ledger واقعی ارزیابی اجرا می‌شود.
+- مسیر GET، بازیابی assessment و evidence، digest verification، مالکیت invention و 404 برای شناسه ناموجود/مالکیت نادرست را بررسی می‌کند.
+- تست مستقیم `InventionEvaluationRegistry.get`، بازیابی موفق، نبود رکورد، شناسه نامعتبر و کشف tampering در evidence را بررسی می‌کند.
+- تست preregistration، binding نسخه‌دار، تطبیق هویت method/invention و mapping digest را پوشش می‌دهد.
+
+### وضعیت CI
+
+- CI برای commitهای پیاده‌سازی مسیر GET و تست tampering در زمان ثبت این یادداشت در حال اجراست؛ نتیجهٔ نهایی تا سبز شدن run مربوط به HEAD اعلام نمی‌شود.
+- نتیجهٔ سبز قبلی برای مراحل پایهٔ اتصال invention/sandbox به preregistration در runهای 2119 تا 2123 ثبت شده است؛ این نتایج جایگزین اجرای CI روی HEAD جدید نیستند.
+
+**مرز تصمیم:** endpoint فقط برای مشاهده و ممیزی رکورد پژوهشی است. هیچ promotion، signal emission، اتصال broker، merge یا deployment مجاز نشده است.

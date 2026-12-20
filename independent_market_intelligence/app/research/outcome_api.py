@@ -175,6 +175,108 @@ def register_discovery_candidates(snapshot_payload: dict, opportunities: list[di
     }
 
 
+def register_family_manager_candidate(snapshot_payload: dict, manager_report: dict) -> dict:
+    """Capture a persisted family-manager report as a prospective research candidate."""
+    integrity = LEDGER.verify()
+    if not integrity["valid"]:
+        return {"status": "FAILED_LEDGER_INTEGRITY", "registered": False, "integrity": integrity}
+    raw_costs = {key: os.getenv("IMI_" + key.upper()) for key in COST_KEYS}
+    if any(value is None or value.strip() == "" for value in raw_costs.values()):
+        return {"status": "SKIPPED_COST_MODEL_NOT_CONFIGURED", "registered": False}
+    try:
+        costs = _validate_costs({key: float(value) for key, value in raw_costs.items()})
+        available_epoch = _aware_epoch(snapshot_payload.get("source_timestamp"), "snapshot source_timestamp")
+    except (ValueError, TypeError, HTTPException) as exc:
+        return {"status": "SKIPPED_INVALID_PREREQUISITES", "registered": False,
+                "reason": str(exc)[:240]}
+    decision_time = datetime.now(timezone.utc).isoformat()
+    if available_epoch > _aware_epoch(decision_time, "decision_time"):
+        return {"status": "SKIPPED_SNAPSHOT_FROM_FUTURE", "registered": False}
+    family = str(manager_report.get("family", "")).upper()
+    horizons = {"SCALP": 1, "SWING": 3, "MULTI_DAY": 12, "FUTURE_TURNING_POINT": 3}
+    if family not in horizons or manager_report.get("manager_id") is None:
+        return {"status": "SKIPPED_INVALID_MANAGER_REPORT", "registered": False}
+    candidate_info = manager_report.get("candidate") or {}
+    direction = str(candidate_info.get("direction", "WAIT")).upper()
+    if direction not in {"BUY", "SELL", "WAIT"}:
+        direction = "WAIT"
+    snapshot_id = snapshot_payload.get("snapshot_id")
+    snapshot_hash = snapshot_payload.get("checksum_sha256")
+    if not snapshot_id or not snapshot_hash:
+        return {"status": "SKIPPED_SNAPSHOT_IDENTITY_MISSING", "registered": False}
+    report_id = manager_report.get("report_id")
+    report_sha256 = manager_report.get("report_sha256")
+    idempotency_key = f"family-report:{report_id or snapshot_id}:{family}:manager-v1"
+    candidate_id = str(uuid.uuid5(uuid.NAMESPACE_URL, "imi-outcome-candidate:" + idempotency_key))
+    existing = LEDGER.get_candidate(candidate_id)
+    if existing is not None:
+        return {"status": "ALREADY_RECORDED", "registered": False,
+                "candidate_id": candidate_id, "family": family}
+    source = str(snapshot_payload.get("source") or "")
+    license_ref = str(snapshot_payload.get("source_license_ref") or "")
+    dataset_id = str(snapshot_payload.get("provider_dataset_id") or "")
+    approved_sources = {
+        item.strip().casefold() for item in
+        os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if item.strip()
+    }
+    provenance_status = (
+        "APPROVED_SOURCE_WITH_LICENSE_AND_DATASET"
+        if source.casefold() in approved_sources and license_ref and dataset_id
+        else "UNVERIFIED_PROVENANCE"
+    )
+    scanner_review = manager_report.get("scanner_review") or {}
+    risk_review = manager_report.get("risk_exit_review") or {}
+    candidate = {
+        "candidate_id": candidate_id,
+        "idempotency_key": idempotency_key,
+        "origin": "FAMILY_MANAGER_REPORT",
+        "family": family,
+        "symbol": snapshot_payload["symbol"],
+        "timeframe": snapshot_payload["timeframe"],
+        "snapshot_id": snapshot_id,
+        "snapshot_sha256": snapshot_hash,
+        "data_available_at": snapshot_payload["source_timestamp"],
+        "decision_time": decision_time,
+        "horizon_bars": horizons[family],
+        "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
+        "prediction": {
+            "direction": "ABSTAIN" if direction == "WAIT" else direction,
+            "reference_price": candidate_info.get("reference_price"),
+            "horizon": candidate_info.get("horizon"),
+            "candidate_status": candidate_info.get("candidate_status"),
+            "rationale": candidate_info.get("rationale"),
+        },
+        "cost_model_bps": costs,
+        "engine_version": f'{manager_report.get("manager_id")}@{manager_report.get("manager_version", "unknown")}',
+        "scanner_version": str(scanner_review.get("suite_id") or "family-scanner-suite-unknown"),
+        "policy_version": str(risk_review.get("unit_policy_version") or "family-policy-unknown"),
+        "family_manager_evidence": {
+            "report_id": report_id, "report_sha256": report_sha256,
+            "manager_status": manager_report.get("manager_status"),
+            "scanner_payload_sha256": scanner_review.get("scanner_payload_sha256"),
+            "risk_exit_plan_id": risk_review.get("plan_id"),
+        },
+        "data_provenance": {
+            "source": source, "source_license_ref": license_ref,
+            "provider_dataset_id": dataset_id, "status": provenance_status,
+        },
+        "gate_status": {
+            "mathematical_validity": "NOT_EVALUATED",
+            "statistical_validity": "NOT_EVALUATED",
+            "data_sufficiency": "NOT_EVALUATED",
+            "temporal_oos": "NOT_EVALUATED",
+            "net_economic_validity": "NOT_EVALUATED",
+        },
+        "gate_status_semantics": "MANAGER_REPORT_IS_ADVISORY_NOT_SCIENTIFIC_APPROVAL",
+        "scientific_status": "RESEARCH_ONLY",
+        "signal_emission": "DISABLED",
+        "promotion": "FORBIDDEN",
+    }
+    saved = LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
+    return {"status": saved["status"], "registered": saved["status"] == "RECORDED",
+            "candidate_id": candidate_id, "family": family}
+
+
 def _validate_costs(costs: dict) -> dict:
     if not isinstance(costs, dict) or set(costs) != set(COST_KEYS):
         raise HTTPException(status_code=422, detail="cost_model_bps must contain exactly spread, commission, slippage and swap")

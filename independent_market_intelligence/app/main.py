@@ -945,7 +945,10 @@ def create_multiplicity_family(body:MultiplicityFamilyInput,
 def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentInput,
                                            authorization:str|None=Header(default=None)):
     authorize(authorization)
-    registered=MULTIPLICITY_FAMILIES.get(body.family_id)
+    try:
+        registered=MULTIPLICITY_FAMILIES.get(body.family_id)
+    except (ValueError,RuntimeError,TypeError) as exc:
+        raise HTTPException(status_code=500,detail="Multiplicity preregistration integrity check failed") from exc
     if registered is None:
         raise HTTPException(status_code=404,detail="Multiplicity family preregistration not found")
     spec=registered["specification"]

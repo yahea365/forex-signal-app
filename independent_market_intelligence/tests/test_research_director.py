@@ -87,7 +87,7 @@ def test_each_family_requests_its_own_horizon_timeframe_without_borrowing():
             )
 
     class Chief:
-        def decide(self, snapshot):
+        def decide(self, snapshot, **kwargs):
             return {"family_lanes": {
                 family: {
                     "final_direction": "WAIT",
@@ -101,7 +101,8 @@ def test_each_family_requests_its_own_horizon_timeframe_without_borrowing():
 
     provider = Provider()
     result = ResearchDirector(provider=provider, chief_engineer=Chief()).run(
-        symbols=("EURUSD",)
+        symbols=("EURUSD",),
+        family_context_timeframes={family: [] for family in FAMILY_TIMEFRAMES},
     )
     assert provider.calls == [("EURUSD", FAMILY_TIMEFRAMES[family]) for family in
                               ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")]
@@ -124,7 +125,7 @@ def test_family_timeframe_override_and_legacy_timeframe_are_explicit():
     assert provider.calls == ["M5", "H4", "D1", "M15"]
 
     provider.calls.clear()
-    director.run(symbols=("EURUSD",), timeframe="M30")
+    director.run(symbols=("EURUSD",), timeframe="M30", family_context_timeframes={family: [] for family in ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")})
     assert provider.calls == ["M30", "M30", "M30", "M30"]
 
 

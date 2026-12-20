@@ -137,3 +137,19 @@
 - **PR #15:** باز و Draft؛ هیچ merge یا deploy مجاز/انجام‌شده نیست.
 
 **جمع‌بندی:** گام بعدی درست، ساخت مستقیم orchestrator نیست. ابتدا باید قراردادهای receipt، provenance و immutable registryها سخت‌سازی شوند؛ سپس اتصال مبتنی بر reference و تست‌های منفی پیاده‌سازی شود. این ترتیب مانع آن می‌شود که برچسب PASS یا boolean ارسالی، جای شواهد علمی واقعی را بگیرد.
+
+
+## تکمله پس از ردیابی مسیرهای API و evaluator
+
+در بررسی تکمیلی، مسیرهای API موجود نیز دنبال شدند تا یافته‌های این سند بیش از حد کلی بیان نشوند:
+
+- `POST /api/research/scientific-assessments/registered` واقعاً preregistration را از رجیستری بازیابی می‌کند، خانوادهٔ multiplicity را با شناسه و digest تطبیق می‌دهد، هویت روش/هزینه‌ها/provider/license/dataset/temporal protocol را با preregistration مقایسه می‌کند و سپس evaluator شواهد را اجرا می‌کند.
+- در صورت ارسال `multiplicity_assessment_id`، assessment از دفتر immutable بازیابی و با family id، digest، کامل بودن خانواده، correction method، alpha و hypothesis IDs تطبیق داده می‌شود. در evaluator نیز نبود multiplicity assessment باعث شکست gate آماری می‌شود؛ بنابراین ارزیابی registered بدون آن نمی‌تواند statistical PASS بگیرد.
+- مسیر `POST /api/research/multiplicity-families/assess` خانوادهٔ ثبت‌شده را بازیابی می‌کند، هر candidate را به scientific assessment ذخیره‌شده وصل می‌کند، p-value را از assessment سرور استخراج می‌کند و p-value ارسالی caller را رد می‌کند.
+- مسیر complete-family برای parameter grid نیز در کد وجود دارد و candidate evidenceهای ثبت‌شده را به assessmentهای علمی وصل می‌کند.
+- verifier ریاضی سمت سرور در حال حاضر یک قرارداد محدود و allow-list شده برای هویت تلسکوپی log-return دارد؛ این verifier عمومی برای اثبات هر روش جدید نیست. روش‌های دیگر همچنان باید BLOCKED بمانند تا قرارداد مستقل آن‌ها اضافه و ممیزی شود.
+
+**اصلاح دامنهٔ یافته‌های بخش‌های ۱، ۴ و ۵:** شکاف اصلی، نبود مطلق orchestrator یا multiplicity flow نیست؛ این اجزا در مسیرهای API تخصصی تا حدی پیاده‌سازی شده‌اند. شکاف باقی‌مانده، تفاوت بین مسیر امن API و رجیستری‌های عمومی سطح پایین است، به‌علاوه کامل نبودن chain-of-custody مبتنی بر reference. `ScientificAssessmentRegistry.append()` همچنان به‌تنهایی یک persistence API عمومی است و اعتبار معنایی رکورد را اثبات نمی‌کند؛ اعتبار آن باید از مسیرهای کنترل‌شدهٔ API/evaluator حاصل شود. `MultiplicityAssessmentRegistry.append()` نیز به‌تنهایی وجود family را اثبات نمی‌کند، هرچند مسیر API مربوطه family را پیش از ثبت assessment بازیابی و اعتبارسنجی می‌کند.
+
+**مهم‌ترین شکاف باقیمانده در زنجیره:** مسیر registered هنوز artifact پژوهشی را به شکل payload ورودی دریافت می‌کند و خروجی صریح آن `artifact_authenticity=NOT_INDEPENDENTLY_VERIFIED` است. digest snapshot payload، اصالت vendor، مجوز قانونی، یا بازیابی مستقیم snapshot منجمد از SnapshotRegistry را به‌تنهایی اثبات نمی‌کند. بنابراین مرحلهٔ بعد باید ورودی artifact را با referenceهای server-resolved به snapshot و اجرای sandbox/OOS متصل کند؛ تا آن زمان assessment فقط research screen است و هیچ روش به مرحلهٔ تأیید علمی مستقل یا عملیاتی ارتقا نمی‌یابد.
+

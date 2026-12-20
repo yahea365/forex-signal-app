@@ -37,3 +37,21 @@ def test_nightly_evaluator_fails_closed_without_costs(tmp_path,monkeypatch):
     result=run_nightly_snapshot_evaluations(snapshots,experiments)
     assert result["status"]=="SKIPPED_COST_MODEL_NOT_CONFIGURED"
     assert result["evaluated"]==0
+
+
+def test_nightly_evaluator_rechecks_snapshot_when_cost_model_changes(tmp_path, monkeypatch):
+    snapshots=SnapshotRegistry(str(tmp_path/"snapshots-cost.db"))
+    experiments=ExperimentRegistry(str(tmp_path/"experiments-cost.db"))
+    add_snapshot(snapshots)
+    configure_costs(monkeypatch)
+    first=run_nightly_snapshot_evaluations(snapshots,experiments)
+    assert first["evaluated"]==4
+
+    monkeypatch.setenv("IMI_SPREAD_BPS","2")
+    second=run_nightly_snapshot_evaluations(snapshots,experiments)
+    assert second["evaluated"]==4
+    assert second["already_evaluated"]==0
+
+    third=run_nightly_snapshot_evaluations(snapshots,experiments)
+    assert third["evaluated"]==0
+    assert third["already_evaluated"]==4

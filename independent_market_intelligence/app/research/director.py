@@ -1,6 +1,9 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
 from app.research.decision_council import ChiefDecisionEngineer
+import math
+import time
+
 from app.research.organizational import (
     FamilyManager, FAMILIES, OpportunitySynthesizer, arbitrate_family_reports,
 )
@@ -11,6 +14,13 @@ FAMILY_TIMEFRAMES = {
     "SWING": "H1",
     "MULTI_DAY": "D1",
     "FUTURE_TURNING_POINT": "M15",
+}
+
+FAMILY_DISPATCH_PRIORITY = {
+    "SCALP": 0,
+    "SWING": 1,
+    "MULTI_DAY": 2,
+    "FUTURE_TURNING_POINT": 3,
 }
 
 FAMILY_CONTEXT_TIMEFRAMES = {
@@ -41,7 +51,8 @@ class ResearchDirector:
         }
 
     def run(self, symbols=("EURUSD", "GBPUSD", "USDJPY"), timeframe=None,
-            family_timeframes=None, family_context_timeframes=None):
+            family_timeframes=None, family_context_timeframes=None,
+            family_deadlines_seconds=None):
         """Fetch a horizon-appropriate immutable snapshot for each family.
 
         Explicit timeframe preserves legacy single-timeframe research runs.
@@ -75,14 +86,42 @@ class ResearchDirector:
                 raise ValueError("timeframe must be a non-empty string")
             mapping = {family: timeframe.strip().upper() for family in ENGINES}
 
+        deadline_budgets = {}
+        if family_deadlines_seconds is not None:
+            if not isinstance(family_deadlines_seconds, dict):
+                raise ValueError("family_deadlines_seconds must be a mapping")
+            unknown = set(family_deadlines_seconds) - set(ENGINES)
+            if unknown:
+                raise ValueError("unknown family in family_deadlines_seconds: " + ", ".join(sorted(unknown)))
+            for family, budget in family_deadlines_seconds.items():
+                if isinstance(budget, bool) or not isinstance(budget, (int, float)):
+                    raise ValueError(f"deadline for {family} must be a positive finite number")
+                if not math.isfinite(float(budget)) or float(budget) <= 0:
+                    raise ValueError(f"deadline for {family} must be a positive finite number")
+                deadline_budgets[family] = float(budget)
+
+        dispatch_order = sorted(ENGINES, key=lambda family: FAMILY_DISPATCH_PRIORITY.get(family, 99))
         results = []
         decisions = []
         super_trader_syntheses = []
         for symbol in symbols:
             symbol_manager_reports = []
             symbol_result_start = len(results)
-            for family in ENGINES:
+            for family in dispatch_order:
+                lane_started = time.monotonic()
                 requested_timeframe = mapping[family]
+                budget = deadline_budgets.get(family)
+                if budget is not None and time.monotonic() - lane_started >= budget:
+                    results.append({
+                        "family": family, "symbol": symbol, "direction": "WAIT",
+                        "candidate_direction": "WAIT", "data_status": "DEADLINE_EXPIRED_BEFORE_DISPATCH",
+                        "requested_timeframe": requested_timeframe, "horizon": requested_timeframe,
+                        "dispatch_priority": FAMILY_DISPATCH_PRIORITY[family],
+                        "deadline_budget_seconds": budget, "elapsed_seconds": time.monotonic() - lane_started,
+                        "rationale": "Family deadline expired before dispatch; no stale candidate was created.",
+                        "reviews": [], "decision": "RETAIN_NO_RESULT",
+                    })
+                    continue
                 expected_context = [item for item in context_mapping[family] if item != requested_timeframe]
                 try:
                     snapshot = self.provider.latest(symbol, requested_timeframe)
@@ -136,9 +175,19 @@ class ResearchDirector:
                         specialist_scans=manager_scan,
                     )
                     lane = decision["family_lanes"][family]
+                    elapsed_before_manager = time.monotonic() - lane_started
+                    deadline_status = (
+                        "LATE" if budget is not None and elapsed_before_manager > budget
+                        else "WITHIN_BUDGET" if budget is not None else "UNBOUNDED"
+                    )
+                    manager_scanner_suite = dict(decision.get("specialist_scans") or manager_scan or {})
+                    manager_scanner_suite["deadline_status"] = deadline_status
+                    manager_scanner_suite["dispatch_priority"] = FAMILY_DISPATCH_PRIORITY[family]
+                    manager_scanner_suite["deadline_budget_seconds"] = budget
+                    manager_scanner_suite["elapsed_seconds_before_manager_review"] = elapsed_before_manager
                     manager_report = self.family_managers[family].review(
                         snapshot, lane,
-                        scanner_suite=decision.get("specialist_scans") or manager_scan,
+                        scanner_suite=manager_scanner_suite,
                         persist=True,
                     )
                     symbol_manager_reports.append(manager_report)
@@ -164,6 +213,10 @@ class ResearchDirector:
                         "scanner_suite_id": decision.get("specialist_scans", {}).get("suite_id"),
                         "family_manager_report": manager_report,
                         "manager_report_id": manager_report.get("report_id"),
+                        "dispatch_priority": FAMILY_DISPATCH_PRIORITY[family],
+                        "deadline_status": deadline_status,
+                        "deadline_budget_seconds": budget,
+                        "elapsed_seconds_before_manager_review": elapsed_before_manager,
                     })
                 except (AttributeError, ValueError, KeyError, TypeError) as exc:
                     results.append({

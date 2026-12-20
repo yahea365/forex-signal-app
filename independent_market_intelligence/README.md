@@ -419,3 +419,16 @@ connected or data is currently flowing.
 - The uploaded archive contained 139 safe source files (artifact `17358378303`).
 - No runtime application code changed in this packaging correction. The remaining pytest warning is Starlette's deprecation notice for the legacy `httpx` TestClient integration.
 - The application remains Shadow Research Only. No provider, external specialist, broker, signal emission, deployment or trading is enabled.
+
+
+## Additive chief-engineer imaging and independent horizon lanes (2026-12-20)
+
+- The chief decision response now includes IMI-CANDLE-IMAGING-001 plus the coordinated IMI-SPECIALIST-SCANNER-SUITE-001. The suite runs six independent diagnostic streams: OHLCV candle anatomy/momentum, wave anatomy, Fourier/Haar/Hilbert signal processing, Bayesian online change-point detection, GARCH(1,1) conditional volatility, and local-level Kalman state-space analysis.
+- Each scanner has a stable ID, an explicit status, and independent failure handling. A short or invalid sample makes only the affected scanner unavailable; other scanners continue. These outputs are descriptive research evidence, not calibrated directional probabilities, votes, or trade signals.
+- IMI-MULTI-TIMEFRAME-001 builds an as-of-safe context stack. It rejects context snapshots from another symbol, duplicate timeframes, and snapshots newer than the primary snapshot. Expected-but-missing context periods are reported rather than silently substituted.
+- The four family primary data lanes are independently configured: SCALP=M5, SWING=H1, MULTI_DAY=D1, FUTURE_TURNING_POINT=M15. Context periods are SCALP=(M15,H1), SWING=(M15,H4,D1), MULTI_DAY=(H4,W1), FUTURE_TURNING_POINT=(M5,H1,H4). The mapping is explicit and configurable in ResearchDirector; an explicit legacy single-timeframe override remains available for controlled experiments.
+- Each family uses only its own primary snapshot; no family silently borrows another family's timeframe or substitutes a different period. Missing primary data produces WAIT/NO_DATA. Missing context is reported as an incomplete multi-timeframe scan and surfaced to the chief's attention flags; it does not automatically veto unrelated families.
+- The chief receives scanner coverage, multi-timeframe context, and disagreement/incompleteness attention flags in every family lane. These are advisory diagnostics; they do not bypass the five scientific gates, critical risk/execution checks, or event-specific validation.
+- The scanner suite and timeframe stack are additive. Existing event intelligence, wave research, statistical models, specialist contracts, invention/evaluation registries, four family lanes, and nightly audit remain in place.
+- These additions do not connect a vendor feed or external AI model. The provider remains disabled by default; real multi-timeframe coverage, DXY/index context, point-in-time news and macro feeds, and independent model providers require operator-approved licensed sources and credentials. No actual win rate or profitability claim follows from scanner count or CI success.
+- CI must pass on the final branch head before this addition is considered validated. No merge, deployment, signal execution, or trading is authorized.

@@ -220,6 +220,7 @@ class AdaptiveToolSelectionInput(BaseModel):
     family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"]
     regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"]
+    event_context:Literal["PRE_RELEASE","RELEASE","POST_RELEASE","NO_EVENT","UNKNOWN"]="UNKNOWN"
     performance:list[dict]=Field(default_factory=list,max_length=500)
 
 class InventionReadinessInput(BaseModel):
@@ -638,10 +639,11 @@ def append_tool_evidence(body:ToolEvidenceInput,
 
 @app.get("/api/research/tools/evidence")
 def list_tool_evidence(family:str|None=None,session:str|None=None,
-                       regime:str|None=None,limit:int=Query(default=100,ge=1,le=500),
+                       regime:str|None=None,event_context:str|None=None,
+                       limit:int=Query(default=100,ge=1,le=500),
                        authorization:str|None=Header(default=None)):
     authorize(authorization)
-    return {"items":TOOL_EVIDENCE.list(family,session,regime,limit)}
+    return {"items":TOOL_EVIDENCE.list(family,session,regime,limit,event_context=event_context)}
 
 
 @app.post("/api/research/tools/select")
@@ -649,7 +651,8 @@ def select_adaptive_research_tool(body:AdaptiveToolSelectionInput,
                                   authorization:str|None=Header(default=None)):
     authorize(authorization)
     try:
-        result=select_research_tools(body.family,body.session,body.regime,body.performance)
+        result=select_research_tools(body.family,body.session,body.regime,body.performance,
+                                     event_context=body.event_context)
         result["performance_evidence_origin"]="CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED"
         result["use"]="RESEARCH_ROUTING_ONLY"
         return result
@@ -662,11 +665,12 @@ def select_tool_from_evidence_ledger(
         family:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"],
         session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"],
         regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"],
+        event_context:Literal["PRE_RELEASE","RELEASE","POST_RELEASE","NO_EVENT","UNKNOWN"]="UNKNOWN",
         authorization:str|None=Header(default=None)):
     authorize(authorization)
-    records=TOOL_EVIDENCE.list(family,session,regime,limit=500)
+    records=TOOL_EVIDENCE.list(family,session,regime,limit=500,event_context=event_context)
     evidence=[item["evidence"] for item in records]
-    result=select_research_tools(family,session,regime,evidence)
+    result=select_research_tools(family,session,regime,evidence,event_context=event_context)
     result["performance_evidence_origin"]="APPEND_ONLY_LEDGER_CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED"
     result["ledger_evidence_ids"]=[item["evidence_id"] for item in records]
     result["use"]="RESEARCH_ROUTING_ONLY"

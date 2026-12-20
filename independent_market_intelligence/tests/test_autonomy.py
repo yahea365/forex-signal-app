@@ -219,3 +219,35 @@ def test_diagnostic_only_segment_budget_does_not_invent():
     assert result["diagnostic"]["event_type"] == "CPI"
     assert result["inventions_generated"] == 0
     assert result["inventions"] == []
+
+
+def test_nightly_review_uses_shared_api_invention_ledgers(tmp_path):
+    from datetime import datetime, timezone
+    from app.research.autonomy import run_autonomous_review
+
+    class SignalStore:
+        def list(self, limit=500):
+            return [{"family": "SCALP", "status": "HIT_TP", "session": "LONDON"}]
+
+    class ExperimentStore:
+        def list(self, limit=500):
+            return []
+
+    class RecordingLedger:
+        def __init__(self):
+            self.items = []
+        def add_many(self, items):
+            self.items.extend(items)
+        def record(self, invention_id, evidence, assessment):
+            self.items.append({"invention_id": invention_id, "assessment": assessment})
+
+    inventions = RecordingLedger()
+    assessments = RecordingLedger()
+    report = run_autonomous_review(
+        SignalStore(), ExperimentStore(), str(tmp_path),
+        now=datetime(2026, 12, 19, 20, 0, tzinfo=timezone.utc),
+        invention_registry=inventions, assessment_registry=assessments,
+    )
+    assert report["inventions_persisted"] == 32
+    assert len(inventions.items) == 32
+    assert len(assessments.items) == 32

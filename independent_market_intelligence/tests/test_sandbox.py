@@ -344,6 +344,13 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     attestation=provenance_registry.append(snap,signed_receipt,trusted_keys)
     assert attestation["status"]=="INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY"
     client=TestClient(main.app)
+    missing_attestation=client.post(
+        "/api/research/inventions/"+invention_id+"/sandbox",
+        json={"snapshot_id":"snap-linked","preregistration_id":prereg["preregistration_id"],
+              "parameter_values":{"short_window":5},
+              "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}},
+    )
+    assert missing_attestation.status_code==422
     response=client.post(
         "/api/research/inventions/"+invention_id+"/sandbox",
         json={"snapshot_id":"snap-linked","preregistration_id":prereg["preregistration_id"],

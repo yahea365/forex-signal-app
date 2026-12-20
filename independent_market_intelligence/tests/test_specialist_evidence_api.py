@@ -114,3 +114,39 @@ def test_specialist_api_rejects_output_not_bound_to_manifest(tmp_path, monkeypat
     response = client.post("/api/research/specialists/evidence",
                            json={**body, "output": output})
     assert response.status_code == 422
+
+
+def test_specialist_panel_endpoint_calls_gateway_and_persists_advisory_evidence(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    snapshot = stored_snapshot(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "SPECIALIST_EVIDENCE",
+        SpecialistEvidenceRegistry(str(tmp_path / "panel-specialists.sqlite")))
+    config = SimpleNamespace(provider_id="approved-ai-vendor", model_id="research-model")
+    class FakeGatewayConfig:
+        @staticmethod
+        def from_env():
+            return config
+    monkeypatch.setattr(main, "SpecialistGatewayConfig", FakeGatewayConfig)
+
+    def fake_request(role, manifest, config):
+        item = specialist_output(manifest)
+        item["role"] = role
+        item["specialist_id"] = "specialist-" + role.lower()
+        item["assessment"] = "CONTRADICT"
+        item["abstain_reason"] = None
+        item["findings"] = ["Independent model dissent for chief review."]
+        item["dissent"] = ["The candidate lacks sufficient pre-release evidence."]
+        return item
+
+    monkeypatch.setattr(main, "request_specialist_review", fake_request)
+    client = TestClient(app)
+    body = request_body(snapshot)
+    response = client.post(
+        "/api/research/specialists/panel/" + snapshot["snapshot_id"],
+        json={**body, "roles": ["NEWS"]},
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["panel_status"] == "COMPLETED"
+    assert result["completed"] == 1
+    assert result["items"][0]["decision_authority"] == "ADVISORY_EVIDENCE_NOT_A_VOTE"

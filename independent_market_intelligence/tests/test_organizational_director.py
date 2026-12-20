@@ -38,7 +38,11 @@ class Provider:
 
 
 class Chief:
+    def __init__(self):
+        self.scanner_scopes = []
+
     def decide(self, snapshot, **kwargs):
+        self.scanner_scopes.append(kwargs.get("specialist_scans", {}).get("dispatch_scope"))
         return {
             "family_lanes": {
                 family: {
@@ -73,9 +77,10 @@ def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path
         family: FamilyExitPlanRegistry(str(tmp_path / f"exit_{family.lower()}.sqlite3"), family)
         for family in FAMILIES
     }
+    chief = Chief()
     director = ResearchDirector(
         provider=Provider(),
-        chief_engineer=Chief(),
+        chief_engineer=chief,
         organization_registry=registry,
         family_exit_registries=exit_registries,
     )
@@ -85,6 +90,7 @@ def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path
     )
 
     assert result["organization_id"] == "IMI-FOUR-FAMILY-ORGANIZATION-001"
+    assert chief.scanner_scopes == list(FAMILIES)
     assert result["trading"] == "DISABLED"
     assert len(result["items"]) == 4
     assert len(result["super_trader_syntheses"]) == 1

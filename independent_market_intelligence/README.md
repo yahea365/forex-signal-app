@@ -358,3 +358,14 @@ connected or data is currently flowing.
 - Latest code/test CI on that commit: run 50601144568, 316 passed, 1 warning, with test and source-package jobs successful. Matching PR workflow 50601148834 also completed successfully with both jobs green.
 - Documentation commit e2325c849507267a018fceaab62ed38c5031c489 was validated on the corrected branch head by those push and PR workflows.
 - No real market/news/macro provider is configured or connected. Host/IP egress allowlisting, DNS pinning, TLS/host policy and edge rate limiting remain infrastructure responsibilities. No merge, deployment, signal emission, broker or trading execution is authorized.
+
+## Immutable context-evidence ledger integrity hardening (2026-12-20)
+
+- Context evidence receipts are now protected by SQLite update/delete triggers. Exact digest replay is idempotent; reusing an existing digest with different receipt content raises a conflict.
+- Before a new receipt is stored, the registry recomputes the canonical evidence identity and rejects a caller-supplied digest that does not match the provider metadata and payload fingerprint.
+- Both single-receipt retrieval and list retrieval verify the canonical digest. Listing no longer returns raw unverified JSON rows.
+- The authenticated context-evidence list API converts ledger-integrity failures to a generic HTTP 500 response without exposing internal checksum details.
+- Regression tests cover forged digest rejection, duplicate-content conflicts, append-only mutation rejection, tamper detection on get/list, and API error redaction. Test fixtures explicitly drop the immutability trigger only when simulating out-of-band database tampering.
+- The first CI attempts exposed test/contract mismatches: conflict semantics were masked by early digest validation, and a tamper test attempted a normal UPDATE against the new immutable trigger. Both were corrected in commits 02ac7780e7c2fce779b127529cac045f5ff7a0f7 and 7928e39ba4f494709e7337ecf8f5b97c6566f2ec.
+- Latest push CI on code/test head 7928e39ba4f494709e7337ecf8f5b97c6566f2ec: run 50601580312, **319 passed, 1 warning**; test and source-package jobs succeeded. A fresh PR workflow for the corrected head/documentation follow-up remains to be confirmed.
+- This is local SQLite integrity hardening, not external timestamping, signed vendor attestation, or protection against a privileged operator who can replace the database and application files. No provider is enabled by default.

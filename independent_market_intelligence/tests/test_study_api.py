@@ -13,6 +13,8 @@ def test_study_preregistration_and_assessment_api(monkeypatch,tmp_path):
         "hypothesis_ids":["main_edge","benchmark_gap"]})
     assert created.status_code==200
     study=created.json()
+    assert study["status"]=="PREREGISTERED_BUT_ASSESSMENT_BLOCKED_PENDING_EVIDENCE_BINDING"
+    assert study["assessment_api_enabled"] is False
     assessed=client.post(f"/api/research/studies/{study['study_id']}/assess",
         json={"look_number":1,"p_values":[0.001,0.03]})
     assert assessed.status_code==403

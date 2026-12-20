@@ -345,6 +345,12 @@ def evaluate_final_chain(
                 or set(stored_by_hypothesis) != set(expected_hypotheses)
                 or set(chain_by_hypothesis) != set(expected_hypotheses)):
             statistical_reasons.append("multiplicity ledger does not resolve every frozen hypothesis to a stored scientific assessment")
+        if scientific_assessment.get("assessment_id") not in {
+            item.get("scientific_assessment",{}).get("assessment_id")
+            for item in chains if isinstance(item,dict)
+            and isinstance(item.get("scientific_assessment"),dict)
+        }:
+            statistical_reasons.append("primary scientific assessment is not a member of the assessed multiplicity family")
         recomputed_candidates = []
         for hypothesis_id in expected_hypotheses:
             stored_candidate = stored_by_hypothesis.get(hypothesis_id)
@@ -372,6 +378,8 @@ def evaluate_final_chain(
                     or candidate_assessment.get("multiplicity_family_preregistration_id") != family_id
                     or candidate_assessment.get("multiplicity_family_preregistration_sha256") != multiplicity_family.get("spec_sha256")
                     or candidate_assessment.get("parameter_grid_id") != candidate_grid_record.get("grid_id")
+                    or candidate_grid_record.get("grid_id") != references.get("parameter_grid_id")
+                    or candidate_grid_record.get("grid_sha256") != parameter_grid.get("grid_sha256")
                     or candidate_assessment.get("parameter_grid_sha256") != candidate_grid_record.get("grid_sha256")
                     or candidate_assessment.get("parameter_candidate_evidence_id") != candidate_evidence_record.get("evidence_id")
                     or candidate_assessment.get("parameter_candidate_evidence_sha256") != candidate_evidence_record.get("evidence_sha256")

@@ -66,3 +66,20 @@ def test_provider_client_rejects_http_error_and_invalid_json():
     client=httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(503)))
     with pytest.raises(ContextProviderContractError):
         fetch_context_envelope("NEWS",env=config(),client=client)
+
+
+def test_context_provider_rejects_credentials_query_and_fragment():
+    for url in ("https://user:pass@feed.example.test",
+                "https://feed.example.test?token=secret",
+                "https://feed.example.test#fragment",
+                "https:///missing-host",
+                "https://feed.example.test:invalid"):
+        env = {
+            "IMI_CONTEXT_PROVIDER_URL": url,
+            "IMI_CONTEXT_PROVIDER_TOKEN": "secret",
+            "IMI_CONTEXT_PROVIDER_ID": "feed",
+            "IMI_CONTEXT_PROVIDER_LICENSE_REF": "license",
+            "IMI_CONTEXT_PROVIDER_DATASET_ID": "dataset",
+        }
+        with pytest.raises(ContextProviderContractError):
+            provider_config(env)

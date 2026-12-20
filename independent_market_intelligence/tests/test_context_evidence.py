@@ -91,6 +91,14 @@ def test_invalid_news_currency_impact_and_duplicate_ids_rejected():
 def test_macro_nonfinite_actual_rejected():
     payload = macro_payload()
     payload[0]["actual"] = float("nan")
-    item = envelope("MACRO", payload)
+    item = {
+        "kind": "MACRO",
+        "provider_id": "verified-news-vendor",
+        "source_license_ref": "licence:contract-2026",
+        "dataset_id": "dataset-001",
+        "observed_at": (NOW - timedelta(minutes=5)).isoformat(),
+        "payload": payload,
+        "payload_sha256": "0" * 64,
+    }
     with pytest.raises(ValueError, match="finite"):
         validate_context_evidence(item, {"verified-news-vendor"}, now=NOW)

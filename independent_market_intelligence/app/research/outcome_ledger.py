@@ -95,6 +95,8 @@ class OutcomeLedger:
                         "reason": "sequence_or_previous_hash_mismatch"}
             try:
                 payload = json.loads(payload_json)
+                if not isinstance(payload, dict):
+                    raise ValueError("event payload must be an object")
                 if _canonical(payload) != payload_json or payload.get("candidate_id") != candidate_id:
                     raise ValueError("payload canonicalization or identity mismatch")
                 expected_hash = _event_hash(seq,event_id,event_type,candidate_id,

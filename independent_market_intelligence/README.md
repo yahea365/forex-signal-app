@@ -309,3 +309,14 @@ connected or data is currently flowing.
 - Statistical inference uses a stable one-sided normal survival calculation via `erfc` to avoid cancellation in `1-CDF(z)`.
 - This is still a research screening dependency. Provider authenticity, data independence, external scientific review and all other gates remain separate requirements; no promotion or signal emission is enabled.
 - Latest verified code/test commit: `65b0e35bb155a4f2ee6e16d66dbe7dd40a90aa15`; CI run `50600032861`: **300 passed, 1 warning**, with compileall, dashboard JS validation, test and source-package jobs successful.
+
+
+## Feature/label temporal leakage audit (2026-12-20)
+
+- Supervised lag/rolling features are built only from returns strictly before each sample origin. The target is the sum of the next horizon returns beginning at that origin.
+- Chronological train/validation/test splits now calculate target-end origins explicitly and fail closed if training labels reach the validation origin or validation labels reach the untouched test origin. Both gaps are reported as observed purged sample-origin counts.
+- Boolean aliases are rejected for horizon, lookback, epoch count and return observations.
+- Walk-forward evaluation now emits per-fold temporal boundary receipts. For each fold it records the latest possible training signal origin and label-end index, first OOS signal and entry indices, and the observed purge gap. It rejects a fold if the latest training label overlaps the first OOS signal or the gap is shorter than the holding horizon.
+- Tests verify future observations beyond a sample target do not change its feature/label, changing a target-period return does not change pre-origin features, split boundaries remain disjoint, and walk-forward label/OOS boundaries are non-overlapping.
+- Latest tested commit: 7be6abf9d9fab5ef3ef148f66c2a9271144e764f; CI run 50600320094: **305 passed, 1 warning**, both test and source-package jobs successful.
+- Scope limitation: these checks verify the current supervised and walk-forward indexing logic. They do not prove every future feature generator, external label, provider revision, manual research choice or adaptive model-selection process is leakage-free. The caller-supplied parameter grid is not yet cryptographically bound to the scientific preregistration in this legacy walk-forward API.

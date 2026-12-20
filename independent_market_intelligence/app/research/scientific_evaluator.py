@@ -151,6 +151,9 @@ def evaluate_scientific_evidence(
             temporal_ok = False
     boundaries = artifact.get("train_test_boundary_epochs")
     folds = artifact.get("folds")
+    bar_indices = artifact.get("bar_indices")
+    market_timestamps = artifact.get("market_snapshot_timestamps")
+    index_temporal_contract = isinstance(bar_indices, list) and isinstance(market_timestamps, list)
     temporal_plan = preregistration.get("temporal_split")
     purge_text = temporal_plan.get("purge_gap") if isinstance(temporal_plan, dict) else None
     purge_match = re.fullmatch(
@@ -168,6 +171,68 @@ def evaluate_scientific_evidence(
     if not isinstance(folds, list) or not folds:
         temporal_ok = False
         reasons["temporal_oos"].append("chronological OOS fold records are missing")
+    elif index_temporal_contract:
+        hold_bars = preregistration.get("planned_holding_period_bars")
+        index_series_ok = (
+            isinstance(bar_indices, list) and len(bar_indices) == n
+            and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in bar_indices)
+            and all(bar_indices[i] < bar_indices[i + 1] for i in range(len(bar_indices) - 1))
+            and isinstance(market_timestamps, list) and len(market_timestamps) >= 120
+        )
+        market_epochs = []
+        if index_series_ok:
+            try:
+                market_epochs = [_utc_epoch(value) for value in market_timestamps]
+                index_series_ok = all(market_epochs[i] < market_epochs[i + 1]
+                                      for i in range(len(market_epochs) - 1))
+                index_series_ok = index_series_ok and all(
+                    index < len(market_epochs) and epochs[pos] == market_epochs[index]
+                    for pos, index in enumerate(bar_indices)
+                )
+            except (ValueError, OverflowError):
+                index_series_ok = False
+        if not index_series_ok or isinstance(hold_bars, bool) or not isinstance(hold_bars, int) or hold_bars < 1:
+            temporal_ok = False
+        previous_test_end = -1
+        assigned_observations = set()
+        for fold in folds:
+            if not isinstance(fold, dict):
+                temporal_ok = False
+                break
+            try:
+                fold_id = fold["fold"]
+                latest_train_origin = fold["latest_possible_train_signal_origin"]
+                latest_train_label_end = fold["latest_train_label_end_index"]
+                first_oos_origin = fold["first_oos_signal_origin"]
+                first_entry = fold["first_oos_entry_index"]
+                test_end = fold["test_end_index_exclusive"]
+                gap_observations = fold["purge_gap_observations"]
+                values = (fold_id, latest_train_origin, latest_train_label_end,
+                          first_oos_origin, first_entry, test_end, gap_observations)
+                if any(isinstance(v, bool) or not isinstance(v, int) for v in values):
+                    temporal_ok = False
+                    continue
+                actual_gap = first_oos_origin - latest_train_origin - 1
+                observed_purge_gaps.append(actual_gap)
+                if (latest_train_origin < 0 or latest_train_label_end != latest_train_origin + hold_bars
+                    or latest_train_label_end >= first_oos_origin
+                    or first_entry != first_oos_origin + 1
+                    or first_oos_origin >= test_end
+                    or actual_gap != gap_observations
+                    or required_purge_observations is None
+                    or actual_gap < required_purge_observations
+                    or first_oos_origin < previous_test_end):
+                    temporal_ok = False
+                for pos, index in enumerate(bar_indices):
+                    if first_entry <= index <= test_end - hold_bars:
+                        if pos in assigned_observations:
+                            temporal_ok = False
+                        assigned_observations.add(pos)
+                previous_test_end = test_end
+            except (KeyError, ValueError, OverflowError):
+                temporal_ok = False
+        if len(assigned_observations) != n:
+            temporal_ok = False
     else:
         previous_test_end = None
         timestamp_indices = {epoch: index for index, epoch in enumerate(epochs)}
@@ -226,6 +291,11 @@ def evaluate_scientific_evidence(
                 and snapshot_payload.get("net_returns_bps") == artifact.get("net_returns_bps")
                 and snapshot_payload.get("costs_bps") == costs
                 and snapshot_payload.get("provider_dataset_id") == artifact.get("provider_dataset_id")
+                and (not index_temporal_contract or (
+                    snapshot_payload.get("bar_indices") == bar_indices
+                    and snapshot_payload.get("market_snapshot_timestamps") == market_timestamps
+                    and snapshot_payload.get("source_snapshot_sha256") == artifact.get("source_snapshot_sha256")
+                ))
             )
         except (ValueError, TypeError):
             snapshot_digest_ok = False

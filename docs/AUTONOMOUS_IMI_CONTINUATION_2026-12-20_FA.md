@@ -435,3 +435,12 @@
 - CI run `50608258779`: **372 passed, 1 warning**; Python compileall and dashboard JavaScript validation succeeded; both `test` and `source-package` jobs succeeded. The source archive contained 139 safe files and uploaded successfully (artifact `17358378303`).
 - The remaining pytest warning is Starlette's deprecation notice for the legacy `httpx` TestClient integration; it did not fail tests. GitHub Actions also emitted upstream Node.js 20 deprecation notices for pinned v4 actions.
 - This was a workflow-only change. No application runtime, ELIA QUANT/ELIA98/YK65 file, Railway service, provider credential, signal or deployment was changed.
+
+
+### بررسی فقط‌خواندنی Railway و تفکیک سرویس‌ها — ۲۰۲۶-۱۲-۲۰
+
+- فهرست Railway workspace شامل دو پروژهٔ موجود است: `splendid-tranquility` با سرویس‌های `elia-quant` و `elia-quant-1-3-7-staging`؛ و `passionate-serenity` با سرویس‌های `elia-98-api` و `elia-forex-research-agent`.
+- تنظیمات خوانده‌شدهٔ `elia-forex-research-agent` نشان می‌دهد این سرویس از مخزن `yahea365/forex-signal-app-` و شاخهٔ `feature/elia-forex-research-agent-staging-20261217`، با Dockerfile مسیر `workspace_agent/Dockerfile` ساخته می‌شود. این همان شاخهٔ `independent-market-intelligence/bootstrap` نیست و نباید مقصد Deploy پروژهٔ مستقل تلقی شود.
+- در موجودی فعلی Railway سرویس مستقلی با نام/هویت Independent Market Intelligence وجود ندارد.
+- فقط فهرست و وضعیت و تنظیمات بدون مقادیر متغیرها خوانده شد؛ هیچ سرویس، متغیر، volume، environment یا deployment تغییر نکرد.
+- تا ایجاد مخزن و مقصد استقرار مستقل با مجوز جداگانه، این پروژه در حالت Shadow Research باقی می‌ماند و نباید به سرویس‌های ELIA QUANT/ELIA98 متصل یا Deploy شود.

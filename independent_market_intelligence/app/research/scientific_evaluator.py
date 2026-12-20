@@ -194,8 +194,13 @@ def evaluate_scientific_evidence(
                 )
             except (ValueError, OverflowError):
                 index_series_ok = False
-        if not index_series_ok or isinstance(hold_bars, bool) or not isinstance(hold_bars, int) or hold_bars < 1:
+        if not index_series_ok:
             temporal_ok = False
+            bar_indices = []
+            observation_fold_ids = []
+        if isinstance(hold_bars, bool) or not isinstance(hold_bars, int) or hold_bars < 1:
+            temporal_ok = False
+            hold_bars = 1
         previous_test_end = -1
         assigned_observations = set()
         fold_ranges = {}
@@ -211,7 +216,8 @@ def evaluate_scientific_evidence(
                 first_entry = fold["first_oos_entry_index"]
                 test_end = fold["test_end_index_exclusive"]
                 gap_observations = fold["purge_gap_observations"]
-                values = (fold_id, latest_train_origin, latest_train_label_end,
+                train_end = fold["train_end_index_exclusive"]
+                values = (fold_id, train_end, latest_train_origin, latest_train_label_end,
                           first_oos_origin, first_entry, test_end, gap_observations)
                 if any(isinstance(v, bool) or not isinstance(v, int) for v in values):
                     temporal_ok = False

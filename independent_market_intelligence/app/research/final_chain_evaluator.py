@@ -551,7 +551,9 @@ def evaluate_final_chain(
                 statistical_reasons.append(f"multiplicity family could not be independently recomputed: {exc}")
     gates["statistical_validity"] = _gate(
         "PASS" if not statistical_reasons else "BLOCKED", statistical_reasons,
-        {"multiplicity_assessment_id": references.get("multiplicity_assessment_id")},
+        {"multiplicity_assessment_id": references.get("multiplicity_assessment_id"),
+         "family_size":len(expected_hypotheses) if "expected_hypotheses" in locals() else 0,
+         "hypothesis_ids":expected_hypotheses if "expected_hypotheses" in locals() else []},
     )
 
     oos_reasons: list[str] = []

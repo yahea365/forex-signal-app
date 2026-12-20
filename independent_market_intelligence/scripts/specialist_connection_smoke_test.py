@@ -23,7 +23,7 @@ def main() -> int:
     parser.add_argument("--snapshot-id", required=True)
     parser.add_argument("--family", choices=("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"), default="SWING")
     parser.add_argument("--horizon", choices=("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"), default="SWING")
-    parser.add_argument("--role", default="CRITICAL_AUDITOR")
+    parser.add_argument("--role", default="ADVERSARIAL_AUDITOR")
     parser.add_argument("--output", default="specialist_connection_audit.json")
     args = parser.parse_args()
 
@@ -33,10 +33,24 @@ def main() -> int:
     if not args.base_url.startswith("https://"):
         parser.error("base URL must use HTTPS")
     url = args.base_url.rstrip("/") + f"/api/research/specialists/panel/{args.snapshot_id}"
+    snapshot_request = Request(
+        args.base_url.rstrip("/") + f"/api/research/snapshots/{args.snapshot_id}",
+        headers={"Authorization": "Bearer " + token, "Accept": "application/json"},
+    )
+    try:
+        with urlopen(snapshot_request, timeout=30) as response:
+            snapshot = json.loads(response.read().decode("utf-8"))
+        evidence_refs = [{
+            "kind": "MARKET_SNAPSHOT",
+            "reference": snapshot["snapshot_id"],
+            "sha256": snapshot["checksum_sha256"],
+        }]
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, KeyError) as exc:
+        parser.error("could not retrieve a valid stored snapshot for the connection test: " + type(exc).__name__)
     payload = json.dumps({
         "family": args.family,
         "horizon": args.horizon,
-        "evidence_refs": [],
+        "evidence_refs": evidence_refs,
         "roles": [args.role.upper()],
     }).encode("utf-8")
     started = time.monotonic()

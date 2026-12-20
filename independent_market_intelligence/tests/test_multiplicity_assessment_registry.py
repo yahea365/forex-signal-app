@@ -5,7 +5,10 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
     import app.main as main
     from app.research.multiplicity_registry import MultiplicityFamilyRegistry
     from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
+    from app.research.scientific_assessment_registry import ScientificAssessmentRegistry
 
+    monkeypatch.setattr(main, "SCIENTIFIC_ASSESSMENTS",
+        ScientificAssessmentRegistry(str(tmp_path / "scientific.sqlite")))
     monkeypatch.setattr(main, "MULTIPLICITY_FAMILIES",
         MultiplicityFamilyRegistry(str(tmp_path / "families.sqlite")))
     ledger_path = str(tmp_path / "assessments.sqlite")
@@ -18,9 +21,22 @@ def test_multiplicity_assessment_api_persists_immutable_audit_receipt(monkeypatc
         "selection_protocol":"Freeze all two candidates before results."}
     family = client.post("/api/research/multiplicity-families",
         json={"specification":spec}).json()
+    gates = {"mathematical_validity":True,"data_sufficiency":True,
+             "temporal_oos":True,"net_economic_validity":True,
+             "statistical_validity":False}
+    first = main.SCIENTIFIC_ASSESSMENTS.append({
+        "artifact_sha256":"1"*64,"preregistration_sha256":"a"*64,
+        "status":"RESEARCH_ONLY_BLOCKED","gates":gates,
+        "details":{"raw_p_value_one_sided":0.01}})
+    second = main.SCIENTIFIC_ASSESSMENTS.append({
+        "artifact_sha256":"2"*64,"preregistration_sha256":"b"*64,
+        "status":"RESEARCH_ONLY_BLOCKED","gates":gates,
+        "details":{"raw_p_value_one_sided":0.4}})
     candidates = [
-        {"hypothesis_id":"h1","p_value":0.01,"evidence_sha256":"1"*64},
-        {"hypothesis_id":"h2","p_value":0.4,"evidence_sha256":"2"*64},
+        {"hypothesis_id":"h1","p_value":0.01,"evidence_sha256":"1"*64,
+         "scientific_assessment_id":first["assessment_id"]},
+        {"hypothesis_id":"h2","p_value":0.4,"evidence_sha256":"2"*64,
+         "scientific_assessment_id":second["assessment_id"]},
     ]
     assessed = client.post("/api/research/multiplicity-families/assess",
         json={"family_id":family["family_id"],"candidates":candidates})

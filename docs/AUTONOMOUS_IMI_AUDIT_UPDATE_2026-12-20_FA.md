@@ -206,3 +206,26 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 2. The legacy walk-forward parameter_candidates input is not yet cryptographically bound to an immutable scientific preregistration. Selection after observing OOS results must remain prohibited and needs an explicit API/registry binding.
 3. Continue auditing label definitions, snapshot revisions, data-vintage availability, survivorship, regime-based selection and repeated-look adaptation.
 4. This structural audit is not an independent external proof of no leakage.
+
+
+## 2026-12-20 — API authorization inventory and signal mutation shutdown
+
+### Route authorization
+- Audited all 51 FastAPI route declarations in app/main.py.
+- Only `GET /health` and `GET /` dashboard are unauthenticated. All remaining API routes invoke `authorize(authorization)`.
+- Added an AST regression test requiring authorization on every API route except the explicit health/dashboard allowlist.
+
+### Signal mutation controls
+- `POST /api/signals` now returns HTTP 403 after authentication; the SignalStore.add method is never invoked.
+- `PATCH /api/signals/{signal_id}/status` now returns HTTP 403; historical signal records remain list/read-only.
+- Added tests asserting both endpoints are disabled and the signal store is not called. Replaced the legacy WAIT-signal persistence test.
+
+### CI
+- Code/test commit: `6c2a7fcb1cca0432f134ac23c3a808a85a1b1cac`.
+- Run `50600604633`: **307 passed, 1 warning**; Python compileall, dashboard JavaScript syntax, test and source-package jobs all succeeded.
+
+### Remaining API/security review
+1. Continue auditing all request schemas and boundary conditions, including 401/403/409/422/502/503 paths.
+2. Review provider error redaction, request size limits, rate limits, CORS/host policy and secret exposure.
+3. Continue append-only registry migration and replay/tamper tests.
+4. No provider, deployment, broker, signal emission or real-money execution.

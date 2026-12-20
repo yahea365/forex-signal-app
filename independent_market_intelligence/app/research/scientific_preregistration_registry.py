@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 CONTRACT_VERSION = "imi-preregistration-v1"
+METHOD_BINDING_CONTRACT_VERSION = "imi-invention-method-binding-v1"
 REQUIRED_FAMILIES = {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
 
 
@@ -147,6 +148,38 @@ class ScientificPreregistrationRegistry:
             if (not isinstance(sandbox_evidence_sha256, str)
                     or not re.fullmatch(r"[0-9a-f]{64}", sandbox_evidence_sha256)):
                 raise ValueError("invention_evidence_sha256 must be a lowercase SHA-256 digest")
+        method_binding = spec.get("invention_method_binding")
+        if method_binding is not None:
+            required_binding_keys = {
+                "contract_version", "invention_id", "method_id", "method_sha256",
+                "relation", "mapping_statement", "mapping_sha256", "limitations",
+            }
+            if not isinstance(method_binding, dict) or set(method_binding) != required_binding_keys:
+                raise ValueError("invention_method_binding keys do not match the versioned contract")
+            if method_binding.get("contract_version") != METHOD_BINDING_CONTRACT_VERSION:
+                raise ValueError(f"invention method binding contract_version must be {METHOD_BINDING_CONTRACT_VERSION}")
+            if (method_binding.get("invention_id") != invention_id
+                    or method_binding.get("method_id") != method_id
+                    or method_binding.get("method_sha256") != method_sha):
+                raise ValueError("invention method binding must reference the exact frozen invention and method identities")
+            if method_binding.get("relation") not in {
+                "DIRECT_IMPLEMENTATION", "FORMALIZATION", "RESEARCH_VARIANT"
+            }:
+                raise ValueError("invention method binding relation is unsupported")
+            mapping = method_binding.get("mapping_statement")
+            mapping_digest = method_binding.get("mapping_sha256")
+            if (not isinstance(mapping, str) or not mapping.strip()
+                    or len(mapping.encode("utf-8")) > 100_000):
+                raise ValueError("a bounded method-to-invention mapping statement is required")
+            if (not isinstance(mapping_digest, str)
+                    or hashlib.sha256(mapping.encode("utf-8")).hexdigest() != mapping_digest):
+                raise ValueError("invention method mapping digest does not match its statement")
+            limitations = method_binding.get("limitations")
+            if (not isinstance(limitations, list) or not limitations
+                    or any(not isinstance(item, str) or not item.strip() for item in limitations)):
+                raise ValueError("method binding limitations must be explicitly listed")
+        if sandbox_assessment_id is not None and method_binding is None:
+            raise ValueError("sandbox-linked preregistration requires an explicit invention-to-method binding declaration")
         multiple = spec.get("multiple_testing")
         required_multiple = ("method", "hypothesis_family",
                              "family_preregistration_id",

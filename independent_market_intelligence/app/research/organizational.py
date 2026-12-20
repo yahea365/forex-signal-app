@@ -40,6 +40,13 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "exit_policy_version": "SCALP-EXIT-POLICY-0.1.0",
         "primary_timeframe": "M5",
         "analysis_mode": "LOW_LATENCY_TIME_AWARE",
+        "dispatch_profile": {
+            "priority": "HIGHEST",
+            "analysis_depth": "FAST_SCREEN_THEN_TARGETED_DEEPENING",
+            "deadline_policy": "STRICT_FRESHNESS_AND_LATENCY_BUDGET",
+            "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
+            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+        },
         "exit_policy": {"min_reward_risk": 1.5, "max_reward_risk": 3.0, "structure_lookback": 12},
         "specialists": (
             "SHORT_HORIZON_SCANNER", "MOMENTUM_ANALYST",
@@ -55,6 +62,13 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "exit_policy_version": "SWING-EXIT-POLICY-0.1.0",
         "primary_timeframe": "H1",
         "analysis_mode": "BALANCED_MULTI_STAGE",
+        "dispatch_profile": {
+            "priority": "HIGH",
+            "analysis_depth": "MULTI_STAGE_STRUCTURAL_REVIEW",
+            "deadline_policy": "BOUNDED_ANALYSIS_WITH_FRESHNESS_CHECKS",
+            "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
+            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+        },
         "exit_policy": {"min_reward_risk": 1.6, "max_reward_risk": 3.5, "structure_lookback": 18},
         "specialists": (
             "TREND_STRUCTURE_SCANNER", "PULLBACK_ANALYST",
@@ -70,6 +84,13 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "exit_policy_version": "MULTI-DAY-EXIT-POLICY-0.1.0",
         "primary_timeframe": "D1",
         "analysis_mode": "DEEP_STRUCTURAL_AND_MACRO",
+        "dispatch_profile": {
+            "priority": "NORMAL",
+            "analysis_depth": "DEEP_MULTI_TIMEFRAME_AND_MACRO",
+            "deadline_policy": "DEEP_REVIEW_WITH_SOURCE_AS_OF_VALIDATION",
+            "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
+            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+        },
         "exit_policy": {"min_reward_risk": 1.8, "max_reward_risk": 4.0, "structure_lookback": 24},
         "specialists": (
             "HIGHER_TIMEFRAME_SCANNER", "TREND_CYCLE_ANALYST",
@@ -85,6 +106,13 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "exit_policy_version": "TURNING-POINT-EXIT-POLICY-0.1.0",
         "primary_timeframe": "M15",
         "analysis_mode": "DEEP_TURNING_POINT_RESEARCH",
+        "dispatch_profile": {
+            "priority": "NORMAL",
+            "analysis_depth": "DEEP_ADVERSARIAL_STRUCTURAL_RESEARCH",
+            "deadline_policy": "DEEP_REVIEW_WITH_TEMPORAL_LEAKAGE_CONTROLS",
+            "late_result_policy": "MARK_LATE_AND_RETAIN_FOR_RESEARCH_ONLY",
+            "profile_enforcement": "DECLARATIVE_NOT_YET_RUNTIME_ENFORCED",
+        },
         "exit_policy": {"min_reward_risk": 2.0, "max_reward_risk": 5.0, "structure_lookback": 30},
         "specialists": (
             "TREND_EXHAUSTION_SCANNER", "STRUCTURAL_REVERSAL_ANALYST",
@@ -128,6 +156,7 @@ def build_organization_manifest() -> dict[str, Any]:
             },
             "primary_timeframe": spec["primary_timeframe"],
             "analysis_mode": spec["analysis_mode"],
+            "dispatch_profile": dict(spec["dispatch_profile"]),
             "specialists": list(spec["specialists"]),
             "risk_exit_unit": {
                 "unit_id": spec["exit_unit_id"],

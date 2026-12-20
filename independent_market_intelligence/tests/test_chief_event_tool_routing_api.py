@@ -30,12 +30,13 @@ def test_chief_routes_only_event_segment_tools_to_matching_family(tmp_path, monk
         SpecialistEvidenceRegistry(str(tmp_path / "specialists.sqlite")))
 
     class ToolEvidence:
-        def list(self, family, session, regime, limit=500, event_context=None):
-            if family != "SCALP" or event_context != "PRE_RELEASE":
+        def list(self, family, session, regime, limit=500, event_context=None, event_type=None):
+            if family != "SCALP" or event_context != "PRE_RELEASE" or event_type != "CPI":
                 return []
             evidence = {
                 "family": family, "session": session, "regime": regime,
-                "event_context": event_context, "tool": "pre-release-model-v3",
+                "event_context": event_context, "event_type": event_type,
+                "tool": "pre-release-model-v3",
                 "effective_oos_n": 80, "independent_date_clusters": 20,
                 "net_expectancy_lcb_bps": 0.6,
                 "all_costs_included": True, "temporal_holdout_passed": True,
@@ -49,7 +50,7 @@ def test_chief_routes_only_event_segment_tools_to_matching_family(tmp_path, monk
         "event_id": "cpi-routing", "timestamp": (start + timedelta(minutes=580)).isoformat(),
         "published_at": (start + timedelta(minutes=580)).isoformat(),
         "scheduled_at": (start + timedelta(minutes=616)).isoformat(),
-        "impact": "HIGH", "currency": "USD", "title": "CPI",
+        "impact": "HIGH", "currency": "USD", "title": "CPI", "event_type": "CPI",
     }
     response = TestClient(main.app).post(
         "/api/research/decision/chief-pre-release-tool-routing",

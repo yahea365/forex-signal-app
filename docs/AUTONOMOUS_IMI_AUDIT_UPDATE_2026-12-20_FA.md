@@ -256,3 +256,15 @@ This is deliberately a restricted deterministic identity verifier, **not** a gen
 - Earlier failed runs 50601030627 and 50601033088 checked out the test commit before the missing import correction; they are superseded by the successful runs above.
 - This validates software URL-contract behavior only. It does not configure a vendor, authenticate provider ownership, verify commercial licences, pin DNS/IP, or establish that a provider is safe/approved. No feed is enabled by default.
 - Continue with immutable context-evidence replay/provenance and remaining API/security audits. Repository isolation, independent scientific review and external vendor approval remain mandatory. No merge, deploy, broker, signal emission or real-money execution.
+
+## Context-evidence ledger integrity audit — 2026-12-20
+
+- Added SQLite BEFORE UPDATE and BEFORE DELETE triggers to the context evidence receipt table.
+- Append validates the receipt's canonical SHA-256 identity before inserting. Exact replay returns idempotently; same digest with changed content raises ContextEvidenceConflict.
+- Retrieval recomputes the canonical evidence identity and checks the row key. List now calls the verified retrieval path for every item rather than returning raw JSON.
+- Context-evidence list API now redacts internal ledger-integrity exceptions as a generic HTTP 500.
+- Added tests for forged digest rejection, conflict behavior, update/delete denial, tampered get/list detection and API error redaction.
+- Initial CI runs on intermediate commits failed on two test-contract mismatches: changed-content conflict was being rejected as a digest mismatch before duplicate lookup, and a tamper test did not remove the immutable trigger before simulating out-of-band tampering. Code/test corrections are in commits 02ac7780e7c2fce779b127529cac045f5ff7a0f7 and 7928e39ba4f494709e7337ecf8f5b97c6566f2ec.
+- Latest corrected push CI run 50601580312: **319 passed, 1 warning**; test and source-package jobs succeeded.
+- A separate PR CI run on the corrected latest head is still required. This ledger is append-only within SQLite's application contract, not tamper-proof against privileged database replacement or a compromised host.
+- No live provider, merge, deployment, signal emission, broker or trading execution. Vendor authenticity/licensing, repository isolation and independent scientific review remain outstanding.

@@ -19,6 +19,7 @@ from app.research.invention_evaluation_registry import InventionEvaluationRegist
 from app.research.research_calendar import inventor_status
 
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+EVENT_CONTEXTS = ("PRE_RELEASE", "RELEASE", "POST_RELEASE", "NO_EVENT", "UNKNOWN")
 SESSIONS = ("ASIA", "LONDON", "NEW_YORK", "OVERLAP", "OFF_HOURS", "UNKNOWN")
 REGIMES = ("TRENDING", "RANGING", "HIGH_VOLATILITY", "LOW_VOLATILITY", "TRANSITION", "UNKNOWN")
 NEED_CATALOG = {
@@ -59,12 +60,18 @@ def _fingerprint(value: dict[str, Any]) -> str:
 def diagnose_research_needs(family: str, session: str = "UNKNOWN",
                             regime: str = "UNKNOWN",
                             observed: dict[str, Any] | None = None,
-                            available_tools: list[str] | None = None) -> dict[str, Any]:
+                            available_tools: list[str] | None = None,
+                            event_context: str = "UNKNOWN",
+                            event_type: str = "UNKNOWN") -> dict[str, Any]:
     family, session, regime = family.upper(), session.upper(), regime.upper()
+    event_context = event_context.upper()
+    if not isinstance(event_type, str) or not event_type.strip() or len(event_type) > 64:
+        raise ValueError("event_type must be a non-empty identifier of at most 64 characters")
+    event_type = " ".join(event_type.strip().upper().split())
     if family not in FAMILIES:
         raise ValueError("unknown research family")
-    if session not in SESSIONS or regime not in REGIMES:
-        raise ValueError("unknown session or regime")
+    if session not in SESSIONS or regime not in REGIMES or event_context not in EVENT_CONTEXTS:
+        raise ValueError("unknown session, regime or event context")
     observed = observed or {}
     available = set(available_tools or [])
     outcomes = observed.get("outcomes", {})
@@ -97,6 +104,7 @@ def diagnose_research_needs(family: str, session: str = "UNKNOWN",
         raise ValueError("win_rate must be between zero and one")
     diagnostic = {
         "family": family, "session": session, "regime": regime,
+        "event_context": event_context, "event_type": event_type,
         "resolved_observations": resolved, "effective_observations": effective_n,
         "observed_win_rate": win_rate, "needs": needs,
         "status": "RESEARCH_GAPS_IDENTIFIED" if needs else "NO_GAP_DETECTED_WITH_SUPPLIED_CONTEXT",
@@ -153,14 +161,19 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
                                     observed: dict[str, Any] | None = None,
                                     available_tools: list[str] | None = None,
                                     proposals: list[dict[str, Any]] | None = None,
-                                    now: datetime | None = None) -> dict[str, Any]:
+                                    now: datetime | None = None,
+                                    event_context: str = "UNKNOWN",
+                                    event_type: str = "UNKNOWN") -> dict[str, Any]:
     """Connect diagnostic -> targeted inventor -> evidence evaluator.
 
     The invention pause never disables observation or evaluation.
     """
     from app.research.invention import generate_inventions
     calendar = inventor_status(now=now)
-    diagnostic = diagnose_research_needs(family, session, regime, observed, available_tools)
+    diagnostic = diagnose_research_needs(
+        family, session, regime, observed, available_tools,
+        event_context=event_context, event_type=event_type,
+    )
     if not calendar["inventor_enabled"]:
         return {
             "mode": "AUTONOMOUS_RESEARCH_GOVERNANCE",
@@ -247,29 +260,62 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
         else:
             weakness = "reassess stability, costs, session segmentation and untouched holdout performance"
         proposal = None
-        cycle = {
-            "cycle_status": "INVENTION_PAUSED_BY_RESEARCH_CALENDAR",
-            "inventions_generated": 0, "inventions": [], "invention_evaluations": [],
-            "invention_status": calendar,
-        }
         if calendar["inventor_enabled"]:
             proposal = propose_experiment(family, weakness, str(target / "proposals"))
             proposals.append(proposal)
+
+        # Inventor diagnostics follow observed segments instead of pooling
+        # evidence across sessions, regimes, or economic-event contexts.
+        segment_rows: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+        for row in items:
+            key = (
+                str(row.get("session") or "UNKNOWN").upper(),
+                str(row.get("regime") or "UNKNOWN").upper(),
+                str(row.get("event_context") or "UNKNOWN").upper(),
+                str(row.get("event_type") or "UNKNOWN").strip().upper()[:64] or "UNKNOWN",
+            )
+            segment_rows.setdefault(key, []).append(row)
+        if not segment_rows:
+            segment_rows[("UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN")] = []
+
+        family_segment_reviews = []
+        for (session, regime, event_context, event_type), segment_items in sorted(segment_rows.items()):
+            segment_tp = sum(1 for row in segment_items if row.get("status") == "HIT_TP")
+            segment_sl = sum(1 for row in segment_items if row.get("status") == "HIT_SL")
+            segment_resolved = segment_tp + segment_sl
             cycle = build_autonomous_research_cycle(
-                family=family, session="UNKNOWN", regime="UNKNOWN",
-                observed={"outcomes": {"resolved": resolved, "losses": sl}, "effective_n": 0},
+                family=family, session=session, regime=regime,
+                event_context=event_context, event_type=event_type,
+                observed={
+                    "outcomes": {"resolved": segment_resolved, "losses": segment_sl},
+                    "effective_n": 0,
+                },
                 available_tools=[], now=now,
             )
+            cycle["segment"] = {
+                "family": family, "session": session, "regime": regime,
+                "event_context": event_context, "event_type": event_type,
+                "signals": len(segment_items), "resolved": segment_resolved,
+                "take_profits": segment_tp, "stop_losses": segment_sl,
+            }
+            autonomy_cycles.append(cycle)
             invention_ledger.add_many(cycle["inventions"])
             for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
                 assessment_ledger.record(spec["invention_id"], {}, assessment)
-        autonomy_cycles.append(cycle)
+            family_segment_reviews.append({
+                **cycle["segment"],
+                "diagnostic_id": cycle["diagnostic"]["diagnostic_id"],
+                "research_gaps": cycle["diagnostic"]["needs"],
+                "inventions_generated": cycle["inventions_generated"],
+                "cycle_status": cycle["cycle_status"],
+            })
         family_reviews[family] = {
             "signals": len(items), "take_profits": tp, "stop_losses": sl,
             "resolved": resolved,
             "descriptive_win_rate": tp / resolved if resolved else None,
             "prior_experiments": len(prior),
             "research_action": proposal["experiment_id"] if proposal else "INVENTION_PAUSED_BY_RESEARCH_CALENDAR",
+            "segment_reviews": family_segment_reviews,
         }
     report = {
         "audit_date": local.date().isoformat(),

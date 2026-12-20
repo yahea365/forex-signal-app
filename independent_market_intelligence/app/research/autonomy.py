@@ -240,7 +240,8 @@ def build_autonomous_research_cycle(family: str, session: str = "UNKNOWN",
     }
 
 
-def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
+def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
+                          invention_registry=None, assessment_registry=None):
     """Daily outcome diagnosis and isolated research proposal generation.
 
     Retains the scheduler contract; proposals are not strategy updates.
@@ -259,8 +260,8 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None):
     family_reviews = {}
     autonomy_cycles = []
     calendar = inventor_status(now=now)
-    invention_ledger = InventionRegistry(str(target / "inventions.sqlite3"))
-    assessment_ledger = InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
+    invention_ledger = invention_registry or InventionRegistry(str(target / "inventions.sqlite3"))
+    assessment_ledger = assessment_registry or InventionEvaluationRegistry(str(target / "invention_assessments.sqlite3"))
     for family in ENGINES:
         items = [row for row in rows if row.get("family") == family]
         tp = sum(1 for row in items if row.get("status") == "HIT_TP")

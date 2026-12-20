@@ -44,6 +44,15 @@ def _token(value: Any, name: str, allowed: set[str] | None = None) -> str:
     return result
 
 
+def _event_token(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    result = " ".join(value.strip().upper().split())
+    if len(result) > 64 or not re.fullmatch(r"[A-Z0-9][A-Z0-9 ._:/+-]*", result):
+        raise ValueError(f"{name} has an invalid identifier")
+    return result
+
+
 def normalize_context(context: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(context, dict):
         raise ValueError("selection context must be an object")
@@ -65,7 +74,7 @@ def normalize_context(context: dict[str, Any]) -> dict[str, Any]:
         "session": _token(context["session"], "session", SESSIONS),
         "regime": _token(context["regime"], "regime", REGIMES),
         "event_context": _token(context["event_context"], "event_context", EVENT_CONTEXTS),
-        "event_type": _token(context["event_type"], "event_type"),
+        "event_type": _event_token(context["event_type"], "event_type"),
     }
 
 
@@ -101,7 +110,7 @@ def normalize_profile(profile: dict[str, Any]) -> dict[str, Any]:
         if value != ANY and value not in allowed:
             raise ValueError(f"unsupported profile {key}: {value}")
         clean[key] = value
-    event_type = _token(profile["event_type"], "profile event_type")
+    event_type = _event_token(profile["event_type"], "profile event_type")
     clean["event_type"] = event_type
     clean["profile_label"] = str(profile.get("profile_label", "")).strip()[:100]
     clean["profile_version"] = str(profile.get("profile_version", "1")).strip() or "1"

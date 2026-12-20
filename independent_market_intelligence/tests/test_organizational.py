@@ -400,3 +400,25 @@ def test_chief_can_review_partial_scanner_coverage_but_keeps_warning():
     assert scalp["shadow_direction"] == "BUY"
     assert scalp["status"] == "SHADOW_RESEARCH_ACCEPTED_WITH_GAPS"
     assert scalp["warnings"]
+
+
+
+def test_chief_rejects_unvalidated_family_exit_policy_even_when_other_gates_pass():
+    snapshot = _snapshot()
+    reports = []
+    for family in FAMILIES:
+        report = FamilyManager(family).review(snapshot, _lane(family), persist=False)
+        report["manager_status"] = "REVIEW_COMPLETE"
+        report["gate_result"] = {"approved": True, "failed": []}
+        report["candidate"]["chief_preliminary_direction"] = "BUY"
+        report["risk_exit_review"] = {
+            "status": "RESEARCH_PLAN_AVAILABLE",
+            "policy_validation": "UNVALIDATED_RESEARCH_POLICY",
+        }
+        reports.append(report)
+    result = arbitrate_family_reports(reports)
+    assert all(item["shadow_direction"] == "WAIT" for item in result["family_decisions"])
+    assert all(
+        "independent scientific approval" in " ".join(item["reasons"])
+        for item in result["family_decisions"]
+    )

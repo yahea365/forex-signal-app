@@ -225,3 +225,11 @@ returns 403.
 No actual vendor URL, key, license or feed is configured in this repository.
 The adapter is an integration boundary, not evidence that a real provider is
 connected or data is currently flowing.
+
+
+## News and macro context evidence contract (new; provider integration pending)
+
+- `app/research/context_evidence.py` validates provider-supplied NEWS or MACRO evidence envelopes with an operator-approved provider ID, explicit licence reference, dataset ID, timezone-aware observation/release times, non-empty uniquely identified items and a canonical SHA-256 payload digest.
+- News items require title, impact tier, supported currency codes, scheduled event time and explicit released status. Macro items require metric/currency, release time and finite actual/consensus/previous values (or null).
+- Evidence older than the configurable default seven-day freshness window or implausibly future-dated is rejected. Hash mismatch, unapproved source and missing licence provenance fail closed.
+- Validation returns a content-addressed evidence receipt, not a directional forecast or trade signal. It does not connect to a vendor, verify the legal contract or prove provider authenticity; no feed credentials/provider endpoints are configured. News/macro influence remains research-context-only, promotion is forbidden.

@@ -495,8 +495,8 @@ class FamilyManager:
                     "symbol": snapshot_meta.get("symbol"),
                     "timeframe": snapshot_meta.get("timeframe"),
                     "source_timestamp": snapshot_meta.get("source_timestamp"),
-                    "session": (lane.get("market_context") or {}).get("session", lane.get("session", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
-                    "regime": (lane.get("market_context") or {}).get("regime", lane.get("regime", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                    "session": (lane.get("market_context") or {}).get("session", (lane.get("market_context") or {}).get("session_id", lane.get("session", "UNKNOWN"))) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
+                    "regime": (lane.get("market_context") or {}).get("regime", (lane.get("market_context") or {}).get("regime_id", lane.get("regime", "UNKNOWN"))) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
                     "event_context": (lane.get("market_context") or {}).get("event_context", lane.get("event_context", "UNKNOWN")) if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
                     "event_id": (lane.get("market_context") or {}).get("event_id", "UNKNOWN") if isinstance(lane.get("market_context", {}), dict) else "UNKNOWN",
                 }

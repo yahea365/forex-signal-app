@@ -268,7 +268,11 @@ def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, t
     private_key=Ed25519PrivateKey.generate()
     public_bytes=private_key.public_key().public_bytes(
         encoding=serialization.Encoding.Raw,format=serialization.PublicFormat.Raw)
-    trusted_keys={"auditor-key-1":base64.b64encode(public_bytes).decode("ascii")}
+    trusted_keys={"auditor-key-1":{
+        "public_key":base64.b64encode(public_bytes).decode("ascii"),
+        "issuer_id":"independent-auditor-001",
+        "issuer_role":"INDEPENDENT_AUDITOR",
+    }}
     monkeypatch.setattr(main,"PROVENANCE_ATTESTATIONS",provenance_registry)
     monkeypatch.setattr(main,"PROVENANCE_TRUSTED_KEYS",trusted_keys)
 

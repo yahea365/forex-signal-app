@@ -336,7 +336,13 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
     eligible, rejected = [], []
     profile_counts: dict[str, int] = {}
     for candidate in evidence_records:
-        if isinstance(candidate, dict) and isinstance(candidate.get("profile_id"), str):
+        if not isinstance(candidate, dict) or not isinstance(candidate.get("profile_id"), str):
+            continue
+        try:
+            candidate_context = normalize_context(candidate.get("context", {}))
+        except (TypeError, ValueError):
+            continue
+        if candidate_context == observed:
             profile_counts[candidate["profile_id"]] = profile_counts.get(candidate["profile_id"], 0) + 1
     for item in evidence_records:
         if not isinstance(item, dict):
@@ -345,6 +351,13 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
         pid = item.get("profile_id")
         profile = profile_map.get(pid)
         if profile is None:
+            continue
+        try:
+            candidate_context = normalize_context(item.get("context", {}))
+        except (TypeError, ValueError) as exc:
+            rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:" + str(exc)]})
+            continue
+        if candidate_context != observed:
             continue
         reasons = []
         if profile_counts.get(pid, 0) > 1:
@@ -355,8 +368,6 @@ def select_specialized_tools(context: dict[str, Any], profiles: list[dict[str, A
             clean = _validate_evidence(item, profile)
         except (TypeError, ValueError) as exc:
             rejected.append({"profile_id": pid, "reasons": ["invalid_evidence:" + str(exc)]})
-            continue
-        if clean["context"] != observed:
             continue
         if clean["effective_oos_n"] < min_effective_n:
             reasons.append("insufficient_effective_oos_sample")

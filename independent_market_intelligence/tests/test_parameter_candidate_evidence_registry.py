@@ -22,10 +22,14 @@ def valid_record():
         "costs_bps": {"spread": 0.2, "commission": 0.1, "slippage": 0.2, "swap": 0.1},
         "hold_bars": 3,
         "folds": [
-            {"fold": 0, "train_end_index_exclusive": 5, "first_oos_entry_index": 10,
-             "test_end_index_exclusive": 20, "purge_gap_observations": 4},
-            {"fold": 1, "train_end_index_exclusive": 20, "first_oos_entry_index": 25,
-             "test_end_index_exclusive": 40, "purge_gap_observations": 4},
+            {"fold": 0, "train_end_index_exclusive": 5,
+             "latest_possible_train_signal_origin": 1, "latest_train_label_end_index": 4,
+             "first_oos_signal_origin": 5, "first_oos_entry_index": 6,
+             "test_end_index_exclusive": 20, "purge_gap_observations": 3},
+            {"fold": 1, "train_end_index_exclusive": 20,
+             "latest_possible_train_signal_origin": 16, "latest_train_label_end_index": 19,
+             "first_oos_signal_origin": 20, "first_oos_entry_index": 21,
+             "test_end_index_exclusive": 40, "purge_gap_observations": 3},
         ],
         "observations": [
             {"fold": 0, "bar_index": 12, "timestamp": "2026-01-01T01:00:00+00:00",

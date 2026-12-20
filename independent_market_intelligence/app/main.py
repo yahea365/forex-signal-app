@@ -2384,6 +2384,28 @@ def _with_review_content_status(record:dict):
     return enriched
 
 
+def _rebuild_registered_candidate_artifact_sha256(
+    candidate_evidence:dict,
+    parameter_grid:dict,
+    snapshot:dict,
+    preregistration:dict,
+) -> str:
+    """Rebuild the exact server artifact from immutable registries and fingerprint it."""
+    artifact=build_registered_candidate_artifact(
+        candidate_evidence["evidence_id"],
+        candidate_evidence["evidence_sha256"],
+        candidate_evidence["record"],
+        parameter_grid,
+        snapshot,
+        preregistration,
+    )
+    canonical=json.dumps(
+        artifact,sort_keys=True,separators=(",",":"),
+        ensure_ascii=False,allow_nan=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def _resolve_final_chain_references(references:dict):
     references=dict(references)
     invention=INVENTIONS.get(references["invention_id"])
@@ -2478,18 +2500,9 @@ def _resolve_final_chain_references(references:dict):
             and candidate_evidence is not None and snapshot is not None
             and preregistration is not None):
         try:
-            rebuilt_artifact=build_registered_candidate_artifact(
-                candidate_evidence["evidence_id"],
-                candidate_evidence["evidence_sha256"],
-                candidate_evidence["record"],
-                parameter_grid,
-                snapshot,
-                preregistration,
+            candidate_artifact_sha256=_rebuild_registered_candidate_artifact_sha256(
+                candidate_evidence,parameter_grid,snapshot,preregistration
             )
-            candidate_artifact_sha256=hashlib.sha256(
-                json.dumps(rebuilt_artifact,sort_keys=True,separators=(",",":"),
-                           ensure_ascii=False,allow_nan=False).encode("utf-8")
-            ).hexdigest()
         except (ValueError,TypeError,KeyError) as exc:
             candidate_artifact_error=str(exc)
 
@@ -2530,18 +2543,9 @@ def _resolve_final_chain_references(references:dict):
                 chain["resolution_error"]="candidate parameter grid or immutable candidate evidence was not found"
             else:
                 try:
-                    candidate_artifact=build_registered_candidate_artifact(
-                        candidate_evidence_record["evidence_id"],
-                        candidate_evidence_record["evidence_sha256"],
-                        candidate_evidence_record["record"],
-                        candidate_grid_record,
-                        snapshot,
-                        preregistration,
+                    chain["reconstructed_artifact_sha256"]=_rebuild_registered_candidate_artifact_sha256(
+                        candidate_evidence_record,candidate_grid_record,snapshot,preregistration
                     )
-                    chain["reconstructed_artifact_sha256"]=hashlib.sha256(
-                        json.dumps(candidate_artifact,sort_keys=True,separators=(",",":"),
-                                   ensure_ascii=False,allow_nan=False).encode("utf-8")
-                    ).hexdigest()
                 except (ValueError,TypeError,KeyError) as exc:
                     chain["resolution_error"]=str(exc)
             multiplicity_candidate_chains.append(chain)

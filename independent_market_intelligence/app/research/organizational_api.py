@@ -156,17 +156,17 @@ def organization_operational_status(authorization: str | None = Header(default=N
             family_status[family] = {
                 "manager_id": FAMILY_SPECS[family]["manager_id"],
                 "primary_timeframe": FAMILY_SPECS[family]["primary_timeframe"],
-                "manager_reports_total": len(REGISTRY.list(family, limit=2000)),
+                "manager_reports_observed": len(REGISTRY.list(family, limit=2000)),
                 "latest_report_id": latest.get("report_id") if latest else None,
                 "latest_report_at": latest.get("recorded_at") if latest else None,
                 "latest_manager_status": latest.get("manager_status") if latest else "NO_REPORT_YET",
-                "exit_plans_total": len(EXIT_REGISTRIES[family].list(limit=2000)),
+                "exit_plans_observed": len(EXIT_REGISTRIES[family].list(limit=2000)),
                 "latest_exit_plan_id": exit_plans[0].get("plan_id") if exit_plans else None,
                 "exit_policy_validation": "UNVALIDATED_RESEARCH_POLICY",
                 "external_specialists": "NOT_CONNECTED",
             }
         audits = SELF_AUDIT_REGISTRY.list(limit=1)
-        total_reports = sum(item["manager_reports_total"] for item in family_status.values())
+        total_reports = sum(item["manager_reports_observed"] for item in family_status.values())
         return {
             "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",
             "organization_state": "SHADOW_RESEARCH_ONLY",
@@ -176,7 +176,7 @@ def organization_operational_status(authorization: str | None = Header(default=N
                 else "SHADOW_RESEARCH_CONFIGURED_NOT_SCIENTIFICALLY_VALIDATED"
             ),
             "families": family_status,
-            "family_reports_total": total_reports,
+            "family_reports_observed_last_2000_per_family": total_reports,
             "latest_self_audit_id": audits[0].get("audit_id") if audits else None,
             "readiness": readiness,
             "execution": {

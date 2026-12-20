@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from app.research.director import FAMILY_TIMEFRAMES, ResearchDirector
-from app.research.organizational import FAMILIES, OrganizationReportRegistry
+from app.research.organizational import FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry
 
 
 def _candles():
@@ -69,10 +69,15 @@ class Chief:
 
 def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path):
     registry = OrganizationReportRegistry(str(tmp_path / "organization.sqlite3"))
+    exit_registries = {
+        family: FamilyExitPlanRegistry(str(tmp_path / f"exit_{family.lower()}.sqlite3"), family)
+        for family in FAMILIES
+    }
     director = ResearchDirector(
         provider=Provider(),
         chief_engineer=Chief(),
         organization_registry=registry,
+        family_exit_registries=exit_registries,
     )
     result = director.run(
         symbols=("EURUSD",),
@@ -92,8 +97,12 @@ def test_director_routes_each_lane_through_its_own_manager_and_persists(tmp_path
         assert report["risk_exit_review"]["family"] == item["family"]
         assert report["manager_authority"] == "FAMILY_REVIEW_AND_REPORT_ONLY"
         assert report["signal_emission"] == "DISABLED"
+        assert report["risk_exit_review"]["plan_id"].startswith("FEP-" + item["family"] + "-")
         assert item["manager_report_id"] == report["report_id"]
 
     stored = registry.list(limit=20)
     assert len(stored) == 4
     assert {item["family"] for item in stored} == set(FAMILIES)
+    for family in FAMILIES:
+        assert len(exit_registries[family].list()) == 1
+        assert exit_registries[family].list()[0]["family"] == family

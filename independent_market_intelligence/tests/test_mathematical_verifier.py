@@ -62,7 +62,9 @@ def test_tampered_log_return_is_rejected():
 
 
 def test_invalid_price_domain_and_nonfinite_values_are_rejected():
-    item = artifact([100.0, 0.0])
+    item = artifact()
+    item["mathematical_proof"]["prices"] = [100.0, 0.0]
+    item["mathematical_proof"]["log_returns"] = [0.0]
     assert verify_mathematical_claim(item)["verified"] is False
     item = artifact()
     item["mathematical_proof"]["prices"][1] = float("nan")

@@ -221,3 +221,31 @@
 ابتدا branch و PR head را دوباره از GitHub بخوان؛ وضعیت CI را برای آخرین SHA قطعی کن؛ سپس فقط یک کار را آغاز کن: تکمیل قرارداد outcome برای intrabar/stop-target/fill و آزمون‌های آن. تا وقتی این قرارداد و دادهٔ point-in-time کامل نشده، سراغ ادعای accuracy، calibration، promotion یا اتصال عملیاتی نرو.
 
 **قاعدهٔ پایانی:** هدف، سازمانی است که بتواند ضعف و شکست خودش را کشف کند؛ نه سازمانی که تعداد خروجی یا امتیاز ساختگی تولید کند. پیچیدگی روش‌ها به‌خودی‌خود ممنوع نیست، اما هر روش باید شواهد متناسب با ادعایش داشته باشد.
+
+
+## ۹. پیشرفت مرحلهٔ اول — موتور مسیر Stop Loss / Take Profit
+
+در ادامهٔ مرحلهٔ اول، بدون حذف یا بازنویسی resolver قبلی، ماژول مستقل `app/research/outcome_bracket.py` افزوده شد.
+
+قرارداد `OHLC_BRACKET_CONSERVATIVE_V1`:
+- ورود در Open نخستین کندل با timestamp بزرگ‌تر از decision_time.
+- بررسی حد ضرر و حد سود از همان کندل ورود تا پایان افق ثبت‌شده.
+- BUY و SELL با هندسهٔ معکوس و کنترل صریح جایگاه stop/target نسبت به entry.
+- stop gap با قیمت Open کندل پر می‌شود تا زیان کمتر از واقع گزارش نشود.
+- target gap حداکثر در سطح limit ثبت می‌شود و بهبود قیمت فرض نمی‌شود.
+- اگر high/low یک کندل هر دو barrier را لمس کنند، نتیجه `AMBIGUOUS_INTRABAR_UNRESOLVED` است؛ ترتیب ساختگی stop-first یا target-first انتخاب نمی‌شود و نتیجه وارد محاسبهٔ عملکرد نمی‌شود.
+- اگر barrier پیش از کامل شدن افق لمس شود، با وجود ناقص بودن ادامهٔ افق می‌توان نتیجه را resolve کرد؛ اگر barrier لمس نشده و افق کامل نشده باشد، نتیجه pending می‌ماند.
+- هزینه‌های کامل spread، commission، slippage و swap از بازده ناخالص کسر می‌شوند.
+- OHLC ناسازگار، قیمت غیرمثبت/غیرمتناهی، زمان نامعتبر، جهت نامعتبر و هندسهٔ نادرست bracket رد می‌شوند.
+
+API:
+- هنگام ثبت candidate، وجود هم‌زمان `stop_loss_price` و `take_profit_price` قرارداد را به `OHLC_BRACKET_CONSERVATIVE_V1` تغییر می‌دهد.
+- ارسال تنها یکی از این دو سطح رد می‌شود.
+- مسیر جدید `POST /api/research/outcomes/candidates/{candidate_id}/resolve-bracket` فقط candidate از پیش ثبت‌شده با همین protocol را می‌پذیرد.
+- outcome snapshot باید پس از ثبت candidate ingest شده باشد؛ قیمت‌ها از payload ارسالی کاربر دریافت نمی‌شوند، بلکه از SnapshotRegistry خوانده می‌شوند.
+- نتیجهٔ مبهم در این نسخه به ledger اضافه نمی‌شود و API آن را با `NOT_APPENDED_AMBIGUOUS` گزارش می‌کند؛ ثبت پایدار رخدادهای unresolved/ambiguous در ledger، کار باقی‌ماندهٔ همین مرحله است.
+
+### محدودیت علمی و اجرایی
+این نسخه fill واقعی، bid/ask جداگانه، spread متغیر، partial fill، latency، liquidity، requote، broker execution، swap زمان‌مند، commission tier و ترتیب دقیق tick-level داخل کندل را مدل نمی‌کند. بنابراین نتیجه صرفاً برآورد محافظه‌کارانهٔ مبتنی بر OHLC است و به‌هیچ‌وجه ادعای عملکرد واقعی یا سودآوری نیست. برای ادعای معتبرتر باید tick/quote history و قرارداد fill مستقل تأمین شود.
+
+تست‌های جدید برای target، stop، gap، short-side، برخورد هم‌زمان، هندسهٔ bracket و OHLC ناسازگار اضافه شدند. آزمون API نیز قرارداد ثبت bracket و رد تعریف ناقص آن را بررسی می‌کند.

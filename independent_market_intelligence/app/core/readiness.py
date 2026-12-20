@@ -106,6 +106,8 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "all_transaction_costs_present": costs_configured,
             "generic_market_data_adapter_configured": market_configured,
             "generic_context_adapter_configured": context_configured,
+            "allowlisted_specialist_providers": specialist_providers,
+            "external_specialist_contract_configured": bool(specialist_providers),
         },
         "research_core": "AVAILABLE",
         "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",

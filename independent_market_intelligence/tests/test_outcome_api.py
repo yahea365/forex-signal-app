@@ -362,3 +362,36 @@ def test_bracket_resolution_api_uses_registered_protocol_and_server_snapshot(mon
     )
     assert repeated.status_code == 200
     assert repeated.json()["status"] == "ALREADY_RESOLVED"
+
+
+def test_walk_forward_endpoint_builds_partitions_from_immutable_ledger(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    for index in range(6):
+        day = index + 1
+        decision = f"2026-01-{day:02d}T10:00:00Z"
+        candidate_id = f"wf-{index}"
+        candidate = {
+            "candidate_id": candidate_id, "family": "SCALP",
+            "decision_time": decision, "horizon_bars": 2,
+            "feature_provenance": {"features": [{
+                "feature_name": "SNAPSHOT_OHLC", "available_at": decision,
+                "revision_available_at": decision,
+            }]},
+        }
+        outcome_api.LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
+        if index < 4:
+            outcome_api.LEDGER.append("OUTCOME_RESOLVED", candidate_id, {
+                "candidate_id": candidate_id, "status": "RESOLVED",
+                "exit_timestamp": f"2026-01-{day:02d}T10:05:00Z",
+            })
+    response = client.get(
+        "/api/research/outcomes/walk-forward",
+        params={"n_splits": 1, "min_train_size": 2, "test_size": 2},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["protocol"] == "EXPANDING_WALK_FORWARD_PURGED_EMBARGOED_V1"
+    assert payload["folds"][0]["train_count"] == 4
+    assert payload["folds"][0]["test_candidate_ids"] == ["wf-4", "wf-5"]
+    assert payload["performance_evaluation"] == "NOT_PERFORMED"
+    assert payload["automatic_promotion"] == "DISABLED"

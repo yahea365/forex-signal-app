@@ -424,3 +424,14 @@
 - This run includes: complete-family assessment from stored candidate records; candidate evidence digest binding; consistency checks across repeated candidate assessments; source-indexed temporal validation; exact-host market/context provider egress; specialist input/output contract; append-only specialist ledger; readiness reporting; and fail-closed specialist calibration.
 - External specialist numeric confidence is disabled until a dedicated verified calibration-report registry exists. Current accepted specialist responses must be UNCALIBRATED with null confidence, and remain advisory/unverified.
 - This is the latest exact-head code validation. Documentation-only commits after this SHA do not change executable code.
+
+
+### 2026-12-20 — Source-package template preservation and secret exclusion
+
+- Audited the distributable-source workflow and found that its broad `*/.env.*` exclusion also removed the non-secret `.env.example` setup template.
+- Replaced shell wildcard packaging with an explicit Python ZIP manifest. The package now includes `.env.example`, while excluding actual `.env` files, other environment-specific secret files, SQLite/database files and WAL/SHM sidecars, virtual environments and Python/test caches.
+- The workflow now asserts that `.env.example` is present in the archive and scans the final archive for forbidden secret/runtime/cache files before upload.
+- Corrected workflow commit: `9be8be612418254112d844cacde050769aa28d89`.
+- CI run `50608258779`: **372 passed, 1 warning**; Python compileall and dashboard JavaScript validation succeeded; both `test` and `source-package` jobs succeeded. The source archive contained 139 safe files and uploaded successfully (artifact `17358378303`).
+- The remaining pytest warning is Starlette's deprecation notice for the legacy `httpx` TestClient integration; it did not fail tests. GitHub Actions also emitted upstream Node.js 20 deprecation notices for pinned v4 actions.
+- This was a workflow-only change. No application runtime, ELIA QUANT/ELIA98/YK65 file, Railway service, provider credential, signal or deployment was changed.

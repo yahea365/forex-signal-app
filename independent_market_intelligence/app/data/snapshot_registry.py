@@ -96,14 +96,24 @@ class SnapshotRegistry:
 
     def get(self,snapshot_id):
         with sqlite3.connect(self.path) as db:
-            row=db.execute("SELECT created_at,checksum_sha256,payload_json FROM market_snapshots WHERE snapshot_id=?",
-                (snapshot_id,)).fetchone()
+            row=db.execute("""SELECT snapshot_id,created_at,symbol,timeframe,source,
+                source_timestamp,candle_count,checksum_sha256,payload_json
+                FROM market_snapshots WHERE snapshot_id=?""",(snapshot_id,)).fetchone()
         if not row: return None
-        payload=json.loads(row[2])
-        actual=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),
-            ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
-        if actual!=row[1]: raise RuntimeError("Stored snapshot checksum verification failed")
-        payload["created_at"]=row[0]; payload["checksum_sha256"]=row[1]
+        try:
+            payload=json.loads(row[8])
+            normalized,actual,_=self.normalize_and_validate(payload)
+        except (TypeError,ValueError,json.JSONDecodeError) as exc:
+            raise RuntimeError("Stored snapshot schema or JSON integrity verification failed") from exc
+        if (normalized!=payload or actual!=row[7]
+                or payload.get("snapshot_id")!=row[0]
+                or payload.get("symbol")!=row[2]
+                or payload.get("timeframe")!=row[3]
+                or payload.get("source")!=row[4]
+                or payload.get("source_timestamp")!=row[5]
+                or len(payload.get("candles",[]))!=row[6]):
+            raise RuntimeError("Stored snapshot indexed metadata or checksum verification failed")
+        payload["created_at"]=row[1]; payload["checksum_sha256"]=row[7]
         return payload
 
     def list(self,limit=100):

@@ -390,3 +390,13 @@
 - The provider adapters now require exact allowlist settings `IMI_ALLOWED_PROVIDER_HOSTS` and `IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS`. These settings are documented in `.env.example`; no actual host allowlist or credentials were populated.
 - DNS resolution is not pinned in application code. A permitted hostname could still resolve to an internal/private address after validation; outbound DNS/IP firewall rules remain required at the deployment/network layer. No provider is connected.
 - Later changes after this CI run are documentation and `.env.example` only; no provider credentials, vendor endpoint, merge, deploy or trading operation was added.
+
+
+### 2026-12-20 — External AI specialist contract boundary
+
+- Added `app/research/specialist_contract.py`: versioned input manifest bound to a checksum-verified stored market snapshot and verified evidence references; strict output schema for specialist/model identity, as-of timestamp, role, SUPPORT/CONTRADICT/NEUTRAL/ABSTAIN assessment, calibration status/reference, evidence refs, findings, dissent, assumptions, latency and cost.
+- Numeric confidence is rejected unless a calibration reference is present and the status is CALIBRATED. UNCALIBRATED output must use null confidence. ABSTAIN requires a reason. Output is rejected if it includes unrecognized fields such as signal/order/trade commands.
+- Added append-only `SpecialistEvidenceRegistry` with SHA-256 read verification and idempotent exact replay.
+- Added authenticated input-manifest, append-evidence and list APIs. The server verifies market snapshot, context receipt and scientific assessment references against their ledgers; external provider ID must be in `IMI_APPROVED_SPECIALIST_PROVIDERS`.
+- Responses are explicitly tagged `EXTERNAL_MODEL_OUTPUT_UNVERIFIED`, `ADVISORY_EVIDENCE_NOT_A_VOTE`, promotion forbidden and signal emission disabled. The chief decision council does not automatically consume this ledger; no hard-veto or decision authority is granted.
+- `IMI_APPROVED_SPECIALIST_PROVIDERS` is empty in `.env.example`. No external AI model/service has been connected; this is a contract and evidence-storage boundary only.

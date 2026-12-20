@@ -44,3 +44,20 @@ def test_math_verification_registry_validates_receipt_identity(tmp_path):
         registry.append("bad", receipt())
     with pytest.raises(ValueError):
         registry.append("c" * 64, {"verified": True})
+
+
+def test_math_verification_registry_rejects_non_hex_and_uppercase_artifact_digests(tmp_path):
+    registry = MathematicalVerificationRegistry(str(tmp_path / "math.sqlite3"))
+    for digest in ("g" * 64, "A" * 64, "a" * 63, "a" * 65, True):
+        with pytest.raises(ValueError, match="lowercase 64-character hexadecimal"):
+            registry.append(digest, receipt())
+
+
+def test_math_verification_registry_rejects_noncanonical_receipt_values(tmp_path):
+    registry = MathematicalVerificationRegistry(str(tmp_path / "math.sqlite3"))
+    invalid = {**receipt(), "nonfinite": float("nan")}
+    with pytest.raises(ValueError, match="canonical JSON"):
+        registry.append("d" * 64, invalid)
+    invalid_identity = {**receipt(), "verifier_id": 123}
+    with pytest.raises(ValueError, match="versioned verifier"):
+        registry.append("d" * 64, invalid_identity)

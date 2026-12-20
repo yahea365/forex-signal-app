@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import hmac
+import os
+import uuid
+from pathlib import Path
+from typing import Literal
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from app.data.snapshot_registry import SnapshotRegistry
+from app.research.outcome_ledger import (
+    OutcomeLedger, OutcomeLedgerConflict, resolve_fixed_horizon_outcome,
+)
+
+router = APIRouter(prefix="/api/research/outcomes", tags=["research-outcomes"])
+BASE = Path(__file__).resolve().parents[2]
+DATA_DIR = BASE / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
+SNAPSHOTS = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3"))
+API_TOKEN = os.getenv("IMI_API_TOKEN", "")
+ENV = os.getenv("IMI_ENV", "production")
+FAMILIES = {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
+COST_KEYS = ("spread_bps", "commission_bps", "slippage_bps", "swap_bps")
+
+
+def _authorize(authorization: str | None) -> None:
+    if ENV == "development" and not API_TOKEN:
+        return
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if not API_TOKEN or not hmac.compare_digest(supplied, API_TOKEN):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+class CandidateRegistrationInput(BaseModel):
+    family: Literal["SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"]
+    snapshot_id: str = Field(min_length=1, max_length=128)
+    decision_time: str = Field(min_length=1, max_length=64)
+    horizon_bars: int = Field(ge=1, le=100000)
+    prediction: dict
+    cost_model_bps: dict
+    engine_version: str = Field(min_length=1, max_length=128)
+    scanner_version: str = Field(min_length=1, max_length=128)
+    policy_version: str = Field(min_length=1, max_length=128)
+    gate_status: dict = Field(default_factory=dict)
+
+
+class OutcomeResolutionInput(BaseModel):
+    outcome_snapshot_id: str = Field(min_length=1, max_length=128)
+
+
+def _validate_costs(costs: dict) -> dict:
+    if not isinstance(costs, dict) or set(costs) != set(COST_KEYS):
+        raise HTTPException(status_code=422, detail="cost_model_bps must contain exactly spread, commission, slippage and swap")
+    normalized = {}
+    for key in COST_KEYS:
+        value = costs[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise HTTPException(status_code=422, detail=f"{key} must be numeric")
+        value = float(value)
+        if not 0 <= value <= 1000 or value != value or value in (float("inf"), float("-inf")):
+            raise HTTPException(status_code=422, detail=f"{key} must be finite and between 0 and 1000 bps")
+        normalized[key] = value
+    return normalized
+
+
+@router.post("/candidates", status_code=201)
+def register_candidate(body: CandidateRegistrationInput,
+                       authorization: str | None = Header(default=None)):
+    """Freeze a candidate and its evaluation protocol before future outcome observations."""
+    _authorize(authorization)
+    snapshot = SNAPSHOTS.get(body.snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Decision snapshot not found")
+    if not snapshot.get("checksum_sha256"):
+        raise HTTPException(status_code=409, detail="Decision snapshot checksum is unavailable")
+    try:
+        from app.research.outcome_ledger import _aware_epoch
+        decision_epoch = _aware_epoch(body.decision_time, "decision_time")
+        available_epoch = _aware_epoch(snapshot.get("source_timestamp"), "snapshot source_timestamp")
+        if decision_epoch < available_epoch:
+            raise ValueError("decision_time cannot precede snapshot availability")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    prediction = body.prediction
+    if not isinstance(prediction, dict) or prediction.get("direction") not in {"BUY", "SELL", "ABSTAIN"}:
+        raise HTTPException(status_code=422, detail="prediction.direction must be BUY, SELL or ABSTAIN")
+    if "probability" in prediction:
+        probability = prediction["probability"]
+        if isinstance(probability, bool) or not isinstance(probability, (int, float)) or not 0 <= probability <= 1:
+            raise HTTPException(status_code=422, detail="prediction.probability must be between 0 and 1")
+    costs = _validate_costs(body.cost_model_bps)
+    candidate_id = str(uuid.uuid4())
+    candidate = {
+        "candidate_id": candidate_id,
+        "family": body.family,
+        "symbol": snapshot["symbol"],
+        "timeframe": snapshot["timeframe"],
+        "snapshot_id": body.snapshot_id,
+        "snapshot_sha256": snapshot["checksum_sha256"],
+        "data_available_at": snapshot["source_timestamp"],
+        "decision_time": body.decision_time,
+        "horizon_bars": body.horizon_bars,
+        "evaluation_protocol": "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
+        "prediction": prediction,
+        "cost_model_bps": costs,
+        "engine_version": body.engine_version,
+        "scanner_version": body.scanner_version,
+        "policy_version": body.policy_version,
+        "gate_status": body.gate_status,
+        "gate_status_semantics": "CALLER_DECLARED_METADATA_NOT_INDEPENDENTLY_VERIFIED",
+        "scientific_status": "RESEARCH_ONLY",
+        "signal_emission": "DISABLED",
+        "promotion": "FORBIDDEN",
+    }
+    try:
+        saved = LEDGER.append("CANDIDATE_REGISTERED", candidate_id, candidate)
+    except (ValueError, OutcomeLedgerConflict) as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    return saved
+
+
+@router.get("/candidates")
+def list_candidates(
+    family: Literal["SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"] | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        events = LEDGER.list(limit=limit, event_type="CANDIDATE_REGISTERED")
+        items = []
+        for event in events:
+            payload = event["payload"]
+            if family is not None and payload.get("family") != family:
+                continue
+            items.append({
+                "candidate": payload,
+                "event_id": event["event_id"],
+                "created_at": event["created_at"],
+                "entry_hash": event["entry_hash"],
+                "outcome_recorded": LEDGER.get_outcome(payload["candidate_id"]) is not None,
+            })
+        return {"items": items, "ledger_integrity": LEDGER.verify()}
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=500, detail="Outcome ledger integrity check failed") from exc
+
+
+@router.post("/candidates/{candidate_id}/resolve")
+def resolve_candidate(candidate_id: str, body: OutcomeResolutionInput,
+                      authorization: str | None = Header(default=None)):
+    """Resolve only from a separately stored later snapshot; client-supplied prices are never accepted."""
+    _authorize(authorization)
+    candidate_event = LEDGER.get_candidate(candidate_id)
+    if candidate_event is None:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    existing = LEDGER.get_outcome(candidate_id)
+    if existing is not None:
+        return {**existing, "status": "ALREADY_RESOLVED"}
+    outcome_snapshot = SNAPSHOTS.get(body.outcome_snapshot_id)
+    if outcome_snapshot is None:
+        raise HTTPException(status_code=404, detail="Outcome snapshot not found")
+    try:
+        outcome = resolve_fixed_horizon_outcome(candidate_event["payload"], outcome_snapshot)
+        saved = LEDGER.append("OUTCOME_RESOLVED", candidate_id, outcome)
+    except OutcomeLedgerConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return saved
+
+
+@router.get("/ledger/verify")
+def verify_outcome_ledger(authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    result = LEDGER.verify()
+    if not result["valid"]:
+        raise HTTPException(status_code=500, detail=result)
+    return result

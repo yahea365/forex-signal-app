@@ -51,6 +51,7 @@ def test_specialist_manifest_binds_exact_stored_snapshot_and_is_deterministic():
     second = manifest()
     assert first == second
     assert first["constraints"]["hard_veto_authority"] is False
+    assert first["constraints"]["numeric_confidence_allowed"] is False
     assert first["constraints"]["no_signal_or_order_output"] is True
 
 

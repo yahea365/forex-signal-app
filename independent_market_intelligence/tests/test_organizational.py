@@ -1,0 +1,187 @@
+from datetime import datetime, timezone
+import sqlite3
+
+import pytest
+
+from app.research.organizational import (
+    CENTRAL_ROLES,
+    FAMILY_EXIT_UNITS,
+    FAMILY_SPECS,
+    FAMILIES,
+    FamilyManager,
+    FamilyRiskExitUnit,
+    OrganizationReportRegistry,
+    build_organization_manifest,
+)
+
+
+def _snapshot(n=80):
+    candles = []
+    price = 1.1000
+    for i in range(n):
+        price += 0.00012 if i % 4 else -0.00003
+        candles.append({
+            "timestamp": 1_800_000_000 + i * 300,
+            "open": price - 0.00005,
+            "high": price + 0.0008,
+            "low": price - 0.0008,
+            "close": price,
+        })
+
+    class Snapshot:
+        snapshot_id = "org-snapshot-001"
+        symbol = "EURUSD"
+        timeframe = "M5"
+        source = "test-fixture"
+        source_timestamp = datetime(2026, 12, 20, tzinfo=timezone.utc).isoformat()
+
+    result = Snapshot()
+    result.candles = candles
+    return result
+
+
+def _lane(family="SCALP"):
+    return {
+        "family": family,
+        "candidate_direction": "BUY",
+        "reference_price": 1.11,
+        "horizon": "intraday",
+        "opportunity_status": "RESEARCH_CANDIDATE_GATE_INCOMPLETE",
+        "decision": "RESEARCH_CANDIDATE_RETAINED",
+        "rationale": "test candidate only",
+        "specialists": [
+            {"specialist": "News Analyst", "status": "CONTEXT_MISSING",
+             "findings": ["News evidence unavailable."]},
+            {"specialist": "Technical Specialist", "status": "PASS", "findings": []},
+        ],
+        "gate_result": {"approved": False, "failed": ["OOS evidence missing"]},
+        "failed_critical_specialists": ["Quant Statistician"],
+        "risk_exit_plan": {"engine_id": "RISK-EXIT-ENGINE-001", "status": "UNAVAILABLE"},
+    }
+
+
+def test_manifest_contains_four_independent_families_and_central_governance():
+    manifest = build_organization_manifest()
+    assert tuple(manifest["families"]) == FAMILIES
+    assert len(CENTRAL_ROLES) >= 12
+    assert manifest["governance"]["signal_emission"] == "DISABLED"
+    assert manifest["governance"]["broker_and_order_routing"] == "DISABLED"
+    for family in FAMILIES:
+        spec = manifest["families"][family]
+        assert spec["manager"]["authority"] == "FAMILY_REVIEW_AND_REPORT_ONLY"
+        assert spec["risk_exit_unit"]["independent_evidence_ledger"] is True
+        assert spec["risk_exit_unit"]["validation_status"] == "UNVALIDATED_RESEARCH_POLICY"
+        assert spec["cross_family_parameter_borrowing"] == "FORBIDDEN"
+
+
+def test_each_family_has_a_distinct_family_locked_exit_unit():
+    assert set(FAMILY_EXIT_UNITS) == set(FAMILIES)
+    unit_ids = {FAMILY_SPECS[family]["exit_unit_id"] for family in FAMILIES}
+    policy_versions = {FAMILY_SPECS[family]["exit_policy_version"] for family in FAMILIES}
+    assert len(unit_ids) == 4
+    assert len(policy_versions) == 4
+    with pytest.raises(ValueError, match="cannot process another"):
+        FamilyRiskExitUnit("SCALP").plan(
+            family="SWING", direction="BUY", entry_price=1.1, candles=_snapshot().candles
+        )
+
+
+def test_family_manager_preserves_dissent_and_never_issues_signal():
+    snapshot = _snapshot()
+    manager = FamilyManager("SCALP")
+    report = manager.review(
+        snapshot,
+        _lane(),
+        scanner_suite={
+            "suite_id": "scanner-suite-test",
+            "suite_status": "PARTIAL",
+            "scanner_count": 2,
+            "completed_scanners": 1,
+            "unavailable_scanners": 1,
+            "scanners": [
+                {"scanner_id": "MOMENTUM", "status": "COMPLETED"},
+                {"scanner_id": "VOLATILITY", "status": "INSUFFICIENT_OR_INVALID_INPUT"},
+            ],
+        },
+        persist=False,
+    )
+    assert report["manager_id"] == FAMILY_SPECS["SCALP"]["manager_id"]
+    assert report["manager_authority"] == "FAMILY_REVIEW_AND_REPORT_ONLY"
+    assert report["decision_authority"] == "CHIEF_DECISION_ENGINEER_ONLY"
+    assert report["signal_emission"] == "DISABLED"
+    assert report["trading"] == "DISABLED"
+    assert report["scanner_review"]["suite_id"] == "scanner-suite-test"
+    assert report["specialist_dissent"][0]["specialist"] == "News Analyst"
+    assert report["risk_exit_review"]["engine_id"] == "SCALP-RISK-EXIT-001"
+    assert report["risk_exit_review"]["unit_policy_version"] == "SCALP-EXIT-POLICY-0.1.0"
+
+
+def test_manager_rejects_another_familys_lane():
+    with pytest.raises(ValueError, match="cannot review another"):
+        FamilyManager("SCALP").review(_snapshot(), _lane("SWING"), persist=False)
+
+
+def test_manager_fails_closed_when_snapshot_has_no_ohlc():
+    class MetadataOnly:
+        snapshot_id = "metadata-only"
+        symbol = "EURUSD"
+        timeframe = "M5"
+        source = "test"
+        source_timestamp = datetime(2026, 12, 20, tzinfo=timezone.utc).isoformat()
+        candles = []
+
+    report = FamilyManager("SCALP").review(MetadataOnly(), _lane(), persist=False)
+    assert report["manager_status"] == "PARTIAL_INPUT"
+    assert report["manager_recommendation"] == "ABSTAIN_INCOMPLETE_SNAPSHOT"
+    assert report["snapshot"]["hash_scope"] == "METADATA_ONLY_INCOMPLETE"
+    assert report["risk_exit_review"]["stop_loss"] is None
+    assert report["risk_exit_review"]["take_profit"] is None
+
+
+def test_append_only_report_registry_is_idempotent_and_family_scoped(tmp_path):
+    registry = OrganizationReportRegistry(str(tmp_path / "organization.sqlite3"))
+    report = FamilyManager("SWING").review(_snapshot(), _lane("SWING"), persist=False)
+    first = registry.append(report)
+    replay = registry.append(report)
+    assert first["report_id"] == replay["report_id"]
+    assert first["idempotent_replay"] is False
+    assert replay["idempotent_replay"] is True
+    listed = registry.list("SWING")
+    assert len(listed) == 1
+    assert listed[0]["report_id"] == first["report_id"]
+    assert registry.get(first["report_id"])["family"] == "SWING"
+    assert registry.list("SCALP") == []
+
+
+def test_report_registry_rejects_signal_authority_and_mutation(tmp_path):
+    registry = OrganizationReportRegistry(str(tmp_path / "organization.sqlite3"))
+    report = FamilyManager("MULTI_DAY").review(_snapshot(), _lane("MULTI_DAY"), persist=False)
+    unsafe = {**report, "signal_emission": "ENABLED"}
+    with pytest.raises(ValueError, match="non-executable"):
+        registry.append(unsafe)
+
+    stored = registry.append(report)
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute(
+                "UPDATE family_manager_reports SET report_json=? WHERE report_id=?",
+                ("{}", stored["report_id"]),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM family_manager_reports WHERE report_id=?", (stored["report_id"],))
+
+
+def test_report_registry_detects_manual_content_tampering(tmp_path):
+    registry = OrganizationReportRegistry(str(tmp_path / "organization.sqlite3"))
+    report = FamilyManager("FUTURE_TURNING_POINT").review(
+        _snapshot(), _lane("FUTURE_TURNING_POINT"), persist=False
+    )
+    stored = registry.append(report)
+    with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER family_reports_no_update")
+        db.execute(
+            "UPDATE family_manager_reports SET report_json=? WHERE report_id=?",
+            ('{"tampered":true}', stored["report_id"]),
+        )
+    with pytest.raises(RuntimeError, match="integrity"):
+        registry.get(stored["report_id"])

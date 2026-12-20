@@ -75,7 +75,7 @@ def test_math_verification_registry_rejects_noncanonical_receipt_values(tmp_path
     with pytest.raises(ValueError, match="canonical JSON"):
         registry.append("d" * 64, invalid)
     invalid_identity = {**receipt(), "verifier_id": 123}
-    with pytest.raises(ValueError, match="versioned verifier"):
+    with pytest.raises(ValueError, match="not allow-listed"):
         registry.append("d" * 64, invalid_identity)
 
 

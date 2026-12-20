@@ -342,3 +342,15 @@
 4. Keep external data-provider onboarding blocked until a named vendor, allowed-use licence, dataset contract and credentials are explicitly approved/configured.
 5. Complete physical GitHub repository isolation only after the destination repository name/visibility and migration permissions are confirmed; do not merge this branch into `main`.
 6. External AI specialists remain unconnected until their evidence I/O contract, service identity, data access and audit trail are independently defined.
+
+
+### 2026-12-20 — Candidate-specific OOS evidence and server-derived multiplicity
+
+- Added `ParameterCandidateEvidenceRegistry`, an append-only SHA-256 ledger with unique (grid, hypothesis) identity, strict candidate/fold/timestamp checks, gross-minus-all-costs reconciliation and read-time integrity verification.
+- Added per-hypothesis evidence generation. It evaluates exactly one frozen candidate against the immutable market snapshot, captures each OOS trade with its source bar index and timestamp, gross/net return, date cluster and fold ID, and stores the complete train-label/purge/test boundary geometry.
+- Added a candidate evidence listing API and a server-side scientific-screen API. The latter rebuilds the evidence artifact from the stored candidate ledger and stored source snapshot; it does not accept a client-created candidate artifact.
+- Extended the scientific evaluator with source-indexed temporal validation. It verifies each trade timestamp against the exact snapshot candle at its bar index, binds every observation to exactly one fold, and checks the training-label end, purge gap, expanding-window boundaries and non-overlap. Snapshot payload digest covers the trade series, costs, source snapshot checksum, full market timestamp index and fold IDs.
+- Removed caller-supplied p-values from multiplicity assessment inputs. The API now derives p-values from the stored scientific-assessment details and rejects extra fields, preventing caller-selected significance values.
+- Added tests for candidate evidence idempotency, append-only/tamper detection, gross/net/cost reconciliation, OOS index bounds, purge geometry, source-indexed evaluator chronology, and candidate API assessment. Test runs before the final test-fixture adjustment exposed and led to fixes for legacy p-value fixtures, OOS boundary assertions and the minimum full-snapshot index size.
+- Candidate scientific screens intentionally remain blocked where the frozen method has no independently verified mathematical proof, the data provider is not approved/licensed, the required sample/cluster counts are not met, or the complete multiplicity family is not assessed. No performance claim, method approval, promotion or signal is inferred from ledger persistence.
+- Latest validation run at this documentation point is still pending; see the exact-head CI run for the final outcome before marking this series green.

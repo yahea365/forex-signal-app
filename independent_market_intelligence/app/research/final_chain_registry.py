@@ -1,0 +1,162 @@
+"""Append-only content-addressed ledger for final scientific chain evaluations."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+from app.research.final_chain_evaluator import CONTRACT_VERSION, canonical_json
+
+
+class FinalChainEvaluationRegistry:
+    def __init__(self, path: str):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute(
+                """CREATE TABLE IF NOT EXISTS final_chain_evaluations (
+                    evaluation_id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    references_sha256 TEXT NOT NULL,
+                    evaluation_sha256 TEXT NOT NULL,
+                    references_json TEXT NOT NULL,
+                    evaluation_json TEXT NOT NULL
+                )"""
+            )
+            db.execute(
+                """CREATE TRIGGER IF NOT EXISTS final_chain_evaluations_no_update
+                BEFORE UPDATE ON final_chain_evaluations
+                BEGIN SELECT RAISE(ABORT, 'final chain evaluation ledger is append-only'); END"""
+            )
+            db.execute(
+                """CREATE TRIGGER IF NOT EXISTS final_chain_evaluations_no_delete
+                BEFORE DELETE ON final_chain_evaluations
+                BEGIN SELECT RAISE(ABORT, 'final chain evaluation ledger is append-only'); END"""
+            )
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    @staticmethod
+    def _sha(value: Any) -> str:
+        return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _identity(cls, references: dict[str, Any], evaluation: dict[str, Any]) -> str:
+        return cls._sha({
+            "contract_version": CONTRACT_VERSION,
+            "references": references,
+            "evaluation": evaluation,
+        })
+
+    @staticmethod
+    def _validate(references: dict[str, Any], evaluation: dict[str, Any]) -> None:
+        if not isinstance(references, dict) or not isinstance(evaluation, dict):
+            raise ValueError("final chain references and evaluation must be objects")
+        if evaluation.get("contract_version") != CONTRACT_VERSION:
+            raise ValueError("unsupported final chain evaluation contract")
+        gates = evaluation.get("gates")
+        if not isinstance(gates, dict) or not gates:
+            raise ValueError("final chain evaluation must contain explicit gates")
+        if evaluation.get("promotion") != "FORBIDDEN" or evaluation.get("signal_emission") != "DISABLED":
+            raise ValueError("final chain evaluation cannot enable promotion or signal emission")
+        if evaluation.get("overall_status") not in {"PASS", "BLOCKED"}:
+            raise ValueError("final chain overall status must be PASS or BLOCKED")
+        if evaluation.get("references") != references:
+            raise ValueError("evaluation references do not match registry references")
+        for gate in gates.values():
+            if not isinstance(gate, dict) or gate.get("status") not in {"PASS", "FAIL", "BLOCKED", "LEGACY"}:
+                raise ValueError("every final chain gate requires an explicit status")
+
+    def append(self, references: dict[str, Any], evaluation: dict[str, Any]) -> dict[str, Any]:
+        self._validate(references, evaluation)
+        references_json = canonical_json(references)
+        evaluation_json = canonical_json(evaluation)
+        references_sha256 = hashlib.sha256(references_json.encode("utf-8")).hexdigest()
+        evaluation_sha256 = hashlib.sha256(evaluation_json.encode("utf-8")).hexdigest()
+        evaluation_id = self._identity(references, evaluation)
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT * FROM final_chain_evaluations WHERE evaluation_id=?",
+                (evaluation_id,),
+            ).fetchone()
+            if existing is not None:
+                if (existing["references_json"] != references_json
+                        or existing["evaluation_json"] != evaluation_json):
+                    raise RuntimeError("final chain evaluation content-address conflict")
+                return self._decode(existing, idempotent_replay=True)
+            db.execute(
+                """INSERT INTO final_chain_evaluations
+                (evaluation_id,created_at,references_sha256,evaluation_sha256,
+                 references_json,evaluation_json) VALUES (?,?,?,?,?,?)""",
+                (evaluation_id, created_at, references_sha256, evaluation_sha256,
+                 references_json, evaluation_json),
+            )
+            row = db.execute(
+                "SELECT * FROM final_chain_evaluations WHERE evaluation_id=?",
+                (evaluation_id,),
+            ).fetchone()
+            return self._decode(row, idempotent_replay=False)
+
+    def _decode(self, row: sqlite3.Row, idempotent_replay: bool = False) -> dict[str, Any]:
+        try:
+            references = json.loads(row["references_json"])
+            evaluation = json.loads(row["evaluation_json"])
+            self._validate(references, evaluation)
+            references_digest = self._sha(references)
+            evaluation_digest = self._sha(evaluation)
+            observed_id = self._identity(references, evaluation)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("final chain evaluation integrity verification failed") from exc
+        if (
+            references_digest != row["references_sha256"]
+            or evaluation_digest != row["evaluation_sha256"]
+            or observed_id != row["evaluation_id"]
+        ):
+            raise RuntimeError("final chain evaluation digest or identity mismatch")
+        return {
+            "evaluation_id": row["evaluation_id"],
+            "created_at": row["created_at"],
+            "references_sha256": row["references_sha256"],
+            "evaluation_sha256": row["evaluation_sha256"],
+            "references": references,
+            "evaluation": evaluation,
+            "integrity_status": "VERIFIED",
+            "immutable": True,
+            "idempotent_replay": idempotent_replay,
+        }
+
+    def get(self, evaluation_id: str) -> dict[str, Any] | None:
+        if not isinstance(evaluation_id, str) or len(evaluation_id) != 64:
+            raise ValueError("evaluation_id must be a SHA-256 digest")
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM final_chain_evaluations WHERE evaluation_id=?",
+                (evaluation_id,),
+            ).fetchone()
+        return None if row is None else self._decode(row)
+
+    def list(self, limit: int = 100) -> list[dict[str, Any]]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValueError("limit must be between 1 and 500")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM final_chain_evaluations ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [self._decode(row) for row in rows]

@@ -660,6 +660,11 @@ def evaluate_final_chain(
             if isinstance(provenance_attestation,dict) else {}
         )
         provenance_time=_parse_aware(provenance_receipt.get("issued_at"))
+        provenance_content_record=(
+            provenance_attestation.get("evidence_content_verification")
+            if isinstance(provenance_attestation,dict) else None
+        )
+        provenance_content_time=recorded_time(provenance_content_record)
         required_times={
             "multiplicity family preregistration":family_time,
             "scientific preregistration":prereg_time,
@@ -692,6 +697,11 @@ def evaluate_final_chain(
                 temporal_reasons.append("scientific assessment predates its immutable candidate evidence")
             if provenance_time > run_time:
                 temporal_reasons.append("source provenance attestation was created after the sandbox OOS run")
+            if (not isinstance(provenance_content_record,dict)
+                    or provenance_content_time is None
+                    or provenance_content_time < provenance_time
+                    or provenance_content_time > run_time):
+                temporal_reasons.append("source/license content verification must be timestamped after its signed attestation and before sandbox execution")
             if math_time > assessment_time:
                 temporal_reasons.append("mathematical verification receipt was created after its scientific assessment")
             if multiplicity_time >= assessment_time:

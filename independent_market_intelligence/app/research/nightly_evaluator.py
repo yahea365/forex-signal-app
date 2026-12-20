@@ -18,13 +18,21 @@ def run_nightly_snapshot_evaluations(snapshot_store, experiment_store, max_snaps
     if any(value<0 or value>100 for value in costs.values()):
         return {"status":"SKIPPED_INVALID_COST_MODEL","evaluated":0}
     history=experiment_store.list(limit=500)
-    known={(item.get("snapshot_id"),item.get("family")) for item in history}
+    def cost_signature(item):
+        components=item.get("cost_components_bps") or {}
+        try:
+            return tuple((key, float(components[key])) for key in COST_KEYS)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+    current_cost_signature=tuple((key, costs[key]) for key in COST_KEYS)
+    known={(item.get("snapshot_id"),item.get("family"),cost_signature(item))
+           for item in history if cost_signature(item) is not None}
     evaluated=[]; skipped=0; errors=[]
     for meta in snapshot_store.list(limit=max_snapshots):
         snapshot_id=meta["snapshot_id"]
         snapshot=snapshot_store.get(snapshot_id)
         for family in FAMILIES:
-            if (snapshot_id,family) in known:
+            if (snapshot_id,family,current_cost_signature) in known:
                 skipped+=1
                 continue
             try:
@@ -34,7 +42,7 @@ def run_nightly_snapshot_evaluations(snapshot_store, experiment_store, max_snaps
                     parameter_candidates=candidates)
                 saved=experiment_store.save(result)
                 history.append(saved)
-                known.add((snapshot_id,family))
+                known.add((snapshot_id,family,current_cost_signature))
                 evaluated.append({"snapshot_id":snapshot_id,"family":family,
                     "experiment_id":saved["experiment_id"],"status":saved["status"]})
             except Exception as exc:

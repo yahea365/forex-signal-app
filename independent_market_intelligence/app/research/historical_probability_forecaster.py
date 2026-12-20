@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 MODEL_ALGORITHM = "BETA_BINOMIAL_NET_WIN_BASELINE_V1"
@@ -52,7 +52,12 @@ def build_historical_probability_forecast(
         raise ValueError("symbol is required")
     if not isinstance(session, str) or not session.strip():
         raise ValueError("session is required")
-    cutoff = _time(decision_time, "decision_time")
+    decision_at = _time(decision_time, "decision_time")
+    decision_utc = decision_at.astimezone(timezone.utc)
+    # Freeze training data at the start of the UTC calendar month so one
+    # model version is evaluated across many forecasts, not re-versioned
+    # after every newly resolved trade.
+    cutoff = datetime(decision_utc.year, decision_utc.month, 1, tzinfo=timezone.utc)
     integrity = ledger.verify()
     if not isinstance(integrity, dict) or integrity.get("valid") is not True:
         raise RuntimeError("outcome ledger integrity verification failed")
@@ -158,7 +163,7 @@ def build_historical_probability_forecast(
         "model_id": f"imi.empirical_net_profit_baseline.{family.lower()}.{symbol.lower()}",
         "model_version": model_version,
         "target": "NET_PROFIT",
-        "generated_at": cutoff.isoformat(),
+        "generated_at": decision_at.isoformat(),
         "estimator": MODEL_ALGORITHM,
         "training_sample_count": count,
         "training_positive_count": wins,

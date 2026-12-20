@@ -82,7 +82,22 @@ def test_preregistration_digest_detects_storage_tampering(tmp_path):
     item = registry.append(valid_spec())
     import sqlite3
     with sqlite3.connect(registry.path) as db:
+        db.execute("DROP TRIGGER scientific_preregistrations_no_update")
         db.execute("UPDATE scientific_preregistrations SET preregistration_json=? WHERE preregistration_id=?",
                    (json.dumps({"modified": True}), item["preregistration_id"]))
     with pytest.raises(RuntimeError, match="digest integrity"):
         registry.get(item["preregistration_id"])
+
+
+
+def test_preregistration_sqlite_ledger_rejects_update_and_delete(tmp_path):
+    import sqlite3
+    registry = ScientificPreregistrationRegistry(str(tmp_path / "append-only.sqlite"))
+    item = registry.append(valid_spec())
+    with sqlite3.connect(registry.path) as db:
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("UPDATE scientific_preregistrations SET family='SCALP' WHERE preregistration_id=?",
+                       (item["preregistration_id"],))
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            db.execute("DELETE FROM scientific_preregistrations WHERE preregistration_id=?",
+                       (item["preregistration_id"],))

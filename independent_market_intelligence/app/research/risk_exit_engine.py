@@ -38,9 +38,14 @@ def _atr(candles: list[dict[str, Any]], period: int = 14) -> float | None:
 def build_risk_exit_plan(
     *, family: str, direction: str, entry_price: float,
     candles: list[dict[str, Any]], min_reward_risk: float = 1.5,
-    max_reward_risk: float = 3.0, structure_lookback: int = 12,
+    max_reward_risk: float = 3.0, structure_lookback: int = 15,
 ) -> dict[str, Any]:
-    """Return a descriptive plan; insufficient or invalid structure fails closed."""
+    """Return a descriptive plan; insufficient or invalid structure fails closed.
+
+    The default lookback is deliberately at least 15 because the validation below
+    rejects shorter structural windows. Keeping the public default and validator
+    aligned prevents valid calls from being mislabeled UNAVAILABLE.
+    """
     base = {
         "engine_id": ENGINE_ID, "status": "UNAVAILABLE",
         "mode": "RESEARCH_ONLY_NO_ORDER_OR_POSITION_SIZING",

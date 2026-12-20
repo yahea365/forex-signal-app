@@ -222,6 +222,17 @@ class FinalChainEvaluationRegistry:
             )
             for role,key in temporal_roles:
                 require_manifest_entry(role,references.get(key),require_event_time=(role=="source_provenance_attestation"))
+            provenance_content_entries=[entry for entry in entries if entry["role"]=="provenance_content_verification"]
+            if len(provenance_content_entries)!=1:
+                raise ValueError("temporal PASS gate requires a timestamped source-license content verification receipt")
+            require_manifest_entry("provenance_content_verification",provenance_content_entries[0]["record_id"])
+            if references.get("independent_review_id") is not None:
+                require_manifest_entry("independent_review",references["independent_review_id"],require_event_time=True)
+                for role in ("reviewer_credential_content_verification","review_evidence_content_verification"):
+                    content_entries=[entry for entry in entries if entry["role"]==role]
+                    if len(content_entries)!=1:
+                        raise ValueError(f"temporal PASS gate requires a timestamped {role} receipt")
+                    require_manifest_entry(role,content_entries[0]["record_id"])
             for entry in entries:
                 if entry["role"]!="invention" and not aware_timestamp(entry.get("created_at")):
                     raise ValueError("temporal PASS gate requires timezone-aware timestamps for every manifest record")

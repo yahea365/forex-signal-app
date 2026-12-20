@@ -88,6 +88,15 @@ def test_invalid_news_currency_impact_and_duplicate_ids_rejected():
         validate_context_evidence(item, {"verified-news-vendor"}, now=NOW)
 
 
+@pytest.mark.parametrize("released", [0, 1, "false", None])
+def test_news_released_requires_an_actual_boolean(released):
+    item = envelope("NEWS", news_payload())
+    item["payload"][0]["released"] = released
+    item["payload_sha256"] = canonical_sha256(item["payload"])
+    with pytest.raises(ValueError, match="released boolean"):
+        validate_context_evidence(item, {"verified-news-vendor"}, now=NOW)
+
+
 def test_macro_nonfinite_actual_rejected():
     payload = macro_payload()
     payload[0]["actual"] = float("nan")

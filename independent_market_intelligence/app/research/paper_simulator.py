@@ -66,6 +66,10 @@ def simulate_trade(
     *,
     trade_id: str,
     symbol: str,
+    source_snapshot_id: str,
+    source: str,
+    source_license_ref: str,
+    provider_dataset_id: str,
     direction: str,
     entry_price: float,
     stop_loss: float,
@@ -88,6 +92,11 @@ def simulate_trade(
         raise SimulationInputError("trade_id is required")
     if not isinstance(symbol, str) or not symbol.strip():
         raise SimulationInputError("symbol is required")
+    for value, name in ((source_snapshot_id, "source_snapshot_id"), (source, "source"),
+                        (source_license_ref, "source_license_ref"),
+                        (provider_dataset_id, "provider_dataset_id")):
+        if not isinstance(value, str) or not value.strip():
+            raise SimulationInputError(f"{name} provenance is required")
     if direction not in {"BUY", "SELL"}:
         raise SimulationInputError("direction must be BUY or SELL")
     entry = _number(entry_price, "entry_price", positive=True)
@@ -131,6 +140,8 @@ def simulate_trade(
         return {
             "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
             "direction": direction, "status": "OPEN_UNRESOLVED",
+            "source_snapshot_id": source_snapshot_id, "source": source,
+            "source_license_ref": source_license_ref, "provider_dataset_id": provider_dataset_id,
             "starting_equity_usd": equity, "ending_equity_usd": equity,
             "lot_size": FIXED_LOT, "entry_price": entry, "stop_loss": stop,
             "take_profit": target, "exit_price": None, "gross_pnl_usd": None,
@@ -200,6 +211,8 @@ def simulate_trade(
     return {
         "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
         "direction": direction, "status": "CLOSED",
+        "source_snapshot_id": source_snapshot_id, "source": source,
+        "source_license_ref": source_license_ref, "provider_dataset_id": provider_dataset_id,
         "starting_equity_usd": round(equity, 8), "ending_equity_usd": round(ending, 8),
         "lot_size": FIXED_LOT, "contract_units": units,
         "entry_price": entry, "executable_entry_price": executable_entry,

@@ -124,11 +124,11 @@ APIهای final chain:
 
 روی commit کد:
 
-`7131db1b4159c41871d3df911740e2d9f8f676ec`
+`5fd5a4c18fcb6417e0377391d4fd888181015d62`
 
-GitHub Actions workflow run `50661950164` / run number `2282`:
+GitHub Actions workflow run `50662644375` / run number `2299`:
 
-- **749 passed**
+- **750 passed**
 - **0 failed**
 - 1 pytest warning
 - `python -m compileall -q app tests` موفق
@@ -156,7 +156,7 @@ GitHub Actions workflow run `50661950164` / run number `2282`:
 3. **Method equivalence:** invention-to-method binding یک declaration نسخه‌دار و قابل ممیزی است؛ تا زمانی که reviewer مستقل هم‌ارزی پیاده‌سازی و تعریف ریاضی را تأیید نکند، اثبات هم‌ارزی نیست.
 4. **Mathematical verifier:** theorem allow-list فعلی محدود است؛ از جمله قرارداد log-return telescoping. این سامانه theorem prover عمومی نیست و روش‌های خارج از allow-list نباید VERIFIED معرفی شوند.
 5. **Economic realism:** PASS اقتصادی فقط تطبیق net-return arithmetic با cost model منجمد شامل spread، commission، slippage و swap را پوشش می‌دهد. broker fills، financing واقعی، market impact، liquidity impact و هزینه‌های اجرای زنده هنوز مستقل تأیید نشده‌اند.
-6. **Scientific evidence:** ۷۴۹ تست نرم‌افزاری، صحت قراردادها و fail-closed behavior را می‌سنجد؛ این تعداد تست به معنی اجرای OOS روی دادهٔ واقعی، اثبات روش یا سودآوری نیست.
+6. **Scientific evidence:** ۷۵۰ تست نرم‌افزاری، صحت قراردادها و fail-closed behavior را می‌سنجد؛ این تعداد تست به معنی اجرای OOS روی دادهٔ واقعی، اثبات روش یا سودآوری نیست.
 7. **Timestamp authority:** chronology بر timestampهای application/SQLite تکیه دارد؛ trusted external timestamping و hash-chain anchoring هنوز لازم است.
 
 تا رفع این موانع، حتی اگر پنج gate علمی در یک مورد خاص PASS شوند، overall نباید به PASS یا operational readiness ارتقا داده شود. `promotion=FORBIDDEN` و `signal_emission=DISABLED` برقرار می‌مانند.

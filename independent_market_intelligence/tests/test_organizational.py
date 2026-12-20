@@ -476,7 +476,7 @@ def test_family_ai_specialist_rosters_are_distinct_and_never_grant_decision_auth
     for family, manifest in manifests.items():
         roles = {item["role"] for item in manifest["specialist_roles"]}
         assert roles == set(FAMILY_AI_ROLE_ASSIGNMENTS[family])
-        assert all(item["provider_status"] == "NOT_CONFIGURED" for item in manifest["specialist_roles"])
+        assert all(item["provider_status"] == "NO_APPROVED_PROVIDER" for item in manifest["specialist_roles"])
         assert all(item["authority"] == "ADVISORY_EVIDENCE_NO_VOTE_NO_VETO"
                    for item in manifest["specialist_roles"])
         assert manifest["cross_family_evidence_borrowing"] == "FORBIDDEN"
@@ -487,6 +487,6 @@ def test_family_ai_specialist_roster_reports_operator_approved_provider_without_
     from app.research.organizational import build_family_team_manifest
 
     manifest = build_family_team_manifest("SCALP", {"approved-provider"})
-    assert all(item["provider_status"] == "CONFIGURED" for item in manifest["specialist_roles"])
+    assert all(item["provider_status"] == "OPERATOR_APPROVED_NOT_HEALTH_CHECKED" for item in manifest["specialist_roles"])
     assert all(item["provider_ids"] == ["approved-provider"] for item in manifest["specialist_roles"])
     assert manifest["production_promotion"] == "FORBIDDEN"

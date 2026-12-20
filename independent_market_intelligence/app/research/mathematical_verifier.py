@@ -91,8 +91,10 @@ def verify_mathematical_claim(artifact: dict[str, Any],
         if prereg_digest is not None and prereg_digest.lower() != digest.lower():
             return {**base, "reason": "frozen preregistration method digest does not match verifier theorem"}
     proof = artifact.get("mathematical_proof")
-    if not isinstance(proof, dict) or proof.get("contract_version") != PROOF_CONTRACT_VERSION:
-        return {**base, "reason": "versioned mathematical_proof certificate is required"}
+    if (not isinstance(proof, dict) or
+        set(proof) != {"contract_version", "theorem_id", "method_sha256", "prices", "log_returns"} or
+        proof.get("contract_version") != PROOF_CONTRACT_VERSION):
+        return {**base, "reason": "mathematical_proof must match the exact versioned proof contract"}
     if proof.get("theorem_id") != LOG_RETURN_THEOREM_ID:
         return {**base, "reason": "theorem_id is not supported"}
     if proof.get("method_sha256") != digest.lower():

@@ -102,6 +102,26 @@ timestamp نامعتبر یا مفقود، ترتیب معکوس یا هم‌پ�
 - **Scientific Assessment Registry:** assessment ID و created_at داخل JSON با ستون‌های index شده تطبیق داده می‌شوند؛ artifact/preregistration digest و status نیز کنترل می‌شوند.
 - **Final Chain Registry:** reference contract، مجموعهٔ کامل پنج gate به‌علاوهٔ independent review، statusها، global blockers، promotion و signal-emission policy بررسی می‌شوند. یک BLOCKED بی‌دلیل با همهٔ gateهای PASS و بدون global blocker پذیرفته نمی‌شود.
 
+### ۴.۱ قرارداد ساختاری gateها و ممانعت از PASS ناقص
+
+- هر gate در دفترکل باید دقیقاً سه جزء `status`، `reasons` و `evidence` داشته باشد.
+- gate با وضعیت PASS نمی‌تواند reason مسدودکننده داشته باشد؛ gate غیر-PASS باید حداقل یک دلیل روشن داشته باشد.
+- Final Chain Registry برای هر gate که PASS شده، وجود رکورد متناظر در timestamp manifest، شناسهٔ صحیح و SHA-256 معتبر را الزام می‌کند.
+- برای statistical PASS، تمام hypothesisهای اعلام‌شده باید سه ارجاع عضو خانواده (assessment، evidence و grid) داشته باشند.
+- برای OOS PASS، source provenance و رسید verification بایت‌های سند مجوز منبع الزامی است.
+- برای independent-review PASS، هر دو رسید verification credential و review evidence الزامی‌اند.
+- temporal PASS نیز به manifest کامل، timestampهای timezone-aware و رکوردهای عضو خانواده نیاز دارد.
+
+### ۴.۲ وضعیت تشخیصی سازمان و شمارنده‌های bounded
+
+endpoint `GET /api/research/organization/status` نیز بررسی شد:
+
+- شمارنده‌های گزارش مدیر و exit plan برای هر خانواده به ۲۰۰۰ رکورد اخیر محدود و صریحاً با پسوند `last_2000` برچسب‌گذاری شده‌اند؛ `count_scope` و `status_count_limit_per_family` حد شمارش را اعلام می‌کنند.
+- دادهٔ هر خانواده در یک خواندن bounded گرفته می‌شود و برای استخراج latest ID و count دوباره‌خوانی غیرضروری انجام نمی‌شود.
+- خطاهای schema، type یا ledger در این endpoint به پاسخ fail-closed تبدیل می‌شوند.
+- وضعیت تشخیصی فعلی همچنان `SHADOW_RESEARCH_ONLY` است؛ بدون approved live-data configuration، specialistهای بیرونی `NOT_CONNECTED` و exit policyها `UNVALIDATED_RESEARCH_POLICY` هستند. بنابراین endpoint وضعیت عملیاتی موفق یا استقلال کامل سازمان را ادعا نمی‌کند.
+- شناسهٔ چهارمین خانواده در کد `FUTURE_TURNING_POINT` است؛ این شناسهٔ داخلی فعلی است و به‌تنهایی به معنی فعال یا علمی‌تأییدشدن خانواده نیست.
+
 ### نتیجهٔ بررسی تکرارها در برنامهٔ اصلی
 
 - در `app/main.py`، ۹۱ تعریف تابع بررسی شد؛ نام تابع تکراری پیدا نشد.
@@ -133,7 +153,7 @@ APIهای final chain:
 
 ## ۶. تست‌ها و CI
 
-روی commit کد:
+روی commit فعلی ممیزی:
 
 `712fc735f9232cb24f33c8aea885946d6b92534d`
 
@@ -142,7 +162,6 @@ GitHub Actions workflow run `50663443831` / run number `2321`:
 - **753 passed**
 - **0 failed**
 - 1 pytest warning
-- `python -m compileall -q app tests` موفق
 - source-package موفق و artifact بستهٔ منبع بارگذاری شد.
 
 هشدار pytest مربوط به deprecation در اتصال `httpx` به `starlette.testclient` است؛ هشدارهای Node.js 20/deprecated URL APIs نیز در مرحلهٔ actionها گزارش شده‌اند. این هشدارها failure تست نیستند، اما باید در چرخهٔ نگهداری CI رفع شوند.

@@ -62,7 +62,7 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
                 for e in ledger.all_events("OUTCOME_RESOLVED")}
     groups: dict[tuple, dict[str, Any]] = {}
     summary = {"candidate_count": len(candidates), "resolved_count": 0,
-               "pending_count": 0, "abstention_count": 0,
+               "pending_count": 0, "abstention_count": 0, "ambiguous_count": 0,
                "eligible_outcome_count": 0,
                "excluded_unverified_provenance": 0, "invalid_outcome_count": 0}
     for event in candidates:
@@ -73,7 +73,7 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
             "symbol": key[3], "timeframe": key[4], "horizon_bars": key[5],
             "regime": key[6], "session": key[7],
             "candidate_count": 0, "resolved_count": 0, "pending_count": 0,
-            "abstention_count": 0, "excluded_unverified_provenance": 0,
+            "abstention_count": 0, "ambiguous_count": 0, "excluded_unverified_provenance": 0,
             "invalid_outcome_count": 0, "_values": [], "_directional": [], "_dates": set(),
         })
         g["candidate_count"] += 1
@@ -87,6 +87,10 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
         if outcome.get("status") == "ABSTENTION_OUTCOME_RECORDED":
             g["abstention_count"] += 1
             summary["abstention_count"] += 1
+            continue
+        if outcome.get("status") == "AMBIGUOUS_INTRABAR_UNRESOLVED":
+            g["ambiguous_count"] += 1
+            summary["ambiguous_count"] += 1
             continue
         if outcome.get("status") != "RESOLVED":
             g["invalid_outcome_count"] += 1

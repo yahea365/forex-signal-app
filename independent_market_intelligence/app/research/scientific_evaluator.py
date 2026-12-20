@@ -205,6 +205,7 @@ def evaluate_scientific_evidence(
         and bool(artifact["provider_dataset_id"].strip())
         and snapshot_digest_ok and snapshot_alignment_ok
     )
+    details["snapshot_contract_version"] = "imi-evidence-snapshot-v1"
     details["snapshot_digest_verified"] = snapshot_digest_ok
     details["snapshot_return_series_alignment_verified"] = snapshot_alignment_ok
     if not snapshot_digest_ok:

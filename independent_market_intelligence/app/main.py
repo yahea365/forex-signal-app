@@ -967,6 +967,26 @@ def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput
         if scientific["preregistration_sha256"] != spec["scientific_preregistration_sha256"]:
             raise HTTPException(status_code=409,detail="Scientific preregistration identity changed")
         scientific_spec=scientific["specification"]
+        multiple_testing=scientific_spec.get("multiple_testing", {})
+        family_id=multiple_testing.get("family_preregistration_id")
+        try:
+            multiplicity_family=MULTIPLICITY_FAMILIES.get(family_id)
+        except (RuntimeError,ValueError,TypeError) as exc:
+            raise HTTPException(status_code=500,detail="Multiplicity preregistration integrity check failed") from exc
+        if multiplicity_family is None:
+            raise HTTPException(status_code=404,detail="Scientific preregistration multiplicity family not found")
+        if multiple_testing.get("family_preregistration_sha256") != multiplicity_family["spec_sha256"]:
+            raise HTTPException(status_code=409,detail="Scientific preregistration multiplicity-family identity changed")
+        family_spec=multiplicity_family["specification"]
+        if (str(multiple_testing.get("method","")).casefold() !=
+            str(family_spec.get("correction_method","")).casefold() or
+            multiple_testing.get("alpha") != family_spec.get("alpha")):
+            raise HTTPException(status_code=422,detail="Scientific and multiplicity preregistration correction protocols do not match")
+        candidate_hypotheses=[item.get("hypothesis_id") for item in spec["candidate_grid"]]
+        if (len(candidate_hypotheses) != len(set(candidate_hypotheses)) or
+            set(candidate_hypotheses) != set(family_spec.get("hypothesis_ids",[])) or
+            multiple_testing.get("primary_hypothesis_id") not in set(candidate_hypotheses)):
+            raise HTTPException(status_code=422,detail="Frozen parameter candidates must map one-to-one to the complete preregistered multiplicity family")
         if (scientific_spec.get("method_id") != spec["method_id"] or
             scientific_spec.get("method_sha256","").lower() != spec["method_sha256"].lower() or
             scientific_spec.get("family") != spec["family"]):

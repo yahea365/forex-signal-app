@@ -120,15 +120,26 @@ APIهای final chain:
 
 پس از resolve، همان referenceهای canonical همراه evaluation در دفترکل ذخیره می‌شوند. GET دوباره referenceها را resolve می‌کند و ارزیابی جاری را نیز برمی‌گرداند. خرابی schema یا integrity به پاسخ conflict تبدیل می‌شود، نه PASS.
 
+
+### تکمیل قرارداد PASS و ماندگاری timestamp manifest
+
+- `FinalChainEvaluationRegistry` اکنون برای هر gate فقط ساختار نسخه‌دار `{status,reasons,evidence}` را می‌پذیرد؛ PASS با reason مسدودکننده و وضعیت غیر-PASS بدون reason رد می‌شود.
+- هر gate که PASS شود باید مرجع و digest مربوط خود را در `imi-final-chain-timestamp-manifest-v1` داشته باشد؛ برای statistical PASS، تمام hypothesisهای خانواده و assessment/evidence/grid هر عضو باید در manifest باشند.
+- OOS PASS علاوه بر snapshot و sandbox run، به provenance attestation امضاشده و دقیقاً یک receipt تطبیق بایت سند مجوز منبع نیاز دارد.
+- Temporal PASS به timestampهای timezone-aware همهٔ رکوردهای لازم، زمان امضاشدهٔ صادرکنندهٔ provenance و رسیدهای content-verification نیاز دارد. بررسی سند مجوز باید پس از attestation و پیش از sandbox باشد؛ بررسی credential و review evidence نیز باید پس از رسید signed review ثبت شود.
+- GET پس از resolve مجدد تمام مراجع، manifest جاری را با manifest immutable ذخیره‌شده مقایسه می‌کند؛ تغییر timestamp یا digest از زمان ثبت، temporal gate را در ارزیابی جاری BLOCKED می‌کند.
+- این manifest تغییر پس از ثبت final-chain را آشکار می‌کند؛ جایگزین trusted timestamp authority یا anchor خارجی برای اثبات زمان اولیه نیست.
+- endpoint فقط‌خواندنی وضعیت سازمان `GET /api/research/organization/status` نیز اضافه شد؛ شمارها صریحاً محدود به ۲۰۰۰ رکورد اخیر هر خانواده‌اند و وضعیت آن diagnostic-only است.
+
 ## ۶. تست‌ها و CI
 
 روی commit کد:
 
-`5fd5a4c18fcb6417e0377391d4fd888181015d62`
+`712fc735f9232cb24f33c8aea885946d6b92534d`
 
-GitHub Actions workflow run `50662644375` / run number `2299`:
+GitHub Actions workflow run `50663443831` / run number `2321`:
 
-- **750 passed**
+- **753 passed**
 - **0 failed**
 - 1 pytest warning
 - `python -m compileall -q app tests` موفق
@@ -156,7 +167,7 @@ GitHub Actions workflow run `50662644375` / run number `2299`:
 3. **Method equivalence:** invention-to-method binding یک declaration نسخه‌دار و قابل ممیزی است؛ تا زمانی که reviewer مستقل هم‌ارزی پیاده‌سازی و تعریف ریاضی را تأیید نکند، اثبات هم‌ارزی نیست.
 4. **Mathematical verifier:** theorem allow-list فعلی محدود است؛ از جمله قرارداد log-return telescoping. این سامانه theorem prover عمومی نیست و روش‌های خارج از allow-list نباید VERIFIED معرفی شوند.
 5. **Economic realism:** PASS اقتصادی فقط تطبیق net-return arithmetic با cost model منجمد شامل spread، commission، slippage و swap را پوشش می‌دهد. broker fills، financing واقعی، market impact، liquidity impact و هزینه‌های اجرای زنده هنوز مستقل تأیید نشده‌اند.
-6. **Scientific evidence:** ۷۵۰ تست نرم‌افزاری، صحت قراردادها و fail-closed behavior را می‌سنجد؛ این تعداد تست به معنی اجرای OOS روی دادهٔ واقعی، اثبات روش یا سودآوری نیست.
+6. **Scientific evidence:** ۷۵۳ تست نرم‌افزاری، صحت قراردادها و fail-closed behavior را می‌سنجد؛ این تعداد تست به معنی اجرای OOS روی دادهٔ واقعی، اثبات روش یا سودآوری نیست.
 7. **Timestamp authority:** chronology بر timestampهای application/SQLite تکیه دارد؛ trusted external timestamping و hash-chain anchoring هنوز لازم است.
 
 تا رفع این موانع، حتی اگر پنج gate علمی در یک مورد خاص PASS شوند، overall نباید به PASS یا operational readiness ارتقا داده شود. `promotion=FORBIDDEN` و `signal_emission=DISABLED` برقرار می‌مانند.

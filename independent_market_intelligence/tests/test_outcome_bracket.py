@@ -12,7 +12,7 @@ def candidate(side="BUY"):
 
 
 def snapshot(bars):
-    start=datetime(2026,1,1,0,0,tzinfo=timezone.utc)
+    start=datetime(2026,1,1,0,10,tzinfo=timezone.utc)
     return {"snapshot_id":"later","checksum_sha256":"b"*64,"symbol":"EURUSD","timeframe":"M5",
             "source_timestamp":"2026-01-01T00:40:00Z",
             "candles":[{"timestamp":(start+timedelta(minutes=5*i)).isoformat(),

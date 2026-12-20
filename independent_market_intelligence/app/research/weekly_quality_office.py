@@ -202,7 +202,7 @@ def build_weekly_quality_report(reports: list[dict[str, Any]],
         if not isinstance(report, dict) or report.get("family") not in FAMILIES:
             continue
         snapshot = report.get("snapshot") if isinstance(report.get("snapshot"), dict) else {}
-        timestamp = _parse_time(snapshot.get("source_timestamp"))
+        timestamp = _parse_time(report.get("recorded_at")) or _parse_time(snapshot.get("source_timestamp"))
         if timestamp is None:
             excluded_undated += 1
             continue

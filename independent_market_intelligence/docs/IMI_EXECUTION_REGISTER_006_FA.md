@@ -199,6 +199,10 @@ Runهای 1931 تا 1936 روی تغییرات افزایشی این نوبت س
 
 تا تکمیل شواهد و بررسی مستقل، هیچ روش به `OPERATIONAL` ارتقا نمی‌یابد. حتی `APPROVED_FOR_SHADOW` نیز نیازمند تصمیم انسانی و کنترل‌های جداگانه است.
 
+## پیوست وضعیت نهایی و موانع بیرونی
+
+CI run 1937 روی commit `66cf881a7eceafd98caa4235ed70d8b82722f216` با jobهای `test` و `source-package` موفق شد. PR #15 همچنان open و Draft و بدون merge است. موانع غیرقابل‌حل بدون ورودی مالک/داده/مجوز در سند جداگانه ثبت شده‌اند: [IMI-BLOCKERS-007](IMI_BLOCKERS_AND_REQUIRED_INPUTS_007_FA.md). این موارد شامل انتخاب vendor و license، دادهٔ واقعی outcome/cost، preregistration و holdout، بازبینی مستقل علمی، استقلال policyهای Risk/Exit، providerهای معتبر، مخزن مستقل و مجوز Shadow deployment هستند.
+
 ## ۷. نتیجهٔ صادقانه
 
 در این نوبت چند شکاف مهندسی مهم در ارزیابی زمانی، هزینه‌ها و جداسازی outcome protocolها بسته شد و مسیر مستقل ارزیابی candidateهای ledger در Foldهای زمانی اضافه شد. این به معنی تکمیل کل آزمایشگاه یا اعتبار علمی روش‌ها نیست.

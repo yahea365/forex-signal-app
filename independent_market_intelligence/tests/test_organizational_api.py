@@ -132,6 +132,12 @@ def test_organization_status_reports_each_family_and_real_blockers(monkeypatch, 
     assert payload["operational_state"] == "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"
     assert set(payload["families"]) == {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
     assert all(item["manager_reports_observed"] == 0 for item in payload["families"].values())
+    assert payload["status_count_limit_per_family"] == 2000
+    assert payload["family_reports_observed_last_2000_per_family"] == 0
+    assert payload["exit_plans_observed_last_2000_per_family"] == 0
+    assert all(item["exit_plans_observed_last_2000"] == 0 for item in payload["families"].values())
+    assert all(item["count_scope"] == "MOST_RECENT_2000_RECORDS_PER_FAMILY"
+               for item in payload["families"].values())
     assert all(item["external_specialists"] == "NOT_CONNECTED" for item in payload["families"].values())
     assert payload["readiness"]["configured"]["generic_market_data_adapter_configured"] is False
     assert payload["execution"]["signal_emission"] == "DISABLED"

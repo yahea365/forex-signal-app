@@ -20,9 +20,9 @@ def valid_spec():
         "snapshot_id": "snapshot-eurusd-m5-001",
         "snapshot_sha256": "c" * 64,
         "candidate_grid": [
-            {"fast": 5, "slow": 12},
-            {"fast": 8, "slow": 18},
-            {"fast": 10, "slow": 24},
+            {"fast": 5, "slow": 12, "hypothesis_id": "candidate-5-12"},
+            {"fast": 8, "slow": 18, "hypothesis_id": "candidate-8-18"},
+            {"fast": 10, "slow": 24, "hypothesis_id": "candidate-10-24"},
         ],
         "folds": 3,
         "min_oos_trades": 30,
@@ -55,9 +55,15 @@ def test_parameter_grid_is_content_addressed_and_immutable(tmp_path):
 @pytest.mark.parametrize("mutate", [
     lambda s: s.update(contract_version="wrong"),
     lambda s: s.update(candidate_grid=[{"fast": 5, "slow": 12}]),
-    lambda s: s.update(candidate_grid=[{"fast": 5, "slow": 12}, {"fast": 5, "slow": 12}]),
-    lambda s: s.update(candidate_grid=[{"fast": True, "slow": 12}, {"fast": 8, "slow": 18}]),
-    lambda s: s.update(candidate_grid=[{"fast": 12, "slow": 5}, {"fast": 8, "slow": 18}]),
+    lambda s: s.update(candidate_grid=[
+        {"fast": 5, "slow": 12, "hypothesis_id": "duplicate"},
+        {"fast": 8, "slow": 18, "hypothesis_id": "duplicate"}]),
+    lambda s: s.update(candidate_grid=[
+        {"fast": True, "slow": 12, "hypothesis_id": "bad-1"},
+        {"fast": 8, "slow": 18, "hypothesis_id": "bad-2"}]),
+    lambda s: s.update(candidate_grid=[
+        {"fast": 12, "slow": 5, "hypothesis_id": "bad-1"},
+        {"fast": 8, "slow": 18, "hypothesis_id": "bad-2"}]),
     lambda s: s.update(folds=True),
     lambda s: s.update(folds=1),
     lambda s: s.update(min_oos_trades=0),

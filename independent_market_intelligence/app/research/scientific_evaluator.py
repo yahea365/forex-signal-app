@@ -153,6 +153,7 @@ def evaluate_scientific_evidence(
     folds = artifact.get("folds")
     bar_indices = artifact.get("bar_indices")
     market_timestamps = artifact.get("market_snapshot_timestamps")
+    observation_fold_ids = artifact.get("observation_fold_ids")
     index_temporal_contract = isinstance(bar_indices, list) and isinstance(market_timestamps, list)
     temporal_plan = preregistration.get("temporal_split")
     purge_text = temporal_plan.get("purge_gap") if isinstance(temporal_plan, dict) else None
@@ -178,6 +179,8 @@ def evaluate_scientific_evidence(
             and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in bar_indices)
             and all(bar_indices[i] < bar_indices[i + 1] for i in range(len(bar_indices) - 1))
             and isinstance(market_timestamps, list) and len(market_timestamps) >= 120
+            and isinstance(observation_fold_ids, list) and len(observation_fold_ids) == n
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in observation_fold_ids)
         )
         market_epochs = []
         if index_series_ok:
@@ -195,6 +198,7 @@ def evaluate_scientific_evidence(
             temporal_ok = False
         previous_test_end = -1
         assigned_observations = set()
+        fold_ranges = {}
         for fold in folds:
             if not isinstance(fold, dict):
                 temporal_ok = False
@@ -225,15 +229,18 @@ def evaluate_scientific_evidence(
                     or actual_gap < required_purge_observations
                     or first_oos_origin < previous_test_end):
                     temporal_ok = False
-                for pos, index in enumerate(bar_indices):
-                    if first_entry <= index <= test_end - hold_bars:
-                        if pos in assigned_observations:
-                            temporal_ok = False
-                        assigned_observations.add(pos)
+                if fold_id in fold_ranges:
+                    temporal_ok = False
+                fold_ranges[fold_id] = (first_entry, test_end - hold_bars)
                 previous_test_end = test_end
             except (KeyError, ValueError, OverflowError):
                 temporal_ok = False
-        if len(assigned_observations) != n:
+        for pos, index in enumerate(bar_indices):
+            bounds = fold_ranges.get(observation_fold_ids[pos])
+            if bounds is None or not bounds[0] <= index <= bounds[1]:
+                temporal_ok = False
+            assigned_observations.add(pos)
+        if len(assigned_observations) != n or len(fold_ranges) != len(folds):
             temporal_ok = False
     else:
         previous_test_end = None
@@ -296,6 +303,7 @@ def evaluate_scientific_evidence(
                 and (not index_temporal_contract or (
                     snapshot_payload.get("bar_indices") == bar_indices
                     and snapshot_payload.get("market_snapshot_timestamps") == market_timestamps
+                    and snapshot_payload.get("observation_fold_ids") == observation_fold_ids
                     and snapshot_payload.get("source_snapshot_sha256") == artifact.get("source_snapshot_sha256")
                 ))
             )

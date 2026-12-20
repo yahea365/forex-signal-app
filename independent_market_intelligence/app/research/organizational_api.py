@@ -158,7 +158,7 @@ def organization_operational_status(authorization: str | None = Header(default=N
                 "primary_timeframe": FAMILY_SPECS[family]["primary_timeframe"],
                 "manager_reports_observed": len(REGISTRY.list(family, limit=2000)),
                 "latest_report_id": latest.get("report_id") if latest else None,
-                "latest_report_at": latest.get("recorded_at") if latest else None,
+                "latest_snapshot_timestamp": (latest.get("snapshot") or {}).get("source_timestamp") if latest else None,
                 "latest_manager_status": latest.get("manager_status") if latest else "NO_REPORT_YET",
                 "exit_plans_observed": len(EXIT_REGISTRIES[family].list(limit=2000)),
                 "latest_exit_plan_id": exit_plans[0].get("plan_id") if exit_plans else None,

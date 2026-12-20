@@ -106,3 +106,17 @@ Roster و شناسهٔ provider اثبات اتصال زنده، مجوز یا �
 - هیچ provider واقعی یا credential، دادهٔ مجاز، حساب demo، سفارش، استقرار یا معامله فعال نشده است.
 
 **وضعیت فعلی: ENGINEERING_CI_GREEN; SCIENTIFIC_AND_EXTERNAL_READINESS_BLOCKED.**
+
+
+## 7. راستی‌آزمایی وضعیت جاری — ۲۰۲۶-۱۲-۲۰
+
+- آخرین commit ثبت‌شده در این نوبت: `e36af29cdcc9634e3ae8bd365c51195f4b617712` روی شاخهٔ `independent-market-intelligence/bootstrap`.
+- Push workflow شمارهٔ ۱۹۵۲، run ID `50638584740`، روی همین commit با نتیجهٔ نهایی `success` تکمیل شد.
+- Job `test` با شناسهٔ `156253335221` موفق شد؛ مراحل نصب وابستگی‌ها، Python compileall، اعتبارسنجی syntax جاوااسکریپت داشبورد و اجرای pytest همگی موفق ثبت شدند.
+- Job `source-package` با شناسهٔ `156253726372` موفق شد؛ اعتبارسنجی درخت منبع، ساخت آرشیو پاک و بارگذاری artifact تکمیل شد.
+- شمار دقیق تست‌ها از خروجی ساختاریافتهٔ این اجرا استخراج نشد؛ بنابراین عددی برای تعداد تست‌ها ادعا نمی‌شود.
+- B-09 برای commit فوق بسته است. این نتیجه فقط CI مهندسی/بسته‌بندی است.
+- B-01 تا B-08 همچنان باز هستند و به ترتیب به مدرک vendor/license/dataset، دادهٔ واقعی outcome و هزینه، تصمیم preregistration/holdout، بازبینی مستقل، تصمیم علمی Risk/Exit، providerهای مجاز، مجوز مخزن مستقل و تصویب عملیات/بودجه نیاز دارند.
+- هیچ مدرک یا مجوز تازه‌ای در این نوبت از طرف مالک ارائه نشده است؛ هیچ vendor، broker، dataset، حساب، credential، هزینه یا محیطی انتخاب/ایجاد نشد.
+
+**وضعیت: CI_GREEN_ON_E36AF29; B-01_TO_B-08_OPEN; RESEARCH_ONLY; NO_DEPLOYMENT_OR_TRADING.**

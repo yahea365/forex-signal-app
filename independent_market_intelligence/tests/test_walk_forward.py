@@ -107,3 +107,17 @@ def test_label_ending_exactly_at_test_start_is_purged():
     fold = result["folds"][0]
     assert "c-5" in fold["purged_candidate_ids"]
     assert "c-5" not in fold["train_candidate_ids"]
+
+
+def test_rejects_missing_point_in_time_feature_provenance():
+    rows = [sample(i) for i in range(8)]
+    rows[0].pop("feature_provenance")
+    with pytest.raises(ValueError, match="missing point-in-time feature provenance"):
+        build_walk_forward_folds(rows, n_splits=1, min_train_size=3, test_size=2)
+
+
+def test_rejects_observed_feature_with_future_event_time():
+    rows = [sample(i) for i in range(8)]
+    rows[0]["feature_provenance"][0]["event_time"] = "2026-01-09T10:00:00Z"
+    with pytest.raises(ValueError, match="event_time after decision_time"):
+        build_walk_forward_folds(rows, n_splits=1, min_train_size=3, test_size=2)

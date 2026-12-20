@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -113,6 +114,14 @@ class ScientificPreregistrationRegistry:
             for key in ("training_window", "purge_gap", "oos_window", "holdout_policy")
         ):
             raise ValueError("training, purge, OOS and holdout policy must be declared")
+        if not re.fullmatch(
+            r"\s*[1-9]\d*\s*(?:bars?|candles?|observations?)\s*",
+            split["purge_gap"],
+            flags=re.IGNORECASE,
+        ):
+            raise ValueError(
+                "purge_gap must be a positive integer number of bars, candles or observations"
+            )
         multiple = spec.get("multiple_testing")
         if not isinstance(multiple, dict) or not all(
             isinstance(multiple.get(key), str) and multiple[key].strip()

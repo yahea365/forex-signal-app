@@ -220,6 +220,7 @@ class AdaptiveToolSelectionInput(BaseModel):
     session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"]
     regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"]
     event_context:Literal["PRE_RELEASE","RELEASE","POST_RELEASE","NO_EVENT","UNKNOWN"]="UNKNOWN"
+    event_type:str=Field(default="UNKNOWN",min_length=1,max_length=64)
     performance:list[dict]=Field(default_factory=list,max_length=500)
 
 class InventionReadinessInput(BaseModel):
@@ -638,11 +639,12 @@ def append_tool_evidence(body:ToolEvidenceInput,
 
 @app.get("/api/research/tools/evidence")
 def list_tool_evidence(family:str|None=None,session:str|None=None,
-                       regime:str|None=None,event_context:str|None=None,
+                       regime:str|None=None,event_context:str|None=None,event_type:str|None=None,
                        limit:int=Query(default=100,ge=1,le=500),
                        authorization:str|None=Header(default=None)):
     authorize(authorization)
-    return {"items":TOOL_EVIDENCE.list(family,session,regime,limit,event_context=event_context)}
+    return {"items":TOOL_EVIDENCE.list(family,session,regime,limit,
+                                      event_context=event_context,event_type=event_type)}
 
 
 @app.post("/api/research/tools/select")
@@ -651,7 +653,7 @@ def select_adaptive_research_tool(body:AdaptiveToolSelectionInput,
     authorize(authorization)
     try:
         result=select_research_tools(body.family,body.session,body.regime,body.performance,
-                                     event_context=body.event_context)
+                                     event_context=body.event_context,event_type=body.event_type)
         result["performance_evidence_origin"]="CALLER_SUPPLIED_NOT_INDEPENDENTLY_VERIFIED"
         result["use"]="RESEARCH_ROUTING_ONLY"
         return result
@@ -665,11 +667,14 @@ def select_tool_from_evidence_ledger(
         session:Literal["ASIA","LONDON","NEW_YORK","OVERLAP","OFF_HOURS","UNKNOWN"],
         regime:Literal["TRENDING","RANGING","HIGH_VOLATILITY","LOW_VOLATILITY","TRANSITION","UNKNOWN"],
         event_context:Literal["PRE_RELEASE","RELEASE","POST_RELEASE","NO_EVENT","UNKNOWN"]="UNKNOWN",
+        event_type:str="UNKNOWN",
         authorization:str|None=Header(default=None)):
     authorize(authorization)
-    records=TOOL_EVIDENCE.list(family,session,regime,limit=500,event_context=event_context)
+    records=TOOL_EVIDENCE.list(family,session,regime,limit=500,
+                               event_context=event_context,event_type=event_type)
     evidence=[item["evidence"] for item in records]
-    result=select_research_tools(family,session,regime,evidence,event_context=event_context)
+    result=select_research_tools(family,session,regime,evidence,
+                                 event_context=event_context,event_type=event_type)
     result["performance_evidence_origin"]="APPEND_ONLY_LEDGER_CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED"
     result["ledger_evidence_ids"]=[item["evidence_id"] for item in records]
     result["use"]="RESEARCH_ROUTING_ONLY"
@@ -700,11 +705,12 @@ def chief_engineer_decision(snapshot_id:str,body:DecisionPreviewInput,
         for family,lane in decision["family_lanes"].items():
             records=TOOL_EVIDENCE.list(
                 family,context["session_utc_approximation"],context["regime_diagnostic"],
-                limit=500,event_context=context["event_context"])
+                limit=500,event_context=context["event_context"],
+                event_type=context["event_type"])
             lane["adaptive_tool_selection"]=select_research_tools(
                 family,context["session_utc_approximation"],context["regime_diagnostic"],
                 [item["evidence"] for item in records],
-                event_context=context["event_context"])
+                event_context=context["event_context"],event_type=context["event_type"])
             lane["adaptive_tool_evidence_ids"]=[item["evidence_id"] for item in records]
         return decision
     except ValueError as exc:

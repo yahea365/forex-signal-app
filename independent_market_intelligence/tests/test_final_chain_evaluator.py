@@ -540,3 +540,12 @@ def test_final_chain_blocks_provenance_attestation_created_before_snapshot():
     assert result["gates"]["temporal_validity"]["status"] == "BLOCKED"
     assert any("attestation must be created after the frozen source snapshot" in reason
                for reason in result["gates"]["temporal_validity"]["reasons"])
+
+
+def test_final_chain_digest_uses_utf8_canonical_json_for_unicode_identifiers():
+    payload = {"hypothesis_id": "بازگشت-روند", "p_value": 0.025}
+    expected = hashlib.sha256(
+        json.dumps(payload,sort_keys=True,separators=(",",":"),
+                   ensure_ascii=False,allow_nan=False).encode("utf-8")
+    ).hexdigest()
+    assert digest(payload) == expected

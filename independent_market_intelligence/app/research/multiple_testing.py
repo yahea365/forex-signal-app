@@ -6,9 +6,14 @@ from math import isfinite
 
 def adjust_pvalues(p_values: list[float], method: str = "holm") -> list[float]:
     """Adjust p-values with Holm (FWER) or Benjamini-Hochberg (FDR)."""
+    if not isinstance(p_values, list):
+        raise ValueError("p-values must be a list of finite numeric values in [0, 1]")
+    if any(isinstance(value, bool) or not isinstance(value, (int, float))
+           or not isfinite(value) or value < 0 or value > 1 for value in p_values):
+        raise ValueError("p-values must be finite numeric values in [0, 1]")
     values = [float(value) for value in p_values]
-    if any(not isfinite(value) or value < 0 or value > 1 for value in values):
-        raise ValueError("p-values must be finite numbers in [0, 1]")
+    if not isinstance(method, str):
+        raise ValueError("method must be holm, benjamini-hochberg, or bonferroni")
     method = method.lower()
     count = len(values)
     if method not in {"holm", "benjamini-hochberg", "bonferroni"}:

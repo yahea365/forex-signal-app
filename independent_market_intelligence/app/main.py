@@ -1709,41 +1709,10 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         if (snapshot.get("source")!=record["source"] or snapshot.get("source_license_ref")!=record["source_license_ref"] or
             snapshot.get("provider_dataset_id")!=record["provider_dataset_id"]):
             raise HTTPException(status_code=409,detail="Candidate evidence provenance no longer matches the stored snapshot")
-        observations=record["observations"]
-        timestamps=[item["timestamp"] for item in observations]
-        gross=[item["gross_return_bps"] for item in observations]
-        net=[item["net_return_bps"] for item in observations]
-        bar_indices=[item["bar_index"] for item in observations]
-        fold_ids=[item["fold"] for item in observations]
-        market_timestamps=[item["timestamp"] for item in snapshot["candles"]]
-        costs=record["costs_bps"]
-        snapshot_payload={
-            "contract_version":"imi-evidence-snapshot-v1",
-            "provider_dataset_id":record["provider_dataset_id"],
-            "timestamps":timestamps,"gross_returns_bps":gross,"net_returns_bps":net,
-            "costs_bps":costs,"bar_indices":bar_indices,
-            "market_snapshot_timestamps":market_timestamps,"observation_fold_ids":fold_ids,
-            "source_snapshot_sha256":record["snapshot_sha256"],
-        }
-        snapshot_payload_sha256=hashlib.sha256(json.dumps(snapshot_payload,sort_keys=True,
-            separators=(",",":"),ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
-        artifact={
-            "artifact_contract_version":"imi-method-artifact-v1",
-            "method_id":scientific_spec["method_id"],
-            "method_definition":scientific_spec["method_definition"],
-            "method_sha256":scientific_spec["method_sha256"],
-            "dsl_version":"imi-dsl-v1",
-            "source":record["source"],"source_license_ref":record["source_license_ref"],
-            "provider_dataset_id":record["provider_dataset_id"],
-            "snapshot_sha256":snapshot_payload_sha256,
-            "source_snapshot_sha256":record["snapshot_sha256"],
-            "timestamps":timestamps,"bar_indices":bar_indices,
-            "market_snapshot_timestamps":market_timestamps,"observation_fold_ids":fold_ids,
-            "gross_returns_bps":gross,"net_returns_bps":net,"costs_bps":costs,
-            "folds":record["folds"],"snapshot_payload":snapshot_payload,
-            "hypothesis_id":hypothesis_id,"parameter_grid_id":grid_id,
-            "candidate_parameters":record["candidate"],
-        }
+        artifact=build_registered_candidate_artifact(
+            evidence["evidence_id"],evidence["evidence_sha256"],
+            record,grid,snapshot,scientific,
+        )
         prereg={
             "method_id":scientific_spec["method_id"],"method_sha256":scientific_spec["method_sha256"],
             "family":scientific_spec["family"],
@@ -1907,51 +1876,30 @@ def assess_registered_candidate_evidence(
     body:RegisteredCandidateEvidenceAssessmentInput,
     authorization:str|None=Header(default=None),
 ):
-    """Assess OOS evidence using only server-resolved immutable registry references."""
+    """Resolve an immutable OOS evidence ID and assess its registered chain."""
     authorize(authorization)
     try:
         evidence=PARAMETER_CANDIDATE_EVIDENCE.get(body.evidence_id)
         if evidence is None:
             raise HTTPException(status_code=404,detail="Registered candidate OOS evidence not found")
         record=evidence["record"]
-        grid=PARAMETER_GRIDS.get(record["grid_id"])
-        if grid is None:
-            raise HTTPException(status_code=409,detail="Candidate evidence parameter-grid preregistration is missing")
-        preregistration=SCIENTIFIC_PREREGISTRATIONS.get(record["scientific_preregistration_id"])
-        if preregistration is None:
-            raise HTTPException(status_code=409,detail="Candidate evidence scientific preregistration is missing")
-        multiple=preregistration["specification"]["multiple_testing"]
-        family=MULTIPLICITY_FAMILIES.get(multiple["family_preregistration_id"])
-        if (family is None or
-            family["spec_sha256"] != multiple["family_preregistration_sha256"]):
-            raise HTTPException(status_code=409,detail="Frozen multiplicity family is missing or its identity changed")
-        if record["hypothesis_id"] not in family["specification"]["hypothesis_ids"]:
-            raise HTTPException(status_code=422,detail="Candidate hypothesis is not a member of the frozen multiplicity family")
-        snapshot=SNAPSHOTS.get(record["snapshot_id"])
-        if snapshot is None:
-            raise HTTPException(status_code=409,detail="Candidate evidence source snapshot is missing")
-        artifact=build_registered_candidate_artifact(
-            evidence["evidence_id"],evidence["evidence_sha256"],record,
-            grid,snapshot,preregistration,
-        )
-        # Reuse the canonical candidate-assessment path so the immutable
-        # assessment ledger stores the evidence/grid references, not just a
-        # detached artifact digest. The helper above independently checks the
-        # same source chain before this established path persists the result.
         result=assess_stored_parameter_candidate_evidence(
-            grid["grid_id"],record["hypothesis_id"],
+            record["grid_id"],record["hypothesis_id"],
             CandidateEvidenceAssessmentInput(
                 multiplicity_assessment_id=body.multiplicity_assessment_id,
             ),
             authorization,
         )
+        if (result.get("parameter_candidate_evidence_id") != evidence["evidence_id"]
+                or result.get("parameter_candidate_evidence_sha256") != evidence["evidence_sha256"]):
+            raise HTTPException(status_code=409,detail="Resolved candidate evidence changed during assessment")
         result["evidence_chain"]={
             "candidate_evidence_id":evidence["evidence_id"],
             "candidate_evidence_sha256":evidence["evidence_sha256"],
-            "parameter_grid_id":grid["grid_id"],
-            "parameter_grid_sha256":grid["grid_sha256"],
-            "snapshot_id":snapshot["snapshot_id"],
-            "source_snapshot_sha256":snapshot["checksum_sha256"],
+            "parameter_grid_id":result.get("parameter_grid_id"),
+            "parameter_grid_sha256":result.get("parameter_grid_sha256"),
+            "snapshot_id":result.get("source_snapshot_id"),
+            "source_snapshot_sha256":result.get("source_snapshot_sha256"),
             "server_resolved":True,
         }
         return result

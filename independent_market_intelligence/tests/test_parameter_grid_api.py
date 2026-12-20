@@ -302,6 +302,17 @@ def test_candidate_evidence_endpoint_persists_one_frozen_hypothesis(monkeypatch,
     assert assessment["gates"]["data_sufficiency"] is False
     assert assessment["signal_emission"] == "DISABLED"
 
+    resolved = client.post(
+        "/api/research/scientific-assessments/registered-candidate-evidence",
+        json={"evidence_id": result["evidence_id"]})
+    assert resolved.status_code == 200, resolved.text
+    resolved_result = resolved.json()
+    assert resolved_result["evidence_chain"]["server_resolved"] is True
+    assert resolved_result["evidence_chain"]["candidate_evidence_id"] == result["evidence_id"]
+    assert resolved_result["evidence_chain"]["source_snapshot_sha256"] == stored["checksum_sha256"]
+    assert resolved_result["signal_emission"] == "DISABLED"
+    assert resolved_result["promotion"] == "FORBIDDEN"
+
 
 def test_candidate_evidence_endpoint_rejects_unregistered_hypothesis(monkeypatch, tmp_path):
     from app.research.parameter_candidate_evidence_registry import ParameterCandidateEvidenceRegistry

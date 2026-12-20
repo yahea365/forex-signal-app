@@ -74,7 +74,7 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
             "regime": key[6], "session": key[7],
             "candidate_count": 0, "resolved_count": 0, "pending_count": 0,
             "abstention_count": 0, "excluded_unverified_provenance": 0,
-            "invalid_outcome_count": 0, "_values": [], "_dates": set(),
+            "invalid_outcome_count": 0, "_values": [], "_directional": [], "_dates": set(),
         })
         g["candidate_count"] += 1
         outcome = outcomes.get(event["candidate_id"])
@@ -103,7 +103,13 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
             g["invalid_outcome_count"] += 1
             summary["invalid_outcome_count"] += 1
             continue
+        directional_correct = outcome.get("direction_correct")
+        if not isinstance(directional_correct, bool):
+            g["invalid_outcome_count"] += 1
+            summary["invalid_outcome_count"] += 1
+            continue
         g["_values"].append(float(value))
+        g["_directional"].append(directional_correct)
         g["_dates"].add(_exit_date(outcome.get("exit_timestamp")))
         summary["eligible_outcome_count"] += 1
 
@@ -111,6 +117,7 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
     for key in sorted(groups):
         g = groups[key]
         values, dates = g.pop("_values"), g.pop("_dates")
+        directional = g.pop("_directional")
         n = len(values)
         wins = sum(v > 0 for v in values)
         losses = sum(v < 0 for v in values)
@@ -129,7 +136,11 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
         rendered.append({
             **g, "eligible_outcome_count": n, "wins": wins, "losses": losses,
             "flat_outcomes": flats, "hit_rate": wins/n if n else None,
+            "net_positive_rate": wins/n if n else None,
             "hit_rate_wilson_95_ci": _wilson(wins, n),
+            "directionally_correct": sum(directional),
+            "directional_accuracy": sum(directional)/len(directional) if directional else None,
+            "directional_accuracy_wilson_95_ci": _wilson(sum(directional), len(directional)),
             "mean_net_return_bps": avg, "mean_net_return_normal_95_ci_bps": mean_ci,
             "median_net_return_bps": median(values) if values else None,
             "profit_factor": gross_wins/gross_losses if gross_losses > 0 else None,
@@ -143,7 +154,8 @@ def evaluate_outcome_performance(ledger, *, min_trades: int = 30,
         "thresholds": {"minimum_eligible_outcomes": min_trades,
                        "minimum_independent_exit_date_clusters": min_independent_date_clusters},
         "uncertainty_method": {
-            "hit_rate": "Wilson score interval, 95%",
+            "net_positive_rate": "Wilson score interval, 95%",
+            "directional_accuracy": "Wilson score interval, 95%; direction correctness before transaction costs",
             "mean_net_return": "Normal approximation using sample standard deviation, 95%; descriptive only",
         },
         "limitations": [

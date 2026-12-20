@@ -126,10 +126,15 @@ def evaluate_pre_release_analogs(current_event: dict[str, Any],
     current_scheduled = _utc(current_event.get("scheduled_at"), "current_event.scheduled_at")
     if current_published > cutoff:
         raise ValueError("current event was not published by the as-of time")
+    if current_scheduled <= cutoff:
+        raise ValueError("pre-release evaluation requires a future scheduled event")
     current_features = current_event.get("feature_vector")
     if not isinstance(current_features, dict) or not current_features:
         raise ValueError("current event requires a non-empty pre-release feature_vector")
     dimensions = sorted(current_features)
+    forbidden_tokens = ("actual", "realized", "outcome", "post_release", "after_release")
+    if any(any(token in str(key).casefold() for token in forbidden_tokens) for key in dimensions):
+        raise ValueError("pre-release feature names must not contain post-release or realized outcome fields")
     current_values = {k: _number(current_features[k], f"current feature {k}") for k in dimensions}
     candidates = []
     rejected = {"future_publication": 0, "future_outcome": 0, "future_event": 0,

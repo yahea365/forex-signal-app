@@ -101,3 +101,44 @@ def test_preregistration_sqlite_ledger_rejects_update_and_delete(tmp_path):
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             db.execute("DELETE FROM scientific_preregistrations WHERE preregistration_id=?",
                        (item["preregistration_id"],))
+
+
+def test_invention_method_binding_is_versioned_digest_bound_and_non_confirmatory(tmp_path):
+    spec = valid_spec()
+    spec["invention_id"] = "a" * 64
+    mapping = "The method is a research variant; semantic equivalence is not asserted."
+    spec["invention_method_binding"] = {
+        "contract_version": "imi-invention-method-binding-v1",
+        "invention_id": spec["invention_id"],
+        "method_id": spec["method_id"],
+        "method_sha256": spec["method_sha256"],
+        "relation": "RESEARCH_VARIANT",
+        "mapping_statement": mapping,
+        "mapping_sha256": hashlib.sha256(mapping.encode("utf-8")).hexdigest(),
+        "limitations": ["Declaration only; independent reviewer approval is still required."],
+    }
+    registry = ScientificPreregistrationRegistry(str(tmp_path / "binding.sqlite"))
+    created = registry.append(spec)
+    assert created["specification"]["invention_method_binding"]["relation"] == "RESEARCH_VARIANT"
+
+    bad_digest = dict(spec)
+    bad_digest["invention_method_binding"] = dict(spec["invention_method_binding"],
+        mapping_sha256="b" * 64)
+    with pytest.raises(ValueError, match="digest"):
+        registry.append(bad_digest)
+
+    bad_identity = dict(spec)
+    bad_identity["invention_method_binding"] = dict(spec["invention_method_binding"],
+        method_id="different-method")
+    with pytest.raises(ValueError, match="exact frozen"):
+        registry.append(bad_identity)
+
+
+def test_sandbox_linkage_requires_method_binding_declaration(tmp_path):
+    spec = valid_spec()
+    spec["invention_id"] = "a" * 64
+    spec["invention_assessment_id"] = "b" * 64
+    spec["invention_evidence_sha256"] = "c" * 64
+    registry = ScientificPreregistrationRegistry(str(tmp_path / "sandbox-binding.sqlite"))
+    with pytest.raises(ValueError, match="method binding declaration"):
+        registry.append(spec)

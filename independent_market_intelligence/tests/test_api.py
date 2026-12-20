@@ -85,7 +85,12 @@ def test_legacy_walk_forward_rejects_confirmatory_assessment_without_frozen_para
                         "SCALP__VS__FUTURE_TURNING_POINT","SWING__VS__MULTI_DAY",
                         "SWING__VS__FUTURE_TURNING_POINT","MULTI_DAY__VS__FUTURE_TURNING_POINT"])
     monkeypatch.setattr(main,"STUDIES",studies)
-    monkeypatch.setattr(main,"EXPERIMENTS",type("Experiments",(),{"list":lambda self,limit=500:[]})())
+    class Experiments:
+        def list(self,limit=500):
+            return []
+        def save(self,result):
+            return result
+    monkeypatch.setattr(main,"EXPERIMENTS",Experiments())
     monkeypatch.setattr(main,"next_parameter_generation",lambda family,history:[(3,6)])
     monkeypatch.setattr(main,"evaluate_walk_forward",lambda snapshot,family,**kwargs:{
         "family":family,"status":"RESEARCH_ONLY","oos_trades":12,

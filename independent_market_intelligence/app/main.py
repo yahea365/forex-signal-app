@@ -2235,6 +2235,23 @@ def get_mathematical_verifier_manifest(authorization:str|None=Header(default=Non
     return verifier_manifest()
 
 
+@app.get("/api/research/math-verification-receipts/{receipt_id}")
+def get_mathematical_verification_receipt(
+    receipt_id:str,
+    authorization:str|None=Header(default=None),
+):
+    authorize(authorization)
+    try:
+        record=MATH_VERIFICATIONS.get(receipt_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409,detail="Mathematical verification receipt integrity error") from exc
+    if record is None:
+        raise HTTPException(status_code=404,detail="Mathematical verification receipt not found")
+    return record
+
+
 @app.get("/api/research/math-verification-receipts")
 def list_mathematical_verification_receipts(
     limit:int=Query(default=100,ge=1,le=500),

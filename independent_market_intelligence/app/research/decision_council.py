@@ -169,7 +169,7 @@ def _independent_lane(family: str, snapshot: Any, evidence: dict[str, Any]) -> d
     # family. Only execution, statistical, risk and adversarial evidence are
     # universal gates. High-impact event windows add a dedicated event gate.
     critical = {
-        "Microstructure Analyst", "Quant Statistician",
+        "Data Steward", "Microstructure Analyst", "Quant Statistician",
         "Risk & Execution Engineer", "Performance Quality Auditor",
         "Adversarial Auditor",
     }
@@ -220,7 +220,7 @@ class ChiefDecisionEngineer:
         snapshot_time = snapshot.source_timestamp
         news_valid = news_feed_verified and all(_asof_valid(x, snapshot_time) for x in (news or []))
         macro_valid = macro_feed_verified and all(_asof_valid(x, snapshot_time) for x in (macro or []))
-        active_event_windows = _high_impact_event_window(news or [], snapshot_time)
+        active_event_windows = _high_impact_event_window(news or [], snapshot_time) if news_valid else []
         regime = _market_regime(snapshot)
         session = classify_session(snapshot_time)
         lanes = {}

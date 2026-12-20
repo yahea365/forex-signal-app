@@ -248,3 +248,12 @@ connected or data is currently flowing.
 - Required server environment: `IMI_CONTEXT_PROVIDER_URL` (HTTPS only), `IMI_CONTEXT_PROVIDER_TOKEN`, `IMI_CONTEXT_PROVIDER_ID`, `IMI_CONTEXT_PROVIDER_LICENSE_REF`, and `IMI_CONTEXT_PROVIDER_DATASET_ID`. Never place provider secrets in client-side code or repository files.
 - Provider contract: GET `{base_url}/v1/context/snapshot?kind=NEWS|MACRO`, Bearer token, JSON evidence envelope matching `app/research/context_evidence.py`. Response provider/license/dataset IDs must match configured values; redirects are disabled, errors fail closed, and no fabricated fallback is used.
 - Missing configuration returns 503; HTTP/contract mismatch returns 502; source not allowlisted or malformed evidence returns 422; immutable receipt conflict returns 409. This is a generic adapter contract, not an already-connected commercial feed. No vendor URL, credentials or real data are configured. News/macro remains context only and cannot generate/promote trades.
+
+
+## Market Anatomy & Wave Formation Intelligence
+
+- `POST /api/research/snapshots/{snapshot_id}/wave-anatomy` runs a causal, OHLC-based diagnostic on an immutable stored snapshot; the dashboard exposes the same workflow after snapshot storage.
+- The diagnostic reports recent and preceding directional movement, directional efficiency/consistency, volatility expansion, candidate origin candle, retracement, swing-break evidence and optional volume context.
+- It distinguishes observed measurements from heuristic phase labels: directional impulse candidate, correction watch, deep counter-wave watch, reversal-breakout watch, exhaustion watch or unresolved structure.
+- It never reads future candles, emits no calibrated probability or price target, and cannot create a signal. A phase label is not proof that a wave exists or that a reversal will occur.
+- Tick-level order flow, order-book imbalance, Hawkes event intensity and execution/liquidity models require real event/book data. They remain unavailable until an independently licensed provider and schema are configured; OHLC candle proxies must not be presented as order-flow evidence.

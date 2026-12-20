@@ -283,6 +283,18 @@ def test_scientific_preregistration_can_bind_verified_sandbox_run(monkeypatch, t
         "invention_id": invention["invention_id"],
         "invention_assessment_id": sandbox_record["assessment_id"],
         "invention_evidence_sha256": sandbox_record["evidence_sha256"],
+        "invention_method_binding": {
+            "contract_version": "imi-invention-method-binding-v1",
+            "invention_id": invention["invention_id"],
+            "method_id": "alpha-v1",
+            "method_sha256": hashlib.sha256(method.encode()).hexdigest(),
+            "relation": "RESEARCH_VARIANT",
+            "mapping_statement": "The preregistered method is a bounded research variant of the registered invention; semantic equivalence is not asserted.",
+            "mapping_sha256": hashlib.sha256(
+                b"The preregistered method is a bounded research variant of the registered invention; semantic equivalence is not asserted."
+            ).hexdigest(),
+            "limitations": ["Mapping is a declaration and remains pending independent review."],
+        },
         "family": "SWING",
         "hypothesis": "Frozen method has positive net expectancy after all costs.",
         "primary_metric": "mean_net_return_bps",

@@ -220,3 +220,24 @@ def test_distinct_oos_reports_for_one_profile_are_not_combined_or_double_counted
     assert result["selected_tools"][0]["profile_id"] == p["profile_id"]
     assert result["selected_tools"][0]["effective_oos_n"] == 80
     assert result["selected_tools"][0]["net_expectancy_lcb_bps"] == 0.35
+
+
+def test_reused_evidence_references_cannot_be_relabelled_with_better_metrics(tmp_path):
+    registry = ToolSpecializationRegistry(str(tmp_path / "source-binding.sqlite3"))
+    p = registry.register_profile(profile())
+    registry.append_evidence(evidence(p))
+    altered = evidence(p, net_expectancy_lcb_bps=9.9)
+    with pytest.raises(ValueError):
+        registry.append_evidence(altered)
+
+
+def test_selector_rejects_same_source_refs_even_if_metrics_are_changed():
+    p = normalize_profile(profile())
+    first = evidence(p)
+    altered = evidence(p, net_expectancy_lcb_bps=9.9)
+    result = select_specialized_tools(CONTEXT, [p], [first, altered])
+    assert result["selected_tools"] == []
+    assert all(
+        "duplicate_evidence_source_references" in item["reasons"]
+        for item in result["rejected_evidence"]
+    )

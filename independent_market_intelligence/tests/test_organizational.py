@@ -342,3 +342,33 @@ def test_chief_never_accepts_manager_report_when_scientific_gates_are_incomplete
     assert all(item["shadow_direction"] == "WAIT" for item in result["family_decisions"])
     assert all("Scientific or critical evidence gates" in " ".join(item["reasons"])
                for item in result["family_decisions"])
+
+
+
+def test_family_manager_dispatches_scanners_under_its_own_scope(monkeypatch):
+    from app.research import organizational
+
+    def fake_scan(snapshot):
+        return {
+            "suite_id": "fake-suite",
+            "snapshot_id": snapshot.snapshot_id,
+            "suite_status": "COMPLETED",
+            "scanners": [],
+        }
+
+    monkeypatch.setattr(organizational, "run_specialist_scanners", fake_scan)
+    result = FamilyManager("SWING").scan(_snapshot())
+    assert result["dispatch_scope"] == "SWING"
+    assert result["dispatching_family_manager"] == FAMILY_SPECS["SWING"]["manager_id"]
+    assert result["snapshot_id"] == "org-snapshot-001"
+    assert result["signal_voting"] == "FORBIDDEN"
+    assert result["signal_emission"] == "DISABLED"
+
+
+def test_family_manager_scan_returns_none_for_incomplete_snapshot():
+    class MetadataOnly:
+        snapshot_id = "no-candles"
+        def validate(self):
+            return None
+
+    assert FamilyManager("SCALP").scan(MetadataOnly()) is None

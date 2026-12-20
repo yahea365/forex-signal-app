@@ -77,7 +77,7 @@ def classify_session(timestamp: str) -> str:
         london = dt.astimezone(ZoneInfo("Europe/London"))
         new_york = dt.astimezone(ZoneInfo("America/New_York"))
         tokyo = dt.astimezone(ZoneInfo("Asia/Tokyo"))
-    except (AttributeError, TypeError, ValueError, OverflowError):
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         return "UNKNOWN"
 
     london_open = 8 <= london.hour < 17

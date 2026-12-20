@@ -86,3 +86,21 @@ def test_evaluator_retains_ambiguous_intrabar_outcomes_without_metrics(tmp_path)
     assert result["summary"]["eligible_outcome_count"]==0
     assert result["groups"][0]["ambiguous_count"]==1
     assert result["groups"][0]["mean_net_return_bps"] is None
+
+
+def test_evaluator_keeps_distinct_outcome_protocols_in_separate_groups(tmp_path):
+    ledger = OutcomeLedger(str(tmp_path / "outcomes.sqlite3"))
+    for cid, protocol in (
+        ("fixed", "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE"),
+        ("bracket", "OHLC_BRACKET_CONSERVATIVE_V1"),
+    ):
+        item = candidate(cid)
+        item["evaluation_protocol"] = protocol
+        ledger.append("CANDIDATE_REGISTERED", cid, item)
+        ledger.append("OUTCOME_RESOLVED", cid, outcome(cid, 1.0, 1))
+    result = evaluate_outcome_performance(ledger, min_trades=1, min_independent_date_clusters=1)
+    assert len(result["groups"]) == 2
+    assert {group["evaluation_protocol"] for group in result["groups"]} == {
+        "FIXED_HORIZON_FIRST_BAR_AFTER_DECISION_OPEN_TO_HORIZON_CLOSE",
+        "OHLC_BRACKET_CONSERVATIVE_V1",
+    }

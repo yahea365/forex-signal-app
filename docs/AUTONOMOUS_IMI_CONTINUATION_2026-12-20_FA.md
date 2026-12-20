@@ -224,3 +224,9 @@
 - Current CI history is mixed: 50582462091 succeeded on earlier HAC/cluster code (187 passed, 1 warning); 50582519142 failed on older snapshot-gate commit (188 passed, 1 failed because the fixture lacked snapshot_payload); later fixture and envelope-version corrections are committed but not yet confirmed green.
 
 - Latest evaluator audit refinement: commit 410ce39be6132cc262d730598b52b7e92ea35d2c reports the canonical snapshot payload byte length in the assessment details for reproducible payload-size auditing.
+
+
+### CI regression and fix — snapshot validator initialization order
+- CI run 50582635814 checked out 6b0a042a4d9a73bb30f3c4afab2acfbdf320610c and failed: 180 passed, 12 failed. Root cause in evaluator: snapshot alignment referenced `costs` before the variable was initialized, raising `UnboundLocalError` across evidence evaluation tests.
+- Fixed by initializing `costs = artifact.get("costs_bps")` before snapshot validation. Fix commit: b68f40b9270ef5f3c83ea0f6fae917360172c9d3.
+- The fix is committed but no CI run for b68f40b was returned at the last poll. Must validate latest HEAD before considering this resolved.

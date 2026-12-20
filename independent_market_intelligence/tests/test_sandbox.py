@@ -202,3 +202,101 @@ def test_sandbox_rejects_insufficient_bars_per_requested_fold():
     data=snapshot(n=120)
     with pytest.raises(ValueError,match="insufficient untouched out-of-sample bars per fold"):
         execute_sandbox(data,program(folds=8,train_fraction=0.9),"b"*64)
+
+
+def test_sandbox_api_binds_run_to_verified_preregistration_digest(monkeypatch, tmp_path):
+    import hashlib
+    from fastapi.testclient import TestClient
+    from app import main
+    from app.research.invention import generate_inventions
+    from app.research.invention_evaluation_registry import InventionEvaluationRegistry
+    from app.research.multiplicity_registry import MultiplicityFamilyRegistry
+    from app.research.scientific_preregistration_registry import ScientificPreregistrationRegistry
+    from app.research.sandbox_run_registry import SandboxRunRegistry
+
+    specification=next(
+        item for item in generate_inventions("SCALP",limit=32)
+        if item["name"]=="bounded_momentum_baseline"
+    )
+    invention_id=specification["invention_id"]
+
+    class FakeInventions:
+        def list(self, limit=500):
+            return [{"invention_id":invention_id,"family":"SCALP","specification":specification}]
+
+    class FakeSnapshots:
+        def get(self, snapshot_id):
+            data=snapshot()
+            data["snapshot_id"]=snapshot_id
+            normalized={k:v for k,v in data.items() if k!="checksum_sha256"}
+            data["checksum_sha256"]=hashlib.sha256(json.dumps(
+                normalized,sort_keys=True,separators=(",",":"),ensure_ascii=False,
+                allow_nan=False).encode()).hexdigest()
+            return data
+
+    main.MULTIPLICITY_FAMILIES=MultiplicityFamilyRegistry(str(tmp_path/"families.sqlite"))
+    main.SCIENTIFIC_PREREGISTRATIONS=ScientificPreregistrationRegistry(str(tmp_path/"prereg.sqlite"))
+    main.INVENTIONS=FakeInventions()
+    main.SNAPSHOTS=FakeSnapshots()
+    main.INVENTION_ASSESSMENTS=InventionEvaluationRegistry(str(tmp_path/"assessments.sqlite"))
+    main.SANDBOX_RUNS=SandboxRunRegistry(str(tmp_path/"runs.sqlite"))
+
+    family=main.MULTIPLICITY_FAMILIES.append({
+        "contract_version":"imi-multiplicity-prereg-v1",
+        "correction_method":"holm","alpha":0.05,
+        "hypothesis_ids":["hypothesis-primary","hypothesis-secondary"],
+        "selection_protocol":"Freeze all hypotheses before the OOS result is observed.",
+    })
+    method="bounded-momentum-v1\\nclose[t]-close[t-1]"
+    method_sha=hashlib.sha256(method.encode()).hexdigest()
+    mapping="This preregistered method is declared as a bounded research variant; no equivalence is asserted."
+    prereg=main.SCIENTIFIC_PREREGISTRATIONS.append({
+        "contract_version":"imi-preregistration-v1",
+        "method_id":"bounded-momentum-v1",
+        "method_sha256":method_sha,
+        "method_definition":method,
+        "invention_id":invention_id,
+        "invention_method_binding":{
+            "contract_version":"imi-invention-method-binding-v1",
+            "invention_id":invention_id,
+            "method_id":"bounded-momentum-v1",
+            "method_sha256":method_sha,
+            "relation":"RESEARCH_VARIANT",
+            "mapping_statement":mapping,
+            "mapping_sha256":hashlib.sha256(mapping.encode()).hexdigest(),
+            "limitations":["The mapping is declared, not independently reviewed."],
+        },
+        "family":"SCALP",
+        "hypothesis":"The frozen bounded method has positive net expectancy after all costs.",
+        "primary_metric":"mean_net_return_bps",
+        "alpha":0.05,"minimum_observations":100,
+        "minimum_independent_clusters":30,"planned_looks":1,
+        "bootstrap_replicates":2000,"bootstrap_block_length":8,
+        "bootstrap_seed":20261220,"planned_holding_period_bars":1,
+        "cost_model":{"spread_bps":0.2,"commission_bps":0.1,
+                      "slippage_bps":0.2,"swap_bps":0.0},
+        "data_plan":{"provider":"licensed-provider","license_reference":"lic-001",
+                     "dataset_version":"dataset-001","snapshot_policy":"immutable"},
+        "temporal_split":{"training_window":"expanding","purge_gap":"1 bar",
+                          "oos_window":"chronological","holdout_policy":"sealed"},
+        "multiple_testing":{
+            "method":"Holm","hypothesis_family":"scalp-family-v1",
+            "family_preregistration_id":family["family_id"],
+            "family_preregistration_sha256":family["spec_sha256"],
+            "primary_hypothesis_id":"hypothesis-primary",
+        },
+    })
+    client=TestClient(main.app)
+    response=client.post(
+        "/api/research/inventions/"+invention_id+"/sandbox",
+        json={"snapshot_id":"snap-linked","preregistration_id":prereg["preregistration_id"],
+              "parameter_values":{"short_window":5},
+              "costs_bps":{"spread":0.2,"commission":0.1,"slippage":0.2,"swap":0.0}},
+    )
+    assert response.status_code==200, response.text
+    payload=response.json()
+    assert payload["run_ledger"]["preregistration_linkage_status"]=="DECLARED_PENDING_INDEPENDENT_REVIEW"
+    run=main.SANDBOX_RUNS.get(payload["run_ledger"]["run_id"])
+    assert run["payload"]["preregistration_id"]==prereg["preregistration_id"]
+    assert run["payload"]["preregistration_sha256"]==prereg["preregistration_sha256"]
+    assert run["payload"]["report"]["program_sha256"]==run["payload"]["evidence"]["program_sha256"]

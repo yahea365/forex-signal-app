@@ -28,6 +28,14 @@ CONTEXT_PROVIDER_KEYS = (
     "IMI_CONTEXT_PROVIDER_DATASET_ID",
     "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS",
 )
+SPECIALIST_GATEWAY_KEYS = (
+    "IMI_SPECIALIST_GATEWAY_URL",
+    "IMI_SPECIALIST_GATEWAY_TOKEN",
+    "IMI_SPECIALIST_GATEWAY_PROVIDER_ID",
+    "IMI_SPECIALIST_GATEWAY_MODEL_ID",
+    "IMI_SPECIALIST_GATEWAY_MODEL_VERSION",
+    "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS",
+)
 
 
 def _provider_configured(values: Mapping[str, str], keys: tuple[str, ...], label: str) -> bool:
@@ -63,6 +71,9 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         item.strip() for item in values.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
         if item.strip()
     ]
+    specialist_gateway_configured = _provider_configured(
+        values, SPECIALIST_GATEWAY_KEYS, "Specialist gateway"
+    ) and values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "").strip() in specialist_providers
 
     if environment != "production":
         blockers.append("IMI_ENV must be production before network deployment")
@@ -79,7 +90,9 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
 
     blockers.extend([
         "No vendor-specific market-data integration or independently verified vendor licence is recorded",
-        "No independent AI agents are connected; specialists are deterministic checks and diagnostics",
+        *([] if specialist_gateway_configured else [
+            "No operator-approved external AI specialist gateway is configured"
+        ]),
         "Repository is still shared with ELIA QUANT; separate repository isolation is incomplete",
         "No external independent scientific review or real licensed-data validation is recorded",
     ])
@@ -89,6 +102,7 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         "Exact-host allowlists do not pin DNS resolution; network-level outbound DNS/IP egress rules are still required",
         "A configured endpoint is not evidence that the feed is complete, timely, accurate or suitable for a given instrument",
         "No broker, order routing, real-money execution, or automatic strategy promotion is implemented",
+        "A configured specialist gateway is not proof of a successful model call, model quality or calibration",
         "The app remains a shadow-research system; a successful health check does not imply live readiness",
     ])
 
@@ -108,12 +122,15 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "generic_context_adapter_configured": context_configured,
             "allowlisted_specialist_providers": specialist_providers,
             "external_specialist_contract_configured": bool(specialist_providers),
+            "specialist_gateway_configured": specialist_gateway_configured,
+            "specialist_gateway_provider_id": values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "") if specialist_gateway_configured else None,
+            "specialist_gateway_model_id": values.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "") if specialist_gateway_configured else None,
         },
         "research_core": "AVAILABLE",
         "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
         "economic_news": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
         "macro_cross_asset": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
-        "external_ai_specialists": "NOT_CONNECTED",
+        "external_ai_specialists": "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED" if specialist_gateway_configured else "NOT_CONNECTED",
         "broker_execution": "DISABLED",
         "blockers": blockers,
         "warnings": warnings,

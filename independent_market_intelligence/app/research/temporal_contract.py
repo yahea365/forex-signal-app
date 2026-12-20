@@ -58,6 +58,10 @@ def validate_temporal_feature(feature: dict[str, Any], decision_time: str) -> di
         "revision_available_at": revision.isoformat(),
         "feature_kind": kind,
         "temporal_status": "AVAILABLE_AS_OF_DECISION",
+        "source_integrity_status": (
+            "SNAPSHOT_REGISTRY_CHECKSUM_VERIFIED" if name == "SNAPSHOT_OHLC"
+            else "HASH_FORMAT_ONLY_NOT_CONTENT_VERIFIED"
+        ),
     }
 
 
@@ -75,7 +79,13 @@ def validate_feature_manifest(features: list[dict[str, Any]], decision_time: str
     return {
         "features": validated,
         "feature_count": len(validated),
-        "status": "POINT_IN_TIME_VALIDATED",
+        "status": "TEMPORAL_ORDER_VALIDATED",
+        "source_integrity_status": (
+            "SNAPSHOT_CHECKSUM_VERIFIED_ALL_FEATURE_HASHES_VERIFIED"
+            if all(item["source_integrity_status"] == "SNAPSHOT_REGISTRY_CHECKSUM_VERIFIED"
+                   for item in validated)
+            else "SNAPSHOT_CHECKSUM_VERIFIED_OTHER_FEATURE_HASHES_UNVERIFIED"
+        ),
         "decision_time": _timestamp(decision_time, "decision_time").isoformat(),
     }
 

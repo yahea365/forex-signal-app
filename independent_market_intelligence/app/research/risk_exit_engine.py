@@ -73,14 +73,14 @@ def build_risk_exit_plan(
         structural_distance = entry - invalidation
         stop_distance = max(structural_distance, floor_atr * atr)
         target_levels = [value for value in highs if value > entry]
-        target_level = max(target_levels) if target_levels else None
+        target_level = min(target_levels) if target_levels else None
         sign = 1.0
     else:
         invalidation = max(highs) + buffer
         structural_distance = invalidation - entry
         stop_distance = max(structural_distance, floor_atr * atr)
         target_levels = [value for value in lows if value < entry]
-        target_level = min(target_levels) if target_levels else None
+        target_level = max(target_levels) if target_levels else None
         sign = -1.0
 
     if structural_distance <= 0 or stop_distance > cap_atr * atr:

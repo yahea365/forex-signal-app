@@ -84,7 +84,14 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
             "regime": context.get("regime", "UNKNOWN"),
             "event_context": context.get("event_context", "UNKNOWN"),
             "event_type": context.get("event_type", "UNKNOWN"),
-            "tool_id": candidate.get("tool_id") or candidate.get("engine_version", "UNKNOWN"),
+            "tool_id": candidate.get("tool_id") or candidate.get("scanner_version")
+                or candidate.get("engine_version", "UNKNOWN"),
+            "engine_version": candidate.get("engine_version", "UNKNOWN"),
+            "scanner_version": candidate.get("scanner_version", "UNKNOWN"),
+            "policy_version": candidate.get("policy_version", "UNKNOWN"),
+            "tool_ids": (candidate.get("family_manager_evidence") or {}).get(
+                "tool_ids", candidate.get("tool_ids", [])
+            ),
             "prediction_direction": direction,
             "outcome_status": (
                 outcome.get("status", "RESOLVED") if outcome else "PENDING"
@@ -120,6 +127,19 @@ def build_outcome_ledger_audit(ledger: Any) -> dict[str, Any]:
             }
             if with_tool:
                 record["tool_id"] = key[6]
+                record["engine_versions"] = sorted({
+                    str(item["engine_version"]) for item in items
+                })
+                record["scanner_versions"] = sorted({
+                    str(item["scanner_version"]) for item in items
+                })
+                record["policy_versions"] = sorted({
+                    str(item["policy_version"]) for item in items
+                })
+                record["registered_tool_ids"] = sorted({
+                    str(tool_id) for item in items for tool_id in item["tool_ids"]
+                    if isinstance(tool_id, str) and tool_id
+                })
             result.append(record)
         return result
 

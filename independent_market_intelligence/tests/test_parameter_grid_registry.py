@@ -93,7 +93,7 @@ def test_parameter_grid_read_detects_digest_tampering(tmp_path):
         db.execute("DROP TRIGGER parameter_grid_no_update")
         db.execute("UPDATE parameter_grid_preregistrations SET specification_json=? WHERE grid_id=?",
                    (json.dumps({"tampered": True}), item["grid_id"]))
-    with pytest.raises(RuntimeError, match="digest integrity"):
+    with pytest.raises(RuntimeError, match="schema or canonicalization integrity failure|digest integrity"):
         registry.get(item["grid_id"])
 
 

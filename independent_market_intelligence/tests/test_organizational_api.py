@@ -131,7 +131,7 @@ def test_organization_status_reports_each_family_and_real_blockers(monkeypatch, 
     assert payload["organization_state"] == "SHADOW_RESEARCH_ONLY"
     assert payload["operational_state"] == "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"
     assert set(payload["families"]) == {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
-    assert all(item["manager_reports_total"] == 0 for item in payload["families"].values())
+    assert all(item["manager_reports_observed"] == 0 for item in payload["families"].values())
     assert all(item["external_specialists"] == "NOT_CONNECTED" for item in payload["families"].values())
     assert payload["readiness"]["configured"]["generic_market_data_adapter_configured"] is False
     assert payload["execution"]["signal_emission"] == "DISABLED"

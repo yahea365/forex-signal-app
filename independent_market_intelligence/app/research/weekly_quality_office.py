@@ -104,7 +104,12 @@ def _score_family(family: str, reports: list[dict[str, Any]],
         }
         digest = _report_digest(report)
         audit = audit_by_digest.get(digest)
-        audit_ok = bool(audit and audit.get("status") not in {"NOT_READY_BLOCKING_FINDINGS"})
+        audit_ok = bool(
+            audit and audit.get("status") in {
+                "PROCESS_CHECKS_PASSED_SCIENTIFIC_VALIDITY_STILL_REQUIRES_OOS",
+                "READY_WITH_WARNINGS",
+            }
+        )
         checks["scientific_gate_and_audit_discipline"].append(audit_ok)
         for key, values in checks.items():
             sums[key] += sum(1 for value in values if value) / len(values)

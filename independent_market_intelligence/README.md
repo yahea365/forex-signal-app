@@ -501,6 +501,6 @@ A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `c
 - آمادگی استقرار Render و موانع آن: `docs/RENDER_DEPLOYMENT_READINESS_001_FA.md`
 - راهنمای Docker/VPS: `docs/IMI_VPS_DOCKER_DEPLOYMENT_001_FA.md`
 
-**وضعیت واقعی:** سازمان چهارخانواده‌ای، APIها، مدیران، دفترهای شواهد و پایهٔ client برای gateway پیاده‌سازی شده‌اند. Docker/VPS deployment template نیز آماده است. با این حال، کل سازمان هنوز تکمیل نهایی نشده است: جداسازی فیزیکی مخزن، route registry چند-provider برای roleها، calibration-report registry، egress firewall/DNS enforcement، آزمون end-to-end و بازبینی مستقل باقی مانده‌اند. هیچ مدل خارجی متصل نیست؛ مقادیر `IMI_SPECIALIST_GATEWAY_*` و allowlist provider باید خالی بمانند تا مجوز جداگانه صادر شود.
+**وضعیت واقعی:** سازمان چهارخانواده‌ای، APIها، مدیران، دفترهای شواهد و پایهٔ client برای gateway پیاده‌سازی شده‌اند. Docker/VPS deployment template نیز آماده است. با این حال، کل سازمان هنوز تکمیل نهایی نشده است: جداسازی فیزیکی مخزن، role-specific multi-provider routing اکنون در client و readiness پشتیبانی می‌شود؛ اما تنظیم vendor routeها و capability verification، calibration receipt registry (فراتر از ممیزی توصیفی OOS موجود)، egress firewall/DNS enforcement، آزمون end-to-end و بازبینی مستقل باقی مانده‌اند. هیچ مدل خارجی متصل نیست؛ مقادیر `IMI_SPECIALIST_GATEWAY_*` و allowlist provider باید خالی بمانند تا مجوز جداگانه صادر شود.
 
 این مستندات هیچ مجوزی برای merge، deploy، اتصال vendor یا مدل، استفاده از داده دارای مجوز، یا معامله ایجاد نمی‌کنند. وضعیت `SHADOW_RESEARCH_ONLY` و `trading=DISABLED` پابرجاست.

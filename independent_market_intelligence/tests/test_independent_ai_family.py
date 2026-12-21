@@ -14,7 +14,7 @@ from app.research.independent_ai_family import (
 
 
 def valid_candidate():
-    return {
+    payload = {
         "contract_version": "imi-independent-ai-candidate-v2",
         "scope_id": "AI-SCOPE-SCALP-001", "symbol": "EURUSD",
         "direction": "BUY", "horizon": "SCALP",

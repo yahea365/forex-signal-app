@@ -77,7 +77,7 @@ def test_candidate_contract_and_uncalibrated_confidence_are_fail_closed():
     assert candidate["dependency_assessment"]["shared_snapshot_status"] == "SHARED_WITH_EXISTING_FAMILIES"
     bad_graph = valid_candidate()
     bad_graph["dependency_graph"]["edges"].append(
-        {"from_node": "provider", "to_node": "model", "relation": "CYCLE"}
+        {"from_node": "provider", "to_node": "model", "relation": "SOURCED_FROM"}
     )
     graph_payload = {key: value for key, value in bad_graph["dependency_graph"].items() if key != "graph_sha256"}
     bad_graph["dependency_graph"]["graph_sha256"] = hashlib.sha256(json.dumps(

@@ -166,8 +166,24 @@ def run_scheduled_market_scan(
                 })
             items.append(item)
 
-    completed = sum(item["status"] == "COMPLETED" for item in items)
+    completed_items = [item for item in items if item["status"] == "COMPLETED"]
+    completed = len(completed_items)
     failed = len(items) - completed
+    registration_results = [
+        item.get("candidate_registration")
+        for item in completed_items
+        if isinstance(item.get("candidate_registration"), dict)
+    ]
+    registration_skips = sum(
+        str(result.get("status", "")).startswith("SKIPPED")
+        for result in registration_results
+    )
+    candidate_capture_status = (
+        "NO_COMPLETED_SCANS" if not completed
+        else "BLOCKED_PREREQUISITES" if registration_skips == completed
+        else "PARTIAL" if registration_skips
+        else "COMPLETED"
+    )
     report = {
         "scan_id": "IMI-SCHEDULED-MARKET-SCAN-001",
         "run_id": now.astimezone(timezone.utc).isoformat(),
@@ -177,6 +193,12 @@ def run_scheduled_market_scan(
         "requested_scans": len(items),
         "completed_scans": completed,
         "failed_scans": failed,
+        "candidate_capture_status": candidate_capture_status,
+        "candidate_capture_skipped": registration_skips,
+        "candidate_registration_count": sum(
+            int(result.get("registered", 0)) for result in registration_results
+            if isinstance(result.get("registered", 0), int) and not isinstance(result.get("registered", 0), bool)
+        ),
         "items": items,
         "interpretation": "CONFIGURED_PROVIDER_SNAPSHOTS_AND_RESEARCH_DIAGNOSTICS_ONLY",
         "scientific_approval": "NOT_GRANTED",

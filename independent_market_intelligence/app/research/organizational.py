@@ -17,9 +17,13 @@ from typing import Any
 from app.research.risk_exit_engine import build_risk_exit_plan
 from app.research.scanner_suite import run_specialist_scanners
 
-ORGANIZATION_ID = "IMI-FOUR-FAMILY-ORGANIZATION-001"
+ORGANIZATION_ID = "IMI-FIVE-FAMILY-ORGANIZATION-001"
 ORGANIZATION_VERSION = "0.1.0"
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
+INDEPENDENT_AI_FAMILY_ID = "INDEPENDENT_AI"
+ORGANIZATIONAL_FAMILY_IDS = (*FAMILIES, INDEPENDENT_AI_FAMILY_ID)
+INDEPENDENT_AI_FAMILY_ROLES = ("AI_RESEARCH_ANALYST", "AI_HYPOTHESIS_INVENTOR", "AI_ADVERSARIAL_CRITIC", "AI_PRELIMINARY_EVALUATOR", "AI_DATA_LINEAGE_AUDITOR")
+INDEPENDENT_AI_SCOPES = {"AI-SCOPE-SCALP-001": "SCALP", "AI-SCOPE-SWING-001": "SWING", "AI-SCOPE-MULTI-DAY-001": "MULTI_DAY", "AI-SCOPE-TURNING-POINT-001": "FUTURE_TURNING_POINT"}
 
 # Three distinct detection pathways already present in the codebase. They share
 # the same verified snapshot and are algorithmically distinct, not statistically
@@ -216,6 +220,25 @@ FAMILY_AI_ROLE_ASSIGNMENTS: dict[str, tuple[str, ...]] = {
 def build_family_team_manifest(family: str, configured_provider_ids: set[str] | None = None) -> dict[str, Any]:
     """Describe the independent team and honestly report provider connectivity."""
     key = str(family).strip().upper()
+    if key == INDEPENDENT_AI_FAMILY_ID:
+        configured = sorted(set(configured_provider_ids or ()))
+        return {
+            "organization_id": ORGANIZATION_ID, "family": INDEPENDENT_AI_FAMILY_ID,
+            "family_id": "FAMILY-INDEPENDENT-AI-001",
+            "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
+            "specialist_roles": [
+                {"role": role, "scope": INDEPENDENT_AI_FAMILY_ID,
+                 "provider_status": "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED" if configured else "NOT_CONNECTED",
+                 "provider_ids": configured, "authority": "ADVISORY_CANDIDATE_ONLY_NO_VOTE_NO_VETO"}
+                for role in INDEPENDENT_AI_FAMILY_ROLES
+            ],
+            "scopes": [{"scope_id": scope, "horizon": horizon} for scope, horizon in INDEPENDENT_AI_SCOPES.items()],
+            "evidence_isolation": "AI_FAMILY_AND_SNAPSHOT_SCOPED", "candidate_ledger": "APPEND_ONLY",
+            "chief_review": "SEPARATE_AUTHENTICATED_SHADOW_REVIEW",
+            "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
+            "signal_emission": "DISABLED", "broker_and_order_routing": "DISABLED",
+            "production_promotion": "FORBIDDEN",
+        }
     if key not in FAMILY_SPECS:
         raise ValueError("unknown research family")
     configured = set(configured_provider_ids or ())
@@ -278,9 +301,25 @@ def build_organization_manifest() -> dict[str, Any]:
             "evidence_scope": "FAMILY_AND_SNAPSHOT_SPECIFIC",
             "cross_family_parameter_borrowing": "FORBIDDEN",
         }
+    families[INDEPENDENT_AI_FAMILY_ID] = {
+        "family": INDEPENDENT_AI_FAMILY_ID, "family_id": "FAMILY-INDEPENDENT-AI-001",
+        "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
+        "manager": {"role_id": "INDEPENDENT-AI-FAMILY-LEAD-001", "authority": "INDEPENDENT_CANDIDATE_RESEARCH_ONLY"},
+        "scopes": [{"scope_id": scope, "horizon": horizon} for scope, horizon in INDEPENDENT_AI_SCOPES.items()],
+        "specialists": list(INDEPENDENT_AI_FAMILY_ROLES), "candidate_ledger": "APPEND_ONLY",
+        "chief_review": "SEPARATE_AUTHENTICATED_SHADOW_REVIEW",
+        "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
+        "risk_exit_unit": None, "evidence_scope": "AI_FAMILY_AND_SNAPSHOT_SPECIFIC",
+        "cross_family_evidence_borrowing": "FORBIDDEN",
+        "provider_status": "NOT_CONNECTED_UNLESS_OPERATOR_ALLOWLIST_AND_SMOKE_TEST",
+        "signal_emission": "DISABLED", "trading": "DISABLED",
+    }
     return {
         "organization_id": ORGANIZATION_ID,
         "organization_version": ORGANIZATION_VERSION,
+        "organizational_family_count": len(ORGANIZATIONAL_FAMILY_IDS),
+        "core_trading_horizon_families": list(FAMILIES),
+        "independent_ai_candidate_family": INDEPENDENT_AI_FAMILY_ID,
         "status": "RESEARCH_DESIGN_AND_SHADOW_ONLY",
         "families": families,
         "detection_systems": [dict(item) for item in DETECTION_SYSTEMS],

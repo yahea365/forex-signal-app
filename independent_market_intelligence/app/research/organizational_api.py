@@ -64,7 +64,7 @@ def get_family_specialist_team(family: str, authorization: str | None = Header(d
     """Read-only roster of family-owned specialist roles and provider readiness."""
     _authorize(authorization)
     key = family.strip().upper()
-    if key not in FAMILY_SPECS:
+    if key not in {*FAMILY_SPECS, "INDEPENDENT_AI"}:
         raise HTTPException(status_code=404, detail="Unknown research family")
     approved = {
         item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
@@ -81,6 +81,20 @@ def list_organization_families(authorization: str | None = Header(default=None))
     _authorize(authorization)
     return {"items": [
         {
+            "family": "INDEPENDENT_AI", "family_id": "FAMILY-INDEPENDENT-AI-001",
+            "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
+            "scopes": [
+                {"scope_id": "AI-SCOPE-SCALP-001", "horizon": "SCALP"},
+                {"scope_id": "AI-SCOPE-SWING-001", "horizon": "SWING"},
+                {"scope_id": "AI-SCOPE-MULTI-DAY-001", "horizon": "MULTI_DAY"},
+                {"scope_id": "AI-SCOPE-TURNING-POINT-001", "horizon": "FUTURE_TURNING_POINT"},
+            ],
+            "manager": "INDEPENDENT-AI-FAMILY-LEAD-001", "candidate_ledger": "APPEND_ONLY",
+            "decision_authority": "RESEARCH_CANDIDATE_ONLY", "risk_exit_unit": None,
+            "provider_status": "NOT_CONNECTED_UNLESS_OPERATOR_APPROVED",
+            "signal_emission": "DISABLED", "policy_validation": "NOT_APPLICABLE_TO_AI_CANDIDATE_FAMILY",
+        },
+        *[{
             "family": family,
             "manager": FAMILY_SPECS[family]["manager_id"],
             "primary_timeframe": FAMILY_SPECS[family]["primary_timeframe"],
@@ -88,7 +102,7 @@ def list_organization_families(authorization: str | None = Header(default=None))
             "risk_exit_unit": FAMILY_SPECS[family]["exit_unit_id"],
             "risk_exit_policy_version": FAMILY_SPECS[family]["exit_policy_version"],
             "policy_validation": "UNVALIDATED_RESEARCH_POLICY",
-        } for family in FAMILIES
+        } for family in FAMILIES]
     ]}
 
 
@@ -185,7 +199,8 @@ def organization_operational_status(authorization: str | None = Header(default=N
         audits = SELF_AUDIT_REGISTRY.list(limit=1)
         total_reports = sum(item["manager_reports_observed"] for item in family_status.values())
         return {
-            "organization_id": "IMI-FOUR-FAMILY-ORGANIZATION-001",
+            "organization_id": "IMI-FIVE-FAMILY-ORGANIZATION-001",
+            "organizational_family_count": 5,
             "organization_state": "SHADOW_RESEARCH_ONLY",
             "operational_state": (
                 "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"

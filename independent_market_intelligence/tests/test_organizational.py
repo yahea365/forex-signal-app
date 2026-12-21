@@ -63,9 +63,13 @@ def _lane(family="SCALP"):
     }
 
 
-def test_manifest_contains_four_independent_families_and_central_governance():
+def test_manifest_contains_five_organizational_families_and_central_governance():
     manifest = build_organization_manifest()
-    assert tuple(manifest["families"]) == FAMILIES
+    assert tuple(manifest["families"]) == (*FAMILIES, "INDEPENDENT_AI")
+    assert manifest["organizational_family_count"] == 5
+    assert manifest["families"]["INDEPENDENT_AI"]["family_id"] == "FAMILY-INDEPENDENT-AI-001"
+    assert manifest["families"]["INDEPENDENT_AI"]["risk_exit_unit"] is None
+    assert manifest["families"]["INDEPENDENT_AI"]["signal_emission"] == "DISABLED"
     assert len(CENTRAL_ROLES) >= 12
     assert manifest["governance"]["signal_emission"] == "DISABLED"
     assert manifest["governance"]["broker_and_order_routing"] == "DISABLED"
@@ -530,3 +534,14 @@ def test_organization_manifest_places_three_detection_systems_and_independent_go
     assert all(item["system_id"] != "IMI-DETECTION-TURNING-POINT-001"
                for family in ("SCALP", "SWING", "MULTI_DAY")
                for item in build_family_team_manifest(family)["detection_systems"])
+
+
+def test_independent_ai_family_has_four_scopes_and_no_operational_authority():
+    from app.research.organizational import build_family_team_manifest
+    team = build_family_team_manifest("INDEPENDENT_AI")
+    assert team["family_id"] == "FAMILY-INDEPENDENT-AI-001"
+    assert {item["scope_id"] for item in team["scopes"]} == {"AI-SCOPE-SCALP-001", "AI-SCOPE-SWING-001", "AI-SCOPE-MULTI-DAY-001", "AI-SCOPE-TURNING-POINT-001"}
+    assert all(item["provider_status"] == "NOT_CONNECTED" for item in team["specialist_roles"])
+    assert team["signal_emission"] == "DISABLED"
+    assert team["broker_and_order_routing"] == "DISABLED"
+    assert team["production_promotion"] == "FORBIDDEN"

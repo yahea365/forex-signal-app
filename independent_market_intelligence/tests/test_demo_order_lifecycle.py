@@ -186,3 +186,47 @@ def test_event_chain_is_hash_linked_and_fixture_only():
     assert chain[1]["previous_event_sha256"] == chain[0]["event_sha256"]
     assert all(item["source"] == "SIMULATED_BROKER_FIXTURE" for item in chain)
     assert simulator.status()["live_routing"] == "FORBIDDEN"
+
+
+def test_intent_digest_binds_every_order_field():
+    simulator = DemoOrderLifecycleSimulator()
+    payload = intent()
+    payload["volume_lots"] = 0.09
+    with pytest.raises(LifecycleSimulationError):
+        simulator.submit(payload)
+
+
+def test_reconciliation_replay_is_idempotent_after_state_is_resolved():
+    simulator, order_id = create()
+    simulator.apply_event(order_id, event_id="event-accept-010", event_type="ACCEPT")
+    simulator.disconnect()
+    simulator.reconnect()
+    kwargs = dict(
+        event_id="event-reconcile-010", broker_status="PARTIALLY_FILLED",
+        cumulative_filled_lots=0.01,
+        simulated_broker_order_id="SIM-BROKER-SIM-00000001",
+    )
+    first = simulator.reconcile(order_id, **kwargs)
+    repeated = simulator.reconcile(order_id, **kwargs)
+    assert first["status"] == repeated["status"] == "PARTIALLY_FILLED"
+    assert simulator.status()["event_count"] == 4
+
+
+def test_reconciliation_event_id_conflict_is_rejected_without_state_mutation():
+    simulator, order_id = create()
+    simulator.apply_event(order_id, event_id="event-accept-011", event_type="ACCEPT")
+    simulator.disconnect()
+    simulator.reconnect()
+    simulator.reconcile(
+        order_id, event_id="event-reconcile-011", broker_status="ACCEPTED",
+        cumulative_filled_lots=0,
+        simulated_broker_order_id="SIM-BROKER-SIM-00000001",
+    )
+    before = simulator.get_order(order_id)
+    with pytest.raises(LifecycleSimulationError):
+        simulator.reconcile(
+            order_id, event_id="event-reconcile-011", broker_status="FILLED",
+            cumulative_filled_lots=0.03,
+            simulated_broker_order_id="SIM-BROKER-SIM-00000001",
+        )
+    assert simulator.get_order(order_id) == before

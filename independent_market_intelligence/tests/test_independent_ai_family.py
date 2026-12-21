@@ -134,7 +134,7 @@ def test_independent_ai_api_manifest_auth_and_chief_identity(monkeypatch, tmp_pa
     class VerifiedSnapshot:
         @staticmethod
         def get(snapshot_id):
-            return {"snapshot_id": "snap-1", "checksum_sha256": "a" * 64, "symbol": "EURUSD"}
+            return {"snapshot_id": "snap-1", "checksum_sha256": "a" * 64, "symbol": "EURUSD", "source": "shared_verified_snapshot"}
     monkeypatch.setattr(api, "SNAPSHOTS", VerifiedSnapshot())
     client = TestClient(app)
     manifest = client.get("/api/research/independent-ai/manifest")

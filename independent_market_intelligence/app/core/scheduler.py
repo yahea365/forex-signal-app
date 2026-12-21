@@ -88,6 +88,57 @@ def _run_stage(name, operation):
         }
 
 
+def _run_organization_nightly_audit(limit=2000):
+    """Audit stored family reports nightly and persist immutable receipts."""
+    from app.research import organizational_api
+    from app.research.organizational_self_audit import audit_family_report
+
+    reports = organizational_api.REGISTRY.list(None, limit)
+    receipts = []
+    for report in reports:
+        receipt = audit_family_report(report)
+        stored = organizational_api.SELF_AUDIT_REGISTRY.append(receipt)
+        receipts.append({
+            "audit_id": receipt["audit_id"],
+            "family": receipt["family"],
+            "status": receipt["status"],
+            "blocking_findings": receipt["blocking_findings"],
+            "warning_findings": receipt["warning_findings"],
+            "idempotent_replay": stored.get("idempotent_replay", False),
+        })
+    return {
+        "status": "COMPLETED",
+        "reports_seen": len(reports),
+        "audits_persisted": len(receipts),
+        "blocking_audits": sum(item["status"] == "NOT_READY_BLOCKING_FINDINGS" for item in receipts),
+        "items": receipts,
+        "scientific_validity_claimed": False,
+        "promotion": "FORBIDDEN",
+    }
+
+
+def execute_weekly_quality_cycle(now=None, output_dir=None, limit=2000):
+    """Build and persist the independent weekly process-quality review."""
+    from app.research import organizational_api
+    from app.research.organizational_self_audit import audit_family_report
+    from app.research.weekly_quality_office import build_weekly_quality_report
+
+    now = now or datetime.now(timezone.utc)
+    reports = organizational_api.REGISTRY.list(None, limit)
+    receipts = []
+    for report in reports:
+        receipt = audit_family_report(report)
+        organizational_api.SELF_AUDIT_REGISTRY.append(receipt)
+        receipts.append(receipt)
+    weekly = build_weekly_quality_report(reports, receipts, now=now)
+    stored = organizational_api.QUALITY_OFFICE_REGISTRY.append(weekly)
+    output = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"
+    _atomic_json_write(output / "weekly_quality_office_report.json", {**weekly, **stored})
+    archive = f"weekly_quality_{now.strftime('%Y%m%dT%H%M%SZ')}_{stored['report_id']}.json"
+    _atomic_json_write(output / archive, {**weekly, **stored})
+    return {**weekly, **stored}
+
+
 def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=None,
                           output_dir=None, schedule=None, now=None,
                           invention_registry=None, assessment_registry=None,
@@ -134,6 +185,10 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
     stages.append(_run_stage(
         "INVENTOR_CALENDAR",
         lambda: inventor_status(now=now, timezone_name=schedule["timezone"]),
+    ))
+    stages.append(_run_stage(
+        "ORGANIZATION_WHOLE_CHART_SELF_AUDIT",
+        _run_organization_nightly_audit,
     ))
 
     failed = [stage["stage"] for stage in stages if stage["status"] == "FAILED"]
@@ -194,6 +249,24 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         coalesce=True,
         max_instances=1,
         misfire_grace_time=3600,
+    )
+
+    def weekly_quality_cycle():
+        execute_weekly_quality_cycle(output_dir=output)
+
+    _scheduler.add_job(
+        weekly_quality_cycle,
+        CronTrigger(
+            day_of_week="sun",
+            hour=int(os.getenv("IMI_WEEKLY_QUALITY_HOUR", "20")),
+            minute=int(os.getenv("IMI_WEEKLY_QUALITY_MINUTE", "0")),
+            timezone=schedule["timezone"],
+        ),
+        id="imi-weekly-quality-office",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=6 * 3600,
     )
     _scheduler.start()
     return _scheduler

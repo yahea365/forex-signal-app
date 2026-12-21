@@ -493,3 +493,34 @@ def test_family_ai_specialist_roster_reports_operator_approved_provider_without_
     assert all(item["provider_status"] == "APPROVED_PROVIDER_PRESENT_ROLE_CAPABILITY_UNVERIFIED" for item in manifest["specialist_roles"])
     assert all(item["provider_ids"] == ["approved-provider"] for item in manifest["specialist_roles"])
     assert manifest["production_promotion"] == "FORBIDDEN"
+
+def test_organization_manifest_places_three_detection_systems_and_independent_governance_roles():
+    from app.research.organizational import DETECTION_SYSTEMS, build_family_team_manifest
+
+    manifest = build_organization_manifest()
+    assert len(DETECTION_SYSTEMS) == 3
+    assert {item["system_id"] for item in manifest["detection_systems"]} == {
+        "IMI-DETECTION-TECHNICAL-SUITE-001",
+        "IMI-DETECTION-OPPORTUNITY-DISCOVERY-001",
+        "IMI-DETECTION-TURNING-POINT-001",
+    }
+    governance = manifest["detection_governance"]
+    assert governance["relationship"] == "PARALLEL_EVIDENCE_PATHS_NOT_MAJORITY_VOTE"
+    assert governance["data_independence"].startswith("SHARED_VERIFIED_SNAPSHOT")
+    roles = {item["role_id"]: item for item in manifest["central_roles"]}
+    assert roles["INVENTION-EVALUATOR-001"]["independent_from_inventor"] is True
+    assert "NIGHTLY-EVALUATOR-001" in roles
+    assert "WEEKLY-QUALITY-OFFICE-001" in roles
+    for family in FAMILIES:
+        team = build_family_team_manifest(family)
+        assert any("RESEARCH_NEED_DETECTOR" == role for role in __import__(
+            "app.research.organizational", fromlist=["FAMILY_SPECS"]
+        ).FAMILY_SPECS[family]["specialists"])
+        assert any(item["system_id"] == "IMI-DETECTION-TECHNICAL-SUITE-001"
+                   for item in team["detection_systems"])
+    turning = build_family_team_manifest("FUTURE_TURNING_POINT")
+    assert any(item["system_id"] == "IMI-DETECTION-TURNING-POINT-001"
+               for item in turning["detection_systems"])
+    assert all(item["system_id"] != "IMI-DETECTION-TURNING-POINT-001"
+               for family in ("SCALP", "SWING", "MULTI_DAY")
+               for item in build_family_team_manifest(family)["detection_systems"])

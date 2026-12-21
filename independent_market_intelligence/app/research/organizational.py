@@ -1,8 +1,9 @@
-"""Four-family organizational layer for Independent Market Intelligence.
+"""Five-family organizational layer for Independent Market Intelligence.
 
-This module adds family managers, independently versioned research-only exit
-units, an append-only manager-report ledger, and an auditable organization
-manifest. It deliberately does not emit signals or authorize trading.
+Four horizon-specific research families retain their managers and research-only
+exit units. A fifth, isolated Independent AI family owns its separate candidate
+and Chief shadow-review workflow; it is not a fifth trading horizon. The layer
+uses append-only evidence and deliberately does not emit signals or authorize trading.
 """
 from __future__ import annotations
 

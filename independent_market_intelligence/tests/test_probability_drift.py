@@ -86,3 +86,10 @@ def test_duplicate_candidate_ids_inside_window_are_rejected():
     rows[1]["candidate_id"] = rows[0]["candidate_id"]
     with pytest.raises(DriftAssessmentError, match="unique candidate_id"):
         assess(baseline_observations=rows)
+
+
+def test_unhashable_candidate_id_is_rejected_as_input_error():
+    rows = window(0)
+    rows[0]["candidate_id"] = ["not", "a", "scalar"]
+    with pytest.raises(DriftAssessmentError, match="non-empty candidate_id"):
+        assess(baseline_observations=rows)

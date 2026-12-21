@@ -4,15 +4,15 @@
 **مخزن:** `yahea365/forex-signal-app`  
 **شاخه:** `independent-market-intelligence/bootstrap`  
 **PR:** #15 — Open / Draft / Unmerged  
-**HEAD تأییدشده:** `93b43301637d2e5cd936b67b4cb1c51660ebf509`  
+**HEAD تأییدشده:** `09bfb46beb35cdd17afea257d82f4551c04c3f23`  
 **وضعیت CI:** `GREEN_ON_EXACT_HEAD`  
 **دامنه:** تکمیل و ممیزی مهندسی قابل انجام بدون خرید یا راه‌اندازی VPS
 
 ## 1. نتیجه نهایی CI
 
-GitHub Actions run **2580 / 50771147759** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
+GitHub Actions run **2586 / 50772661529** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
 
-- pytest: **857 passed, 0 failed, 1 warning**.
+- pytest: **878 passed, 0 failed, 1 warning**.
 - Python `compileall`: موفق.
 - بررسی syntax جاوااسکریپت داشبورد: موفق.
 - اعتبارسنجی Docker Compose: موفق.
@@ -20,7 +20,7 @@ GitHub Actions run **2580 / 50771147759** دقیقاً روی HEAD بالا با
 - ساخت source archive پاک و امن: موفق.
 - هر دو artifact تشخیصی و بسته منبع بارگذاری شدند.
 
-[مشاهده اجرای CI شماره 2580](https://github.com/yahea365/forex-signal-app/actions/runs/50771147759)
+[مشاهده اجرای CI شماره 2580](https://github.com/yahea365/forex-signal-app/actions/runs/50772661529)
 
 Artifactها:
 - `imi-test-diagnostics-93b43301637d2e5cd936b67b4cb1c51660ebf509` — تا ۲۸ دسامبر ۲۰۲۶.
@@ -148,3 +148,29 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
 | سفارش Live و معامله واقعی | ممنوع/غیرفعال |
 
 **قواعد ایمنی:** هیچ merge، deployment، VPS provisioning، اتصال بروکر، ارسال سفارش، فعال‌سازی Live یا تغییر در ELIA QUANT / ELIA98 / YK65 انجام نشده است. PR #15 باید Draft بماند. تا عبور از دروازه‌های مستقل، خروجی‌ها فقط پژوهشی و shadow هستند.
+
+## 10. تکمیل واقعی جدید: شبیه‌ساز چرخه عمر سفارش Demo
+
+در این ادامه، فاصله میان قرارداد ساخت intent و آزمون چرخه سفارش به‌صورت آفلاین پوشش داده شد:
+
+- ماژول جدید `independent_market_intelligence/app/research/demo_order_lifecycle.py` با شناسه `IMI-DEMO-LIFECYCLE-SIM-001` ایجاد شد.
+- فقط intent معتبر `ALPARI / MT4 / DEMO / PREPARED_NOT_SENT` را می‌پذیرد؛ Live، وضعیت ارسال‌شده، transport متصل، broker_order_id از پیش‌موجود و intent با digest ناسازگار رد می‌شود.
+- رخدادهای ACCEPT، REJECT، PARTIAL_FILL، FILL، CANCEL و EXPIRE قابل شبیه‌سازی‌اند.
+- قطع ارتباط، UNKNOWN، reconnect و reconciliation صریح پیاده‌سازی شده‌اند؛ تا پیش از reconciliation، retry/fill حدسی مجاز نیست.
+- idempotency برای intent و event پیاده‌سازی شده؛ replay متعارض رد می‌شود.
+- overfill، fill ناقصِ برچسب‌خورده به‌عنوان fill کامل، انتقال غیرمجاز از وضعیت نهایی و شناسه بروکر غیرشبیه‌سازی‌شده رد می‌شوند.
+- رخدادها با SHA-256 به هم زنجیر می‌شوند و منبع هر رخداد `SIMULATED_BROKER_FIXTURE` است.
+- خروجی همواره `simulation_only=true`، `broker_connection=NONE` و `live_routing=FORBIDDEN` را ثبت می‌کند.
+- تست‌های جدید در `tests/test_demo_order_lifecycle.py` مسیرهای اصلی، اختلال، reconciliation، idempotency و integrity را پوشش می‌دهند.
+- مستند مستقل: `independent_market_intelligence/docs/IMI_DEMO_LIFECYCLE_SIMULATOR_002_FA.md`.
+
+### اعتبارسنجی اصلاحات
+
+- اجرای میانی 2585 روی نسخه پیش از اصلاح assertion یک شکست تستی داشت: شمارش مورد انتظار event chain اشتباه بود (۴ به‌جای ۵). علت از لاگ استخراج شد، assertion اصلاح شد و روی HEAD نهایی دوباره تست شد.
+- اجرای نهایی **2586 / 50772661529** روی HEAD نهایی `09bfb46beb35cdd17afea257d82f4551c04c3f23` موفق شد:
+  - pytest: **878 passed, 1 warning**.
+  - compileall و بررسی syntax داشبورد موفق.
+  - اعتبارسنجی Compose، build تصویر runtime و ساخت بسته منبع موفق.
+  - هر دو job تست و source-package موفق.
+
+**مرز تکمیل:** این شبیه‌ساز به بروکر یا MT4 وصل نیست و هیچ سفارشی ارسال نمی‌کند. EA واقعی MQL4، کامپایل MetaEditor، آزمون Strategy Tester، اتصال read-only به حساب Demo و آزمون fill واقعی همچنان به ترمینال MT4/Windows، مشخصات سرور و حساب Demo نیاز دارند. هیچ‌یک به‌صورت صوری تکمیل‌شده اعلام نمی‌شود.

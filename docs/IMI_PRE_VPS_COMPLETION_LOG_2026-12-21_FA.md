@@ -324,3 +324,45 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
 - `management_summary` شمار خانواده‌های دارای نقاط قوت فرایندی را نیز نشان می‌دهد.
 - آزمون جدید برای جلوگیری از استنتاج نقطه قوت از نبود داده اضافه شد.
 - هنوز اجرای CI جدید برای تمام تغییرات این نوبت مشاهده نشده است.
+
+
+## 22. تکمیل پروتکل‌های سازمانی و کنترل کیفیت CI پیش از VPS
+
+### اسناد حاکمیتی تکمیلی
+سه مشخصات فنی جدید در پوشه `independent_market_intelligence/docs/` ثبت شده‌اند:
+- `IMI_EVIDENCE_LEDGER_AND_AUDIT_CHAIN_001_FA.md`: معماری federated ledgers، event envelope، hash chain، replay و سیاست استقلال خانواده‌ها.
+- `IMI_BLIND_OOS_AND_FIVE_GATE_EVALUATION_PROTOCOL_001_FA.md`: preregistration، blind holdout، walk-forward، paired baseline/treatment، هزینه خالص و پنج gate.
+- `IMI_EXTERNAL_AI_PROVIDER_GOVERNANCE_001_FA.md`: adapterهای provider-neutral، secret handling، schema validation، هزینه، امنیت و سیاست خطا.
+
+دفتر آمادگی سازمان نیز به این اسناد ارجاع می‌دهد. این اسناد مشخصات‌اند؛ پیاده‌سازی دفتر رویداد یکپارچه، اجرای OOS، اتصال provider و certification از آن‌ها نتیجه نمی‌شود.
+
+### بهبود CI بدون استفاده از VPS
+فایل `.github/workflows/imi-research-tests.yml` به‌روزرسانی شد:
+- job مستقل `dependency-audit` برای `pip check` و `pip-audit` روی وابستگی‌های اعلام‌شده اضافه شد.
+- ساخت و انتشار source package اکنون به موفقیت job تست و dependency audit هر دو وابسته است.
+- پس از build تصویر Docker، smoke test داخل runner موقت GitHub Actions اضافه شد: اجرای production-mode با filesystem فقط‌خواندنی، tmpfs محدود، حذف تمام Linux capabilities، no-new-privileges، سقف PID و کاربر غیرریشه؛ سپس بررسی `/health` و endpoint احراز هویت‌شده readiness.
+- این smoke test در runner موقت CI اجرا می‌شود و به VPS یا سرویس دائمی نیاز ندارد.
+
+**وضعیت اعتبارسنجی workflow جدید:** GitHub commitهای ثبت‌شده با ابزار محتوا هنوز اجرای Actions قابل مشاهده‌ای برای این تغییر workflow ایجاد نکرده‌اند. بنابراین تا مشاهده run موفق، dependency audit و container smoke test را «تعریف‌شده، اما اجرا/تأییدنشده» می‌دانیم. اجرای سبز قبلی 917 تست روی کد commit `1c62213d60a5adb3bf53d9f30e387705f45271a2` است و به workflow جدید تعمیم داده نمی‌شود.
+
+### آخرین نتیجه قابل اتکا قبل از تغییر workflow
+- CI run `50776895644`، کد commit `1c62213d60a5adb3bf53d9f30e387705f45271a2`.
+- job تست: `917 passed, 0 failed, 1 warning`.
+- compileall و dashboard JavaScript syntax: موفق.
+- Docker Compose validation و Docker runtime image build: موفق.
+- source archive پاک: 295 فایل؛ هر دو artifact بارگذاری شدند.
+- jobهای test و source-package هر دو `completed/success` بودند.
+
+### مواردی که همچنان پیش از خرید VPS باید بسته شوند
+1. اجرای واقعی workflow جدید شامل dependency audit و container smoke test و رفع تمام blockerهای احتمالی آن.
+2. بازبینی مستقل امنیتی و dependency findings؛ pip-audit یک کنترل شناخته‌شده آسیب‌پذیری است، نه ممیزی جامع امنیت.
+3. تصمیم مالک درباره مخزن مستقل: نام مخزن، private/public و سطح دسترسی؛ تا آن زمان جداسازی فیزیکی انجام نمی‌شود.
+4. تأیید vendor/license و هزینه‌های واقعی داده بازار، خبر و macro؛ بدون آن اتصال واقعی و آزمون اقتصادی قابل انجام نیست.
+5. تأیید provider/modelهای AI و سقف هزینه و credential امن؛ بدون آن اتصال خارجی انجام نمی‌شود.
+6. اجرای کامپایل و Strategy Tester در MT4/MetaEditor Windows و مشخصات حساب Demo؛ این مرحله به محیط واقعی MT4 و حساب متعلق به کاربر نیاز دارد، نه صرفاً VPS.
+7. reviewer علمی مستقل و dataset دست‌نخورده مجاز برای اجرای پنج gate و replication.
+8. طراحی/تأیید DNS/IP egress firewall، secret manager، backup/restore و recovery test برای میزبان نهایی.
+
+**قاعده مصرف منابع:** تست واحد، تست API، تحلیل تاریخی با داده مجاز، compileall، audit وابستگی، Docker build و smoke test در CI باید بیرون از VPS باقی بمانند. VPS فقط پس از تکمیل این موارد برای اجرای دائمی scheduler، polling زنده مجاز، نگهداری state پایدار و پایش ۲۴/۷ استفاده خواهد شد.
+
+**محدودیت‌های حفظ‌شده:** هیچ VPS، خرید، merge، deployment، provider connection، broker connection، سفارش Demo/Live یا تغییر در ELIA QUANT / ELIA98 / YK65 انجام نشده است. PR #15 همچنان Draft و باز باقی می‌ماند.

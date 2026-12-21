@@ -40,16 +40,16 @@ def market_scan_config(env: dict[str, str] | None = None) -> dict[str, Any] | No
     if not enabled:
         return None
     symbols = [item.strip().upper() for item in env.get("IMI_MARKET_SCAN_SYMBOLS", "").split(",") if item.strip()]
-    if not symbols or len(symbols) > 40 or len(set(symbols)) != len(symbols):
-        raise MarketScanConfigurationError("IMI_MARKET_SCAN_SYMBOLS must contain 1-40 unique currency pairs")
+    if not symbols or len(symbols) > 20 or len(set(symbols)) != len(symbols):
+        raise MarketScanConfigurationError("IMI_MARKET_SCAN_SYMBOLS must contain 1-20 unique currency pairs")
     if any(not _SYMBOL.fullmatch(item) for item in symbols):
         raise MarketScanConfigurationError("market scan symbols must be six-letter currency pairs")
     try:
         interval = int(env.get("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15"))
     except ValueError as exc:
         raise MarketScanConfigurationError("IMI_MARKET_SCAN_INTERVAL_MINUTES must be an integer") from exc
-    if not 5 <= interval <= 1440:
-        raise MarketScanConfigurationError("market scan interval must be between 5 and 1440 minutes")
+    if not 15 <= interval <= 1440:
+        raise MarketScanConfigurationError("market scan interval must be between 15 and 1440 minutes")
     return {"symbols": symbols, "interval_minutes": interval}
 
 
@@ -82,8 +82,8 @@ def run_scheduled_market_scan(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
-    if not isinstance(symbols, list) or not symbols or len(symbols) > 40:
-        raise MarketScanConfigurationError("symbols must be a non-empty list of at most 40 pairs")
+    if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
+        raise MarketScanConfigurationError("symbols must be a non-empty list of at most 20 pairs")
     normalized = [item.strip().upper() if isinstance(item, str) else "" for item in symbols]
     if any(not _SYMBOL.fullmatch(item) for item in normalized) or len(set(normalized)) != len(normalized):
         raise MarketScanConfigurationError("symbols must be unique six-letter currency pairs")

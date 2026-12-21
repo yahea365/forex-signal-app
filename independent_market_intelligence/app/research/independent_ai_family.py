@@ -458,6 +458,12 @@ def submit_independent_ai_candidate(body: CandidateInput, authorization: str | N
             raise HTTPException(status_code=422, detail="Candidate references an unknown verified market snapshot")
         if snapshot.get("checksum_sha256") != candidate["snapshot_sha256"] or snapshot.get("symbol", "").upper() != candidate["symbol"]:
             raise HTTPException(status_code=422, detail="Candidate snapshot checksum or symbol binding failed")
+        if not any(
+            item.get("snapshot_id") == candidate["snapshot_id"]
+            and item.get("source") == snapshot.get("source")
+            for item in candidate["data_lineage"]
+        ):
+            raise HTTPException(status_code=422, detail="Candidate data lineage does not match the verified snapshot source")
         return REGISTRY.append_candidate(candidate)
     except PermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

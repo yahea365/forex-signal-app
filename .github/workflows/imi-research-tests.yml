@@ -75,7 +75,7 @@ jobs:
           pip install pip-audit
           python -m pip check
       - name: Audit declared Python dependencies for known vulnerabilities
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt -r requirements-runtime.txt
 
   source-package:
     runs-on: ubuntu-latest

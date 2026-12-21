@@ -33,7 +33,7 @@ def build_daily_audit(signal_store, now=None, output_dir=None, experiment_store=
                       tool_evidence_registry=None, invention_registry=None):
     now=now or datetime.now(timezone.utc)
     local=now.astimezone(BERLIN)
-    rows=signal_store.list(limit=500)
+    rows=signal_store.list_all() if hasattr(signal_store, "list_all") else signal_store.list(limit=500)
     counts={}
     per_family={}
     segment_groups={}

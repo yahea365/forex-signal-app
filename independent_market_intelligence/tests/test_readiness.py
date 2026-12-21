@@ -8,6 +8,7 @@ def test_readiness_is_fail_closed_and_never_enables_trading():
     assert result["trading"] == "DISABLED"
     assert result["configured"]["generic_market_data_adapter_configured"] is False
     assert result["configured"]["generic_context_adapter_configured"] is False
+    assert result["configured"]["scheduled_market_scan_status"] == "DISABLED_BY_DEFAULT"
     assert result["live_market_data"] == "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED"
     assert result["blockers"]
     assert result["readiness_is_diagnostic_only"] is True
@@ -188,3 +189,46 @@ def test_readiness_does_not_accept_unapproved_specialist_role_route():
     result = operational_readiness(values)
     assert result["configured"]["specialist_gateway_configured"] is False
     assert result["external_ai_specialists"] == "NOT_CONNECTED"
+
+
+
+def test_readiness_reports_opt_in_market_scan_configuration_without_claiming_live_data():
+    env = {
+        "IMI_APPROVED_DATA_SOURCES": "provider-a",
+        "IMI_PROVIDER_ID": "provider-a",
+        "IMI_MARKET_DATA_URL": "https://market.example",
+        "IMI_MARKET_DATA_TOKEN": "secret-market-token",
+        "IMI_PROVIDER_LICENSE_REF": "license-a",
+        "IMI_PROVIDER_DATASET_ID": "dataset-a",
+        "IMI_ALLOWED_PROVIDER_HOSTS": "market.example",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD,GBPUSD",
+        "IMI_MARKET_SCAN_INTERVAL_MINUTES": "15",
+    }
+    result = operational_readiness(env)
+    configured = result["configured"]
+    assert configured["scheduled_market_scan_status"] == "CONFIGURED_REQUIRES_RUNNING_HOST"
+    assert configured["scheduled_market_scan_symbols"] == ["EURUSD", "GBPUSD"]
+    assert configured["scheduled_market_scan_interval_minutes"] == 15
+    assert configured["scheduled_market_scan_provider_approved"] is True
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert "secret-market-token" not in str(result)
+
+
+def test_readiness_blocks_market_scan_when_provider_is_not_allowlisted():
+    result = operational_readiness({
+        "IMI_PROVIDER_ID": "not-approved",
+        "IMI_APPROVED_DATA_SOURCES": "provider-a",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD",
+    })
+    assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_PROVIDER_CONFIGURATION_OR_SOURCE_ALLOWLIST"
+
+
+def test_readiness_reports_invalid_market_scan_universe():
+    result = operational_readiness({
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD,INVALID",
+    })
+    assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_INVALID_CONFIGURATION"
+    assert "six-letter" in result["configured"]["scheduled_market_scan_configuration_error"]

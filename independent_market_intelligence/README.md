@@ -30,7 +30,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 Open `http://127.0.0.1:8000/`; API docs: `/docs`. Run tests from this directory with `pytest -q`.
 
 ## Current research capabilities
-- Four isolated baseline families: SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT.
+- Five organizational families: four horizon-specific baseline families (SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT) plus the isolated INDEPENDENT_AI candidate-only family. INDEPENDENT_AI is not a fifth trading horizon and has no signal/order authority.
 - Default market-data provider is disabled. Missing data returns WAIT/NO_DATA; no prices are fabricated.
 - Six baseline deterministic specialist review roles and an 11-role chief-decision evidence council are implemented as rule-based checks and diagnostics, not connected external AI models.
 - `POST /api/research/run`: runs the four-family shadow cycle.
@@ -505,3 +505,13 @@ A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `c
 **وضعیت واقعی:** سازمان چهارخانواده‌ای، APIها، مدیران، دفترهای شواهد و پایهٔ client برای gateway پیاده‌سازی شده‌اند. Docker/VPS deployment template نیز آماده است. با این حال، کل سازمان هنوز تکمیل نهایی نشده است: جداسازی فیزیکی مخزن، role-specific multi-provider routing اکنون در client و readiness پشتیبانی می‌شود؛ اما تنظیم vendor routeها و capability verification، calibration receipt registry (فراتر از ممیزی توصیفی OOS موجود)، egress firewall/DNS enforcement، آزمون end-to-end و بازبینی مستقل باقی مانده‌اند. هیچ مدل خارجی متصل نیست؛ مقادیر `IMI_SPECIALIST_GATEWAY_*` و allowlist provider باید خالی بمانند تا مجوز جداگانه صادر شود.
 
 این مستندات هیچ مجوزی برای merge، deploy، اتصال vendor یا مدل، استفاده از داده دارای مجوز، یا معامله ایجاد نمی‌کنند. وضعیت `SHADOW_RESEARCH_ONLY` و `trading=DISABLED` پابرجاست.
+
+
+## Optional scheduled market polling (disabled by default)
+
+- The opt-in scheduler can poll one separately licensed provider for the four core family timeframes: SCALP M5, SWING H1, MULTI_DAY D1 and FUTURE_TURNING_POINT M15.
+- Set IMI_MARKET_SCAN_ENABLED=true, IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD and IMI_MARKET_SCAN_INTERVAL_MINUTES=15 only after the market provider endpoint/token/provider ID/license/dataset/exact host allowlist are configured and the provider ID is included in IMI_APPROVED_DATA_SOURCES.
+- Each returned snapshot is checksum-stored and re-read before scanning. Timeframe-specific freshness checks reject stale or future-dated data. The six diagnostic scanners and opportunity discovery are run independently per family/symbol snapshot; only the matching family candidate is registered.
+- The scheduler job is not registered if configuration or provider approval is incomplete. A feed outage produces a per-symbol/family failure report; there is no synthetic or stale-as-live fallback.
+- The job runs only while this single-process app host remains awake. It is not a 24/7 guarantee and does not connect news/macro or external AI automatically.
+- Candidate registration still requires all four cost variables. Outputs remain research-only; signal emission, broker execution and trading are disabled.

@@ -1,0 +1,246 @@
+#property strict
+#property version   "1.0"
+#property description "IMI Alpari MT4 Demo-only single-shot executor. Disarmed by default."
+
+// SAFETY: this EA has no Live mode and never falls back to another server.
+// It requires explicit operator arming, an exact Alpari Demo server string,
+// an Alpari company identity, a terminal-reported Demo account and a symbol allowlist.
+// This is a single-shot manual-input adapter, not an external signal receiver.
+
+input bool   EnableDemoOrders = false;
+input string AllowedDemoServer = "";
+input string AllowedSymbolsCsv = "EURUSD,GBPUSD";
+input string SignalId = "";
+input int    Direction = 1; // 1=BUY, -1=SELL
+input double VolumeLots = 0.01;
+input double StopLossPrice = 0.0;
+input double TakeProfitPrice = 0.0;
+input int    MaxSpreadPoints = 25;
+input int    SlippagePoints = 10;
+input int    MagicNumber = 9821001;
+
+bool g_attempted = false;
+bool g_status_logged = false;
+
+string UpperAscii(string value)
+{
+   for(int i = 0; i < StringLen(value); i++)
+   {
+      int ch = StringGetCharacter(value, i);
+      if(ch >= 97 && ch <= 122)
+         StringSetCharacter(value, i, ch - 32);
+   }
+   return value;
+}
+
+bool ValidSignalId(string value)
+{
+   int length = StringLen(value);
+   if(length < 12 || length > 40)
+      return false;
+   for(int i = 0; i < length; i++)
+   {
+      int ch = StringGetCharacter(value, i);
+      bool safe = ((ch >= 48 && ch <= 57) ||
+                   (ch >= 65 && ch <= 90) ||
+                   (ch >= 97 && ch <= 122) ||
+                   ch == 45 || ch == 95);
+      if(!safe)
+         return false;
+   }
+   return true;
+}
+
+bool SymbolIsAllowlisted(string symbol)
+{
+   string list = "," + UpperAscii(AllowedSymbolsCsv) + ",";
+   string needle = "," + UpperAscii(symbol) + ",";
+   return StringFind(list, needle, 0) >= 0;
+}
+
+bool DemoIdentityIsValid()
+{
+   if(!IsDemo())
+   {
+      Print("BLOCKED: terminal account is not Demo.");
+      return false;
+   }
+   if(StringFind(UpperAscii(AccountCompany()), "ALPARI", 0) < 0)
+   {
+      Print("BLOCKED: account company is not identified as Alpari.");
+      return false;
+   }
+   if(StringLen(AllowedDemoServer) == 0 || AccountServer() != AllowedDemoServer)
+   {
+      Print("BLOCKED: exact AllowedDemoServer does not match terminal server.");
+      return false;
+   }
+   return true;
+}
+
+bool ValidateOrder(double &price, int &command)
+{
+   if(!DemoIdentityIsValid())
+      return false;
+   if(!IsTradeAllowed() || !IsExpertEnabled())
+   {
+      Print("BLOCKED: terminal or expert trading is not allowed.");
+      return false;
+   }
+   if(!SymbolIsAllowlisted(Symbol()))
+   {
+      Print("BLOCKED: chart symbol is not on the explicit allowlist.");
+      return false;
+   }
+   if(!ValidSignalId(SignalId))
+   {
+      Print("BLOCKED: SignalId must be 12-40 safe characters.");
+      return false;
+   }
+   if(Direction != 1 && Direction != -1)
+   {
+      Print("BLOCKED: Direction must be 1 (BUY) or -1 (SELL).");
+      return false;
+   }
+   if(MaxSpreadPoints < 1 || SlippagePoints < 0 || MagicNumber <= 0)
+   {
+      Print("BLOCKED: execution limits or magic number are invalid.");
+      return false;
+   }
+
+   double minLot = MarketInfo(Symbol(), MODE_MINLOT);
+   double maxLot = MarketInfo(Symbol(), MODE_MAXLOT);
+   double lotStep = MarketInfo(Symbol(), MODE_LOTSTEP);
+   double tickValue = MarketInfo(Symbol(), MODE_TICKVALUE);
+   double tickSize = MarketInfo(Symbol(), MODE_TICKSIZE);
+   double point = MarketInfo(Symbol(), MODE_POINT);
+   double spread = MarketInfo(Symbol(), MODE_SPREAD);
+   double stopLevel = MarketInfo(Symbol(), MODE_STOPLEVEL) * point;
+
+   if(minLot <= 0 || maxLot < minLot || lotStep <= 0 ||
+      tickValue <= 0 || tickSize <= 0 || point <= 0)
+   {
+      Print("BLOCKED: terminal contract metadata is incomplete or invalid.");
+      return false;
+   }
+   if(VolumeLots < minLot || VolumeLots > maxLot)
+   {
+      Print("BLOCKED: volume is outside terminal min/max lot limits.");
+      return false;
+   }
+   double lotSteps = (VolumeLots - minLot) / lotStep;
+   if(MathAbs(lotSteps - MathRound(lotSteps)) > 0.0000001)
+   {
+      Print("BLOCKED: volume does not match terminal lot step.");
+      return false;
+   }
+   if(spread < 0 || spread > MaxSpreadPoints)
+   {
+      Print("BLOCKED: spread is above configured maximum.");
+      return false;
+   }
+   if(MarketInfo(Symbol(), MODE_TRADEALLOWED) == 0)
+   {
+      Print("BLOCKED: symbol trading is not allowed by terminal.");
+      return false;
+   }
+
+   RefreshRates();
+   if(Direction == 1)
+   {
+      command = OP_BUY;
+      price = Ask;
+      if(!(StopLossPrice > 0 && StopLossPrice < price &&
+           TakeProfitPrice > price &&
+           price - StopLossPrice >= stopLevel &&
+           TakeProfitPrice - price >= stopLevel))
+      {
+         Print("BLOCKED: BUY requires valid stop-loss and take-profit distances.");
+         return false;
+      }
+   }
+   else
+   {
+      command = OP_SELL;
+      price = Bid;
+      if(!(StopLossPrice > price && TakeProfitPrice > 0 &&
+           TakeProfitPrice < price &&
+           StopLossPrice - price >= stopLevel &&
+           price - TakeProfitPrice >= stopLevel))
+      {
+         Print("BLOCKED: SELL requires valid stop-loss and take-profit distances.");
+         return false;
+      }
+   }
+   if(AccountFreeMarginCheck(Symbol(), command, VolumeLots) <= 0)
+   {
+      Print("BLOCKED: terminal free-margin check failed.");
+      return false;
+   }
+   return true;
+}
+
+int OnInit()
+{
+   g_attempted = false;
+   g_status_logged = false;
+   Print("IMI Alpari Demo EA initialized DISARMED. No order is sent unless explicitly armed.");
+   return(INIT_SUCCEEDED);
+}
+
+void OnTick()
+{
+   if(!EnableDemoOrders)
+   {
+      if(!g_status_logged)
+      {
+         Print("IMI status: DISARMED; EnableDemoOrders=false.");
+         g_status_logged = true;
+      }
+      return;
+   }
+   if(g_attempted)
+      return;
+
+   double price = 0.0;
+   int command = -1;
+   if(!ValidateOrder(price, command))
+   {
+      g_attempted = true;
+      Print("IMI status: BLOCKED; change inputs and reinitialize EA for a new dry review.");
+      return;
+   }
+
+   string lockName = "IMI_DEMO_SENT_" + SignalId;
+   if(GlobalVariableCheck(lockName))
+   {
+      g_attempted = true;
+      Print("BLOCKED: this SignalId was already attempted in this terminal.");
+      return;
+   }
+
+   // Set the terminal-local idempotency lock before the one and only send attempt.
+   // A failed/ambiguous send is NOT retried automatically; operator reconciliation is required.
+   GlobalVariableSet(lockName, (double)TimeCurrent());
+   g_attempted = true;
+   ResetLastError();
+   RefreshRates();
+   price = (command == OP_BUY) ? Ask : Bid;
+   int digits = (int)MarketInfo(Symbol(), MODE_DIGITS);
+   double sl = NormalizeDouble(StopLossPrice, digits);
+   double tp = NormalizeDouble(TakeProfitPrice, digits);
+   string comment = "IMI-DEMO-" + SignalId;
+
+   int ticket = OrderSend(Symbol(), command, VolumeLots, price, SlippagePoints,
+                          sl, tp, comment, MagicNumber, 0, clrNONE);
+   if(ticket < 0)
+   {
+      int errorCode = GetLastError();
+      Print("DEMO SEND RESULT UNKNOWN/FAILED; no automatic retry. SignalId=",
+            SignalId, " error=", errorCode);
+      return;
+   }
+   Print("DEMO ORDER ACCEPTED BY TERMINAL. ticket=", ticket,
+         " SignalId=", SignalId, " symbol=", Symbol(),
+         " lots=", DoubleToString(VolumeLots, 2));
+}

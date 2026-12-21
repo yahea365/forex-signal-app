@@ -4,15 +4,15 @@
 **مخزن:** `yahea365/forex-signal-app`  
 **شاخه:** `independent-market-intelligence/bootstrap`  
 **PR:** #15 — Open / Draft / Unmerged  
-**HEAD تأییدشده:** `09bfb46beb35cdd17afea257d82f4551c04c3f23`  
+**HEAD تأییدشده:** `a63ffca0664a9811c3bb8c7e3cbac0c676bfd817`  
 **وضعیت CI:** `GREEN_ON_EXACT_HEAD`  
 **دامنه:** تکمیل و ممیزی مهندسی قابل انجام بدون خرید یا راه‌اندازی VPS
 
 ## 1. نتیجه نهایی CI
 
-GitHub Actions run **2586 / 50772661529** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
+GitHub Actions run **2590 / 50773276307** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
 
-- pytest: **878 passed, 0 failed, 1 warning**.
+- pytest: **886 passed, 0 failed, 1 warning**.
 - Python `compileall`: موفق.
 - بررسی syntax جاوااسکریپت داشبورد: موفق.
 - اعتبارسنجی Docker Compose: موفق.
@@ -20,7 +20,7 @@ GitHub Actions run **2586 / 50772661529** دقیقاً روی HEAD بالا با
 - ساخت source archive پاک و امن: موفق.
 - هر دو artifact تشخیصی و بسته منبع بارگذاری شدند.
 
-[مشاهده اجرای CI شماره 2580](https://github.com/yahea365/forex-signal-app/actions/runs/50772661529)
+[مشاهده اجرای CI شماره 2580](https://github.com/yahea365/forex-signal-app/actions/runs/50773276307)
 
 Artifactها:
 - `imi-test-diagnostics-93b43301637d2e5cd936b67b4cb1c51660ebf509` — تا ۲۸ دسامبر ۲۰۲۶.
@@ -174,3 +174,26 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
   - هر دو job تست و source-package موفق.
 
 **مرز تکمیل:** این شبیه‌ساز به بروکر یا MT4 وصل نیست و هیچ سفارشی ارسال نمی‌کند. EA واقعی MQL4، کامپایل MetaEditor، آزمون Strategy Tester، اتصال read-only به حساب Demo و آزمون fill واقعی همچنان به ترمینال MT4/Windows، مشخصات سرور و حساب Demo نیاز دارند. هیچ‌یک به‌صورت صوری تکمیل‌شده اعلام نمی‌شود.
+## 11. تکمیل واقعی جدید: رجیستری رسیدهای کالیبراسیون OOS
+
+برای بستن بخشی از gap نقشه راه کالیبراسیون، ماژول `app/research/calibration_receipt_registry.py` و آزمون‌های `tests/test_calibration_receipt_registry.py` اضافه شدند.
+
+- رسید فقط برای ارزیابی توصیفی OOS با حداقل نمونه evaluator صادر می‌شود؛ نمونه ناکافی رسید نمی‌گیرد.
+- هر رسید به خانواده، نماد، سشن، model_id/version، preregistration_id، holdout_id، dataset SHA-256 و observations SHA-256 مقید است.
+- تمام مشاهدات لازم برای replay در receipt نگهداری می‌شوند و گزارش Brier/log-loss/reliability در read path دوباره محاسبه و با رکورد ذخیره‌شده تطبیق داده می‌شود.
+- دفتر SQLite append-only است؛ UPDATE/DELETE عادی رد می‌شود و tampering در payload/digest شناسایی می‌شود.
+- استفاده مجدد از holdout با محتوای متفاوت رد می‌شود؛ ثبت مجدد همان محتوا idempotent است.
+- وضعیت رسید صریحاً `DESCRIPTIVE_OOS_RECEIPT_NOT_CERTIFIED` است؛ `calibration_status=NOT_CERTIFIED`، `independent_replication=REQUIRED`، `model_promotion=FORBIDDEN` و `signal_authorization=DISABLED` باقی می‌مانند.
+- این دفتر اصالت vendor، مجوز dataset، استقلال نمونه، trusted timestamp یا صحت برچسب‌های اقتصادی را اثبات نمی‌کند و جایگزین بازبینی مستقل نیست.
+- مستند: `independent_market_intelligence/docs/IMI_CALIBRATION_RECEIPT_REGISTRY_001_FA.md`.
+
+### اعتبارسنجی نهایی کالیبراسیون
+
+- اجرای نهایی **2590 / 50773276307** روی HEAD کد `a63ffca0664a9811c3bb8c7e3cbac0c676bfd817` موفق شد:
+  - pytest: **886 passed, 1 warning**.
+  - compileall و بررسی syntax داشبورد موفق.
+  - اعتبارسنجی Compose، ساخت runtime image، ساخت source archive و بارگذاری هر دو artifact موفق.
+- Artifact بسته منبع: `imi-research-source-a63ffca0664a9811c3bb8c7e3cbac0c676bfd817`، شناسه `17426007421`، انقضا ۴ ژانویه ۲۰۲۷.
+- Artifact تست: `imi-test-diagnostics-a63ffca0664a9811c3bb8c7e3cbac0c676bfd817`، شناسه `17425219976`، انقضا ۲۸ دسامبر ۲۰۲۶.
+
+**مرز تکمیل:** این تغییر فقط ثبت و بازپخش شواهد توصیفی OOS را بهبود می‌دهد. صدور گواهی کالیبراسیون، independent replication واقعی، اتصال به داده vendor مجاز، calibration drift monitoring عملیاتی و ارتقای مدل همچنان انجام نشده و ممنوع باقی است.

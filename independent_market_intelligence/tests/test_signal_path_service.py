@@ -95,7 +95,7 @@ def test_path_service_rejects_unlicensed_snapshot(tmp_path):
 def test_path_service_rejects_outcome_snapshot_not_after_signal(tmp_path):
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
     original = _snapshot("original-001", "2025-01-01T09:55:00Z", _bars("2025-01-01T00:00:00Z"))
-    later = _snapshot("later-001", "2025-01-01T09:59:00Z", _bars("2025-01-01T09:50:00Z"))
+    later = _snapshot("later-001", "2025-01-01T09:59:00Z", _bars("2025-01-01T00:00:00Z"))
     registry.save(original)
     registry.save(later)
     with pytest.raises(ValueError, match="strictly later"):

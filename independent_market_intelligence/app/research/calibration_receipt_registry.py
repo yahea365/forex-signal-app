@@ -113,6 +113,8 @@ class CalibrationReceiptRegistry:
             "bins": bins,
         }
         content_digest = _sha256(content)
+        existing_receipt_id = None
+        receipt_id = None
         with sqlite3.connect(self.path, timeout=30) as db:
             db.execute("BEGIN IMMEDIATE")
             existing = db.execute(
@@ -122,37 +124,38 @@ class CalibrationReceiptRegistry:
             if existing:
                 if existing[1] != content_digest:
                     raise CalibrationHoldoutReuseError("holdout_id already used by a different calibration evaluation")
-                return self.get(existing[0])
-            same_content = db.execute(
-                "SELECT receipt_id FROM calibration_receipts WHERE content_sha256=?",
-                (content_digest,),
-            ).fetchone()
-            if same_content:
-                return self.get(same_content[0])
-
-            receipt_id = f"IMI-CAL-RECEIPT-{uuid4()}"
-            created_at = datetime.now(timezone.utc).isoformat()
-            payload = {
-                "receipt_id": receipt_id,
-                "created_at": created_at,
-                "content": content,
-                "content_sha256": content_digest,
-                "observations": stored_observations,
-                "report": report,
-                "receipt_status": "DESCRIPTIVE_OOS_RECEIPT_NOT_CERTIFIED",
-                "independent_replication": "REQUIRED",
-                "independent_reviewer": "NOT_RECORDED",
-                "model_promotion": "FORBIDDEN",
-                "signal_authorization": "DISABLED",
-                "trading": "DISABLED",
-            }
-            encoded = _canonical(payload)
-            receipt_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-            db.execute(
-                "INSERT INTO calibration_receipts(receipt_id,holdout_id,content_sha256,created_at,receipt_json,receipt_sha256) VALUES(?,?,?,?,?,?)",
-                (receipt_id, holdout_id.strip(), content_digest, created_at, encoded, receipt_digest),
-            )
-        return self.get(receipt_id)
+                existing_receipt_id = existing[0]
+            else:
+                same_content = db.execute(
+                    "SELECT receipt_id FROM calibration_receipts WHERE content_sha256=?",
+                    (content_digest,),
+                ).fetchone()
+                if same_content:
+                    existing_receipt_id = same_content[0]
+                else:
+                    receipt_id = f"IMI-CAL-RECEIPT-{uuid4()}"
+                    created_at = datetime.now(timezone.utc).isoformat()
+                    payload = {
+                        "receipt_id": receipt_id,
+                        "created_at": created_at,
+                        "content": content,
+                        "content_sha256": content_digest,
+                        "observations": stored_observations,
+                        "report": report,
+                        "receipt_status": "DESCRIPTIVE_OOS_RECEIPT_NOT_CERTIFIED",
+                        "independent_replication": "REQUIRED",
+                        "independent_reviewer": "NOT_RECORDED",
+                        "model_promotion": "FORBIDDEN",
+                        "signal_authorization": "DISABLED",
+                        "trading": "DISABLED",
+                    }
+                    encoded = _canonical(payload)
+                    receipt_digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+                    db.execute(
+                        "INSERT INTO calibration_receipts(receipt_id,holdout_id,content_sha256,created_at,receipt_json,receipt_sha256) VALUES(?,?,?,?,?,?)",
+                        (receipt_id, holdout_id.strip(), content_digest, created_at, encoded, receipt_digest),
+                    )
+        return self.get(existing_receipt_id or receipt_id)
 
     def get(self, receipt_id: str) -> dict[str, Any] | None:
         with sqlite3.connect(self.path) as db:

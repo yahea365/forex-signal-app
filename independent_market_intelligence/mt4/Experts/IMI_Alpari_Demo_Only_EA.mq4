@@ -11,6 +11,9 @@ input bool   EnableDemoOrders = false;
 input string AllowedDemoServer = "";
 input string AllowedSymbolsCsv = "EURUSD,GBPUSD";
 input string SignalId = "";
+input datetime SignalGeneratedAt = 0;
+input datetime SignalExpiresAt = 0;
+input int    MaxSignalAgeSeconds = 120;
 input int    Direction = 1; // 1=BUY, -1=SELL
 input double VolumeLots = 0.01;
 input double StopLossPrice = 0.0;
@@ -36,7 +39,7 @@ string UpperAscii(string value)
 bool ValidSignalId(string value)
 {
    int length = StringLen(value);
-   if(length < 12 || length > 40)
+   if(length < 12 || length > 20)
       return false;
    for(int i = 0; i < length; i++)
    {
@@ -94,7 +97,15 @@ bool ValidateOrder(double &price, int &command)
    }
    if(!ValidSignalId(SignalId))
    {
-      Print("BLOCKED: SignalId must be 12-40 safe characters.");
+      Print("BLOCKED: SignalId must be 12-20 safe characters.");
+      return false;
+   }
+   datetime now = TimeCurrent();
+   if(SignalGeneratedAt <= 0 || SignalExpiresAt <= now ||
+      SignalExpiresAt <= SignalGeneratedAt || MaxSignalAgeSeconds < 1 ||
+      now < SignalGeneratedAt || now - SignalGeneratedAt > MaxSignalAgeSeconds)
+   {
+      Print("BLOCKED: signal timestamp is missing, stale, future-dated or expired.");
       return false;
    }
    if(Direction != 1 && Direction != -1)
@@ -226,6 +237,35 @@ void OnTick()
    ResetLastError();
    RefreshRates();
    price = (command == OP_BUY) ? Ask : Bid;
+   double currentSpread = MarketInfo(Symbol(), MODE_SPREAD);
+   double currentStopLevel = MarketInfo(Symbol(), MODE_STOPLEVEL) * MarketInfo(Symbol(), MODE_POINT);
+   if(currentSpread < 0 || currentSpread > MaxSpreadPoints ||
+      !IsTradeAllowed() || !IsDemo() ||
+      AccountServer() != AllowedDemoServer ||
+      StringFind(UpperAscii(AccountCompany()), "ALPARI", 0) < 0)
+   {
+      g_attempted = true;
+      Print("BLOCKED: terminal/account/spread changed before send.");
+      return;
+   }
+   if(command == OP_BUY &&
+      !(StopLossPrice < price && TakeProfitPrice > price &&
+        price - StopLossPrice >= currentStopLevel &&
+        TakeProfitPrice - price >= currentStopLevel))
+   {
+      g_attempted = true;
+      Print("BLOCKED: BUY geometry changed before send.");
+      return;
+   }
+   if(command == OP_SELL &&
+      !(StopLossPrice > price && TakeProfitPrice < price &&
+        StopLossPrice - price >= currentStopLevel &&
+        price - TakeProfitPrice >= currentStopLevel))
+   {
+      g_attempted = true;
+      Print("BLOCKED: SELL geometry changed before send.");
+      return;
+   }
    int digits = (int)MarketInfo(Symbol(), MODE_DIGITS);
    double sl = NormalizeDouble(StopLossPrice, digits);
    double tp = NormalizeDouble(TakeProfitPrice, digits);

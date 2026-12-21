@@ -101,10 +101,23 @@ class SpecialistGatewayConfig:
                     "IMI_SPECIALIST_ROLE_ROUTES must be a non-empty role-to-route object"
                 )
             for raw_role, item in route_data.items():
-                role = str(raw_role).upper()
-                if role not in ROLES or role in routes:
+                route_key = str(raw_role).upper()
+                if ":" in route_key:
+                    family_key, role = route_key.split(":", 1)
+                    if family_key not in FAMILIES or role not in ROLES:
+                        raise SpecialistGatewayNotConfigured(
+                            f"unknown family/role specialist route: {raw_role}"
+                        )
+                else:
+                    family_key, role = None, route_key
+                    if role not in ROLES:
+                        raise SpecialistGatewayNotConfigured(
+                            f"unknown specialist role route: {raw_role}"
+                        )
+                canonical_key = f"{family_key}:{role}" if family_key else role
+                if canonical_key in routes:
                     raise SpecialistGatewayNotConfigured(
-                        f"unknown or duplicate specialist role route: {raw_role}"
+                        f"duplicate specialist route: {raw_role}"
                     )
                 if not isinstance(item, dict):
                     raise SpecialistGatewayNotConfigured(f"route for {role} must be an object")
@@ -129,7 +142,7 @@ class SpecialistGatewayConfig:
                         f"route families for {role} must be a non-empty list of known families"
                     )
                 families = tuple(sorted({value.upper() for value in raw_families}))
-                routes[role] = SpecialistModelRoute(
+                routes[canonical_key] = SpecialistModelRoute(
                     provider_id=provider_id, model_id=model_id,
                     model_version=model_version, families=families,
                 )

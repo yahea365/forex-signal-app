@@ -135,6 +135,10 @@ def test_chief_inbox_requires_separate_production_credential(monkeypatch, tmp_pa
     headers = {"Authorization": "Bearer " + "a" * 32}
     denied = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
     assert denied.status_code == 401
+    monkeypatch.setenv("IMI_CHIEF_REVIEW_TOKEN", "a" * 32)
+    headers["X-IMI-Chief-Token"] = "a" * 32
+    same_secret = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
+    assert same_secret.status_code == 503
     monkeypatch.setenv("IMI_CHIEF_REVIEW_TOKEN", "b" * 32)
     headers["X-IMI-Chief-Token"] = "b" * 32
     accepted = client.get("/api/research/independent-ai/chief/inbox", headers=headers)

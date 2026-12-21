@@ -1,8 +1,8 @@
 name: IMI weekly quality office audit
 
 on:
-  schedule:
-    - cron: "0 20 * * 0"
+  # The application scheduler owns the automatic weekly run (Sunday 20:00
+  # in IMI_TIMEZONE). Keep this workflow as an explicitly manual remote trigger.
   workflow_dispatch:
 
 permissions:

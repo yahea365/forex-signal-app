@@ -227,7 +227,7 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
     }
     from app.research.nightly_executive_registry import NightlyExecutiveReportRegistry
     nightly_registry = NightlyExecutiveReportRegistry(
-        str(Path(__file__).resolve().parents[1] / "data" / "nightly_executive_reports.sqlite3")
+        str(Path(__file__).resolve().parents[2] / "data" / "nightly_executive_reports.sqlite3")
     )
     executive_receipt = nightly_registry.append(report)
     report["executive_ledger_receipt"] = executive_receipt

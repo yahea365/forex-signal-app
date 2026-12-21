@@ -128,6 +128,7 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "specialist_gateway_provider_id": values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "") or None,
             "specialist_gateway_model_id": values.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "") or None,
             "specialist_gateway_configured_roles": list(specialist_gateway.configured_roles) if specialist_gateway_configured else [],
+            "specialist_gateway_configured_routes": list(specialist_gateway.configured_routes) if specialist_gateway_configured else [],
             "specialist_gateway_configuration_error": specialist_gateway_error,
         },
         "research_core": "AVAILABLE",

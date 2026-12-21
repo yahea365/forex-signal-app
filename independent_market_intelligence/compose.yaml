@@ -1,0 +1,37 @@
+services:
+  imi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: imi-research:local
+    container_name: imi-research
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      IMI_ENV: production
+      IMI_TIMEZONE: Europe/Berlin
+      IMI_ENABLE_SCHEDULER: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - imi-data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  imi-data:
+    name: imi-research-data

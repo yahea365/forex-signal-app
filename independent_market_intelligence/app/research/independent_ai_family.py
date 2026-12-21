@@ -296,6 +296,17 @@ def _authorize(authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
+def _authorize_chief(authorization: str | None) -> None:
+    """Require a dedicated Chief credential in production, separate from the general IMI API token."""
+    _authorize(authorization)
+    token = os.getenv("IMI_CHIEF_REVIEW_TOKEN", "")
+    if os.getenv("IMI_ENV", "production") == "development" and not token:
+        return
+    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    if len(token) < 32 or not hmac.compare_digest(supplied, token):
+        raise HTTPException(status_code=401, detail="Chief authorization required")
+
+
 def _approved_providers() -> set[str]:
     return {item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",") if item.strip()}
 
@@ -358,7 +369,7 @@ def independent_ai_chief_inbox(
     authorization: str | None = Header(default=None),
 ):
     """Chief-facing inbox for independently generated candidates and their latest verdict."""
-    _authorize(authorization)
+    _authorize_chief(authorization)
     try:
         items = []
         for candidate in REGISTRY.list_candidates(limit=limit):
@@ -384,7 +395,7 @@ def independent_ai_chief_inbox(
 def chief_review_independent_ai_candidate(
     candidate_id: str, body: ChiefReviewInput, authorization: str | None = Header(default=None),
 ):
-    _authorize(authorization)
+    _authorize_chief(authorization)
     if body.reviewer_id != "CHIEF-DECISION-ENGINEER-001":
         raise HTTPException(status_code=403, detail="Only the designated chief identity may record a chief verdict")
     if body.verdict not in _VERDICTS:

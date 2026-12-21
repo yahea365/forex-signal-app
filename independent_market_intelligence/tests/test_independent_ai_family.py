@@ -125,8 +125,12 @@ def test_independent_ai_api_fails_closed_without_provider(monkeypatch):
 
 
 def test_chief_inbox_requires_separate_production_credential(monkeypatch, tmp_path):
+    import app.main as main_api
     import app.research.independent_ai_family as api
 
+    # This security test must not start the production background scheduler.
+    monkeypatch.setattr(main_api, "start_daily_audit", lambda *args, **kwargs: None)
+    monkeypatch.setattr(main_api, "stop_scheduler", lambda: None)
     monkeypatch.setenv("IMI_ENV", "production")
     monkeypatch.setenv("IMI_API_TOKEN", "a" * 32)
     monkeypatch.delenv("IMI_CHIEF_REVIEW_TOKEN", raising=False)

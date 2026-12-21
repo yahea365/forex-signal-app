@@ -1,0 +1,186 @@
+"""Configured, research-only market polling for the four core IMI horizons.
+
+Polling is disabled by default. It requires the separately licensed provider
+adapter and explicit symbols. It stores verified snapshots and diagnostic
+candidate packets only; no signals or orders are emitted.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from app.data.contracts import MarketSnapshot
+from app.data.provider_client import fetch_provider_snapshot
+from app.data.snapshot_registry import SnapshotRegistry
+from app.research.opportunity_intelligence import discover_opportunities
+from app.research.scanner_suite import run_specialist_scanners
+from app.research.outcome_api import register_discovery_candidates
+
+FAMILY_TIMEFRAMES = {
+    "SCALP": "M5",
+    "SWING": "H1",
+    "MULTI_DAY": "D1",
+    "FUTURE_TURNING_POINT": "M15",
+}
+_SYMBOL = re.compile(r"^[A-Z]{6}$")
+
+
+class MarketScanConfigurationError(ValueError):
+    """Invalid or unsafe scheduled scan configuration."""
+
+
+def market_scan_config(env: dict[str, str] | None = None) -> dict[str, Any] | None:
+    env = os.environ if env is None else env
+    enabled = env.get("IMI_MARKET_SCAN_ENABLED", "false").strip().lower() in {"1", "true", "yes"}
+    if not enabled:
+        return None
+    symbols = [item.strip().upper() for item in env.get("IMI_MARKET_SCAN_SYMBOLS", "").split(",") if item.strip()]
+    if not symbols or len(symbols) > 40 or len(set(symbols)) != len(symbols):
+        raise MarketScanConfigurationError("IMI_MARKET_SCAN_SYMBOLS must contain 1-40 unique currency pairs")
+    if any(not _SYMBOL.fullmatch(item) for item in symbols):
+        raise MarketScanConfigurationError("market scan symbols must be six-letter currency pairs")
+    try:
+        interval = int(env.get("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15"))
+    except ValueError as exc:
+        raise MarketScanConfigurationError("IMI_MARKET_SCAN_INTERVAL_MINUTES must be an integer") from exc
+    if not 5 <= interval <= 1440:
+        raise MarketScanConfigurationError("market scan interval must be between 5 and 1440 minutes")
+    return {"symbols": symbols, "interval_minutes": interval}
+
+
+def _atomic_report(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2, allow_nan=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def run_scheduled_market_scan(
+    snapshot_registry: SnapshotRegistry,
+    *,
+    symbols: list[str],
+    provider_fetcher: Callable[[str, str], dict] | None = None,
+    scanner: Callable[[MarketSnapshot], dict] | None = None,
+    discoverer: Callable[[MarketSnapshot], dict] | None = None,
+    candidate_registrar: Callable[[dict, list[dict]], dict] | None = None,
+    output_dir: str | Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Poll every family/symbol timeframe; isolate failures and persist the report."""
+    if not isinstance(symbols, list) or not symbols or len(symbols) > 40:
+        raise MarketScanConfigurationError("symbols must be a non-empty list of at most 40 pairs")
+    normalized = [item.strip().upper() if isinstance(item, str) else "" for item in symbols]
+    if any(not _SYMBOL.fullmatch(item) for item in normalized) or len(set(normalized)) != len(normalized):
+        raise MarketScanConfigurationError("symbols must be unique six-letter currency pairs")
+    provider_fetcher = provider_fetcher or fetch_provider_snapshot
+    scanner = scanner or run_specialist_scanners
+    discoverer = discoverer or discover_opportunities
+    candidate_registrar = candidate_registrar or register_discovery_candidates
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise MarketScanConfigurationError("now must be timezone-aware")
+
+    items = []
+    for symbol in normalized:
+        for family, timeframe in FAMILY_TIMEFRAMES.items():
+            item: dict[str, Any] = {
+                "symbol": symbol, "family": family, "timeframe": timeframe,
+                "status": "PENDING",
+            }
+            try:
+                payload = provider_fetcher(symbol, timeframe)
+                if not isinstance(payload, dict):
+                    raise ValueError("provider fetcher did not return a snapshot object")
+                if str(payload.get("symbol", "")).upper() != symbol:
+                    raise ValueError("provider snapshot symbol mismatch")
+                if str(payload.get("timeframe", "")).upper() != timeframe:
+                    raise ValueError("provider snapshot timeframe mismatch")
+                stored = snapshot_registry.save(payload)
+                if stored.get("status") not in {"STORED", "ALREADY_STORED"}:
+                    raise ValueError("snapshot registry did not confirm storage")
+                verified = snapshot_registry.get(payload["snapshot_id"])
+                if verified is None or verified.get("checksum_sha256") != stored.get("checksum_sha256", verified.get("checksum_sha256")):
+                    raise ValueError("stored snapshot could not be verified")
+                snapshot = MarketSnapshot(
+                    symbol=verified["symbol"], timeframe=verified["timeframe"],
+                    candles=tuple(verified["candles"]), source=verified["source"],
+                    source_timestamp=verified["source_timestamp"],
+                    snapshot_id=verified["snapshot_id"], status="VALID",
+                )
+                snapshot.validate(min_bars=120)
+                scanner_result = scanner(snapshot)
+                discovery = discoverer(snapshot)
+                opportunities = discovery.get("opportunities") if isinstance(discovery, dict) else None
+                if not isinstance(opportunities, list):
+                    raise ValueError("opportunity discovery returned no opportunity list")
+                selected = [op for op in opportunities
+                            if isinstance(op, dict) and op.get("family") == family]
+                if len(selected) != 1:
+                    raise ValueError("discovery must return exactly one candidate diagnostic for the requested family")
+                candidate_result = candidate_registrar(verified, selected)
+                item.update({
+                    "status": "COMPLETED",
+                    "snapshot_id": verified["snapshot_id"],
+                    "snapshot_sha256": verified["checksum_sha256"],
+                    "source_timestamp": verified["source_timestamp"],
+                    "scanner_suite": scanner_result,
+                    "opportunity_discovery": selected[0],
+                    "candidate_registration": candidate_result,
+                    "signal_emission": "DISABLED",
+                    "broker_execution": "DISABLED",
+                })
+            except Exception as exc:
+                item.update({
+                    "status": "FAILED_CLOSED",
+                    "error_type": type(exc).__name__,
+                    "reason": str(exc)[:400],
+                    "candidate_registration": "NOT_ATTEMPTED_OR_FAILED",
+                    "signal_emission": "DISABLED",
+                    "broker_execution": "DISABLED",
+                })
+            items.append(item)
+
+    completed = sum(item["status"] == "COMPLETED" for item in items)
+    failed = len(items) - completed
+    report = {
+        "scan_id": "IMI-SCHEDULED-MARKET-SCAN-001",
+        "run_id": now.astimezone(timezone.utc).isoformat(),
+        "status": "COMPLETED" if failed == 0 else "PARTIAL" if completed else "FAILED",
+        "symbols": normalized,
+        "family_timeframes": FAMILY_TIMEFRAMES,
+        "requested_scans": len(items),
+        "completed_scans": completed,
+        "failed_scans": failed,
+        "items": items,
+        "interpretation": "CONFIGURED_PROVIDER_SNAPSHOTS_AND_RESEARCH_DIAGNOSTICS_ONLY",
+        "scientific_approval": "NOT_GRANTED",
+        "signal_emission": "DISABLED",
+        "broker_execution": "DISABLED",
+        "trading": "DISABLED",
+        "limitations": [
+            "The provider must be operator-approved and licensed; configuration strings do not independently prove license validity.",
+            "The job polls only while the host process and scheduler remain running.",
+            "News, macro and external AI evidence are separate feeds and are not inferred from price candles.",
+            "Discovery priority scores are heuristics, not probabilities, signals or trade recommendations.",
+        ],
+    }
+    destination = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"
+    _atomic_report(destination / "market_scan_latest.json", report)
+    archive = f"market_scan_{now.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+    _atomic_report(destination / archive, report)
+    return report

@@ -13,7 +13,8 @@
 - نماد باید در allowlist صریح باشد.
 - حجم با min/max/step ترمینال کنترل می‌شود؛ tick value/size و spread باید معتبر باشند.
 - حداقل فاصله SL/TP، margin و اجازه معامله ترمینال بررسی می‌شوند.
-- SignalId یک‌بارمصرف است و باید ۱۲ تا ۲۰ نویسه امن باشد؛ زمان تولید و انقضای سیگنال الزامی است و عمر پیش‌فرض بیش از ۱۲۰ ثانیه رد می‌شود. spread، هویت حساب و هندسه SL/TP بلافاصله پیش از OrderSend دوباره کنترل می‌شوند. Global Variable پیش از تنها تلاش OrderSend ثبت می‌شود؛ ambiguous/failure به retry خودکار منجر نمی‌شود.
+- SignalId یک‌بارمصرف است و باید ۱۲ تا ۲۰ نویسه امن باشد؛ زمان تولید و انقضای سیگنال الزامی است و عمر پیش‌فرض بیش از ۱۲۰ ثانیه رد می‌شود. تازگی سیگنال، هویت حساب، spread، مجوز نماد، lot-step، margin و هندسه SL/TP بلافاصله پیش از OrderSend دوباره کنترل می‌شوند. Global Variable پیش از تنها تلاش OrderSend ثبت می‌شود؛ ambiguous/failure به retry خودکار منجر نمی‌شود.
+- سقف ریسک پیش‌فرض ۰٫۵٪ از Equity است و برآورد ریسک stop، ذخیره slippage، commission و swap را در بر می‌گیرد. دو ذخیره هزینه به‌صورت پیش‌فرض `-1` هستند؛ تا زمانی که اپراتور آن‌ها را با مقادیر معتبر حساب Demo پیکربندی نکند، EA ارسال را مسدود می‌کند.
 - هیچ Live mode، شبکه خارجی، OrderClose یا fallback به سرور دیگر وجود ندارد.
 
 ## محدودیت‌ها و Gateهای باز
@@ -23,3 +24,6 @@
 CI فقط تست ایستای متن MQL4 را اجرا می‌کند. کامپایل واقعی، Strategy Tester، بررسی رفتار سرور و آزمون read-only حساب Alpari Demo نیازمند MT4/MetaEditor روی Windows و حساب Demo واقعی است. تا آن زمان EA نباید روی ترمینال نصب یا EnableDemoOrders فعال شود. اجرای سفارش Demo نیز به تأیید جداگانه پس از تکمیل Gateهای امنیت و ریسک نیاز دارد.
 
 هیچ credential در کد یا Git ثبت نشده است.
+
+
+Static CI checks now also require the explicit cost reserves, the 0.5% equity risk cap and the final pre-send freshness/contract/margin checks. This remains source-level verification only; it is not an MQL4 compile or a broker execution test.

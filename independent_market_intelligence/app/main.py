@@ -2821,7 +2821,6 @@ def fetch_and_store_provider_snapshot(body:ProviderSnapshotRequest,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/evidence-content/verify")
 def verify_uploaded_evidence_content(body:EvidenceContentVerificationInput,
                                      authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -2867,7 +2866,6 @@ def verify_uploaded_evidence_content(body:EvidenceContentVerificationInput,
         raise HTTPException(status_code=409,detail=str(exc)) from exc
 
 
-@app.get("/api/research/evidence-content/{verification_id}")
 def get_evidence_content_verification(verification_id:str,
                                       authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -2882,7 +2880,6 @@ def get_evidence_content_verification(verification_id:str,
     return record
 
 
-@app.post("/api/research/provenance/attestations")
 def create_provenance_attestation(body:ProvenanceAttestationInput,
                                   authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -2898,7 +2895,6 @@ def create_provenance_attestation(body:ProvenanceAttestationInput,
         raise HTTPException(status_code=409,detail=str(exc)) from exc
 
 
-@app.get("/api/research/provenance/attestations/{attestation_id}")
 def get_provenance_attestation(attestation_id:str,
                                authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -2917,7 +2913,6 @@ def get_provenance_attestation(attestation_id:str,
     return _with_provenance_content_status(record)
 
 
-@app.get("/api/research/snapshots/{snapshot_id}/provenance-attestations")
 def list_snapshot_provenance_attestations(snapshot_id:str,
                                           limit:int=Query(default=100,ge=1,le=500),
                                           authorization:str|None=Header(default=None)):
@@ -2936,27 +2931,23 @@ def list_snapshot_provenance_attestations(snapshot_id:str,
         raise HTTPException(status_code=409,detail="Provenance attestation integrity verification failed") from exc
 
 
-@app.post("/api/research/snapshots")
 def save_market_snapshot(body:SnapshotInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     try:return SNAPSHOTS.save(body.model_dump())
     except SnapshotConflict as exc:raise HTTPException(status_code=409,detail=str(exc))
     except ValueError as exc:raise HTTPException(status_code=422,detail=str(exc))
 
-@app.get("/api/research/snapshots")
 def list_market_snapshots(limit:int=Query(default=100,ge=1,le=500),
                           authorization:str|None=Header(default=None)):
     authorize(authorization)
     return {"items":SNAPSHOTS.list(limit)}
 
-@app.get("/api/research/snapshots/{snapshot_id}")
 def get_market_snapshot(snapshot_id:str,authorization:str|None=Header(default=None)):
     authorize(authorization)
     item=SNAPSHOTS.get(snapshot_id)
     if item is None:raise HTTPException(status_code=404,detail="Snapshot not found")
     return item
 
-@app.post("/api/research/snapshots/{snapshot_id}/wave-anatomy")
 def inspect_stored_wave_anatomy(snapshot_id:str,authorization:str|None=Header(default=None)):
     """Run causal wave-formation diagnostics on an immutable stored snapshot."""
     authorize(authorization)
@@ -2972,7 +2963,6 @@ def inspect_stored_wave_anatomy(snapshot_id:str,authorization:str|None=Header(de
         raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
-@app.post("/api/research/snapshots/{snapshot_id}/evaluate")
 def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
                              authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3010,7 +3000,6 @@ def evaluate_stored_snapshot(snapshot_id:str,body:StoredEvaluationInput,
             "family_comparison":comparison,"confirmatory_assessment":confirmatory,
             "results":results}
 
-@app.post("/api/research/evaluate")
 def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     snapshot=body.model_dump()
@@ -3047,13 +3036,11 @@ def evaluate_research(body:EvaluationInput,authorization:str|None=Header(default
             "family_comparison":comparison,"confirmatory_assessment":confirmatory,
             "results":results}
 
-@app.get("/api/research/experiments")
 def list_experiments(limit:int=Query(default=100,ge=1,le=500),
                      authorization:str|None=Header(default=None)):
     authorize(authorization)
     return {"items":EXPERIMENTS.list(limit)}
 
-@app.get("/api/audit/latest")
 def latest_audit(authorization:str|None=Header(default=None)):
     authorize(authorization)
     report=build_daily_audit(STORE,experiment_store=EXPERIMENTS)
@@ -3063,13 +3050,11 @@ def latest_audit(authorization:str|None=Header(default=None)):
         json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     return report
 
-@app.patch("/api/signals/{signal_id}/status")
 def update_signal(signal_id:str,status:str,note:str="",authorization:str|None=Header(default=None)):
     authorize(authorization)
     raise HTTPException(status_code=403,detail="Signal lifecycle mutation is disabled in the independent research lab")
 
 
-@app.post("/api/data/provider/context")
 def ingest_provider_context(kind:Literal["NEWS","MACRO"],
                             authorization:str|None=Header(default=None)):
     """Fetch one real provider package; no mock or fallback context is generated."""
@@ -3089,7 +3074,6 @@ def ingest_provider_context(kind:Literal["NEWS","MACRO"],
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/context-evidence")
 def ingest_context_evidence(body:ContextEvidenceInput,
                             authorization:str|None=Header(default=None)):
     """Validate and append news/macro provider evidence; never a signal or forecast."""
@@ -3104,7 +3088,6 @@ def ingest_context_evidence(body:ContextEvidenceInput,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.get("/api/research/context-evidence")
 def list_context_evidence(limit:int=Query(default=100,ge=1,le=500),
                           kind:Literal["NEWS","MACRO"]|None=Query(default=None),
                           authorization:str|None=Header(default=None)):
@@ -3116,7 +3099,6 @@ def list_context_evidence(limit:int=Query(default=100,ge=1,le=500),
     return {"items":items}
 
 
-@app.get("/api/research/context-evidence/{evidence_sha256}")
 def get_context_evidence(evidence_sha256:str,
                          authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3131,7 +3113,6 @@ def get_context_evidence(evidence_sha256:str,
     return receipt
 
 
-@app.post("/api/research/scientific-preregistrations")
 def create_scientific_preregistration(body:ScientificPreregistrationInput,
                                       authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3169,7 +3150,6 @@ def create_scientific_preregistration(body:ScientificPreregistrationInput,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.get("/api/research/scientific-preregistrations")
 def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
                                      authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3177,7 +3157,6 @@ def list_scientific_preregistrations(limit:int=Query(default=100,ge=1,le=500),
 
 
 
-@app.post("/api/research/parameter-grid-preregistrations")
 def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput,
                                            authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3247,7 +3226,6 @@ def create_parameter_grid_preregistration(body:ParameterGridPreregistrationInput
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.get("/api/research/parameter-grid-preregistrations")
 def list_parameter_grid_preregistrations(limit:int=Query(default=100,ge=1,le=500),
                                           authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3280,7 +3258,6 @@ def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,e
     return snapshot,manifest
 
 
-@app.post("/api/research/specialists/input-manifest")
 def create_specialist_input_manifest(body:SpecialistInputManifestInput,
                                      authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3290,7 +3267,6 @@ def create_specialist_input_manifest(body:SpecialistInputManifestInput,
             "promotion":"FORBIDDEN","signal_emission":"DISABLED"}
 
 
-@app.post("/api/research/specialists/evidence")
 def append_external_specialist_evidence(body:SpecialistEvidenceInput,
                                         authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3307,7 +3283,6 @@ def append_external_specialist_evidence(body:SpecialistEvidenceInput,
         raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
-@app.post("/api/research/specialists/panel/{snapshot_id}")
 def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
                                   authorization:str|None=Header(default=None)):
     """Run configured specialist models in parallel; persist only validated advisory evidence."""
@@ -3357,7 +3332,6 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
     }
 
 
-@app.get("/api/research/specialists/evidence")
 def list_external_specialist_evidence(snapshot_id:str|None=None,family:str|None=None,
                                       role:str|None=None,limit:int=100,
                                       authorization:str|None=Header(default=None)):
@@ -3369,7 +3343,6 @@ def list_external_specialist_evidence(snapshot_id:str|None=None,family:str|None=
     except (ValueError,RuntimeError,TypeError) as exc:
         raise HTTPException(status_code=500,detail="Specialist evidence ledger integrity or query error") from exc
 
-@app.post("/api/research/snapshots/{snapshot_id}/evaluate-preregistered-grid")
 def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEvaluationInput,
                                           authorization:str|None=Header(default=None)):
     """Run a fixed, immutable candidate grid; this endpoint is a research screen only."""
@@ -3422,7 +3395,6 @@ def evaluate_preregistered_parameter_grid(snapshot_id:str,body:ParameterGridEval
             "promotion":"FORBIDDEN","signal_emission":"DISABLED","result":persisted}
 
 
-@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
 def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvidenceInput,
                                         authorization:str|None=Header(default=None)):
     """Generate immutable OOS evidence for exactly one frozen candidate."""
@@ -3504,7 +3476,6 @@ def create_parameter_candidate_evidence(grid_id:str,body:ParameterCandidateEvide
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.get("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence")
 def list_parameter_candidate_evidence(grid_id:str,
                                       authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3518,7 +3489,6 @@ def list_parameter_candidate_evidence(grid_id:str,
         raise HTTPException(status_code=500,detail="Candidate evidence ledger integrity error") from exc
 
 
-@app.post("/api/research/multiplicity-families")
 def create_multiplicity_family(body:MultiplicityFamilyInput,
                                authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3528,7 +3498,6 @@ def create_multiplicity_family(body:MultiplicityFamilyInput,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/multiplicity-families/assess")
 def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentInput,
                                            authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3584,7 +3553,6 @@ def assess_registered_multiplicity_family(body:RegisteredMultiplicityAssessmentI
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/assess-complete-family")
 def assess_complete_parameter_grid_family(grid_id:str,
                                          authorization:str|None=Header(default=None)):
     """Assess the complete frozen hypothesis family using stored scientific assessments only."""
@@ -3653,7 +3621,6 @@ def assess_complete_parameter_grid_family(grid_id:str,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.get("/api/research/multiplicity-assessments")
 def list_multiplicity_assessments(
     limit:int=Query(default=100,ge=1,le=500),
     family_id:str|None=Query(default=None),
@@ -3666,7 +3633,6 @@ def list_multiplicity_assessments(
         raise HTTPException(status_code=500,detail="Multiplicity assessment ledger error") from exc
 
 
-@app.post("/api/research/parameter-grid-preregistrations/{grid_id}/candidate-evidence/{hypothesis_id}/assess")
 def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
                                                 body:CandidateEvidenceAssessmentInput|None=None,
                                                 authorization:str|None=Header(default=None)):
@@ -3813,7 +3779,6 @@ def assess_stored_parameter_candidate_evidence(grid_id:str,hypothesis_id:str,
         raise HTTPException(status_code=422,detail=str(exc))
 
 
-@app.post("/api/research/scientific-assessments/registered")
 def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput,
                                           authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -3907,7 +3872,6 @@ def assess_registered_scientific_evidence(body:RegisteredScientificEvidenceInput
             "signal_emission":"DISABLED","artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
 
 
-@app.post("/api/research/scientific-assessments/registered-candidate-evidence")
 def assess_registered_candidate_evidence(
     body:RegisteredCandidateEvidenceAssessmentInput,
     authorization:str|None=Header(default=None),
@@ -3945,7 +3909,6 @@ def assess_registered_candidate_evidence(
         raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
-@app.post("/api/research/scientific-assessments")
 def assess_scientific_evidence(body:ScientificEvidenceInput,
                                authorization:str|None=Header(default=None)):
     """Run evidence-derived gates against server-configured approved data sources."""
@@ -3974,7 +3937,6 @@ def assess_scientific_evidence(body:ScientificEvidenceInput,
             "production_promotion":"FORBIDDEN","signal_emission":"DISABLED",
             "artifact_authenticity":"NOT_INDEPENDENTLY_VERIFIED"}
 
-@app.get("/api/research/math-verifier")
 def get_mathematical_verifier_manifest(authorization:str|None=Header(default=None)):
     authorize(authorization)
     return verifier_manifest()
@@ -4229,7 +4191,6 @@ def _resolve_final_chain_references(references:dict):
     )
 
 
-@app.post("/api/research/final-chain/evaluate")
 def create_final_chain_evaluation(body:FinalChainEvaluationInput,
                                   authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -4275,7 +4236,6 @@ def create_final_chain_evaluation(body:FinalChainEvaluationInput,
         raise HTTPException(status_code=409,detail="Final scientific chain reference or ledger integrity failure") from exc
 
 
-@app.get("/api/research/final-chain/evaluations/{evaluation_id}")
 def get_final_chain_evaluation(evaluation_id:str,
                                authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -4315,7 +4275,6 @@ def get_final_chain_evaluation(evaluation_id:str,
         raise HTTPException(status_code=409,detail="Final chain reference or ledger integrity failure") from exc
 
 
-@app.post("/api/research/independent-reviews")
 def create_independent_review(body:IndependentReviewInput,
                               authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -4336,7 +4295,6 @@ def create_independent_review(body:IndependentReviewInput,
         raise HTTPException(status_code=409,detail="Review subject or ledger integrity verification failed") from exc
 
 
-@app.get("/api/research/independent-reviews/{review_id}")
 def get_independent_review(review_id:str,
                            authorization:str|None=Header(default=None)):
     authorize(authorization)
@@ -4357,7 +4315,6 @@ def get_independent_review(review_id:str,
         raise HTTPException(status_code=409,detail="Independent review integrity verification failed") from exc
 
 
-@app.get("/api/research/subjects/{subject_type}/{subject_id}/independent-reviews")
 def list_subject_independent_reviews(subject_type:str,subject_id:str,
                                      limit:int=Query(default=100,ge=1,le=500),
                                      authorization:str|None=Header(default=None)):
@@ -4377,7 +4334,6 @@ def list_subject_independent_reviews(subject_type:str,subject_id:str,
         raise HTTPException(status_code=409,detail="Independent review subject or ledger integrity verification failed") from exc
 
 
-@app.get("/api/research/math-verification-receipts/{receipt_id}")
 def get_mathematical_verification_receipt(
     receipt_id:str,
     authorization:str|None=Header(default=None),
@@ -4394,7 +4350,6 @@ def get_mathematical_verification_receipt(
     return record
 
 
-@app.get("/api/research/math-verification-receipts")
 def list_mathematical_verification_receipts(
     limit:int=Query(default=100,ge=1,le=500),
     authorization:str|None=Header(default=None),
@@ -4406,7 +4361,6 @@ def list_mathematical_verification_receipts(
         raise HTTPException(status_code=500,detail="Mathematical verification ledger integrity error") from exc
 
 
-@app.get("/api/research/scientific-assessments")
 def list_scientific_assessments(limit:int=Query(default=100,ge=1,le=500),
                                 authorization:str|None=Header(default=None)):
     authorize(authorization)

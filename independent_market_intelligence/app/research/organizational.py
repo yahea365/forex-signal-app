@@ -284,6 +284,32 @@ def build_organization_manifest() -> dict[str, Any]:
         "families": families,
         "detection_systems": [dict(item) for item in DETECTION_SYSTEMS],
         "detection_governance": dict(DETECTION_GOVERNANCE),
+        "invention_governance": {
+            "family_need_detector_role": "RESEARCH_NEED_DETECTOR",
+            "family_inventor_role": "FAMILY_INVENTOR",
+            "central_evaluator_role": "INVENTION-EVALUATOR-001",
+            "central_evaluator_scope": "PRELIMINARY_EVIDENCE_INTAKE_SCREEN_ONLY",
+            "independent_certification": "FINAL_CHAIN_AND_INDEPENDENT_REVIEW_REQUIRED",
+            "inventor_may_evaluate_own_invention": False,
+            "automatic_promotion": "FORBIDDEN",
+        },
+        "operating_cadence": {
+            "nightly_audit": {
+                "default_local_time": "22:30",
+                "timezone_environment_variable": "IMI_TIMEZONE",
+                "default_timezone": "Europe/Berlin",
+                "includes_organization_wide_self_audit": True,
+                "max_instances": 1,
+            },
+            "weekly_quality_office": {
+                "day_of_week": "SUNDAY",
+                "default_local_time": "20:00",
+                "timezone_environment_variable": "IMI_TIMEZONE",
+                "default_timezone": "Europe/Berlin",
+                "append_only_report": True,
+                "max_instances": 1,
+            },
+        },
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
         "governance": {
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",

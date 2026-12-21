@@ -155,6 +155,7 @@
 - هر خانواده نقش RESEARCH_NEED_DETECTOR برای ثبت نیاز، شدت، شواهد، اثر و معیار موفقیت دارد.
 - هر خانواده نقش FAMILY_INVENTOR برای طراحی فرضیه ابطال‌پذیر و نسخه‌دار در DSL محدود دارد؛ تولید و اجرای کد دلخواه یا تغییر مستقیم موتور ممنوع است.
 - INVENTION-EVALUATOR-001 در سطح مرکزی و مستقل از مخترع قرار دارد؛ نقش فعلی یک غربال اولیهٔ evidence-intake است و ادعاهای caller یا referenceها را به‌تنهایی مستقل resolve/certify نمی‌کند. ارزیابی blind/adversarial نهایی باید از مسیر independent-review و final scientific chain انجام شود و هر پنج gate ریاضی، آماری، کفایت داده، زمانی/OOS و اقتصادی خالص را با رسیدهای قابل بازیابی بررسی کند.
+- INDEPENDENT-SCIENTIFIC-REVIEWER-001 نقش جداگانهٔ بازبینی نهایی blind/adversarial را در final scientific chain دارد؛ غربال‌گر اولیه و بازبین نهایی یک نقش واحد نیستند.
 - مخترع حق ارزیابی نهایی اختراع خود را ندارد. verdictهای REJECT، INSUFFICIENT_EVIDENCE، REVISE و PASS_ALL_GATES باید همراه با evidence hash و علت در دفتر append-only ثبت شوند.
 - حتی PASS_ALL_GATES مجوز انتشار سیگنال، promotion یا معامله نیست؛ تأیید انسانی و بازآزمایی در هر خانواده مقصد جداگانه لازم است.
 

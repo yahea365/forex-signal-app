@@ -13,6 +13,7 @@ from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
 )
 from app.research.weekly_quality_office import WeeklyQualityOfficeRegistry, build_weekly_quality_report
+from app.research.nightly_executive_registry import NightlyExecutiveReportRegistry
 from app.research.tool_specialization import ToolSpecializationRegistry
 from app.research.final_chain_registry import FinalChainEvaluationRegistry
 from app.research.outcome_ledger import OutcomeLedger
@@ -31,6 +32,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
 QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
+NIGHTLY_EXECUTIVE_REGISTRY = NightlyExecutiveReportRegistry(str(DATA_DIR / "nightly_executive_reports.sqlite3"))
 TOOL_SPECIALIZATION_REGISTRY = ToolSpecializationRegistry(str(DATA_DIR / "tool_specialization.sqlite3"))
 FINAL_CHAIN_REGISTRY = FinalChainEvaluationRegistry(str(DATA_DIR / "final_chain_evaluations.sqlite3"))
 OUTCOME_LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
@@ -304,6 +306,16 @@ def run_weekly_quality_office(limit: int = Query(default=2000, ge=1, le=2000), a
         raise HTTPException(status_code=500, detail="Weekly quality office failed closed") from exc
 
 
+@router.get("/nightly-reports")
+def list_nightly_executive_reports(limit: int = Query(default=100, ge=1, le=2000), authorization: str | None = Header(default=None)):
+    """Read immutable nightly reports escalated to the Chief and project owner."""
+    _authorize(authorization)
+    try:
+        return {"items": NIGHTLY_EXECUTIVE_REGISTRY.list(limit)}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Nightly executive ledger integrity error") from exc
+
+
 @router.get("/quality-office/weekly")
 def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), authorization: str | None = Header(default=None)):
     """Return stored weekly quality reports for the Chief and project owner."""
@@ -357,6 +369,20 @@ def chief_decision_inbox(
                 "priority": "HIGH" if audit.get("status") == "NOT_READY_BLOCKING_FINDINGS" else "NORMAL",
                 "summary": audit,
                 "source_ref": audit.get("audit_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
+            })
+        for nightly in NIGHTLY_EXECUTIVE_REGISTRY.list(limit):
+            failed = nightly.get("failed_stages") or []
+            skipped = nightly.get("skipped_stages") or []
+            events.append({
+                "event_type": "NIGHTLY_EXECUTIVE_AUDIT_REPORT",
+                "event_id": nightly.get("executive_ledger_receipt", {}).get("report_id") or nightly.get("run_id"),
+                "recorded_at": nightly.get("finished_at") or nightly.get("started_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": None,
+                "priority": "HIGH" if failed else "NORMAL" if not skipped else "REVIEW",
+                "summary": nightly,
+                "source_ref": nightly.get("run_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
         for quality in QUALITY_OFFICE_REGISTRY.list(limit):
@@ -459,6 +485,7 @@ def chief_decision_inbox(
                 "FAMILY_MANAGER_REPORT",
                 "INDEPENDENT_ORGANIZATION_AUDIT",
                 "WEEKLY_QUALITY_OFFICE_REVIEW",
+                "NIGHTLY_EXECUTIVE_AUDIT_REPORT",
                 "TOOL_OOS_SPECIALIZATION_EVIDENCE",
                 "SEGMENTED_TOOL_PERFORMANCE_EVIDENCE",
                 "INVENTION_REGISTERED",

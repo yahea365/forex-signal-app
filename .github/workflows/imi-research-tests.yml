@@ -1,6 +1,7 @@
 name: Independent Market Intelligence tests and package
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "independent_market_intelligence/**"

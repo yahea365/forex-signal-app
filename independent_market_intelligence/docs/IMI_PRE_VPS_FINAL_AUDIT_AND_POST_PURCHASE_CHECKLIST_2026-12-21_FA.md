@@ -162,3 +162,20 @@ CI run `50755490593` روی commit `eac75f6d72689886579906bbb9ad708b38aa0dc7`:
 - source-package موفق
 
 این CI آخرین نسخه کد، فایل‌های Docker و workflow ساخت image را پوشش داد. PR #15 همچنان Draft و ادغام‌نشده است.
+
+
+## 11) تکمیل route registry چندمدلی برای متخصصان — ۲۱ دسامبر ۲۰۲۶
+
+- پیکربندی `IMI_SPECIALIST_ROLE_ROUTES_JSON` برای نگاشت role به provider/model/version پیاده‌سازی شد.
+- مسیر family-specific مانند `SCALP:NEWS` بر مسیر عمومی `NEWS` اولویت دارد؛ routeها به family scope محدود می‌شوند.
+- provider غیرمجاز، role/family ناشناخته، route override خارج از registry و timeout خارج از بازه ۱ تا ۱۲۰ ثانیه fail-closed هستند.
+- panel مسیر هر role و تعداد مدل‌های متمایز را گزارش می‌کند؛ اما استقلال واقعی vendor/model هنوز `NOT_VENDOR_VERIFIED` است.
+- readiness نیز routeهای پیکربندی‌شده را گزارش می‌کند، بدون ادعای اتصال موفق.
+
+CI run `50757469036` روی commit `dacd489f139b3930f232a1219acf933f2baa337c`:
+- **817 passed, 1 warning in 49.87s**
+- Python compileall و dashboard JavaScript syntax: موفق
+- Docker Compose validation و build runtime image: موفق
+- source-package و artifactها: موفق
+
+**موانع پس از VPS همچنان واقعی‌اند:** gateway server مستقل و vendor adapters، API keys و privacy terms، feedهای دارای مجوز، calibration receipt registry، capability verification، cost budget/circuit breaker، egress firewall/DNS، جداسازی مخزن و بازبینی مستقل. خرید VPS هیچ‌یک از این ورودی‌ها را خودکار فراهم نمی‌کند.

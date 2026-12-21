@@ -1,0 +1,107 @@
+# ممیزی نهایی پیش از VPS و چک‌لیست راه‌اندازی پس از خرید
+
+**پروژه:** Independent Market Intelligence — Autonomous Quantitative Research Lab  
+**تاریخ ممیزی:** 2026-12-21  
+**مخزن/شاخه فعلی:** `yahea365/forex-signal-app` / `independent-market-intelligence/bootstrap`  
+**PR:** #15 — Open / Draft / Not merged  
+**HEAD ممیزی‌شده:** `4bdea53e7893b0b80c565b41681d038c53cfc934`  
+**وضعیت:** `ENGINEERING_CI_GREEN / EXTERNAL_AND_SCIENTIFIC_INPUTS_PENDING`
+
+## 1) نتیجه قطعی CI روی HEAD
+
+GitHub Actions run `50753664038` برای دقیقاً همین HEAD با هر دو job موفق تمام شد:
+
+| بررسی | نتیجه |
+|---|---|
+| نصب وابستگی‌ها | موفق |
+| Python compileall | موفق |
+| اعتبارسنجی syntax جاوااسکریپت داشبورد | موفق |
+| pytest | **799 passed, 1 warning در 44.51 ثانیه** |
+| بسته‌بندی منبع | موفق |
+| بارگذاری artifact تشخیصی | موفق |
+| بارگذاری artifact بسته منبع | موفق |
+
+این نتیجه فقط سلامت آزمون‌های نرم‌افزار و بسته‌بندی را ثابت می‌کند؛ نه صحت پیش‌بینی بازار، مجوز داده، اتصال واقعی AI، سودآوری یا آمادگی معامله.
+
+## 2) مواردی که از نظر مهندسی در شاخه آماده‌اند
+
+- چهار مسیر پژوهشی `SCALP`، `SWING`، `MULTI_DAY` و `FUTURE_TURNING_POINT`، مدیران خانواده و مسیر گزارش‌دهی به Chief در کد وجود دارند.
+- snapshot registry، provenance/checksum، opportunity discovery، outcome ledger، preregistration، walk-forward، هزینه‌های معامله، کنترل multiple-testing و گزارش‌های کیفیت پیاده‌سازی شده‌اند.
+- adapter داده بازار و context/news با قرارداد HTTPS، شناسه provider/dataset/license و اعتبارسنجی payload آماده پیکربندی‌اند؛ هیچ feed مجاز زنده‌ای هنوز متصل نیست.
+- قرارداد ورودی/خروجی متخصص AI، allowlist میزبان، هویت provider/model/role، تطبیق snapshot و evidence hash، کنترل timestamp، عدم پذیرش confidence کالیبره‌نشده و ثبت append-only شواهد پیاده‌سازی شده‌اند.
+- آزمون امنیتی احراز هویت endpoint ارزیابی زنجیره نهایی به شاخه افزوده و در CI سبز شده است.
+- مسیرهای سیگنال‌دهی و اجرای بروکر همچنان عمداً غیرفعال‌اند؛ discovery فعلی candidate پژوهشی می‌سازد و احتمال موفقیت را از یک snapshot ادعا نمی‌کند.
+
+## 3) ممیزی وضعیت PR و شاخه‌ها
+
+- PR #15 باز و Draft است؛ ادغام نشده است.
+- آخرین commit شاخه پژوهشی همان HEAD بالا است.
+- در بررسی compare مربوط به main، اختلاف فایل نهایی صفر بود؛ با این حال دو commit اصلاحی در تاریخچه main باقی مانده‌اند که یک فایل آزمایشی را موقتاً اضافه و سپس حذف کرده‌اند. درخت فایل‌ها به حالت قبل برگشته است. تاریخچه main را rewrite یا force-push نکردیم.
+- هیچ merge، deployment، تغییر Railway/Render، اتصال broker یا معامله‌ای انجام نشده است.
+
+## 4) چه چیزی واقعاً هنوز مانده است — فراتر از خرید VPS
+
+این موارد با نوشتن کد یا خرید VPS به‌تنهایی قابل تکمیل نیستند و نباید به‌صورت صوری بسته شوند:
+
+1. **اعتبارنامه AI:** انتخاب provider/model، API key معتبر، endpoint/gateway قابل دسترس، سقف هزینه و شرایط حریم خصوصی/نگهداری داده.
+2. **داده بازار مجاز:** vendor و قرارداد/license برای تاریخچه و داده زنده، نمادها و تایم‌فریم‌ها، مجوز replay/retention، شناسه dataset و دسترسی امن.
+3. **خبر و macro:** feed معتبر با timestamp و revision و مجوز استفاده.
+4. **هزینه واقعی:** spread، commission، slippage، swap و در صورت لزوم quote/fill/liquidity قابل ممیزی.
+5. **جداسازی فیزیکی مخزن:** ساخت repository مستقل IMI، تعیین private/public، مالک و دسترسی‌ها و انتقال کنترل‌شده. نام و سطح دسترسی مخزن مقصد هنوز تعیین نشده؛ انتقال خودکار انجام نمی‌شود.
+6. **بازبینی علمی مستقل:** reviewer واقعی و مستقل، preregistration و holdout قفل‌شده، ارزیابی پنج gate روی داده مجاز و شواهد OOS.
+7. **امنیت زیرساخت:** egress firewall و کنترل DNS/IP، secret manager، backup/restore، monitoring، incident response و kill switch.
+8. **ظرفیت سخت‌افزار:** benchmark پس از استقرار؛ پلن 1 vCPU / 1GB RAM فقط برای شروع سبک فرض می‌شود و ظرفیت اجرای هم‌زمان هشت موتور یا backtest بزرگ تضمین نیست.
+
+**نکته مهم:** بنابراین VPS آخرین خرید زیرساختیِ برنامه‌ریزی‌شده است، اما آخرین ورودی موردنیاز کل پروژه نیست. VPS به‌تنهایی API key، مجوز داده، feed، reviewer یا repository مستقل ایجاد نمی‌کند.
+
+## 5) توالی اجرایی بلافاصله پس از خرید VPS
+
+### مرحله A — ایمن‌سازی و استقرار پایه
+- تأیید image و نسخه سیستم‌عامل، ساخت کاربر غیر root، SSH key، firewall و به‌روزرسانی‌ها.
+- تنظیم UTC، همگام‌سازی ساعت، مدیریت secrets خارج از Git، backup و log rotation.
+- نصب runtime از requirements/lock، راه‌اندازی API در حالت shadow و health check.
+- benchmark واقعی RAM/CPU/disk و تست restart/recovery؛ در کمبود منابع jobها صف‌بندی یا متوقف شوند.
+
+### مرحله B — فعال‌سازی درگاه داده
+- دریافت و ثبت vendor، قرارداد/license، dataset ID، host allowlist و secret.
+- اتصال read-only و اجرای آزمون freshness، coverage، duplicates، gaps، timestamp/revision و checksum.
+- feed نامعتبر یا stale باید به `NO_DATA/WAIT` منتهی شود؛ هیچ کندل یا قیمت مصنوعی مجاز نیست.
+
+### مرحله C — اتصال هوش خارجی
+- دریافت کلید provider از مالک و ثبت آن فقط در secret manager.
+- اجرای model identity check و snapshot-bound specialist review.
+- fault-injection برای timeout، 429، 5xx، JSON نامعتبر، مدل/نقش اشتباه و abstain.
+- ثبت رسید هزینه، latency و evidence؛ خروجی AI فقط شاهد مشورتی است، نه رأی، veto، سیگنال یا مجوز ارتقای روش.
+
+### مرحله D — آغاز پژوهش و candidate tracking
+- اجرای discovery فقط روی snapshotهای مجاز و checksum-verified.
+- ثبت candidateهای هر خانواده، outcome، هزینه و دلایل رد/انتظار.
+- آغاز shadow signal research فقط پس از اتصال feed معتبر؛ candidate پژوهشی با سیگنال معاملاتی تأییدشده یکسان نیست.
+- تا عبور از gateها و بازبینی مستقل، هیچ candidate به سیگنال اجرایی یا سفارش تبدیل نمی‌شود.
+
+### مرحله E — جداسازی و بازبینی مستقل
+- ایجاد/تأیید repository خصوصی مستقل با نام و دسترسی‌های مورد تأیید مالک.
+- انتقال فقط فایل‌های IMI، اجرای CI در مخزن جدید و بررسی secrets/history.
+- تکمیل holdout و پنج gate و امضای بازبین مستقل.
+
+## 6) وضعیت نهایی قابل اتکا
+
+| حوزه | وضعیت |
+|---|---|
+| کد پژوهشی و APIها | موجود؛ research-only |
+| CI و بسته‌بندی HEAD فعلی | سبز |
+| اتصال AI خارجی | آماده پیکربندی؛ هنوز متصل نیست |
+| feed بازار و خبر مجاز | هنوز ارائه/تأیید نشده |
+| VPS | خریداری نشده |
+| repository مستقل | هنوز ایجاد نشده |
+| shadow market research با داده واقعی | منتظر feed مجاز و زیرساخت |
+| سیگنال اجرایی/معامله | غیرفعال |
+| معامله واقعی | غیرفعال و خارج از این مرحله |
+
+## 7) شروطی که پس از خرید باید از مالک دریافت شوند
+
+برای جلوگیری از توقف در روز استقرار، این موارد باید در اختیار پروژه قرار گیرند: (الف) VPS و دسترسی اولیه SSH از مسیر امن؛ (ب) provider هوش خارجی و API key؛ (ج) vendor و مجوز داده بازار/خبر؛ (د) سقف هزینه ماهانه AI و داده؛ (هـ) نام و visibility مخزن مستقل و اعضای مجاز.
+
+کلیدها، رمزها و اطلاعات حساب نباید در چت یا Git نوشته شوند؛ فقط از secret manager استفاده شود.
+
+**نتیجه:** کار مهندسی قابل انجام بدون VPS تا این نقطه به CI سبز رسیده است. از این پس کارهای باقی‌مانده عمدتاً commissioning زیرساخت، اتصال‌های دارای credential/license و اعتبارسنجی مستقل‌اند؛ هیچ‌کدام را نمی‌توان با داده یا هویت ساختگی تکمیل کرد.

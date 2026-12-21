@@ -207,3 +207,8 @@ def test_gateway_role_route_enforces_declared_family_scope():
     assert config.route_for("NEWS", "SCALP").model_id == "news-expert"
     with pytest.raises(SpecialistGatewayNotConfigured, match="not approved for family"):
         config.route_for("NEWS", "SWING")
+
+
+def test_gateway_rejects_weak_gateway_token():
+    with pytest.raises(SpecialistGatewayNotConfigured, match="at least 32 characters"):
+        SpecialistGatewayConfig.from_env(dict(ENV, IMI_SPECIALIST_GATEWAY_TOKEN="short"))

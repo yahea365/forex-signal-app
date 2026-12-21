@@ -140,6 +140,9 @@ class OrganizationSelfAuditRegistry:
         if not isinstance(audit, dict) or audit.get("audit_version") != AUDIT_VERSION:
             raise ValueError("valid organization self-audit receipt is required")
         clean = {key: value for key, value in audit.items() if key not in {"recorded_at", "idempotent_replay"}}
+        digest = canonical_sha256({key: value for key, value in clean.items() if key != "audit_sha256"})
+        if digest != clean.get("audit_sha256"):
+            raise ValueError("self-audit receipt digest mismatch")
         identity_payload = {
             key: value for key, value in clean.items()
             if key not in {"audit_id", "audit_sha256"}
@@ -147,9 +150,6 @@ class OrganizationSelfAuditRegistry:
         expected_audit_id = "IMI-AUDIT-" + canonical_sha256(identity_payload)[:20].upper()
         if clean.get("audit_id") != expected_audit_id:
             raise ValueError("self-audit receipt identity mismatch")
-        digest = canonical_sha256({key: value for key, value in clean.items() if key != "audit_sha256"})
-        if digest != clean.get("audit_sha256"):
-            raise ValueError("self-audit receipt digest mismatch")
         encoded = json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
         now = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path) as db:

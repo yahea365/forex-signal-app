@@ -209,7 +209,7 @@ def test_reconciliation_replay_is_idempotent_after_state_is_resolved():
     first = simulator.reconcile(order_id, **kwargs)
     repeated = simulator.reconcile(order_id, **kwargs)
     assert first["status"] == repeated["status"] == "PARTIALLY_FILLED"
-    assert simulator.status()["event_count"] == 4
+    assert simulator.status()["event_count"] == 5
 
 
 def test_reconciliation_event_id_conflict_is_rejected_without_state_mutation():

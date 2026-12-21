@@ -79,7 +79,7 @@ jobs:
 
   source-package:
     runs-on: ubuntu-latest
-    needs: test
+    needs: [test, dependency-audit]
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration and build runtime image

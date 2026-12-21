@@ -3,7 +3,7 @@
 **پروژه:** Independent Market Intelligence — Autonomous Quantitative Research Lab  
 **مخزن/شاخه:** yahea365/forex-signal-app / independent-market-intelligence/bootstrap  
 **PR:** #15 — Open / Draft / Not merged  
-**دامنه ممیزی:** چارت، چهار خانواده، مسیرهای تشخیص، اختراع و ارزیابی، مدیران، Chief، دفتر شواهد، ممیزی شبانه، دفتر کیفیت هفتگی، مرزهای اختیار و زیرساخت  
+**دامنه ممیزی:** چارت پنج‌خانواده‌ای (چهار خانواده افق‌محور + خانواده پنجم هوش مصنوعی مستقل)، مسیرهای تشخیص، اختراع و ارزیابی، مدیران، Chief، دفتر شواهد، ممیزی شبانه، دفتر کیفیت هفتگی، مرزهای اختیار و زیرساخت  
 **وضعیت نهایی این سند:** اعتبارسنجی CI روی آخرین commit کد موفق؛ ورودی‌های خارجی و اعتبارسنجی علمی مستقل همچنان مسدود/منتظر هستند.
 
 ## 1. نتیجه مدیریتی
@@ -20,13 +20,24 @@
 - Chief Decision Engineer: مرجع داوری Shadow هر خانواده؛ بدون رأی اکثریت بین خانواده‌ها و بدون اختیار دور زدن gate.
 - Super-Trader / Opportunity Synthesizer: ترکیب سناریوهای افق‌های مختلف؛ بدون رأی، veto یا promotion.
 
-### چهار خانواده
+### چهار خانواده افق‌محور اصلی
 1. SCALP — مدیر مستقل، تیم و دفتر شواهد خود؛ افق اصلی M5.
 2. SWING — مدیر مستقل، تیم و دفتر شواهد خود؛ افق اصلی H1.
 3. MULTI_DAY — مدیر مستقل، تیم و دفتر شواهد خود؛ افق اصلی D1.
 4. FUTURE_TURNING_POINT — مدیر مستقل با تمرکز کف/سقف و تغییر رژیم؛ بدون سهمیه اجباری.
 
-هر خانواده اکنون نقش‌های RESEARCH_NEED_DETECTOR و FAMILY_INVENTOR را در roster خود دارد. دفتر ریسک/خروج، گزارش مدیر، شواهد و ارزیابی خانواده‌ها جدا باقی می‌ماند. سیاست‌های فعلی خروج همچنان UNVALIDATED_RESEARCH_POLICY هستند.
+هر خانواده اصلی اکنون نقش‌های RESEARCH_NEED_DETECTOR و FAMILY_INVENTOR را در roster خود دارد. دفتر ریسک/خروج، گزارش مدیر، شواهد و ارزیابی خانواده‌های اصلی جدا باقی می‌ماند. سیاست‌های فعلی خروج همچنان UNVALIDATED_RESEARCH_POLICY هستند.
+
+### خانواده پنجم: INDEPENDENT_AI
+
+- شناسه: `FAMILY-INDEPENDENT-AI-001`؛ نوع: `INDEPENDENT_AI_CANDIDATE_FAMILY`.
+- این خانواده چهار scope متناظر با SCALP، SWING، MULTI_DAY و FUTURE_TURNING_POINT دارد؛ افق معاملاتی پنجم نیست.
+- candidate ledger و Chief shadow-review ledger آن مستقل از دفترهای چهار خانواده اصلی است.
+- نقش‌های AI_RESEARCH_ANALYST، AI_HYPOTHESIS_INVENTOR، AI_ADVERSARIAL_CRITIC، AI_PRELIMINARY_EVALUATOR و AI_DATA_LINEAGE_AUDITOR در قرارداد خانواده تعریف شده‌اند.
+- provider خارجی واقعی هنوز متصل نیست؛ این خانواده فعلاً فقط packetهای مجاز با هویت provider/model و dependency graph را می‌پذیرد.
+- خانواده پنجم رأی اکثریت، veto، گواهی علمی نهایی، سیگنال عملیاتی یا اختیار معامله ندارد. `ACCEPT_SHADOW` صرفاً پذیرش برای بررسی سایه‌ای است.
+
+بنابراین سازمان پنج خانواده دارد: چهار خانواده اصلی افق‌محور و یک خانواده AI مستقلِ candidate-only؛ نه پنج افق معاملاتی.
 
 ### نقش‌های مرکزی افزوده/صریح‌شده
 - INVENTION-EVALUATOR-001: غربال اولیه شواهد اختراع؛ مستقل از مخترع، اما نه گواهی نهایی علمی.

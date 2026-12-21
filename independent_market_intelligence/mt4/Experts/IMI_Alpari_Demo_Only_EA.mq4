@@ -243,6 +243,7 @@ void OnTick()
    }
 
    string lockName = "IMI_DEMO_SENT_" + SignalId;
+   string claimName = "IMI_DEMO_CLAIM_" + SignalId;
    if(GlobalVariableCheck(lockName))
    {
       g_attempted = true;
@@ -250,9 +251,22 @@ void OnTick()
       return;
    }
 
-   // Set the terminal-local idempotency lock before the one and only send attempt.
-   // A failed/ambiguous send is NOT retried automatically; operator reconciliation is required.
-   GlobalVariableSet(lockName, (double)TimeCurrent());
+   // Temporary CAS claim prevents two chart instances racing on the same SignalId.
+   // A durable sent marker is written before the only OrderSend attempt.
+   if(!GlobalVariableTemp(claimName) ||
+      !GlobalVariableSetOnCondition(claimName, (double)TimeCurrent(), 0.0))
+   {
+      g_attempted = true;
+      Print("BLOCKED: another EA instance owns this SignalId claim.");
+      return;
+   }
+   if(GlobalVariableCheck(lockName) ||
+      GlobalVariableSet(lockName, (double)TimeCurrent()) == 0)
+   {
+      g_attempted = true;
+      Print("BLOCKED: durable SignalId idempotency marker could not be established.");
+      return;
+   }
    g_attempted = true;
    ResetLastError();
    RefreshRates();

@@ -61,7 +61,7 @@ def _nonempty_text(value, field: str, max_length: int = 4000) -> str:
     return value.strip()
 
 
-def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: str, model: dict) -> dict:
+def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: str, model: dict, data_lineage: list) -> dict:
     """Validate a content-addressed dependency DAG; never infer scientific independence from it."""
     required = {"contract_version", "root_node_id", "nodes", "edges", "graph_sha256"}
     if not isinstance(graph, dict) or set(graph) != required:
@@ -113,7 +113,7 @@ def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: s
     if (len(prompt_nodes) != 1 or prompt_nodes[0]["identity"] != model["prompt_sha256"]
             or prompt_nodes[0]["content_sha256"] != model["prompt_sha256"]):
         raise ValueError("dependency graph prompt node must match the prompt digest")
-    data_provider_id = lineage_provider_id = None
+    lineage_provider_id = None
     if isinstance(data_lineage, list) and data_lineage and isinstance(data_lineage[0], dict):
         lineage_provider_id = data_lineage[0].get("source")
     if not isinstance(lineage_provider_id, str) or not lineage_provider_id.strip():
@@ -251,7 +251,7 @@ def validate_candidate(payload: dict, approved_providers: set[str]) -> dict:
     if uncertainty["status"] == "CALIBRATED":
         raise ValueError("calibrated uncertainty is blocked until an independently certified calibration receipt registry exists")
     dependency_assessment = _validate_dependency_graph(
-        payload["dependency_graph"], payload["snapshot_id"], payload["snapshot_sha256"], model
+        payload["dependency_graph"], payload["snapshot_id"], payload["snapshot_sha256"], model, lineage
     )
     normalized = dict(payload)
     normalized["dependency_assessment"] = dependency_assessment

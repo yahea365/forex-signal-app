@@ -154,6 +154,7 @@ def test_scheduler_registers_market_polling_only_after_explicit_enable(monkeypat
     assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
     scheduler.stop_scheduler()
 
+    monkeypatch.setattr(scheduler.ProviderConfig, "from_env", lambda: object())
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD")
     monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15")

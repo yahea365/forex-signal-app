@@ -99,7 +99,7 @@
 | Roster خانواده‌ها | تعریف شده | اتصال role-to-provider و آزمون capability واقعی |
 | چهار دفتر Risk/Exit | جدا و append-only | الگوریتم‌های مستقل + OOS جداگانه |
 | Self-Audit و Quality Office | API/ledger موجود | زمان‌بندی، گزارش drift و معیارهای پذیرش کامل |
-| متخصص AI خارجی | قرارداد، gateway client، ledger و role-specific multi-provider routing موجود | تنظیم vendor routeها، capability verification، calibration receipt registry، egress firewall و آزمون end-to-end |
+| متخصص AI خارجی | قرارداد، gateway client، ledger و family/role-specific multi-provider routing موجود | تنظیم vendor routeها، capability verification، calibration receipt registry، egress firewall و آزمون end-to-end |
 | داده بازار/خبر/macro | generic adapters و fail-closed | فروشنده، لایسنس و feed واقعیِ مستقل |
 | خودارزیابی outcome | اجزای outcome موجود | feedback کامل به انتخاب ابزار و تحلیل drift |
 | invention/sandbox | چرخه پژوهش و sandbox موجود | workflow promotion با بازبینی انسانی و امضای مجزا |

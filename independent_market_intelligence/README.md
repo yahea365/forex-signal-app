@@ -487,3 +487,8 @@ The roster maps family-specific evidence responsibilities (for example, SCALP mi
 - هر پنج دروازه علمی باید PASS باشند و شواهد اعتبارسنجی مستقل، کالیبراسیون و تطبیق هزینه‌ها موجود باشد تا candidate در شمار ظرفیت واجد شرایط قرار گیرد.
 - کمبود تعداد هرگز با پایین‌آوردن معیار، تکرار candidate یا ساخت سیگنال جبران نمی‌شود؛ سازمان کمبود را گزارش می‌کند و به کشف ادامه می‌دهد.
 - این سیاست فقط برنامه‌ریزی و حسابداری ظرفیت پژوهشی است؛ emission و اجرای تولیدی همچنان DISABLED هستند. داده/معیار ارسالی از caller به‌تنهایی مدرک علمی محسوب نمی‌شود.
+
+
+## VPS deployment preparation
+
+A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `compose.yaml`, `requirements-runtime.txt` and `.dockerignore`. The detailed Persian operator runbook is `docs/IMI_VPS_DOCKER_DEPLOYMENT_001_FA.md`. The app binds to host loopback only, runs non-root, stores SQLite/audit files in a persistent named volume, uses a read-only container filesystem with a temporary `/tmp`, drops Linux capabilities and includes a healthcheck. No real secrets are included. CI validates Compose configuration and builds the runtime image; this is not a VPS deployment.

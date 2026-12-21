@@ -130,6 +130,8 @@ def test_readiness_reports_configured_specialist_gateway_without_claiming_connec
     }
     result = operational_readiness(values)
     assert result["configured"]["specialist_gateway_configured"] is True
+    assert result["configured"]["specialist_gateway_routing_mode"] == "LEGACY_SINGLE_MODEL_SHARED"
+    assert result["configured"]["specialist_gateway_distinct_model_count"] == 1
     assert result["external_ai_specialists"] == "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
 
 
@@ -159,6 +161,10 @@ def test_readiness_reports_role_specific_specialist_routes_without_claiming_conn
     result = operational_readiness(values)
     assert result["configured"]["specialist_gateway_configured"] is True
     assert result["configured"]["specialist_gateway_configured_roles"] == ["MACRO", "NEWS"]
+    assert result["configured"]["specialist_gateway_configured_routes"] == ["MACRO", "NEWS"]
+    assert result["configured"]["specialist_gateway_routing_mode"] == "ROLE_SPECIFIC_MODEL_ROUTES"
+    assert result["configured"]["specialist_gateway_distinct_model_count"] == 2
+    assert result["configured"]["specialist_gateway_distinct_provider_count"] == 2
     assert result["external_ai_specialists"] == "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
     assert "gateway-secret" not in str(result)
 

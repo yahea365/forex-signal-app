@@ -90,6 +90,8 @@ def test_market_scan_polls_four_family_timeframes_and_persists_snapshots_and_can
     )
     assert report["status"] == "COMPLETED"
     assert report["completed_scans"] == 4
+    assert report["candidate_capture_status"] == "BLOCKED_PREREQUISITES"
+    assert report["candidate_capture_skipped"] == 4
     assert set(calls) == {("EURUSD", tf) for tf in FAMILY_TIMEFRAMES.values()}
     assert len(registrations) == 4
     assert (tmp_path / "audits" / "market_scan_latest.json").exists()

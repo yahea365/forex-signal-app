@@ -64,6 +64,10 @@ class SpecialistGatewayConfig:
             raise SpecialistGatewayNotConfigured(
                 "specialist gateway configuration is incomplete: " + ", ".join(missing)
             )
+        if len(values["token"]) < 32:
+            raise SpecialistGatewayNotConfigured(
+                "IMI_SPECIALIST_GATEWAY_TOKEN must be at least 32 characters"
+            )
         approved = frozenset(
             item.strip() for item in source.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
             if item.strip()

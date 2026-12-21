@@ -1,0 +1,129 @@
+from datetime import datetime, timezone, timedelta
+
+import pytest
+
+from app.data.snapshot_registry import SnapshotRegistry
+from app.research.scheduled_market_scan import (
+    FAMILY_TIMEFRAMES, MarketScanConfigurationError, market_scan_config,
+    run_scheduled_market_scan,
+)
+
+
+def snapshot_payload(symbol, timeframe):
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    price = 1.1
+    for i in range(120):
+        close = price + 0.00001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=i)).isoformat(),
+            "open": price, "high": close + 0.00002,
+            "low": price - 0.00002, "close": close,
+        })
+        price = close
+    return {
+        "snapshot_id": f"{symbol}-{timeframe}-001",
+        "symbol": symbol, "timeframe": timeframe,
+        "source": "licensed-test-provider",
+        "source_timestamp": "2026-01-01T03:00:00Z",
+        "source_license_ref": "test-license",
+        "provider_dataset_id": "test-dataset",
+        "candles": candles,
+    }
+
+
+def test_market_scan_is_disabled_by_default_and_requires_explicit_universe():
+    assert market_scan_config({}) is None
+    with pytest.raises(MarketScanConfigurationError):
+        market_scan_config({"IMI_MARKET_SCAN_ENABLED": "true"})
+    with pytest.raises(MarketScanConfigurationError):
+        market_scan_config({
+            "IMI_MARKET_SCAN_ENABLED": "true",
+            "IMI_MARKET_SCAN_SYMBOLS": "EURUSD,EURUSD",
+        })
+
+
+def test_market_scan_config_validates_interval_and_currency_pair_symbols():
+    cfg = market_scan_config({
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "eurusd,gbpusd",
+        "IMI_MARKET_SCAN_INTERVAL_MINUTES": "15",
+    })
+    assert cfg == {"symbols": ["EURUSD", "GBPUSD"], "interval_minutes": 15}
+    with pytest.raises(MarketScanConfigurationError):
+        market_scan_config({
+            "IMI_MARKET_SCAN_ENABLED": "true",
+            "IMI_MARKET_SCAN_SYMBOLS": "EURUSD",
+            "IMI_MARKET_SCAN_INTERVAL_MINUTES": "2",
+        })
+
+
+def test_market_scan_polls_four_family_timeframes_and_persists_snapshots_and_candidates(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    calls = []
+    registrations = []
+
+    def fetch(symbol, timeframe):
+        calls.append((symbol, timeframe))
+        return snapshot_payload(symbol, timeframe)
+
+    def scanner(snapshot):
+        return {"suite_status": "COMPLETED", "snapshot_id": snapshot.snapshot_id}
+
+    def discover(snapshot):
+        return {"opportunities": [
+            {"family": family, "candidate_direction": "WAIT",
+             "diagnostic_priority_score": 0.1, "score_semantics": "HEURISTIC_PRIORITY_NOT_PROBABILITY"}
+            for family in FAMILY_TIMEFRAMES
+        ]}
+
+    def register(snapshot, opportunities):
+        registrations.append((snapshot["snapshot_id"], opportunities[0]["family"]))
+        return {"status": "SKIPPED_COST_MODEL_NOT_CONFIGURED"}
+
+    report = run_scheduled_market_scan(
+        registry, symbols=["EURUSD"], provider_fetcher=fetch,
+        scanner=scanner, discoverer=discover, candidate_registrar=register,
+        output_dir=tmp_path / "audits",
+    )
+    assert report["status"] == "COMPLETED"
+    assert report["completed_scans"] == 4
+    assert set(calls) == {("EURUSD", tf) for tf in FAMILY_TIMEFRAMES.values()}
+    assert len(registrations) == 4
+    assert (tmp_path / "audits" / "market_scan_latest.json").exists()
+    assert registry.get("EURUSD-M5-001") is not None
+
+
+def test_market_scan_isolates_provider_failures_without_fake_fallback(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+
+    def fetch(symbol, timeframe):
+        if timeframe == "H1":
+            raise RuntimeError("provider unavailable")
+        return snapshot_payload(symbol, timeframe)
+
+    report = run_scheduled_market_scan(
+        registry, symbols=["EURUSD"], provider_fetcher=fetch,
+        scanner=lambda snapshot: {"status": "OK"},
+        discoverer=lambda snapshot: {"opportunities": [
+            {"family": family, "candidate_direction": "WAIT"}
+            for family in FAMILY_TIMEFRAMES
+        ]},
+        candidate_registrar=lambda snapshot, items: {"status": "SKIPPED"},
+        output_dir=tmp_path / "audits",
+    )
+    assert report["status"] == "PARTIAL"
+    assert report["completed_scans"] == 3
+    failed = [item for item in report["items"] if item["status"] == "FAILED_CLOSED"]
+    assert len(failed) == 1
+    assert failed[0]["timeframe"] == "H1"
+    assert "provider unavailable" in failed[0]["reason"]
+
+
+def test_market_scan_rejects_bad_snapshot_identity(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    with pytest.raises(MarketScanConfigurationError):
+        run_scheduled_market_scan(
+            registry, symbols=["EURUSD", "EURUSD"],
+            output_dir=tmp_path / "audits",
+        )

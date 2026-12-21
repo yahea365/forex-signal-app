@@ -179,3 +179,21 @@ CI run `50757469036` روی commit `dacd489f139b3930f232a1219acf933f2baa337c`:
 - source-package و artifactها: موفق
 
 **موانع پس از VPS همچنان واقعی‌اند:** gateway server مستقل و vendor adapters، API keys و privacy terms، feedهای دارای مجوز، calibration receipt registry، capability verification، cost budget/circuit breaker، egress firewall/DNS، جداسازی مخزن و بازبینی مستقل. خرید VPS هیچ‌یک از این ورودی‌ها را خودکار فراهم نمی‌کند.
+
+
+## 12) تقویت اعتبارنامه gateway و readiness — ۲۱ دسامبر ۲۰۲۶
+
+- توکن اختصاصی IMI-to-gateway اکنون حداقل ۳۲ کاراکتر لازم دارد؛ مقدار کوتاه در زمان parse تنظیمات رد می‌شود.
+- timeout gateway به بازه ۱ تا ۱۲۰ ثانیه محدود است.
+- readiness، routing mode، role routes، تعداد مدل‌ها و تعداد providerهای متمایز را جداگانه گزارش می‌کند؛ پیکربندی route را اتصال موفق یا استقلال علمی تلقی نمی‌کند.
+- تست‌های mock از token قوی استفاده می‌کنند و رد token ضعیف را پوشش می‌دهند.
+
+آخرین CI کامل:
+- run `50758535096`
+- commit `e56d26293e98a3e49f17d0551365818bb70f9eb0`
+- **818 passed, 1 warning in 59.08s**
+- compileall و dashboard JS موفق
+- Compose config و Docker runtime image build موفق
+- source-package و diagnostics artifact موفق
+
+PR #15 همچنان Open/Draft و ادغام‌نشده است. هیچ VPS یا سرویس ابری ایجاد نشده و هیچ vendor/model/feed واقعی متصل نشده است.

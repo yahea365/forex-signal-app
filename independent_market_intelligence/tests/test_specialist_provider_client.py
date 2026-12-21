@@ -75,3 +75,63 @@ def test_gateway_rejects_non_allowlisted_host():
     bad = dict(ENV, IMI_SPECIALIST_GATEWAY_URL="https://attacker.example.net")
     with pytest.raises(SpecialistGatewayNotConfigured, match="allowlist"):
         SpecialistGatewayConfig.from_env(bad)
+
+
+def test_gateway_supports_distinct_approved_provider_routes_per_role():
+    configured = dict(ENV)
+    configured["IMI_SPECIALIST_ROLE_ROUTES_JSON"] = json.dumps({
+        "NEWS": {
+            "provider_id": "approved-news",
+            "model_id": "news-expert",
+            "model_version": "2026-12",
+        },
+        "MACRO": {
+            "provider_id": "approved-macro",
+            "model_id": "macro-expert",
+            "model_version": "v3",
+        },
+    })
+    configured["IMI_APPROVED_SPECIALIST_PROVIDERS"] = "approved-news,approved-macro"
+    config = SpecialistGatewayConfig.from_env(configured)
+    assert config.route_for("NEWS").model_id == "news-expert"
+    assert config.route_for("MACRO").provider_id == "approved-macro"
+    with pytest.raises(SpecialistGatewayNotConfigured, match="no approved provider/model route"):
+        config.route_for("REVERSAL")
+
+    manifest = {"request_sha256": "b" * 64}
+    captured = {}
+
+    def handler(request):
+        payload = json.loads(request.content)
+        captured.update(payload)
+        return httpx.Response(200, json={"output": {
+            **_output("NEWS", manifest),
+            "provider_id": "approved-news",
+            "model_id": "news-expert",
+            "model_version": "2026-12",
+        }})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = request_specialist_review("NEWS", manifest, config=config, client=client)
+    assert result["provider_id"] == "approved-news"
+    assert captured["provider_id"] == "approved-news"
+    assert captured["model_id"] == "news-expert"
+
+
+@pytest.mark.parametrize("route_json", [
+    "not-json",
+    "[]",
+    '{"UNKNOWN":{"provider_id":"p","model_id":"m","model_version":"v"}}',
+    '{"NEWS":{"provider_id":"not-approved","model_id":"m","model_version":"v"}}',
+    '{"NEWS":{"provider_id":"p","model_id":"m"}}',
+])
+def test_gateway_rejects_invalid_or_unapproved_role_routes(route_json):
+    configured = dict(ENV, IMI_SPECIALIST_ROLE_ROUTES_JSON=route_json)
+    configured["IMI_APPROVED_SPECIALIST_PROVIDERS"] = "approved-gateway"
+    with pytest.raises(SpecialistGatewayNotConfigured):
+        SpecialistGatewayConfig.from_env(configured)
+
+
+def test_gateway_timeout_must_be_bounded():
+    with pytest.raises(SpecialistGatewayNotConfigured, match="between 1 and 120"):
+        SpecialistGatewayConfig.from_env(dict(ENV, IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS="0"))

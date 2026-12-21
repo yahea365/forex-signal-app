@@ -28,12 +28,9 @@ CONTEXT_PROVIDER_KEYS = (
     "IMI_CONTEXT_PROVIDER_DATASET_ID",
     "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS",
 )
-SPECIALIST_GATEWAY_KEYS = (
+SPECIALIST_GATEWAY_BASE_KEYS = (
     "IMI_SPECIALIST_GATEWAY_URL",
     "IMI_SPECIALIST_GATEWAY_TOKEN",
-    "IMI_SPECIALIST_GATEWAY_PROVIDER_ID",
-    "IMI_SPECIALIST_GATEWAY_MODEL_ID",
-    "IMI_SPECIALIST_GATEWAY_MODEL_VERSION",
     "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS",
 )
 
@@ -71,9 +68,14 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         item.strip() for item in values.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
         if item.strip()
     ]
-    specialist_gateway_configured = _provider_configured(
-        values, SPECIALIST_GATEWAY_KEYS, "Specialist gateway"
-    ) and values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "").strip() in specialist_providers
+    specialist_gateway = None
+    specialist_gateway_error = None
+    try:
+        from app.research.specialist_provider_client import SpecialistGatewayConfig
+        specialist_gateway = SpecialistGatewayConfig.from_env(dict(values))
+    except (RuntimeError, TypeError, ValueError) as exc:
+        specialist_gateway_error = str(exc)
+    specialist_gateway_configured = specialist_gateway is not None
 
     if environment != "production":
         blockers.append("IMI_ENV must be production before network deployment")
@@ -123,8 +125,10 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "allowlisted_specialist_providers": specialist_providers,
             "external_specialist_contract_configured": bool(specialist_providers),
             "specialist_gateway_configured": specialist_gateway_configured,
-            "specialist_gateway_provider_id": values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "") if specialist_gateway_configured else None,
-            "specialist_gateway_model_id": values.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "") if specialist_gateway_configured else None,
+            "specialist_gateway_provider_id": values.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "") or None,
+            "specialist_gateway_model_id": values.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "") or None,
+            "specialist_gateway_configured_roles": list(specialist_gateway.configured_roles) if specialist_gateway_configured else [],
+            "specialist_gateway_configuration_error": specialist_gateway_error,
         },
         "research_core": "AVAILABLE",
         "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",

@@ -23,8 +23,10 @@
 - IMI_MARKET_SCAN_INTERVAL_MINUTES=15؛ بازه مجاز ۵ تا ۱۴۴۰ دقیقه
 - تنظیمات market-data provider و چهار هزینهٔ معامله نیز باید کامل باشند.
 
-پیش‌فرض خاموش است. بدون provider معتبر و مجاز، هیچ scan market request انجام نمی‌شود. scheduler داخل فرایند است؛ وقتی host متوقف یا sleep باشد اسکنی اجرا نمی‌شود. این قابلیت بدون VPS قابل اجرا روی میزبان موقت است، اما ۲۴/۷ تضمین ندارد.
+پیش‌فرض خاموش است. scheduler پیش از ثبت job، کامل بودن تنظیمات ProviderConfig و allowlist میزبان HTTPS را بررسی می‌کند؛ اگر نمادها یا provider ناقص باشند job ثبت نمی‌شود و فایل configuration error تولید می‌شود. در هر اجرا نیز timestamp باید timezone-aware، حداکثر ۶۰ ثانیه در آینده و تازه‌تر از سقف افق باشد: M5 یک ساعت، M15 دو ساعت، H1 دوازده ساعت و D1 چهار روز. داده stale/future بدون fallback رد می‌شود. بدون provider معتبر و مجاز، هیچ scan market request انجام نمی‌شود. scheduler داخل فرایند است؛ وقتی host متوقف یا sleep باشد اسکنی اجرا نمی‌شود. این قابلیت بدون VPS قابل اجرا روی میزبان موقت است، اما ۲۴/۷ تضمین ندارد.
 
 ## مرزهای عملیاتی
 
 این کار فقط snapshot و candidate پژوهشی می‌سازد. signal_emission=DISABLED، broker_execution=DISABLED و trading=DISABLED باقی می‌مانند. اخبار، اقتصاد کلان و AI خارجی ورودی‌های جداگانه‌اند و با قیمت جایگزین نمی‌شوند.
+
+The market scan scheduler job is registered only when the feature flag, explicit currency-pair universe, interval, and ProviderConfig are valid. Invalid market-scan configuration is isolated and does not stop nightly or weekly audit jobs.

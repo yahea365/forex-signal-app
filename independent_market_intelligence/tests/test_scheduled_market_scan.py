@@ -149,7 +149,6 @@ def test_scheduler_registers_market_polling_only_after_explicit_enable(monkeypat
         "hour": 22, "minute": 30, "timezone": "Europe/Berlin",
         "weekly_hour": 20, "weekly_minute": 0,
     })
-    monkeypatch.setattr(scheduler, "Path", lambda *args: tmp_path)
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "false")
     scheduler.start_daily_audit(object(), snapshot_store=object())
     assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
@@ -181,12 +180,13 @@ def test_invalid_market_scan_config_does_not_disable_nightly_scheduler(monkeypat
         "hour": 22, "minute": 30, "timezone": "Europe/Berlin",
         "weekly_hour": 20, "weekly_minute": 0,
     })
-    monkeypatch.setattr(scheduler, "Path", lambda *args: tmp_path)
+    errors = []
+    monkeypatch.setattr(scheduler, "_atomic_json_write", lambda path, payload: errors.append((path.name, payload)))
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "INVALID")
     scheduler.start_daily_audit(object(), snapshot_store=object())
     assert scheduler._scheduler.running
     assert "imi-nightly-research-audit" in scheduler._scheduler.jobs
     assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
-    assert (tmp_path / "market_scan_configuration_error.json").exists()
+    assert errors and errors[0][0] == "market_scan_configuration_error.json"
     scheduler.stop_scheduler()

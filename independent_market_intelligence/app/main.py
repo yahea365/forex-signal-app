@@ -3301,21 +3301,36 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         raise HTTPException(status_code=503,detail=str(exc)) from exc
 
     def execute(role):
-        raw=request_specialist_review(role,manifest,config=config)
-        clean=validate_specialist_output(raw,manifest,{config.provider_id},verified_calibration_refs=set())
-        if clean["provider_id"]!=config.provider_id or clean["model_id"]!=config.model_id:
-            raise ValueError("specialist model identity does not match configured gateway")
-        return SPECIALIST_EVIDENCE.append(manifest,clean)
+        route=config.route_for(role,manifest["family"])
+        raw=request_specialist_review(role,manifest,config=config,route=route)
+        clean=validate_specialist_output(
+            raw,manifest,{route.provider_id},verified_calibration_refs=set())
+        if (clean["provider_id"]!=route.provider_id or clean["model_id"]!=route.model_id
+                or clean["model_version"]!=route.model_version):
+            raise ValueError("specialist model identity does not match the approved role route")
+        return SPECIALIST_EVIDENCE.append(manifest,clean),route
 
     completed=[]
     errors=[]
+    successful_routes={}
     with ThreadPoolExecutor(max_workers=min(4,len(roles))) as pool:
         futures={role:pool.submit(execute,role) for role in roles}
         for role in roles:
             try:
-                completed.append(futures[role].result())
-            except (SpecialistGatewayContractError,ValueError,TypeError,RuntimeError) as exc:
+                record,route=futures[role].result()
+                completed.append(record)
+                successful_routes[role]={
+                    "provider_id":route.provider_id,
+                    "model_id":route.model_id,
+                    "model_version":route.model_version,
+                }
+            except (SpecialistGatewayContractError,SpecialistGatewayNotConfigured,
+                    ValueError,TypeError,RuntimeError) as exc:
                 errors.append({"role":role,"error":str(exc)[:300]})
+    distinct_models={
+        (item["provider_id"],item["model_id"],item["model_version"])
+        for item in successful_routes.values()
+    }
     status="COMPLETED" if not errors else ("PARTIAL" if completed else "FAILED")
     return {
         "panel_status":status,
@@ -3326,6 +3341,11 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         "failed":len(errors),
         "items":completed,
         "errors":errors,
+        "role_model_routes":successful_routes,
+        "distinct_model_route_count":len(distinct_models),
+        "model_route_diversity":"MULTIPLE_DISTINCT_MODEL_ROUTES" if len(distinct_models)>1 else "SINGLE_MODEL_ROUTE_FOR_SUCCESSFUL_ROLES",
+        "independence_claim":"NOT_VENDOR_VERIFIED",
+        "routing_mode":config.routing_mode,
         "decision_authority":"CHIEF_ENGINEER_ONLY",
         "specialist_semantics":"ADVISORY_EVIDENCE_NOT_VOTES",
         "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",

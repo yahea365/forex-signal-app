@@ -44,3 +44,11 @@
 - Merge / deploy / VPS provisioning = NOT AUTHORIZED
 - آخرین کد/تست: `2b0fa0908d4e25847bbd4135052fa5ea41b95fd2`
 - نتیجه: «تمام کارهای قابل انجام بدون VPS» را نمی‌توان به معنای تکمیل کامل readiness تعبیر کرد؛ CI جدید و ورودی‌های بیرونی/داده‌ای/علمی هنوز blocker هستند. این سند وضعیت را ثبت می‌کند، نه ادعای آمادگی production.
+
+
+## Follow-up after CI failure — 2026-12-21
+- GitHub Actions run 2676 (50783904186) was inspected for PR head 8469f97fdf07ef05821b6224709ea25fffabc228: **930 passed, 4 failed, 1 warning**. Compileall, dashboard JS syntax and dependency install passed; source-package job was skipped because tests failed.
+- Root causes isolated: (a) signal and snapshot timestamps were compared as raw strings despite equivalent ISO-8601 UTC forms (Z vs +00:00); (b) license and provider-dataset mismatch used one generic exception text, conflicting with focused tests; (c) a negative-time test fixture had candle chronology later than its declared source timestamp and failed registry validation before exercising the intended service gate.
+- Corrective commits on the same research branch: 73e78ba6a703150f9c6dfc82d88d77d92e6e0350 normalizes timestamp comparison to timezone-aware UTC and splits license/dataset errors; 22868b2270fae4464b04dd6c9fb7904f446f9410 corrects the invalid test fixture.
+- **CI for corrected HEAD is still not visible/verified.** The previous failed run is diagnostic only; no green status is claimed. Next gate: GitHub Actions must execute against corrected HEAD and all jobs must pass before readiness status changes.
+- Project remains SHADOW_RESEARCH_ONLY; no VPS, merge, deployment, provider connection, broker integration or trading is authorized.

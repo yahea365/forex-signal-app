@@ -515,3 +515,16 @@ A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `c
 - The scheduler job is not registered if configuration or provider approval is incomplete. A feed outage produces a per-symbol/family failure report; there is no synthetic or stale-as-live fallback.
 - The job runs only while this single-process app host remains awake. It is not a 24/7 guarantee and does not connect news/macro or external AI automatically.
 - Candidate registration still requires all four cost variables. Outputs remain research-only; signal emission, broker execution and trading are disabled.
+
+
+## Four organizational evaluators and executive reporting
+
+The organization defines four separate evaluator offices:
+- Signal history: checks recorded TP/SL outcomes and descriptive performance from the signal/outcome ledgers.
+- Independent invention evaluator: reviews proposed tools, models, methods and hypotheses independently of their inventor; preliminary readiness screening is not final scientific approval.
+- Nightly organization evaluator: isolates audit stages, writes a nightly report, and stores it in the append-only executive ledger.
+- Weekly quality improvement office: reviews the full organization over the prior seven days and records process-quality findings and corrective recommendations; its score is not predictive accuracy or profitability.
+
+Nightly reports are exposed at `GET /api/research/organization/nightly-reports` and in the authenticated Chief inbox. Weekly reports remain available at `GET /api/research/organization/quality-office/weekly`. The detailed Persian charter is `docs/IMI_FOUR_EVALUATORS_CHARTER_001_FA.md`.
+
+The nightly executive ledger is append-only and SHA-256 verified. New registry tests were added; the new code is pending a fresh CI run and is not yet certified by the previous CI result.

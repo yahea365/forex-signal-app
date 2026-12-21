@@ -170,16 +170,23 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             "predictive_value": "NOT_ASSESSED",
             "promotion_authority": "NONE",
         })
+    # Do not declare a process strength from a thin weekly sample.
+    strength_evidence_sufficient = len(reports) >= 5
     strengths = [
         {"component": key, "score": score,
          "evidence_semantics": "PROCESS_CONTROL_STRENGTH_NOT_PREDICTIVE_EDGE"}
-        for key, score in component_scores.items() if score >= 90.0
+        for key, score in component_scores.items()
+        if score >= 90.0 and strength_evidence_sufficient
     ]
     reinforcement_actions = [
         f"Preserve the documented control for {item['component']} and keep collecting prospective evidence."
         for item in strengths
     ]
-    if not strengths:
+    if not strength_evidence_sufficient:
+        reinforcement_actions.append(
+            "Insufficient weekly sample (<5 reports); defer strength claims and collect more evidence."
+        )
+    elif not strengths:
         reinforcement_actions.append(
             "No component met the 90-point process-strength threshold; do not infer a strength from missing evidence."
         )

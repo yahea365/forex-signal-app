@@ -4,29 +4,29 @@
 **مخزن:** `yahea365/forex-signal-app`  
 **شاخه:** `independent-market-intelligence/bootstrap`  
 **PR:** #15 — Open / Draft / Unmerged  
-**HEAD تأییدشده:** `a63ffca0664a9811c3bb8c7e3cbac0c676bfd817`  
-**وضعیت CI:** `GREEN_ON_EXACT_HEAD`  
+**HEAD تأییدشده:** `1c62213d60a5adb3bf53d9f30e387705f45271a2`  
+**وضعیت CI:** `GREEN_ON_EXACT_HEAD` — run 2647  
 **دامنه:** تکمیل و ممیزی مهندسی قابل انجام بدون خرید یا راه‌اندازی VPS
 
-## 1. نتیجه نهایی CI
+## 1. نتیجه نهایی CI روی آخرین HEAD
 
-GitHub Actions run **2590 / 50773276307** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
+GitHub Actions run **2647 / 50776895644** دقیقاً روی HEAD بالا با وضعیت `completed / success` پایان یافت.
 
-- pytest: **886 passed, 0 failed, 1 warning**.
+- pytest: **917 passed, 0 failed, 1 warning**.
 - Python `compileall`: موفق.
 - بررسی syntax جاوااسکریپت داشبورد: موفق.
 - اعتبارسنجی Docker Compose: موفق.
-- ساخت واقعی runtime image: موفق.
+- ساخت runtime image: موفق.
 - ساخت source archive پاک و امن: موفق.
-- هر دو artifact تشخیصی و بسته منبع بارگذاری شدند.
+- بارگذاری هر دو artifact تست و بسته منبع: موفق.
 
-[مشاهده اجرای CI شماره 2580](https://github.com/yahea365/forex-signal-app/actions/runs/50773276307)
+[مشاهده اجرای نهایی CI شماره 2647](https://github.com/yahea365/forex-signal-app/actions/runs/50776895644)
 
-Artifactها:
-- `imi-test-diagnostics-93b43301637d2e5cd936b67b4cb1c51660ebf509` — تا ۲۸ دسامبر ۲۰۲۶.
-- `imi-research-source-93b43301637d2e5cd936b67b4cb1c51660ebf509` — تا ۴ ژانویه ۲۰۲۷.
+Artifactهای آخرین HEAD:
+- `imi-research-source-1c62213d60a5adb3bf53d9f30e387705f45271a2` — شناسه `17427652422`، انقضا ۴ ژانویه ۲۰۲۷.
+- `imi-test-diagnostics-1c62213d60a5adb3bf53d9f30e387705f45271a2` — شناسه `17427126755`، انقضا ۲۸ دسامبر ۲۰۲۶.
 
-سه اجرای ناموفق میانی 2577 تا 2579 ناشی از ناسازگاری assertionهای تست با تفکیک خانواده پنجم از چهار تیم افق معاملاتی بود؛ علت از روی لاگ تأیید و در commit نهایی 93b433 اصلاح شد. اجرای کامل 2580 روی همان HEAD نهایی سبز است.
+شکست‌های میانی 2617، 2619، 2622، 2623 و 2640 روی نسخه‌های واسط بودند و از لاگ‌ها به ترتیب به آزمون‌های scheduler، تنظیم provider allowlist، timestampهای fixture و assertion قدیمی هزینه‌های EA نسبت داده شدند. هر مورد اصلاح شد؛ اجرای نهایی 2647 روی HEAD دقیق بالا سبز است. این شکست‌های واسط به‌عنوان نتیجه نهایی پنهان نشده‌اند.
 
 ## 2. ساختار پنج‌خانواده‌ای سازمان
 
@@ -197,3 +197,91 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
 - Artifact تست: `imi-test-diagnostics-a63ffca0664a9811c3bb8c7e3cbac0c676bfd817`، شناسه `17425219976`، انقضا ۲۸ دسامبر ۲۰۲۶.
 
 **مرز تکمیل:** این تغییر فقط ثبت و بازپخش شواهد توصیفی OOS را بهبود می‌دهد. صدور گواهی کالیبراسیون، independent replication واقعی، اتصال به داده vendor مجاز، calibration drift monitoring عملیاتی و ارتقای مدل همچنان انجام نشده و ممنوع باقی است.
+
+## 12. اسکن زمان‌بندی‌شده بازار برای چهار افق اصلی
+
+ماژول `app/research/scheduled_market_scan.py` و اتصال آن به scheduler اضافه شد:
+
+- SCALP ← M5
+- SWING ← H1
+- MULTI_DAY ← D1
+- FUTURE_TURNING_POINT ← M15
+- برای هر نماد/افق snapshot جدا از adapter HTTPS دریافت می‌شود، در SnapshotRegistry ذخیره می‌شود و checksum آن دوباره بررسی می‌شود.
+- حداقل ۱۲۰ کندل لازم است؛ timestamp باید timezone-aware باشد و داده stale/future رد می‌شود. سقف تازگی: M5 یک ساعت، M15 دو ساعت، H1 دوازده ساعت، D1 چهار روز.
+- شش scanner تشخیصی و Opportunity Discovery روی هر snapshot اجرا می‌شوند؛ فقط candidate مربوط به همان خانواده انتخاب می‌شود.
+- خرابی یک نماد/افق بقیه اسکن‌ها را متوقف نمی‌کند. هیچ fallback مصنوعی یا stale-as-live وجود ندارد.
+- job فقط با فعال‌سازی صریح، ۱ تا ۲۰ نماد یکتا، فاصله ۱۵ تا ۱۴۴۰ دقیقه، ProviderConfig کامل، exact HTTPS host allowlist و حضور provider_id در `IMI_APPROVED_DATA_SOURCES` ثبت می‌شود.
+- اولین poll بلافاصله بعد از شروع scheduler اجرا و سپس در فاصله تنظیم‌شده تکرار می‌شود.
+- وضعیت scan از وضعیت candidate capture جداست؛ نبود هزینه‌های کامل می‌تواند مانع ثبت candidate شود، حتی اگر دریافت snapshot و تحلیل موفق بوده باشد.
+- گزارش‌های latest و archive در `data/audits/` ذخیره می‌شوند.
+- readiness API اکنون وضعیت پیکربندی اسکن زمان‌بندی‌شده، نمادها، فاصله و تأیید provider را نشان می‌دهد.
+- پیکربندی در `independent_market_intelligence/.env.example` مستند شده و پیش‌فرض خاموش است.
+
+**محدودیت اجرا:** scheduler داخل فرایند است؛ وقتی میزبان خاموش یا sleep باشد polling انجام نمی‌شود. این قابلیت روی میزبان موقت بدون VPS قابل اجراست، اما ۲۴/۷ تضمین ندارد. هیچ news/macro feed یا external AI به‌صورت خودکار از کندل‌ها استنباط نمی‌شود.
+
+مستند: `independent_market_intelligence/docs/IMI_SCHEDULED_MARKET_SCAN_001_FA.md`.
+
+## 13. ممیزی تغییر توزیع و افت کالیبراسیون احتمال
+
+ماژول `app/research/probability_drift.py` و endpoint احراز هویت‌شده زیر اضافه شدند:
+
+`POST /api/research/outcomes/calibration/drift`
+
+قرارداد ورودی:
+- دو پنجره OOS مجزا و زمانی متوالی برای همان model_id/version؛
+- حداقل ۲۰۰ مشاهده و ۲۰ خوشه تاریخ در هر پنجره؛
+- عدم استفاده مجدد از candidate_id؛
+- آخرین outcome پنجره baseline باید پیش از اولین prediction پنجره جاری مشاهده شده باشد؛
+- preregistration_id اجباری است، اما API آن را به‌عنوان شناسه ارائه‌شده توسط caller گزارش می‌کند و اصالت بیرونی آن را ادعا نمی‌کند.
+
+شاخص‌ها: PSI توزیع probability، تغییر Brier، تغییر نرخ برد خالص و تغییر ECE. عبور از thresholdها فقط `DRIFT_REVIEW_REQUIRED` می‌سازد؛ thresholdها heuristic غربالگری‌اند، نه آزمون آماری قطعی. هیچ recalibration، retraining، rollback، promotion، signal authorization یا معامله خودکار انجام نمی‌شود.
+
+مستند: `independent_market_intelligence/docs/IMI_PROBABILITY_DRIFT_AUDIT_001_FA.md`.
+
+## 14. تکمیل محافظت‌های منبع EA مخصوص Alpari MT4 Demo
+
+منبع `mt4/Experts/IMI_Alpari_Demo_Only_EA.mq4` به‌صورت افزایشی ایمن‌تر شد:
+
+- حالت پیش‌فرض disarmed است؛ ارسال فقط با فعال‌سازی صریح و احراز Demo/Alpari/سرور مجاز ممکن است.
+- فقط نمادهای allowlist؛ بررسی حجم و lot-step، spread، margin، tick value/size، stop geometry و تازگی signal.
+- زمان تولید و انقضا باید با ساعت سرور بروکر `TimeCurrent()` هماهنگ باشد؛ عمر signal حداکثر ۱۲۰ ثانیه.
+- تمام شروط حساس بلافاصله پیش از تنها `OrderSend` دوباره بررسی می‌شوند.
+- سقف ریسک تخمینی پیش‌فرض ۰٫۵٪ Equity؛ ذخیره commission، swap و gap به‌طور پیش‌فرض `-1` است و تا زمان پیکربندی صریح از حساب Demo ارسال را مسدود می‌کند.
+- claim موقت Compare-and-Set بین chart instanceها و marker پایدار SignalId قبل از ارسال؛ پس از تثبیت marker، claim موقت آزاد می‌شود. هیچ retry خودکار بعد از نتیجه مبهم وجود ندارد.
+- EA هیچ transport شبکه‌ای ندارد و هنوز به سازمان یا API متصل نشده است.
+
+**محدودیت مهم:** تست‌های CI فقط static source checks هستند. MQL4 compile، MetaEditor، Strategy Tester، نصب روی MT4، احراز سرور واقعی Alpari و fill واقعی Demo انجام نشده‌اند. ذخیره gap تخمینی است و stop-loss در gap بازار تضمین سقف زیان نیست. تا زمان تأیید مشخصات قرارداد حساب، EA را عملیاتی یا آماده ارسال واقعی تلقی نکن.
+
+مستند: `independent_market_intelligence/docs/IMI_MT4_DEMO_EA_SOURCE_001_FA.md`.
+
+## 15. همسان‌سازی اسناد پنج‌خانواده‌ای
+
+- docstring ماژول سازمانی اکنون صریحاً چهار خانواده افق‌محور به‌علاوه خانواده پنجم Independent AI را تعریف می‌کند.
+- ممیزی کل سازمان و README نیز همین مرز را ثبت می‌کنند.
+- INDEPENDENT_AI یک family مستقل candidate-only است، نه افق معاملاتی پنجم؛ دفتر و review آن از چهار مسیر اصلی جداست.
+
+## 16. وضعیت واقعی پس از اتمام کارهای قابل انجام بدون VPS
+
+<badge color="success">CI سبز روی HEAD نهایی</badge>
+
+کارهای مهندسی قابل انجام در این محیط تکمیل و آزمون شدند: شبیه‌ساز چرخه سفارش Demo، رجیستری رسید کالیبراسیون، ممیزی drift، اسکن زمان‌بندی‌شده قابل پیکربندی، readiness وضعیت اسکن، محافظت‌های منبع EA و اصلاح همسانی اسناد سازمان.
+
+**اما سازمان هنوز LIVE یا ۲۴/۷ عملیاتی نیست.** وضعیت آن همچنان `SHADOW_RESEARCH_ONLY` و `trading=DISABLED` است.
+
+## 17. موانع واقعی که بدون دسترسی‌ها/محیط بیرونی بسته نمی‌شوند
+
+1. **داده بازار:** انتخاب vendor، قرارداد/مجوز واقعی، endpoint، token، dataset ID، host allowlist و تأیید provider ID؛ سپس بررسی پوشش نماد، کیفیت، freshness و نرخ درخواست.
+2. **هزینه‌ها:** spread، commission، slippage و swap معتبر برای هر نماد/حساب/سشن؛ بدون آن ارزیابی اقتصادی و candidate capture مسدود می‌ماند.
+3. **اخبار و اقتصاد کلان:** provider و مجوز جدا، API credentials، زمان انتشار/actual/consensus/previous و آزمون completeness. Adapter و validator آماده‌اند، اما feed واقعی متصل نیست.
+4. **هوش مصنوعی خارجی:** provider/modelهای مستقل، API keys، role routes، allowlist و آزمون واقعی latency، هزینه، calibration، lineage و dissent. قرارداد و gateway موجودند؛ هیچ agent خارجی متصل و اثبات نشده است.
+5. **اعتبار علمی:** dataset مجاز و untouched holdout، preregistration واقعی، independent reviewer، replication، power و پنج gate علمی/اقتصادی. رسید و drift monitor جایگزین این شواهد نیستند.
+6. **Alpari MT4 Demo:** حساب Demo، نام دقیق server، account fingerprint، مشخصات symbol/tick/lot/stop level، commission/swap، نصب MT4 و MetaEditor/Strategy Tester برای compile و آزمون EA. هیچ credentialی در کد یا این گزارش ذخیره نشده است.
+7. **زیرساخت:** میزبان همیشه‌روشن/VPS، network-level DNS/IP egress controls، secret management، backup/restore، monitoring و آزمون restart/recovery. هیچ VPS ایجاد یا خریداری نشده است.
+8. **جداسازی مخزن:** کد هنوز در زیرپوشه و شاخه اختصاصی همین مخزن مشترک قرار دارد؛ repository مستقل ساخته نشده است. انتقال به مخزن جدا نیازمند نام مخزن و انتخاب visibility و مجوز صریح است.
+
+## 18. مرزهای محافظت‌شده
+
+- PR #15 همچنان Open / Draft / Unmerged است.
+- هیچ merge، deployment، VPS provisioning، تغییر ELIA QUANT/ELIA98، اتصال broker، live routing یا معامله واقعی انجام نشده است.
+- بعد از فراهم شدن موارد بخش 17، مرحله بعدی باید به‌ترتیب: vendor/feed smoke tests، compile و Strategy Tester، اتصال read-only به Demo، lifecycle tests روی Demo، سپس بررسی امنیت و آمادگی میزبان باشد؛ نه فعال‌سازی زودهنگام معامله.
+

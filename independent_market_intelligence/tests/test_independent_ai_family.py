@@ -121,3 +121,22 @@ def test_independent_ai_api_fails_closed_without_provider(monkeypatch):
     response = TestClient(app).post("/api/research/independent-ai/candidates",
                                     json={"candidate": valid_candidate()})
     assert response.status_code == 503
+
+
+
+def test_chief_inbox_requires_separate_production_credential(monkeypatch, tmp_path):
+    import app.research.independent_ai_family as api
+
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.setenv("IMI_API_TOKEN", "a" * 32)
+    monkeypatch.delenv("IMI_CHIEF_REVIEW_TOKEN", raising=False)
+    monkeypatch.setattr(api, "REGISTRY", IndependentAIFamilyRegistry(str(tmp_path / "chief-auth.sqlite3")))
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer " + "a" * 32}
+    denied = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
+    assert denied.status_code == 401
+    monkeypatch.setenv("IMI_CHIEF_REVIEW_TOKEN", "b" * 32)
+    headers["X-IMI-Chief-Token"] = "b" * 32
+    accepted = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
+    assert accepted.status_code == 200
+    assert accepted.json()["recipient"] == "CHIEF-DECISION-ENGINEER-001"

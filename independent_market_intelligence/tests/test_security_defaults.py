@@ -75,3 +75,13 @@ def test_all_api_routes_require_authorization_except_health_and_dashboard():
             )
             assert has_authorize, f"protected route missing authorize(): {node.name}"
     assert route_count >= 50
+
+
+def test_authorize_rejects_weak_production_api_token_even_when_supplied(monkeypatch):
+    import app.main as main
+    monkeypatch.setattr(main, "ENV", "production")
+    monkeypatch.setattr(main, "API_TOKEN", "too-short")
+    with pytest.raises(HTTPException) as exc:
+        main.authorize("Bearer too-short")
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "Unauthorized"

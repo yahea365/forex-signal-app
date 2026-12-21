@@ -5,7 +5,7 @@ import app.main as main
 
 def test_final_chain_evaluation_requires_bearer_token(monkeypatch):
     monkeypatch.setattr(main, "ENV", "production")
-    monkeypatch.setattr(main, "API_TOKEN", "test-only-secret")
+    monkeypatch.setattr(main, "API_TOKEN", "test-only-secret-0123456789abcdef0123456789")
 
     payload = {
         "invention_id": "a" * 64,
@@ -30,7 +30,7 @@ def test_final_chain_evaluation_requires_bearer_token(monkeypatch):
     authorized = client.post(
         "/api/research/final-chain/evaluate",
         json=payload,
-        headers={"Authorization": "Bearer test-only-secret"},
+        headers={"Authorization": "Bearer test-only-secret-0123456789abcdef0123456789"},
     )
     # Authentication passed; the deliberately unknown first reference is now
     # rejected by the server-side registry rather than by the auth layer.

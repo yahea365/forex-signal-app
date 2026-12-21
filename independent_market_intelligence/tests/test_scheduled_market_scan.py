@@ -113,6 +113,7 @@ def test_market_scan_isolates_provider_failures_without_fake_fallback(tmp_path):
         ]},
         candidate_registrar=lambda snapshot, items: {"status": "SKIPPED"},
         output_dir=tmp_path / "audits",
+        now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
     )
     assert report["status"] == "PARTIAL"
     assert report["completed_scans"] == 3

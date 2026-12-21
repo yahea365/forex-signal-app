@@ -99,7 +99,7 @@
 | Roster خانواده‌ها | تعریف شده | اتصال role-to-provider و آزمون capability واقعی |
 | چهار دفتر Risk/Exit | جدا و append-only | الگوریتم‌های مستقل + OOS جداگانه |
 | Self-Audit و Quality Office | API/ledger موجود | زمان‌بندی، گزارش drift و معیارهای پذیرش کامل |
-| متخصص AI خارجی | قرارداد، gateway client و ledger موجود | چندمسیره‌سازی provider/model، calibration registry، egress firewall و آزمون end-to-end |
+| متخصص AI خارجی | قرارداد، gateway client، ledger و role-specific multi-provider routing موجود | تنظیم vendor routeها، capability verification، calibration receipt registry، egress firewall و آزمون end-to-end |
 | داده بازار/خبر/macro | generic adapters و fail-closed | فروشنده، لایسنس و feed واقعیِ مستقل |
 | خودارزیابی outcome | اجزای outcome موجود | feedback کامل به انتخاب ابزار و تحلیل drift |
 | invention/sandbox | چرخه پژوهش و sandbox موجود | workflow promotion با بازبینی انسانی و امضای مجزا |
@@ -123,9 +123,9 @@
 
 ## 9. مسیر ادامه کار
 
-1. تکمیل role capability registry و نگاشت هر نقش به مدل/نسخه/provider مستقل.
-2. ساخت calibration-report registry با گزارش قابل بازتولید، lineage و اعتبار زمانی.
-3. تکمیل external gateway multi-provider routing و آزمون end-to-end بدون کلید واقعی (mock).
+1. تعریف و آزمون capability هر role در برابر route واقعی؛ route registry پیکربندی‌پذیر اضافه شده اما اتصال vendor هنوز انجام نشده است.
+2. ساخت calibration-report registry با گزارش قابل بازتولید، lineage و اعتبار زمانی؛ ممیزی توصیفی OOS موجود است ولی certification receipt ندارد.
+3. آزمون end-to-end gateway چندمسیره با mock و تست عدم نشت secret.
 4. اعمال network egress firewall/DNS policy و آزمون مقصد مجاز/غیرمجاز.
 5. افزودن circuit breaker، idempotency، request budget و هزینه‌سنجی.
 6. آزمون کیفیت/امنیت ورودی و خروجی مدل، حفظ dissent و جلوگیری از prompt injection.

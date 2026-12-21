@@ -122,7 +122,7 @@ def test_readiness_reports_configured_specialist_gateway_without_claiming_connec
         "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "context.example.com",
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "approved-gateway",
         "IMI_SPECIALIST_GATEWAY_URL": "https://specialist.example.com",
-        "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-secret",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-gateway-test-token-0123456789abcdef0123456789",
         "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "approved-gateway",
         "IMI_SPECIALIST_GATEWAY_MODEL_ID": "multi-agent-router",
         "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
@@ -141,7 +141,7 @@ def test_readiness_reports_role_specific_specialist_routes_without_claiming_conn
         "IMI_API_TOKEN": "x" * 40,
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "provider-news,provider-macro",
         "IMI_SPECIALIST_GATEWAY_URL": "https://gateway.example.com",
-        "IMI_SPECIALIST_GATEWAY_TOKEN": "gateway-secret",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-gateway-test-token-0123456789abcdef0123456789",
         "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "gateway.example.com",
         "IMI_SPECIALIST_ROLE_ROUTES_JSON": json.dumps({
             "NEWS": {

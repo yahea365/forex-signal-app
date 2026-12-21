@@ -79,6 +79,11 @@ def test_independent_ai_api_manifest_auth_and_chief_identity(monkeypatch, tmp_pa
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     monkeypatch.setattr(api, "REGISTRY", IndependentAIFamilyRegistry(str(tmp_path / "api.sqlite3")))
+    class VerifiedSnapshot:
+        @staticmethod
+        def get(snapshot_id):
+            return {"snapshot_id": "snap-1", "checksum_sha256": "a" * 64, "symbol": "EURUSD"}
+    monkeypatch.setattr(api, "SNAPSHOTS", VerifiedSnapshot())
     client = TestClient(app)
     manifest = client.get("/api/research/independent-ai/manifest")
     assert manifest.status_code == 200

@@ -13,7 +13,7 @@
 - نماد باید در allowlist صریح باشد.
 - حجم با min/max/step ترمینال کنترل می‌شود؛ tick value/size و spread باید معتبر باشند.
 - حداقل فاصله SL/TP، margin و اجازه معامله ترمینال بررسی می‌شوند.
-- SignalId یک‌بارمصرف است؛ Global Variable پیش از تنها تلاش OrderSend ثبت می‌شود. در نتیجه ambiguous/failure به retry خودکار منجر نمی‌شود.
+- SignalId یک‌بارمصرف است و باید ۱۲ تا ۲۰ نویسه امن باشد؛ زمان تولید و انقضای سیگنال الزامی است و عمر پیش‌فرض بیش از ۱۲۰ ثانیه رد می‌شود. spread، هویت حساب و هندسه SL/TP بلافاصله پیش از OrderSend دوباره کنترل می‌شوند. Global Variable پیش از تنها تلاش OrderSend ثبت می‌شود؛ ambiguous/failure به retry خودکار منجر نمی‌شود.
 - هیچ Live mode، شبکه خارجی، OrderClose یا fallback به سرور دیگر وجود ندارد.
 
 ## محدودیت‌ها و Gateهای باز

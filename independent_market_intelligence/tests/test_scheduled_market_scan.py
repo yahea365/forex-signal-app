@@ -86,6 +86,7 @@ def test_market_scan_polls_four_family_timeframes_and_persists_snapshots_and_can
         registry, symbols=["EURUSD"], provider_fetcher=fetch,
         scanner=scanner, discoverer=discover, candidate_registrar=register,
         output_dir=tmp_path / "audits",
+        now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
     )
     assert report["status"] == "COMPLETED"
     assert report["completed_scans"] == 4
@@ -191,3 +192,23 @@ def test_invalid_market_scan_config_does_not_disable_nightly_scheduler(monkeypat
     assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
     assert errors and errors[0][0] == "market_scan_configuration_error.json"
     scheduler.stop_scheduler()
+
+
+
+def test_market_scan_rejects_stale_or_future_dated_snapshots(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    report = run_scheduled_market_scan(
+        registry, symbols=["EURUSD"],
+        provider_fetcher=lambda symbol, timeframe: snapshot_payload(symbol, timeframe),
+        scanner=lambda snapshot: {"status": "OK"},
+        discoverer=lambda snapshot: {"opportunities": [
+            {"family": family, "candidate_direction": "WAIT"}
+            for family in FAMILY_TIMEFRAMES
+        ]},
+        candidate_registrar=lambda snapshot, items: {"status": "SKIPPED"},
+        output_dir=tmp_path / "audits",
+        now=datetime(2026, 1, 10, tzinfo=timezone.utc),
+    )
+    assert report["completed_scans"] == 0
+    assert report["failed_scans"] == 4
+    assert all("stale" in item["reason"] for item in report["items"])

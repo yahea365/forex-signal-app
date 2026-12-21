@@ -80,6 +80,31 @@ class SignalStore:
             else: rows=db.execute("SELECT * FROM signals ORDER BY created_at DESC LIMIT ?",(min(max(limit,1),500),)).fetchall()
         return [self._row(r) for r in rows]
 
+
+    def list_all(self, family=None, batch_size=500):
+        """Read the complete signal history in bounded SQLite batches."""
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or not 1 <= batch_size <= 5000:
+            raise ValueError("batch_size must be between 1 and 5000")
+        rows = []
+        offset = 0
+        with sqlite3.connect(self.path) as db:
+            while True:
+                if family:
+                    batch = db.execute(
+                        "SELECT * FROM signals WHERE family=? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                        (family.upper(), batch_size, offset),
+                    ).fetchall()
+                else:
+                    batch = db.execute(
+                        "SELECT * FROM signals ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                        (batch_size, offset),
+                    ).fetchall()
+                rows.extend(self._row(row) for row in batch)
+                if len(batch) < batch_size:
+                    break
+                offset += len(batch)
+        return rows
+
     def update_status(self,sid,status,note=""):
         status=status.upper()
         if status not in STATUSES: raise ValueError("Invalid signal status")

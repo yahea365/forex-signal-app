@@ -133,8 +133,11 @@ def test_chief_inbox_requires_separate_production_credential(monkeypatch, tmp_pa
     monkeypatch.setattr(api, "REGISTRY", IndependentAIFamilyRegistry(str(tmp_path / "chief-auth.sqlite3")))
     client = TestClient(app)
     headers = {"Authorization": "Bearer " + "a" * 32}
-    denied = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
-    assert denied.status_code == 401
+    unconfigured = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
+    assert unconfigured.status_code == 503
+    monkeypatch.setenv("IMI_CHIEF_REVIEW_TOKEN", "b" * 32)
+    missing_header = client.get("/api/research/independent-ai/chief/inbox", headers=headers)
+    assert missing_header.status_code == 401
     monkeypatch.setenv("IMI_CHIEF_REVIEW_TOKEN", "a" * 32)
     headers["X-IMI-Chief-Token"] = "a" * 32
     same_secret = client.get("/api/research/independent-ai/chief/inbox", headers=headers)

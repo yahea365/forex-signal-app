@@ -45,7 +45,13 @@ class SpecialistGatewayConfig:
 
     @property
     def configured_roles(self) -> tuple[str, ...]:
-        return tuple(sorted(self.routes))
+        return tuple(sorted({key.split(":")[-1] for key in self.routes}))
+
+    @property
+    def configured_routes(self) -> tuple[str, ...]:
+        return tuple(sorted(
+            f"{key}[{','.join(route.families)}]" for key, route in self.routes.items()
+        ))
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "SpecialistGatewayConfig":
@@ -134,7 +140,7 @@ class SpecialistGatewayConfig:
                     raise SpecialistGatewayNotConfigured(
                         f"route provider for {role} is not in IMI_APPROVED_SPECIALIST_PROVIDERS"
                     )
-                raw_families = item.get("families", sorted(FAMILIES))
+                raw_families = item.get("families", [family_key] if family_key else sorted(FAMILIES))
                 if (not isinstance(raw_families, list) or not raw_families or
                     any(not isinstance(value, str) or value.upper() not in FAMILIES
                         for value in raw_families)):
@@ -182,14 +188,20 @@ class SpecialistGatewayConfig:
 
     def route_for(self, role: str, family: str | None = None) -> SpecialistModelRoute:
         normalized = str(role).upper()
-        route = self.routes.get(normalized)
+        family_key = str(family).upper() if family else None
+        if normalized not in ROLES:
+            raise ValueError("unknown specialist role")
+        if family_key is not None and family_key not in FAMILIES:
+            raise ValueError("unknown specialist family")
+        family_route = f"{family_key}:{normalized}" if family_key else None
+        route = (self.routes.get(family_route) if family_route else None) or self.routes.get(normalized)
         if route is None:
             raise SpecialistGatewayNotConfigured(
                 f"no approved provider/model route is configured for role {normalized}"
             )
-        if family and str(family).upper() not in route.families:
+        if family_key and family_key not in route.families:
             raise SpecialistGatewayNotConfigured(
-                f"external specialist route for {normalized} is not approved for family {family}"
+                f"external specialist route for {normalized} is not approved for family {family_key}"
             )
         return route
 

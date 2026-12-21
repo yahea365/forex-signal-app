@@ -21,6 +21,7 @@ def test_demo_ea_has_only_one_single_shot_order_send_and_idempotency_lock():
     assert source.count("OrderSend(") == 1
     assert "GlobalVariableCheck(lockName)" in source
     assert "GlobalVariableSet(lockName" in source
+    assert "GlobalVariableDel(claimName)" in source
     assert "no automatic retry" in source.lower()
     assert "g_attempted = true;" in source
 

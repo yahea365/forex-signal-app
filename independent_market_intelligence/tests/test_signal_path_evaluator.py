@@ -17,7 +17,7 @@ def bar(ts, o, h, l, c):
 
 def test_buy_signal_requires_entry_then_detects_take_profit():
     result = evaluate_signal_path(BASE, [
-        bar("2026-12-21T10:05:00Z", 1.1020, 1.1025, 1.1015, 1.1020),
+        bar("2026-12-21T10:05:00Z", 1.1007, 1.1010, 1.1005, 1.1009),
         bar("2026-12-21T10:10:00Z", 1.1020, 1.1032, 1.1018, 1.1030),
     ], as_of="2026-12-21T10:11:00Z")
     assert result["status"] == "HIT_TP"

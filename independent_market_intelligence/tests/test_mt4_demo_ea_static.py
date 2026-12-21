@@ -10,6 +10,9 @@ def test_demo_ea_is_disarmed_and_demo_identity_is_mandatory():
     assert "if(!IsDemo())" in source
     assert 'StringFind(UpperAscii(AccountCompany()), "ALPARI", 0) < 0' in source
     assert "AccountServer() != AllowedDemoServer" in source
+    assert "SignalExpiresAt = 0" in source
+    assert "SignalGeneratedAt = 0" in source
+    assert "now - SignalGeneratedAt > MaxSignalAgeSeconds" in source
     assert "AllowedDemoServer = \"\"" in source
 
 
@@ -28,6 +31,7 @@ def test_demo_ea_checks_contract_cost_and_order_geometry_before_send():
         "MODE_MINLOT", "MODE_MAXLOT", "MODE_LOTSTEP", "MODE_TICKVALUE",
         "MODE_TICKSIZE", "MODE_SPREAD", "MODE_STOPLEVEL",
         "AccountFreeMarginCheck", "StopLossPrice", "TakeProfitPrice",
+        "currentSpread", "currentStopLevel",
     ):
         assert marker in source
     assert "SymbolIsAllowlisted(Symbol())" in source

@@ -80,10 +80,21 @@ def assess_probability_drift(
             raise DriftAssessmentError(f"{name} must be a finite positive number")
     if not isinstance(baseline_observations, list) or not isinstance(current_observations, list):
         raise DriftAssessmentError("baseline_observations and current_observations must be lists")
-    baseline_ids = {row.get("candidate_id") for row in baseline_observations if isinstance(row, dict)}
-    current_ids = {row.get("candidate_id") for row in current_observations if isinstance(row, dict)}
-    if len(baseline_ids) != len(baseline_observations) or len(current_ids) != len(current_observations):
-        raise DriftAssessmentError("each observation must be an object with a unique candidate_id")
+    def collect_ids(rows: list[dict[str, Any]], window_name: str) -> set[str]:
+        ids: set[str] = set()
+        for index, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise DriftAssessmentError(f"{window_name} observation {index} must be an object")
+            candidate_id = row.get("candidate_id")
+            if not isinstance(candidate_id, str) or not candidate_id.strip():
+                raise DriftAssessmentError(f"{window_name} observation {index} requires a non-empty candidate_id")
+            if candidate_id in ids:
+                raise DriftAssessmentError(f"{window_name} observations must have unique candidate_id values")
+            ids.add(candidate_id)
+        return ids
+
+    baseline_ids = collect_ids(baseline_observations, "baseline")
+    current_ids = collect_ids(current_observations, "current")
     if baseline_ids & current_ids:
         raise DriftAssessmentError("baseline and current windows must not reuse candidate_id values")
 

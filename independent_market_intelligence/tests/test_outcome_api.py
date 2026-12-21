@@ -507,3 +507,54 @@ def test_candidate_registration_rejects_probability_forecast_from_future(monkeyp
     })
     assert response.status_code == 422
     assert "after decision_time" in response.json()["detail"]
+
+
+
+def _calibration_window(prefix, start_day, shifted=False, n=240):
+    rows = []
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(days=start_day)
+    for index in range(n):
+        predicted = start + timedelta(days=index)
+        label = index % 2 == 0
+        probability = (0.95 if shifted else (0.7 if label else 0.3))
+        rows.append({
+            "candidate_id": f"{prefix}-{index}",
+            "predicted_probability": probability,
+            "net_profitable": label,
+            "prediction_generated_at": predicted.isoformat(),
+            "outcome_observed_at": (predicted + timedelta(minutes=5)).isoformat(),
+            "date_cluster": predicted.date().isoformat(),
+        })
+    return rows
+
+
+def test_probability_drift_endpoint_is_authenticated_and_diagnostic_only(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    response = client.post("/api/research/outcomes/calibration/drift", json={
+        "baseline_observations": _calibration_window("base", 0),
+        "current_observations": _calibration_window("current", 241, shifted=True),
+        "model_id": "imi.scalp.eurusd",
+        "model_version": "v1",
+        "preregistration_id": "prereg-001",
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "DRIFT_REVIEW_REQUIRED"
+    assert payload["preregistration_verification"] == "CALLER_SUPPLIED_ID_NOT_EXTERNALLY_VERIFIED"
+    assert payload["model_promotion"] == "FORBIDDEN"
+    assert payload["signal_authorization"] == "DISABLED"
+    assert payload["trading"] == "DISABLED"
+
+
+def test_probability_drift_endpoint_rejects_overlapping_windows(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    baseline = _calibration_window("base", 0)
+    response = client.post("/api/research/outcomes/calibration/drift", json={
+        "baseline_observations": baseline,
+        "current_observations": _calibration_window("current", 200),
+        "model_id": "imi.scalp.eurusd",
+        "model_version": "v1",
+        "preregistration_id": "prereg-001",
+    })
+    assert response.status_code == 422
+    assert "strictly after" in response.json()["detail"]

@@ -45,3 +45,18 @@ def test_specialist_scanner_suite_keeps_scanner_available_when_wave_needs_more_b
     assert "IMI-CHANGEPOINT-001" in result["unavailable_scanners"]
     assert result["suite_status"] == "PARTIAL"
     assert result["signal_emission"] == "DISABLED"
+
+def test_scanner_runtime_failure_does_not_abort_other_independent_scanners(monkeypatch):
+    import app.research.scanner_suite as suite
+
+    def fail_runtime(_snapshot):
+        raise RuntimeError("simulated numerical backend failure")
+
+    monkeypatch.setattr(suite, "scan_market_snapshot", fail_runtime)
+    result = run_specialist_scanners(_snapshot())
+    failed = next(item for item in result["scanners"]
+                  if item["scanner_id"] == "IMI-CANDLE-IMAGING-001")
+    assert failed["status"] == "SCANNER_ERROR"
+    assert failed["error_type"] == "RuntimeError"
+    assert "IMI-WAVE-ANATOMY-001" in result["completed_scanners"]
+    assert result["suite_status"] == "PARTIAL"

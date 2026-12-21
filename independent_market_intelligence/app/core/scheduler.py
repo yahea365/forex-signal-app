@@ -225,6 +225,12 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
         "trading": "DISABLED",
         "data_integrity_note": "A successful scheduler run is not evidence of market-data validity or strategy profitability.",
     }
+    from app.research.nightly_executive_registry import NightlyExecutiveReportRegistry
+    nightly_registry = NightlyExecutiveReportRegistry(
+        str(Path(__file__).resolve().parents[1] / "data" / "nightly_executive_reports.sqlite3")
+    )
+    executive_receipt = nightly_registry.append(report)
+    report["executive_ledger_receipt"] = executive_receipt
     _atomic_json_write(output / "nightly_research_report.json", report)
     archive_name = f"nightly_{now.strftime('%Y%m%dT%H%M%SZ')}_{report['run_id']}.json"
     _atomic_json_write(output / archive_name, report)

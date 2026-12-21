@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sqlite3
+import hashlib
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,7 +15,7 @@ from app.research.independent_ai_family import (
 
 def valid_candidate():
     return {
-        "contract_version": "imi-independent-ai-candidate-v1",
+        "contract_version": "imi-independent-ai-candidate-v2",
         "scope_id": "AI-SCOPE-SCALP-001", "symbol": "EURUSD",
         "direction": "BUY", "horizon": "SCALP",
         "as_of": "2026-12-21T10:00:00+00:00",
@@ -32,13 +34,63 @@ def valid_candidate():
         "uncertainty": {"status": "UNCALIBRATED", "estimate": None, "calibration_receipt": None},
         "dependency_disclosure": {"shared_snapshot_status": "SHARED_WITH_EXISTING_FAMILIES",
                                   "independence_claim": "Independent model reasoning; shared input snapshot."},
+        "dependency_graph": {
+            "contract_version": "imi-independent-ai-dependency-graph-v1",
+            "root_node_id": "model",
+            "nodes": [
+                {"node_id": "model", "node_type": "MODEL", "identity": "approved-ai-vendor/model-x/v1",
+                 "content_sha256": hashlib.sha256(json.dumps(
+                     {"provider_id": "approved-ai-vendor", "model_id": "model-x",
+                      "model_version": "v1", "prompt_sha256": "b" * 64},
+                     sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+                 ).encode()).hexdigest(), "dependency_domain": "MODEL_PROVIDER"},
+                {"node_id": "prompt", "node_type": "PROMPT", "identity": "b" * 64,
+                 "content_sha256": "b" * 64, "dependency_domain": "PROMPT"},
+                {"node_id": "pipeline", "node_type": "FEATURE_PIPELINE", "identity": "feature-pipeline-v1",
+                 "content_sha256": "d" * 64, "dependency_domain": "FEATURE_ENGINE"},
+                {"node_id": "snapshot", "node_type": "DATA_SNAPSHOT", "identity": "snap-1",
+                 "content_sha256": "a" * 64, "dependency_domain": "MARKET_DATA"},
+                {"node_id": "provider", "node_type": "DATA_PROVIDER", "identity": "approved-ai-vendor",
+                 "content_sha256": "c" * 64, "dependency_domain": "MARKET_DATA"},
+            ],
+            "edges": [
+                {"from_node": "model", "to_node": "prompt", "relation": "USES_PROMPT"},
+                {"from_node": "model", "to_node": "pipeline", "relation": "USES_FEATURE_PIPELINE"},
+                {"from_node": "pipeline", "to_node": "snapshot", "relation": "USES_SNAPSHOT"},
+                {"from_node": "snapshot", "to_node": "provider", "relation": "SOURCED_FROM"},
+            ],
+        },
     }
+    graph = payload["dependency_graph"]
+    graph_payload = {key: value for key, value in graph.items() if key != "graph_sha256"}
+    graph["graph_sha256"] = hashlib.sha256(json.dumps(
+        graph_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode()).hexdigest()
+    return payload
 
 
 def test_candidate_contract_and_uncalibrated_confidence_are_fail_closed():
     approved = {"approved-ai-vendor"}
     candidate = validate_candidate(valid_candidate(), approved)
     assert candidate["scope_id"] == "AI-SCOPE-SCALP-001"
+    assert candidate["dependency_assessment"]["independence_assessment"] == "LINEAGE_DECLARED_NOT_INDEPENDENTLY_AUDITED"
+    assert candidate["dependency_assessment"]["shared_snapshot_status"] == "SHARED_WITH_EXISTING_FAMILIES"
+    bad_graph = valid_candidate()
+    bad_graph["dependency_graph"]["edges"].append(
+        {"from_node": "provider", "to_node": "model", "relation": "CYCLE"}
+    )
+    graph_payload = {key: value for key, value in bad_graph["dependency_graph"].items() if key != "graph_sha256"}
+    bad_graph["dependency_graph"]["graph_sha256"] = hashlib.sha256(json.dumps(
+        graph_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode()).hexdigest()
+    with pytest.raises(ValueError, match="acyclic"):
+        validate_candidate(bad_graph, approved)
+    unverified_calibration = valid_candidate()
+    unverified_calibration["uncertainty"] = {
+        "status": "CALIBRATED", "estimate": 0.8, "calibration_receipt": "fake-receipt"
+    }
+    with pytest.raises(ValueError, match="independently certified"):
+        validate_candidate(unverified_calibration, approved)
     bad = valid_candidate()
     bad["uncertainty"] = {"status": "UNCALIBRATED", "estimate": 0.9, "calibration_receipt": None}
     with pytest.raises(ValueError, match="cannot claim"):

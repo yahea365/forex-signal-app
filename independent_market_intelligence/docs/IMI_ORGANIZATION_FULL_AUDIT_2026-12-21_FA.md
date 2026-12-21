@@ -30,6 +30,7 @@
 
 ### نقش‌های مرکزی افزوده/صریح‌شده
 - INVENTION-EVALUATOR-001: غربال اولیه شواهد اختراع؛ مستقل از مخترع، اما نه گواهی نهایی علمی.
+- INDEPENDENT-SCIENTIFIC-REVIEWER-001: بازبین نهایی blind/adversarial در final scientific chain؛ جدا از مخترع و غربال‌گر اولیه.
 - NIGHTLY-EVALUATOR-001: ممیزی شبانه چرخه و گزارش سلامت.
 - WEEKLY-QUALITY-OFFICE-001: دفتر مستقل کیفیت، خارج از زنجیره فرماندهی مدیران خانواده.
 - سه نقش سامانه تشخیص با اختیارات evidence-only و بدون رأی یا veto.

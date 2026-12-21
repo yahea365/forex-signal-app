@@ -159,8 +159,6 @@ IMI_SPECIALIST_GATEWAY_MODEL_VERSION=
 IMI_SPECIALIST_ROLE_ROUTES_JSON=
 IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS=45
 IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
-IMI_SPECIALIST_ROLE_ROUTES_JSON=
-IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS=45
 ```
 
 تمام این متغیرها اکنون باید خالی بمانند تا vendor، gateway، مجوز داده، حریم خصوصی و هزینه تأیید شوند. پرکردن مقادیر، اتصال را ممکن می‌کند اما به‌تنهایی اعتبار provider یا مدل را ثابت نمی‌کند.

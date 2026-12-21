@@ -159,6 +159,8 @@ IMI_SPECIALIST_GATEWAY_MODEL_VERSION=
 IMI_SPECIALIST_ROLE_ROUTES_JSON=
 IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS=45
 IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
+IMI_SPECIALIST_ROLE_ROUTES_JSON=
+IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS=45
 ```
 
 تمام این متغیرها اکنون باید خالی بمانند تا vendor، gateway، مجوز داده، حریم خصوصی و هزینه تأیید شوند. پرکردن مقادیر، اتصال را ممکن می‌کند اما به‌تنهایی اعتبار provider یا مدل را ثابت نمی‌کند.
@@ -198,3 +200,14 @@ IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
 - هیچ مدل محلی یا supercomputer در این VPS فرض نشده است.
 - اتصال هوش خارجی معادل استقلال علمی یا Win Rate بالاتر از ۷۰٪ نیست.
 - پروژه همچنان Shadow Research Only است و merge/deploy خارج از این سند نیازمند مجوز جداگانه است.
+
+
+## 14. راستی‌آزمایی route registry — ۲۱ دسامبر ۲۰۲۶
+
+- پیکربندی role-to-provider/model/version اکنون در client پیاده‌سازی شده است.
+- مسیر family-specific مانند `SCALP:NEWS` بر مسیر عمومی `NEWS` مقدم است؛ در صورت نبود مسیر family-specific، مسیر عمومی همان role استفاده می‌شود.
+- هر provider باید در allowlist باشد؛ route ناشناخته، provider تأییدنشده، family نامعتبر، family خارج از scope، route override خارج از registry و timeout خارج از بازه ۱ تا ۱۲۰ ثانیه رد می‌شوند.
+- خروجی panel مسیر واقعی provider/model/version هر role و تعداد model routeهای متمایز را گزارش می‌کند؛ با این حال `independence_claim=NOT_VENDOR_VERIFIED` باقی می‌ماند.
+- CI run `50757469036` روی commit `dacd489f139b3930f232a1219acf933f2baa337c`: **817 passed, 1 warning in 49.87s**؛ compileall، dashboard JS، Compose validation، Docker image build و source-package موفق شدند.
+
+این پیشرفت فقط registry سمت IMI است. Gateway server مستقل، vendor adapters، credentialهای واقعی، capability verification، calibration receipt registry، circuit breaker/budget، firewall/DNS egress و آزمون end-to-end با vendor هنوز وجود ندارند. هیچ provider یا مدل خارجی متصل نیست.

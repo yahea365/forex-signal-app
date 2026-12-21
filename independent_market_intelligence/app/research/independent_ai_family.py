@@ -16,6 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from app.data.snapshot_registry import SnapshotRegistry
 from pydantic import BaseModel, Field, ConfigDict
 
 BASE = Path(__file__).resolve().parents[2]
@@ -252,9 +253,9 @@ class IndependentAIFamilyRegistry:
         created_at = datetime.now(timezone.utc).isoformat()
         encoded = _canonical(payload)
         with sqlite3.connect(self.path) as db:
-            existing = db.execute("SELECT review_id,created_at,review_json FROM ai_chief_reviews WHERE review_sha256=?", (digest,)).fetchone() if False else None
+            existing = db.execute("SELECT review_id,created_at FROM ai_chief_reviews WHERE review_sha256=?", (digest,)).fetchone()
             if existing:
-                return {"review_id": existing[0], "created_at": existing[1], **json.loads(existing[2]), "review_sha256": digest}
+                return {"review_id": existing[0], "created_at": existing[1], **payload, "review_sha256": digest}
             db.execute("INSERT INTO ai_chief_reviews VALUES(?,?,?,?,?,?,?)", (
                 review_id, candidate_id, created_at, verdict, reviewer_id, rationale, digest,
             ))
@@ -282,6 +283,7 @@ class IndependentAIFamilyRegistry:
 
 
 REGISTRY = IndependentAIFamilyRegistry(str(DATA_DIR / "independent_ai_family.sqlite3"))
+SNAPSHOTS = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3"))
 router = APIRouter(prefix="/api/research/independent-ai", tags=["independent-ai-family"])
 
 
@@ -323,6 +325,11 @@ def submit_independent_ai_candidate(body: CandidateInput, authorization: str | N
         raise HTTPException(status_code=503, detail="No external AI provider is operator-approved; no model is connected")
     try:
         candidate = validate_candidate(body.candidate, approved)
+        snapshot = SNAPSHOTS.get(candidate["snapshot_id"])
+        if snapshot is None:
+            raise HTTPException(status_code=422, detail="Candidate references an unknown verified market snapshot")
+        if snapshot.get("checksum_sha256") != candidate["snapshot_sha256"] or snapshot.get("symbol", "").upper() != candidate["symbol"]:
+            raise HTTPException(status_code=422, detail="Candidate snapshot checksum or symbol binding failed")
         return REGISTRY.append_candidate(candidate)
     except PermissionError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc

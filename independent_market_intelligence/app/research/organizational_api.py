@@ -19,6 +19,7 @@ from app.research.outcome_ledger import OutcomeLedger
 from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.tool_evidence_registry import ToolEvidenceRegistry
+from app.research.independent_ai_family import REGISTRY as INDEPENDENT_AI_REGISTRY
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
     build_organization_manifest, build_family_team_manifest,
@@ -196,8 +197,23 @@ def organization_operational_status(authorization: str | None = Header(default=N
                 "exit_policy_validation": "UNVALIDATED_RESEARCH_POLICY",
                 "external_specialists": "NOT_CONNECTED",
             }
+        ai_candidates = INDEPENDENT_AI_REGISTRY.list_candidates(limit=2000)
+        approved_ai_providers = {
+            item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
+            if item.strip()
+        }
+        family_status["INDEPENDENT_AI"] = {
+            "family_id": "FAMILY-INDEPENDENT-AI-001",
+            "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
+            "candidate_packets_observed_last_2000": len(ai_candidates),
+            "latest_candidate_id": ai_candidates[0].get("candidate_id") if ai_candidates else None,
+            "provider_status": "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED" if approved_ai_providers else "NOT_CONNECTED",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+            "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
+        }
         audits = SELF_AUDIT_REGISTRY.list(limit=1)
-        total_reports = sum(item["manager_reports_observed"] for item in family_status.values())
+        total_reports = sum(item.get("manager_reports_observed", 0) for item in family_status.values())
         return {
             "organization_id": "IMI-FIVE-FAMILY-ORGANIZATION-001",
             "organizational_family_count": 5,

@@ -495,6 +495,7 @@ A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `c
 
 
 ## تکمیل سازمان و اتصال هوش خارجی
+- ممیزی سرتاسری سازمان، سه مسیر تشخیص، اختراع، ارزیاب، ممیزی شبانه و دفتر کیفیت هفتگی: `docs/IMI_ORGANIZATION_FULL_AUDIT_2026-12-21_FA.md`
 
 - مدل عملیاتی و مسئولیت‌های سازمان چهارخانواده‌ای: `docs/IMI_ORGANIZATION_OPERATING_MODEL_002_FA.md`
 - معماری، امنیت، قرارداد و دروازه‌های اتصال متخصصان AI خارجی: `docs/IMI_EXTERNAL_AI_INFRASTRUCTURE_001_FA.md`

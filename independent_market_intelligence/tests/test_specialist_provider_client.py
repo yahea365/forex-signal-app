@@ -138,3 +138,41 @@ def test_gateway_rejects_invalid_or_unapproved_role_routes(route_json):
 def test_gateway_timeout_must_be_bounded():
     with pytest.raises(SpecialistGatewayNotConfigured, match="between 1 and 120"):
         SpecialistGatewayConfig.from_env(dict(ENV, IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS="0"))
+
+
+def test_gateway_prefers_family_specific_route_over_global_role_route():
+    configured = dict(ENV)
+    configured["IMI_APPROVED_SPECIALIST_PROVIDERS"] = "approved-global,approved-scalp"
+    configured["IMI_SPECIALIST_ROLE_ROUTES_JSON"] = json.dumps({
+        "NEWS": {
+            "provider_id": "approved-global",
+            "model_id": "shared-news",
+            "model_version": "v1",
+        },
+        "SCALP:NEWS": {
+            "provider_id": "approved-scalp",
+            "model_id": "scalp-news",
+            "model_version": "v2",
+        },
+    })
+    config = SpecialistGatewayConfig.from_env(configured)
+    assert config.route_for("NEWS", "SCALP").model_id == "scalp-news"
+    assert config.route_for("NEWS", "SWING").model_id == "shared-news"
+    assert "SCALP:NEWS" in config.configured_routes
+
+
+@pytest.mark.parametrize("route_key", [
+    "UNKNOWN:NEWS",
+    "SCALP:UNKNOWN",
+    "UNKNOWN",
+])
+def test_gateway_rejects_unknown_family_or_role_route(route_key):
+    configured = dict(ENV, IMI_SPECIALIST_ROLE_ROUTES_JSON=json.dumps({
+        route_key: {
+            "provider_id": "approved-gateway",
+            "model_id": "model",
+            "model_version": "v1",
+        },
+    }))
+    with pytest.raises(SpecialistGatewayNotConfigured):
+        SpecialistGatewayConfig.from_env(configured)

@@ -117,3 +117,8 @@ def test_invention_registry_resolves_by_content_addressed_identity(tmp_path):
     assert registry.get("f" * 64) is None
     with pytest.raises(ValueError, match="SHA-256"):
         registry.get("not-an-id")
+
+def test_default_invention_limit_is_fairly_distributed_across_all_families():
+    items = generate_inventions(limit=32)
+    counts = {family: sum(item["family"] == family for item in items) for family in FAMILIES}
+    assert counts == {family: 8 for family in FAMILIES}

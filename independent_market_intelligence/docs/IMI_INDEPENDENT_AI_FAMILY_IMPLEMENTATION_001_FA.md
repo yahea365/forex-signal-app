@@ -17,7 +17,7 @@
 - اتصال نامزد به snapshot ذخیره‌شده و بررسی checksum و نماد از طریق `SnapshotRegistry`. بنابراین این خانواده فعلاً از snapshot مشترک استفاده می‌کند و استقلال داده‌ای آن ادعا نمی‌شود.
 - دو دفتر SQLite مستقل و append-only برای نامزدها و رأی‌های مدیر ارشد؛ triggerهای پایگاه داده از update/delete جلوگیری می‌کنند.
 - رأی‌های مدیر ارشد محدود به `ACCEPT_SHADOW`, `REJECT`, `RETURN_FOR_REVISION`, `HOLD_INSUFFICIENT_EVIDENCE`, `CONFLICT_REVIEW`, `ABSTAIN`.
-- ثبت رأی فقط با شناسه نقش `CHIEF-DECISION-ENGINEER-001` مجاز است؛ این کنترل هویت/نقش API است و جایگزین احراز هویت سازمانی مستقل یا امضای رمزنگاری‌شده نیست.
+- ثبت رأی و مشاهده inbox در production علاوه بر `IMI_API_TOKEN` به راز جداگانه `IMI_CHIEF_REVIEW_TOKEN` (از طریق هدر `X-IMI-Chief-Token`) نیاز دارند. شناسه reviewer نیز باید `CHIEF-DECISION-ENGINEER-001` باشد. این یک کنترل bearer-token است، نه احراز هویت سازمانی/کاربرمحور، امضای رمزنگاری‌شده یا سامانه مدیریت کلید؛ توکن‌ها باید جدا، تصادفی و محرمانه تنظیم شوند.
 - `ACCEPT_SHADOW` صرفاً پذیرش برای مشاهده و ارزیابی سایه‌ای است و هیچ‌یک از پنج gate علمی را اعطا نمی‌کند.
 - اگر عدم‌قطعیت `UNCALIBRATED` باشد، مقدار عددی و calibration receipt باید null باشند؛ برآورد عددی فقط با وضعیت `CALIBRATED` و شناسه receipt پذیرفته می‌شود. اعتبار واقعی receipt باید در مرحله بعد به رجیستری کالیبراسیون متصل شود.
 - هیچ اتصال provider، فراخوانی مدل، ارسال سیگنال، broker، order routing، اجرای معامله یا promotion خودکار اضافه نشده است.
@@ -27,7 +27,7 @@
 - `GET /api/research/independent-ai/manifest`
 - `POST /api/research/independent-ai/candidates`
 - `GET /api/research/independent-ai/candidates`
-- `GET /api/research/independent-ai/chief/inbox` (authenticated pull inbox addressed to `CHIEF-DECISION-ENGINEER-001`)
+- `GET /api/research/independent-ai/chief/inbox` (authenticated pull inbox addressed to `CHIEF-DECISION-ENGINEER-001`; requires general `Authorization: Bearer ...` plus separate `X-IMI-Chief-Token` in production)
 - `POST /api/research/independent-ai/candidates/{candidate_id}/chief-review`
 - `GET /api/research/independent-ai/candidates/{candidate_id}/chief-reviews`
 
@@ -40,7 +40,7 @@
 - رد provider تأییدنشده و mismatch افق/scope؛
 - idempotent replay و append-only بودن هر دو ledger؛
 - manifest چهار scope، inbox مدیر ارشد و workflow رأی مدیر ارشد؛
-- رد هویت reviewer غیر از مدیر ارشد؛
+- رد شناسه reviewer غیر از مدیر ارشد و رد inbox بدون credential اختصاصی Chief در production؛
 - fail-closed بودن submission وقتی هیچ provider در allowlist نیست.
 
 ## مواردی که هنوز پیاده‌سازی یا اثبات نشده‌اند

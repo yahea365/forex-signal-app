@@ -25,7 +25,7 @@ def test_core_research_routes_are_registered_exactly_once():
         ("GET", "/api/operations/readiness"),
         ("POST", "/api/research/specialists/panel/{snapshot_id}"),
         ("POST", "/api/research/final-chain/evaluate"),
-        ("GET", "/api/research/audit/history"),
+        ("GET", "/api/audit/history"),
     }
     registrations = Counter(
         (method, route.path)

@@ -55,7 +55,7 @@ Family Manager -> Chief Decision Engineer -> Shadow scenario synthesis
 
 ## 3. شکاف‌های واقعی قبل از اتصال چند متخصص مستقل
 
-1. **یک identity ثابت در پیکربندی فعلی:** gateway فعلی یک provider/model/version واحد دارد و همان هویت را برای همه roleها بررسی می‌کند. این برای یک gateway/model واحد یا gateway wrapper مناسب است، اما registry چند-provider و route مستقل role-to-model هنوز پیاده‌سازی نشده است.
+1. **Gateway server هنوز مستقل انتخاب/پیاده‌سازی نشده:** IMI client اکنون route مستقل هر role به provider/model/version را از `IMI_SPECIALIST_ROLE_ROUTES_JSON` می‌خواند، هویت را به gateway می‌فرستد و پاسخ را با همان route تطبیق می‌دهد. اما خود سرویس gateway باید این route را به API واقعی vendor تبدیل کند؛ gateway server یا vendor adapter در این مخزن وجود ندارد و هنوز هیچ route واقعی متصل نشده است.
 2. **Calibration registry غایب:** ماژول `probability_calibration.py` ممیزی توصیفی OOS (Brier، log-loss، reliability bins) را از outcome ledger انجام می‌دهد؛ اما این یک registry مستقل برای صدور calibration receipt مدل متخصص نیست و مدل را certify نمی‌کند. تا ایجاد registry و رسید مستقل، خروجی `CALIBRATED` پذیرفته نمی‌شود؛ confidence عددی باید null باشد.
 3. **Capability verification غایب:** وجود provider ID در allowlist، اثبات پشتیبانی مدل از role نیست. باید آزمون capability واقعی، نسخه و latency برای هر route ثبت شود.
 4. **کنترل بودجه:** هزینه خروجی ثبت می‌شود، اما سقف هزینه روزانه/درخواست، circuit breaker و quota registry کامل نیست.
@@ -68,7 +68,7 @@ Family Manager -> Chief Decision Engineer -> Shadow scenario synthesis
 | لایه | مالک | قرارداد/وظیفه | وضعیت |
 |---|---|---|---|
 | Family/Role request | ResearchDirector + Family Manager | family/horizon/snapshot/evidence refs | موجود |
-| Capability registry | MLOps + Role owner | provider/model/version/roles/family scopes | نیازمند پیاده‌سازی |
+| Capability registry | MLOps + Role owner | provider/model/version/roles/family scopes | role-route config در client موجود؛ آزمون capability واقعی و registry ممیزی آن باقی است |
 | Orchestrator | MLOps | fan-out، timeout، concurrency، idempotency، cost | پایه موجود؛ توسعه لازم |
 | Gateway | Security/MLOps | یک HTTPS egress، secret isolation، provider adapters | client موجود؛ gateway server خارجی/مستقل هنوز انتخاب نشده |
 | Model provider | Vendor | model API، data/privacy terms، SLA | انتخاب/اتصال انجام نشده |
@@ -181,7 +181,7 @@ IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
 اتصال واقعی فقط پس از تکمیل همه موارد زیر مجاز است:
 - vendor و مدل انتخاب و privacy/data-processing terms بررسی شده باشد.
 - قابلیت‌های هر role و استقلال مدل‌ها مستند باشد.
-- route registry و calibration registry پیاده‌سازی و تست شده باشد.
+- role-route config در IMI پیاده‌سازی و تست شده باشد؛ gateway server/vendor adapter، capability verification و calibration receipt registry نیز پیاده‌سازی و تست شوند.
 - secretها در Gateway secret manager تنظیم شده باشند.
 - egress firewall/DNS policy و TLS آزموده شده باشد.
 - سقف هزینه و rate limit تأیید شده باشد.

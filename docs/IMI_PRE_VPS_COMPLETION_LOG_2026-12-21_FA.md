@@ -286,3 +286,22 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
 - هیچ merge، deployment، VPS provisioning، تغییر ELIA QUANT/ELIA98، اتصال broker، live routing یا معامله واقعی انجام نشده است.
 - بعد از فراهم شدن موارد بخش 17، مرحله بعدی باید به‌ترتیب: vendor/feed smoke tests، compile و Strategy Tester، اتصال read-only به Demo، lifecycle tests روی Demo، سپس بررسی امنیت و آمادگی میزبان باشد؛ نه فعال‌سازی زودهنگام معامله.
 
+
+
+## 19. چهار ارزیاب سازمان و دفتر اجرایی شبانه — تکمیل افزایشی
+
+منشور رسمی چهار ارزیاب در `independent_market_intelligence/docs/IMI_FOUR_EVALUATORS_CHARTER_001_FA.md` ثبت شد:
+
+1. `SIGNAL-HISTORY-EVALUATOR-001`: بررسی نتیجهٔ سیگنال‌ها در برابر لمس TP/SL، outcomeهای باز/منقضی و تحلیل توصیفی برحسب خانواده و زمینه بازار؛ متکی به daily audit و OutcomeLedger.
+2. `INDEPENDENT-INVENTION-EVALUATOR-001`: ارزیابی مستقل ابزار/مدل/روش/فرضیه؛ رجیستری ارزیابی اختراع و زنجیرهٔ scientific/independent review موجود است. غربال مقدماتی invention readiness گواهی نهایی نیست.
+3. `NIGHTLY-ORGANIZATION-EVALUATOR-001`: اجرای مراحل شبانه با جداسازی خطا، گزارش وضعیت، و ثبت append-only.
+4. `WEEKLY-QUALITY-IMPROVEMENT-OFFICE-001`: بررسی کل سازمان در بازه هفت‌روزه؛ امتیاز فقط فرایند/ردیابی است، نه دقت پیش‌بینی یا سودآوری.
+
+### تغییر کد در این نوبت
+- فایل جدید `app/research/nightly_executive_registry.py`: دفتر SQLite append-only با digest، شناسهٔ مبتنی بر محتوا، replay idempotent و بررسی تمامیت.
+- `app/core/scheduler.py`: هر گزارش شبانه اکنون علاوه بر فایل JSON در دفتر اجرایی شبانه ثبت می‌شود.
+- `app/research/organizational_api.py`: مسیر `GET /api/research/organization/nightly-reports` اضافه شد و گزارش‌های شبانه در Chief Inbox نیز نمایش داده می‌شوند.
+- فایل تست جدید `tests/test_nightly_executive_registry.py`: آزمون ثبت، replay، رد payload نامعتبر و جلوگیری از حذف.
+- مسیر DB در scheduler با مسیر مشترک `data/nightly_executive_reports.sqlite3` همسان شد.
+
+**وضعیت آزمون این تغییرات:** هنوز CI جدید روی commitهای این نوبت مشاهده نشده است؛ بنابراین این کد تا اجرای CI جدید «تأییدشده» تلقی نمی‌شود. CI سبز قبلی مربوط به HEAD قبلی است و به این تغییرات تعمیم داده نمی‌شود.

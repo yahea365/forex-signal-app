@@ -197,3 +197,15 @@ CI run `50757469036` روی commit `dacd489f139b3930f232a1219acf933f2baa337c`:
 - source-package و diagnostics artifact موفق
 
 PR #15 همچنان Open/Draft و ادغام‌نشده است. هیچ VPS یا سرویس ابری ایجاد نشده و هیچ vendor/model/feed واقعی متصل نشده است.
+
+
+## 13) آخرین تأیید کامل سازمان و بسته‌بندی — ۲۱ دسامبر ۲۰۲۶
+
+پس از افزودن ممیزی شبانه کل گزارش‌های خانواده، دفتر کیفیت هفتگی، آزمون ذخیره گزارش ممیزی، و تست‌های fail-closed، آخرین CI سبز روی commit `c8e6c6320043ce4a35487360fba3142076543ec9`:
+- run `50760085902`
+- **827 passed, 1 warning in 36.14s**
+- Python compileall و dashboard JS syntax موفق
+- Compose config و Docker runtime image build موفق
+- source-package و diagnostics artifacts با موفقیت بارگذاری شدند.
+
+سند ممیزی جامع سازمان `IMI_ORGANIZATION_FULL_AUDIT_2026-12-21_FA.md` نیز وضعیت نقش‌ها، مسیرهای تشخیص، اختراع/غربال، ممیزی شبانه، دفتر کیفیت هفتگی و موانع خارجی را ثبت می‌کند. این نتیجه مهندسی/آزمون است، نه تأیید علمی یا عملیاتی.

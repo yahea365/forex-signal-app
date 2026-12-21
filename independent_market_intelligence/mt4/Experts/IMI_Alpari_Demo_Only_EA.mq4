@@ -267,6 +267,8 @@ void OnTick()
       Print("BLOCKED: durable SignalId idempotency marker could not be established.");
       return;
    }
+   // The durable marker now protects retries; release the temporary race claim.
+   GlobalVariableDel(claimName);
    g_attempted = true;
    ResetLastError();
    RefreshRates();

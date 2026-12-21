@@ -51,6 +51,8 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             "findings": ["No timestamped family-manager report was observed in the audit window."],
             "corrective_actions": ["Manager must submit complete, timestamped reports and evidence packets."],
             "recognition": "NOT_ELIGIBLE_INSUFFICIENT_EVIDENCE",
+            "strengths": [],
+            "reinforcement_actions": ["Collect sufficient timestamped evidence before identifying repeatable strengths."],
         }
 
     sums = {key: 0.0 for key in weights}
@@ -168,6 +170,19 @@ def _score_family(family: str, reports: list[dict[str, Any]],
             "predictive_value": "NOT_ASSESSED",
             "promotion_authority": "NONE",
         })
+    strengths = [
+        {"component": key, "score": score,
+         "evidence_semantics": "PROCESS_CONTROL_STRENGTH_NOT_PREDICTIVE_EDGE"}
+        for key, score in component_scores.items() if score >= 90.0
+    ]
+    reinforcement_actions = [
+        f"Preserve the documented control for {item['component']} and keep collecting prospective evidence."
+        for item in strengths
+    ]
+    if not strengths:
+        reinforcement_actions.append(
+            "No component met the 90-point process-strength threshold; do not infer a strength from missing evidence."
+        )
     actions = []
     if blocking_audits:
         actions.append("Resolve all blocking audit findings and submit corrected evidence.")
@@ -186,6 +201,7 @@ def _score_family(family: str, reports: list[dict[str, Any]],
         "sample_size": len(reports), "blocking_audits": blocking_audits,
         "component_weights": weights, "components": component_scores,
         "tool_scores": tool_scores,
+        "strengths": strengths, "reinforcement_actions": reinforcement_actions,
         "findings": sorted(set(findings)), "corrective_actions": actions,
         "recognition": "ELIGIBLE_FOR_HUMAN_REVIEW" if status == "PROCESS_CONTROLS_SATISFACTORY" else "NO_RECOGNITION_PENDING_REVIEW",
         "disciplinary_action": "HUMAN_REVIEW_ONLY_NO_AUTOMATED_PENALTY",
@@ -231,6 +247,7 @@ def build_weekly_quality_report(reports: list[dict[str, Any]],
         "organization_score_semantics": "UNWEIGHTED_MEAN_OF_FAMILY_PROCESS_SCORES_ONLY",
         "management_summary": {
             "families_scored": len(scored),
+            "families_with_documented_process_strengths": sum(bool(item.get("strengths")) for item in family_scores.values()),
             "families_requiring_correction": sum(
                 item["status"] in {"REQUIRES_CORRECTIVE_ACTION", "PROVISIONAL_LOW_SAMPLE", "NO_WEEKLY_EVIDENCE"}
                 for item in family_scores.values()

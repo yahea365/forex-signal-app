@@ -95,10 +95,13 @@
 | جزء | وضعیت فعلی | برای تکمیل واقعی لازم است |
 |---|---|---|
 | چهار خانواده و مدیر | پیاده‌سازی شده، Shadow | آزمون بار/خرابی و داده point-in-time واقعی |
+| سه مسیر تشخیص | در manifest ثبت و به خانواده‌های مربوط نگاشت شده؛ evidence-only | تأیید مالک برای نام‌گذاری نهایی و OOS مستقل هر مسیر |
+| تشخیص نیاز و مخترع خانواده | در roster چهار خانواده ثبت شده؛ DSL محدود | ارزیابی اختراع با شواهد واقعی و آزمایش OOS |
+| ارزیاب اختراع | pre-screen مرکزی؛ certification نهایی فقط در final-chain/independent-review | reviewer مستقل احراز هویت‌شده و رسیدهای قابل بازیابی |
 | Chief و Opportunity Synthesizer | پیاده‌سازی شده | ممیزی مستقل تصمیم‌ها و آزمون‌های تعارض |
 | Roster خانواده‌ها | تعریف شده | اتصال role-to-provider و آزمون capability واقعی |
 | چهار دفتر Risk/Exit | جدا و append-only | الگوریتم‌های مستقل + OOS جداگانه |
-| Self-Audit و Quality Office | API/ledger موجود | زمان‌بندی، گزارش drift و معیارهای پذیرش کامل |
+| Self-Audit و Quality Office | API/ledger، ممیزی شبانه سازمان و زمان‌بندی هفتگی append-only پیاده‌سازی شده | گزارش drift، اقدام اصلاحی end-to-end و اجرای پایدار در استقرار مستقل |
 | متخصص AI خارجی | قرارداد، gateway client، ledger و family/role-specific multi-provider routing موجود | تنظیم vendor routeها، capability verification، calibration receipt registry، egress firewall و آزمون end-to-end |
 | داده بازار/خبر/macro | generic adapters و fail-closed | فروشنده، لایسنس و feed واقعیِ مستقل |
 | خودارزیابی outcome | اجزای outcome موجود | feedback کامل به انتخاب ابزار و تحلیل drift |

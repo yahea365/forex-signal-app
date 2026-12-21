@@ -64,3 +64,11 @@ def test_demo_ea_rechecks_signal_freshness_and_contract_immediately_before_send(
     assert "preSendLotStep" in source
     assert "AccountFreeMarginCheck(Symbol(), command, VolumeLots) <= 0" in source
     assert "finalRiskMoney" in source
+
+
+def test_demo_ea_uses_atomic_claim_before_durable_signal_lock():
+    source = EA_PATH.read_text(encoding="utf-8")
+    assert 'string claimName = "IMI_DEMO_CLAIM_" + SignalId;' in source
+    assert "GlobalVariableTemp(claimName)" in source
+    assert "GlobalVariableSetOnCondition(claimName" in source
+    assert "GlobalVariableSet(lockName" in source

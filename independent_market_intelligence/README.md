@@ -492,3 +492,15 @@ The roster maps family-specific evidence responsibilities (for example, SCALP mi
 ## VPS deployment preparation
 
 A hardened single-instance Docker deployment is now prepared in `Dockerfile`, `compose.yaml`, `requirements-runtime.txt` and `.dockerignore`. The detailed Persian operator runbook is `docs/IMI_VPS_DOCKER_DEPLOYMENT_001_FA.md`. The app binds to host loopback only, runs non-root, stores SQLite/audit files in a persistent named volume, uses a read-only container filesystem with a temporary `/tmp`, drops Linux capabilities and includes a healthcheck. No real secrets are included. CI validates Compose configuration and builds the runtime image; this is not a VPS deployment.
+
+
+## تکمیل سازمان و اتصال هوش خارجی
+
+- مدل عملیاتی و مسئولیت‌های سازمان چهارخانواده‌ای: `docs/IMI_ORGANIZATION_OPERATING_MODEL_002_FA.md`
+- معماری، امنیت، قرارداد و دروازه‌های اتصال متخصصان AI خارجی: `docs/IMI_EXTERNAL_AI_INFRASTRUCTURE_001_FA.md`
+- آمادگی استقرار Render و موانع آن: `docs/RENDER_DEPLOYMENT_READINESS_001_FA.md`
+- راهنمای Docker/VPS: `docs/IMI_VPS_DOCKER_DEPLOYMENT_001_FA.md`
+
+**وضعیت واقعی:** سازمان چهارخانواده‌ای، APIها، مدیران، دفترهای شواهد و پایهٔ client برای gateway پیاده‌سازی شده‌اند. Docker/VPS deployment template نیز آماده است. با این حال، کل سازمان هنوز تکمیل نهایی نشده است: جداسازی فیزیکی مخزن، route registry چند-provider برای roleها، calibration-report registry، egress firewall/DNS enforcement، آزمون end-to-end و بازبینی مستقل باقی مانده‌اند. هیچ مدل خارجی متصل نیست؛ مقادیر `IMI_SPECIALIST_GATEWAY_*` و allowlist provider باید خالی بمانند تا مجوز جداگانه صادر شود.
+
+این مستندات هیچ مجوزی برای merge، deploy، اتصال vendor یا مدل، استفاده از داده دارای مجوز، یا معامله ایجاد نمی‌کنند. وضعیت `SHADOW_RESEARCH_ONLY` و `trading=DISABLED` پابرجاست.

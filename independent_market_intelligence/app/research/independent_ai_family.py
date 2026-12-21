@@ -352,6 +352,34 @@ def list_independent_ai_candidates(
         raise HTTPException(status_code=500, detail="Independent-AI candidate ledger integrity error") from exc
 
 
+@router.get("/chief/inbox")
+def independent_ai_chief_inbox(
+    limit: int = Query(default=100, ge=1, le=500),
+    authorization: str | None = Header(default=None),
+):
+    """Chief-facing inbox for independently generated candidates and their latest verdict."""
+    _authorize(authorization)
+    try:
+        items = []
+        for candidate in REGISTRY.list_candidates(limit=limit):
+            reviews = REGISTRY.list_reviews(candidate["candidate_id"], limit=1)
+            items.append({
+                "candidate": candidate,
+                "latest_chief_review": reviews[0] if reviews else None,
+                "inbox_status": reviews[0]["verdict"] if reviews else "PENDING_CHIEF_REVIEW",
+            })
+        return {
+            "recipient": "CHIEF-DECISION-ENGINEER-001",
+            "items": items,
+            "delivery_semantics": "AUTHENTICATED_PULL_INBOX",
+            "scientific_certification": "NOT_GRANTED_BY_INBOX_OR_REVIEW",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Independent-AI Chief inbox integrity error") from exc
+
+
 @router.post("/candidates/{candidate_id}/chief-review")
 def chief_review_independent_ai_candidate(
     candidate_id: str, body: ChiefReviewInput, authorization: str | None = Header(default=None),

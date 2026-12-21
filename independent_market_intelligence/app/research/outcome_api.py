@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.outcome_evaluator import evaluate_outcome_performance
 from app.research.probability_calibration import evaluate_ledger_probability_calibration
+from app.research.probability_drift import assess_probability_drift
 from app.research.historical_probability_forecaster import build_historical_probability_forecast
 from app.research.temporal_contract import snapshot_feature_manifest, validate_feature_manifest
 from app.research.walk_forward import build_walk_forward_folds
@@ -69,6 +70,18 @@ class CandidateRegistrationInput(BaseModel):
 
 class OutcomeResolutionInput(BaseModel):
     outcome_snapshot_id: str = Field(min_length=1, max_length=128)
+
+
+class ProbabilityDriftInput(BaseModel):
+    baseline_observations: list[dict] = Field(min_length=200, max_length=10000)
+    current_observations: list[dict] = Field(min_length=200, max_length=10000)
+    model_id: str = Field(min_length=1, max_length=128)
+    model_version: str = Field(min_length=1, max_length=128)
+    preregistration_id: str = Field(min_length=1, max_length=128)
+    bins: int = Field(default=10, ge=2, le=20)
+    psi_review_threshold: float = Field(default=0.20, gt=0, le=10)
+    brier_degradation_review_threshold: float = Field(default=0.05, gt=0, le=1)
+    win_rate_shift_review_threshold: float = Field(default=0.10, gt=0, le=1)
 
 
 def register_discovery_candidates(snapshot_payload: dict, opportunities: list[dict]) -> dict:
@@ -782,3 +795,31 @@ def get_probability_calibration(authorization: str | None = Header(default=None)
             status_code=500,
             detail="Probability calibration audit failed closed: " + str(exc)[:240],
         ) from exc
+
+
+
+@router.post("/calibration/drift")
+def post_probability_drift(body: ProbabilityDriftInput,
+                           authorization: str | None = Header(default=None)):
+    """Compare two disjoint OOS windows; return diagnostics only, never model actions."""
+    _authorize(authorization)
+    _ensure_integrity()
+    try:
+        result = assess_probability_drift(
+            baseline_observations=body.baseline_observations,
+            current_observations=body.current_observations,
+            model_id=body.model_id,
+            model_version=body.model_version,
+            preregistration_id=body.preregistration_id,
+            bins=body.bins,
+            psi_review_threshold=body.psi_review_threshold,
+            brier_degradation_review_threshold=body.brier_degradation_review_threshold,
+            win_rate_shift_review_threshold=body.win_rate_shift_review_threshold,
+        )
+        return {
+            **result,
+            "ledger_integrity": LEDGER.verify(),
+            "preregistration_verification": "CALLER_SUPPLIED_ID_NOT_EXTERNALLY_VERIFIED",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

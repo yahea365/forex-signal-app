@@ -6,14 +6,16 @@ gateway; IMI sends only a server-built, derived-feature manifest.
 from __future__ import annotations
 
 import json
+import json
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 from app.data.egress_policy import validate_https_provider_target
-from app.research.specialist_contract import ROLES
+from app.research.specialist_contract import FAMILIES, ROLES
 
 
 class SpecialistGatewayNotConfigured(RuntimeError):
@@ -32,33 +34,24 @@ class SpecialistModelRoute:
 
 
 @dataclass(frozen=True)
+class SpecialistModelRoute:
+    provider_id: str
+    model_id: str
+    model_version: str
+    families: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class SpecialistGatewayConfig:
     base_url: str
     token: str
     allowed_hosts: tuple[str, ...]
-    role_routes: dict[str, SpecialistModelRoute]
-    default_route: SpecialistModelRoute | None = None
-    timeout_seconds: float = 45.0
-
-    @property
-    def configured_roles(self) -> tuple[str, ...]:
-        if self.default_route is not None:
-            return tuple(sorted(ROLES))
-        return tuple(sorted(self.role_routes))
-
-    def route_for(self, role: str) -> SpecialistModelRoute:
-        key = str(role).upper()
-        if key not in ROLES:
-            raise ValueError("unknown specialist role")
-        route = self.role_routes.get(key) or self.default_route
-        if route is None:
-            raise SpecialistGatewayNotConfigured(
-                f"no approved provider/model route is configured for role {key}"
-            )
-        return route
+    approved_providers: frozenset[str]
+    routes: dict[str, SpecialistModelRoute]
+    routing_mode: str
 
     @classmethod
-    def from_env(cls, env: dict[str, str] | None = None) -> "SpecialistGatewayConfig":
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "SpecialistGatewayConfig":
         source = os.environ if env is None else env
         values = {
             "url": source.get("IMI_SPECIALIST_GATEWAY_URL", "").strip(),
@@ -70,13 +63,13 @@ class SpecialistGatewayConfig:
             raise SpecialistGatewayNotConfigured(
                 "specialist gateway configuration is incomplete: " + ", ".join(missing)
             )
-        approved = {
+        approved = frozenset(
             item.strip() for item in source.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
             if item.strip()
-        }
+        )
         if not approved:
             raise SpecialistGatewayNotConfigured(
-                "IMI_APPROVED_SPECIALIST_PROVIDERS must contain at least one approved provider ID"
+                "IMI_APPROVED_SPECIALIST_PROVIDERS must approve at least one provider"
             )
         hosts = tuple(item.strip() for item in values["allowed_hosts"].split(",") if item.strip())
         try:
@@ -84,90 +77,101 @@ class SpecialistGatewayConfig:
         except ValueError as exc:
             raise SpecialistGatewayNotConfigured(str(exc)) from exc
 
+        raw_routes = source.get("IMI_SPECIALIST_ROLE_ROUTES", "").strip()
         routes: dict[str, SpecialistModelRoute] = {}
-        raw_routes = source.get("IMI_SPECIALIST_ROLE_ROUTES_JSON", "").strip()
         if raw_routes:
             try:
-                parsed = json.loads(raw_routes)
+                route_data = json.loads(raw_routes)
             except (TypeError, ValueError) as exc:
                 raise SpecialistGatewayNotConfigured(
-                    "IMI_SPECIALIST_ROLE_ROUTES_JSON must be valid JSON"
+                    "IMI_SPECIALIST_ROLE_ROUTES must be valid JSON"
                 ) from exc
-            if not isinstance(parsed, dict) or not parsed:
+            if not isinstance(route_data, dict) or not route_data:
                 raise SpecialistGatewayNotConfigured(
-                    "IMI_SPECIALIST_ROLE_ROUTES_JSON must be a non-empty role-to-route object"
+                    "IMI_SPECIALIST_ROLE_ROUTES must be a non-empty role-to-route object"
                 )
-            for raw_role, raw_route in parsed.items():
+            for raw_role, item in route_data.items():
                 role = str(raw_role).upper()
                 if role not in ROLES or role in routes:
                     raise SpecialistGatewayNotConfigured(
                         f"unknown or duplicate specialist role route: {raw_role}"
                     )
-                if not isinstance(raw_route, dict) or set(raw_route) != {
-                    "provider_id", "model_id", "model_version"
-                }:
+                if not isinstance(item, dict):
+                    raise SpecialistGatewayNotConfigured(f"route for {role} must be an object")
+                if set(item) - {"provider_id", "model_id", "model_version", "families"}:
+                    raise SpecialistGatewayNotConfigured(f"route for {role} contains unsupported fields")
+                provider_id = str(item.get("provider_id", "")).strip()
+                model_id = str(item.get("model_id", "")).strip()
+                model_version = str(item.get("model_version", "")).strip()
+                if not provider_id or not model_id or not model_version:
                     raise SpecialistGatewayNotConfigured(
-                        f"route for {role} must contain exactly provider_id, model_id and model_version"
-                    )
-                provider_id = raw_route["provider_id"]
-                model_id = raw_route["model_id"]
-                model_version = raw_route["model_version"]
-                if any(not isinstance(item, str) or not item.strip()
-                       for item in (provider_id, model_id, model_version)):
-                    raise SpecialistGatewayNotConfigured(
-                        f"route identity fields for {role} must be non-empty strings"
+                        f"route for {role} requires provider_id, model_id and model_version"
                     )
                 if provider_id not in approved:
                     raise SpecialistGatewayNotConfigured(
-                        f"provider for role {role} is not in IMI_APPROVED_SPECIALIST_PROVIDERS"
+                        f"route provider for {role} is not in IMI_APPROVED_SPECIALIST_PROVIDERS"
                     )
+                raw_families = item.get("families", sorted(FAMILIES))
+                if (not isinstance(raw_families, list) or not raw_families or
+                    any(not isinstance(value, str) or value.upper() not in FAMILIES
+                        for value in raw_families)):
+                    raise SpecialistGatewayNotConfigured(
+                        f"route families for {role} must be a non-empty list of known families"
+                    )
+                families = tuple(sorted({value.upper() for value in raw_families}))
                 routes[role] = SpecialistModelRoute(
-                    provider_id=provider_id, model_id=model_id, model_version=model_version
+                    provider_id=provider_id, model_id=model_id,
+                    model_version=model_version, families=families,
                 )
-
-        default_values = (
-            source.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "").strip(),
-            source.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "").strip(),
-            source.get("IMI_SPECIALIST_GATEWAY_MODEL_VERSION", "").strip(),
-        )
-        default_route = None
-        if any(default_values):
-            if not all(default_values):
+            routing_mode = "ROLE_SPECIFIC_MODEL_ROUTES"
+        else:
+            legacy = {
+                "provider_id": source.get("IMI_SPECIALIST_GATEWAY_PROVIDER_ID", "").strip(),
+                "model_id": source.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "").strip(),
+                "model_version": source.get("IMI_SPECIALIST_GATEWAY_MODEL_VERSION", "").strip(),
+            }
+            missing_legacy = [key for key, value in legacy.items() if not value]
+            if missing_legacy:
                 raise SpecialistGatewayNotConfigured(
-                    "default specialist gateway provider/model/version must be configured together"
+                    "configure IMI_SPECIALIST_ROLE_ROUTES or legacy single-model settings: "
+                    + ", ".join(missing_legacy)
                 )
-            if default_values[0] not in approved:
+            if legacy["provider_id"] not in approved:
                 raise SpecialistGatewayNotConfigured(
                     "specialist gateway provider is not in IMI_APPROVED_SPECIALIST_PROVIDERS"
                 )
-            default_route = SpecialistModelRoute(*default_values)
-        if not routes and default_route is None:
-            raise SpecialistGatewayNotConfigured(
-                "configure IMI_SPECIALIST_ROLE_ROUTES_JSON or the default gateway provider/model/version"
+            shared = SpecialistModelRoute(
+                provider_id=legacy["provider_id"], model_id=legacy["model_id"],
+                model_version=legacy["model_version"], families=tuple(sorted(FAMILIES)),
             )
+            routes = {role: shared for role in ROLES}
+            routing_mode = "LEGACY_SINGLE_MODEL_SHARED"
 
-        try:
-            timeout = float(source.get("IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS", "45"))
-        except (TypeError, ValueError) as exc:
-            raise SpecialistGatewayNotConfigured(
-                "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS must be between 1 and 120"
-            ) from exc
-        if not 1 <= timeout <= 120:
-            raise SpecialistGatewayNotConfigured(
-                "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS must be between 1 and 120"
-            )
         return cls(
             base_url=values["url"].rstrip("/"),
             token=values["token"],
             allowed_hosts=hosts,
-            role_routes=routes,
-            default_route=default_route,
-            timeout_seconds=timeout,
+            approved_providers=approved,
+            routes=routes,
+            routing_mode=routing_mode,
         )
 
+    def route_for(self, role: str, family: str | None = None) -> SpecialistModelRoute:
+        normalized = str(role).upper()
+        route = self.routes.get(normalized)
+        if route is None:
+            raise SpecialistGatewayNotConfigured(
+                f"no approved external specialist model route is configured for role {normalized}"
+            )
+        if family and str(family).upper() not in route.families:
+            raise SpecialistGatewayNotConfigured(
+                f"external specialist route for {normalized} is not approved for family {family}"
+            )
+        return route
 
 def request_specialist_review(role: str, manifest: dict[str, Any], *,
                               config: SpecialistGatewayConfig | None = None,
+                              route: SpecialistModelRoute | None = None,
                               client: httpx.Client | None = None) -> dict[str, Any]:
     role = str(role).upper()
     if role not in ROLES:
@@ -175,7 +179,9 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     if not isinstance(manifest, dict) or not manifest.get("request_sha256"):
         raise ValueError("a server-built specialist input manifest is required")
     config = config or SpecialistGatewayConfig.from_env()
-    route = config.route_for(role)
+    route = route or config.route_for(role, manifest.get("family"))
+    if route.provider_id not in config.approved_providers:
+        raise SpecialistGatewayNotConfigured("specialist route provider is not operator-approved")
     try:
         validate_https_provider_target(
             config.base_url, config.allowed_hosts, label="Specialist gateway"
@@ -183,7 +189,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     except ValueError as exc:
         raise SpecialistGatewayNotConfigured(str(exc)) from exc
     owned = client is None
-    http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
+    http = client or httpx.Client(timeout=45.0, follow_redirects=False)
     try:
         response = http.post(
             config.base_url + "/v1/specialist/review",

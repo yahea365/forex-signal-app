@@ -44,6 +44,10 @@ def test_invention_evaluator_never_promotes_to_production():
     ready = evaluate_invention_readiness(proposal, evidence)
     assert ready["status"] == "READY_FOR_SANDBOX_EXPERIMENT"
     assert ready["production_promotion"] == "FORBIDDEN"
+    assert ready["evaluator_role"] == "INVENTION-EVALUATOR-001"
+    assert ready["assessment_type"] == "PRELIMINARY_EVIDENCE_INTAKE_SCREEN"
+    assert ready["independent_review_required"] is True
+    assert ready["final_scientific_certification"] == "NOT_GRANTED"
 
 
 def test_adaptive_tool_selection_is_segmented_and_fail_closed():

@@ -20,6 +20,10 @@ input double StopLossPrice = 0.0;
 input double TakeProfitPrice = 0.0;
 input int    MaxSpreadPoints = 25;
 input int    SlippagePoints = 10;
+input double MaxRiskPercentOfEquity = 0.50;
+// Must be explicitly configured from the actual Demo account contract; -1 blocks sending.
+input double EstimatedRoundTurnCommissionPerLotAccountCurrency = -1.0;
+input double EstimatedSwapReservePerLotAccountCurrency = -1.0;
 input int    MagicNumber = 9821001;
 
 bool g_attempted = false;
@@ -113,9 +117,12 @@ bool ValidateOrder(double &price, int &command)
       Print("BLOCKED: Direction must be 1 (BUY) or -1 (SELL).");
       return false;
    }
-   if(MaxSpreadPoints < 1 || SlippagePoints < 0 || MagicNumber <= 0)
+   if(MaxSpreadPoints < 1 || SlippagePoints < 0 || MagicNumber <= 0 ||
+      MaxRiskPercentOfEquity <= 0 || MaxRiskPercentOfEquity > 2.0 ||
+      EstimatedRoundTurnCommissionPerLotAccountCurrency < 0 ||
+      EstimatedSwapReservePerLotAccountCurrency < 0)
    {
-      Print("BLOCKED: execution limits or magic number are invalid.");
+      Print("BLOCKED: risk cap or explicit commission/swap reserves are missing or invalid.");
       return false;
    }
 
@@ -188,6 +195,19 @@ bool ValidateOrder(double &price, int &command)
       Print("BLOCKED: terminal free-margin check failed.");
       return false;
    }
+   double stopRiskTicks = MathAbs(price - StopLossPrice) / tickSize;
+   double priceRiskMoney = stopRiskTicks * tickValue * VolumeLots;
+   double slippageReserveMoney = (SlippagePoints * point / tickSize) * tickValue * VolumeLots;
+   double commissionReserveMoney = EstimatedRoundTurnCommissionPerLotAccountCurrency * VolumeLots;
+   double swapReserveMoney = EstimatedSwapReservePerLotAccountCurrency * VolumeLots;
+   double totalEstimatedRisk = priceRiskMoney + slippageReserveMoney +
+                               commissionReserveMoney + swapReserveMoney;
+   double riskLimitMoney = AccountEquity() * MaxRiskPercentOfEquity / 100.0;
+   if(totalEstimatedRisk <= 0 || totalEstimatedRisk > riskLimitMoney)
+   {
+      Print("BLOCKED: estimated stop, slippage, commission and swap reserve exceed risk cap.");
+      return false;
+   }
    return true;
 }
 
@@ -239,13 +259,30 @@ void OnTick()
    price = (command == OP_BUY) ? Ask : Bid;
    double currentSpread = MarketInfo(Symbol(), MODE_SPREAD);
    double currentStopLevel = MarketInfo(Symbol(), MODE_STOPLEVEL) * MarketInfo(Symbol(), MODE_POINT);
+   datetime preSendNow = TimeCurrent();
+   double preSendTickValue = MarketInfo(Symbol(), MODE_TICKVALUE);
+   double preSendTickSize = MarketInfo(Symbol(), MODE_TICKSIZE);
+   double preSendPoint = MarketInfo(Symbol(), MODE_POINT);
+   double preSendLotStep = MarketInfo(Symbol(), MODE_LOTSTEP);
+   double preSendMinLot = MarketInfo(Symbol(), MODE_MINLOT);
+   double preSendMaxLot = MarketInfo(Symbol(), MODE_MAXLOT);
    if(currentSpread < 0 || currentSpread > MaxSpreadPoints ||
-      !IsTradeAllowed() || !IsDemo() ||
+      !IsTradeAllowed() || !IsExpertEnabled() || !IsDemo() ||
       AccountServer() != AllowedDemoServer ||
-      StringFind(UpperAscii(AccountCompany()), "ALPARI", 0) < 0)
+      StringFind(UpperAscii(AccountCompany()), "ALPARI", 0) < 0 ||
+      !SymbolIsAllowlisted(Symbol()) ||
+      SignalGeneratedAt <= 0 || SignalExpiresAt <= preSendNow ||
+      preSendNow < SignalGeneratedAt ||
+      preSendNow - SignalGeneratedAt > MaxSignalAgeSeconds ||
+      preSendTickValue <= 0 || preSendTickSize <= 0 || preSendPoint <= 0 ||
+      preSendLotStep <= 0 || VolumeLots < preSendMinLot || VolumeLots > preSendMaxLot ||
+      MathAbs((VolumeLots - preSendMinLot) / preSendLotStep -
+              MathRound((VolumeLots - preSendMinLot) / preSendLotStep)) > 0.0000001 ||
+      MarketInfo(Symbol(), MODE_TRADEALLOWED) == 0 ||
+      AccountFreeMarginCheck(Symbol(), command, VolumeLots) <= 0)
    {
       g_attempted = true;
-      Print("BLOCKED: terminal/account/spread changed before send.");
+      Print("BLOCKED: account, signal freshness, contract, margin or spread changed before send.");
       return;
    }
    if(command == OP_BUY &&
@@ -264,6 +301,17 @@ void OnTick()
    {
       g_attempted = true;
       Print("BLOCKED: SELL geometry changed before send.");
+      return;
+   }
+   double finalRiskTicks = MathAbs(price - StopLossPrice) / preSendTickSize;
+   double finalRiskMoney = finalRiskTicks * preSendTickValue * VolumeLots +
+      (SlippagePoints * preSendPoint / preSendTickSize) * preSendTickValue * VolumeLots +
+      EstimatedRoundTurnCommissionPerLotAccountCurrency * VolumeLots +
+      EstimatedSwapReservePerLotAccountCurrency * VolumeLots;
+   if(finalRiskMoney <= 0 || finalRiskMoney > AccountEquity() * MaxRiskPercentOfEquity / 100.0)
+   {
+      g_attempted = true;
+      Print("BLOCKED: final pre-send risk estimate exceeds configured equity cap.");
       return;
    }
    int digits = (int)MarketInfo(Symbol(), MODE_DIGITS);

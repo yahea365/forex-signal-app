@@ -43,3 +43,24 @@ def test_demo_ea_contains_no_live_mode_or_external_network_transport():
     assert "orderclose(" not in source
     assert "webrequest(" not in source
     assert "socket" not in source
+
+
+
+def test_demo_ea_requires_explicit_cost_reserves_and_caps_equity_risk():
+    source = EA_PATH.read_text(encoding="utf-8")
+    assert "MaxRiskPercentOfEquity = 0.50" in source
+    assert "EstimatedRoundTurnCommissionPerLotAccountCurrency = -1.0" in source
+    assert "EstimatedSwapReservePerLotAccountCurrency = -1.0" in source
+    assert "totalEstimatedRisk > riskLimitMoney" in source
+    assert "finalRiskMoney > AccountEquity() * MaxRiskPercentOfEquity / 100.0" in source
+    assert "BLOCKED: estimated stop, slippage, commission and swap reserve exceed risk cap." in source
+
+
+def test_demo_ea_rechecks_signal_freshness_and_contract_immediately_before_send():
+    source = EA_PATH.read_text(encoding="utf-8")
+    assert "datetime preSendNow = TimeCurrent();" in source
+    assert "preSendNow - SignalGeneratedAt > MaxSignalAgeSeconds" in source
+    assert "SignalExpiresAt <= preSendNow" in source
+    assert "preSendLotStep" in source
+    assert "AccountFreeMarginCheck(Symbol(), command, VolumeLots) <= 0" in source
+    assert "finalRiskMoney" in source

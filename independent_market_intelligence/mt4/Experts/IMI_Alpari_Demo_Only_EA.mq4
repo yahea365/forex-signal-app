@@ -24,6 +24,7 @@ input double MaxRiskPercentOfEquity = 0.50;
 // Must be explicitly configured from the actual Demo account contract; -1 blocks sending.
 input double EstimatedRoundTurnCommissionPerLotAccountCurrency = -1.0;
 input double EstimatedSwapReservePerLotAccountCurrency = -1.0;
+input double EstimatedGapRiskReservePerLotAccountCurrency = -1.0;
 input int    MagicNumber = 9821001;
 
 bool g_attempted = false;
@@ -120,7 +121,8 @@ bool ValidateOrder(double &price, int &command)
    if(MaxSpreadPoints < 1 || SlippagePoints < 0 || MagicNumber <= 0 ||
       MaxRiskPercentOfEquity <= 0 || MaxRiskPercentOfEquity > 2.0 ||
       EstimatedRoundTurnCommissionPerLotAccountCurrency < 0 ||
-      EstimatedSwapReservePerLotAccountCurrency < 0)
+      EstimatedSwapReservePerLotAccountCurrency < 0 ||
+      EstimatedGapRiskReservePerLotAccountCurrency < 0)
    {
       Print("BLOCKED: risk cap or explicit commission/swap reserves are missing or invalid.");
       return false;
@@ -200,12 +202,13 @@ bool ValidateOrder(double &price, int &command)
    double slippageReserveMoney = (SlippagePoints * point / tickSize) * tickValue * VolumeLots;
    double commissionReserveMoney = EstimatedRoundTurnCommissionPerLotAccountCurrency * VolumeLots;
    double swapReserveMoney = EstimatedSwapReservePerLotAccountCurrency * VolumeLots;
+   double gapReserveMoney = EstimatedGapRiskReservePerLotAccountCurrency * VolumeLots;
    double totalEstimatedRisk = priceRiskMoney + slippageReserveMoney +
-                               commissionReserveMoney + swapReserveMoney;
+                               commissionReserveMoney + swapReserveMoney + gapReserveMoney;
    double riskLimitMoney = AccountEquity() * MaxRiskPercentOfEquity / 100.0;
    if(totalEstimatedRisk <= 0 || totalEstimatedRisk > riskLimitMoney)
    {
-      Print("BLOCKED: estimated stop, slippage, commission and swap reserve exceed risk cap.");
+      Print("BLOCKED: estimated stop, slippage, commission, swap and gap reserves exceed risk cap.");
       return false;
    }
    return true;
@@ -323,7 +326,8 @@ void OnTick()
    double finalRiskMoney = finalRiskTicks * preSendTickValue * VolumeLots +
       (SlippagePoints * preSendPoint / preSendTickSize) * preSendTickValue * VolumeLots +
       EstimatedRoundTurnCommissionPerLotAccountCurrency * VolumeLots +
-      EstimatedSwapReservePerLotAccountCurrency * VolumeLots;
+      EstimatedSwapReservePerLotAccountCurrency * VolumeLots +
+      EstimatedGapRiskReservePerLotAccountCurrency * VolumeLots;
    if(finalRiskMoney <= 0 || finalRiskMoney > AccountEquity() * MaxRiskPercentOfEquity / 100.0)
    {
       g_attempted = true;

@@ -124,3 +124,16 @@
 - هیچ معامله زنده یا سفارش بروکر بدون مجوز صریح انجام نشود.
 
 **جمع‌بندی:** `ORGANIZATION_CODE_PRESENT`، `SHADOW_RESEARCH_ONLY`، `MARKET_OPERATION_NOT_READY`.
+
+## ۸. راستی‌آزمایی نهایی پیش از VPS — ۲۱ دسامبر ۲۰۲۶
+
+- HEAD قبل از این گزارش: `4bdea53e7893b0b80c565b41681d038c53cfc934`.
+- GitHub Actions run `50753664038` روی همان HEAD با هر دو job `test` و `source-package` موفق شد.
+- نتیجه دقیق آزمون: `799 passed, 1 warning in 44.51s`. compileall و اعتبارسنجی syntax جاوااسکریپت داشبورد نیز موفق شدند.
+- artifact بسته منبع و artifact تشخیصی با موفقیت بارگذاری شدند.
+- PR #15 همچنان Open/Draft و ادغام‌نشده است. هیچ deployment یا اتصال بروکر انجام نشده است.
+- ممیزی نهایی و چک‌لیست commissioning پس از خرید VPS در فایل `IMI_PRE_VPS_FINAL_AUDIT_AND_POST_PURCHASE_CHECKLIST_2026-12-21_FA.md` ثبت شد.
+- VPS تنها مانع نیست: API key و provider هوش خارجی، مجوز و feed داده بازار/خبر، هزینه‌های واقعی، repository مستقل و بازبینی علمی مستقل نیز ورودی‌های بیرونی لازم‌اند.
+- وضعیت سیگنال فعلی `RESEARCH_CANDIDATES_ONLY` است؛ سیگنال اجرایی و معامله همچنان غیرفعال‌اند.
+
+**وضعیت نهایی:** `ENGINEERING_CI_GREEN`؛ `EXTERNAL_AND_SCIENTIFIC_INPUTS_PENDING`؛ `VPS_NOT_PURCHASED`.

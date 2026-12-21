@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 import os
 from app.data.egress_policy import validate_https_provider_target
+from app.research.scheduled_market_scan import market_scan_config, MarketScanConfigurationError
 
 COST_ENV_KEYS = (
     "IMI_SPREAD_BPS",
@@ -63,6 +64,24 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     ]
     costs_configured = all(values.get(key, "").strip() for key in COST_ENV_KEYS)
     market_configured = _provider_configured(values, MARKET_PROVIDER_KEYS, "Market-data provider")
+    try:
+        market_scan_settings = market_scan_config(dict(values))
+        market_scan_config_error = None
+    except (MarketScanConfigurationError, TypeError, ValueError) as exc:
+        market_scan_settings = None
+        market_scan_config_error = str(exc)
+    market_scan_provider_approved = (
+        values.get("IMI_PROVIDER_ID", "").strip().casefold()
+        in {item.casefold() for item in approved_sources}
+    )
+    if market_scan_config_error:
+        market_scan_status = "BLOCKED_INVALID_CONFIGURATION"
+    elif market_scan_settings is None:
+        market_scan_status = "DISABLED_BY_DEFAULT"
+    elif not market_configured or not market_scan_provider_approved:
+        market_scan_status = "BLOCKED_PROVIDER_CONFIGURATION_OR_SOURCE_ALLOWLIST"
+    else:
+        market_scan_status = "CONFIGURED_REQUIRES_RUNNING_HOST"
     context_configured = _provider_configured(values, CONTEXT_PROVIDER_KEYS, "Context provider")
     specialist_providers = [
         item.strip() for item in values.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
@@ -128,6 +147,11 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "all_transaction_costs_present": costs_configured,
             "generic_market_data_adapter_configured": market_configured,
             "generic_context_adapter_configured": context_configured,
+            "scheduled_market_scan_status": market_scan_status,
+            "scheduled_market_scan_symbols": market_scan_settings["symbols"] if market_scan_settings else [],
+            "scheduled_market_scan_interval_minutes": market_scan_settings["interval_minutes"] if market_scan_settings else None,
+            "scheduled_market_scan_provider_approved": market_scan_provider_approved,
+            "scheduled_market_scan_configuration_error": market_scan_config_error,
             "allowlisted_specialist_providers": specialist_providers,
             "external_specialist_contract_configured": bool(specialist_providers),
             "specialist_gateway_configured": specialist_gateway_configured,

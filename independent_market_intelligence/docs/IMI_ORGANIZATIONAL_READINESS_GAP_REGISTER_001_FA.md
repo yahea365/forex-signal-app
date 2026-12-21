@@ -124,3 +124,16 @@
 
 ---
 **وضعیت نهایی این دفتر:** سند حاکمیتی و برنامه اقدام است؛ به معنی تکمیل همه موارد، فعال بودن سرویس، اتصال AI خارجی یا اعتبار علمی خروجی‌ها نیست.
+
+
+## 10. تکمیل اسناد سازمانی در ۲۰۲۶-۱۲-۲۱
+
+سه سند تکمیلی در شاخه مجاز ثبت و از GitHub دوباره خوانده شدند:
+
+1. `IMI_EVIDENCE_LEDGER_AND_AUDIT_CHAIN_001_FA.md` — مشخصات دفتر فدرال شواهد، قرارداد رخداد، hash chain و replay.
+2. `IMI_BLIND_OOS_AND_FIVE_GATE_EVALUATION_PROTOCOL_001_FA.md` — پروتکل preregistration، آزمون کور، paired OOS، هزینه خالص و پنج gate.
+3. `IMI_EXTERNAL_AI_PROVIDER_GOVERNANCE_001_FA.md` — معماری provider-neutral، adapterها، مدیریت secret، کنترل هزینه و آزمون امنیتی.
+
+**اثر این تکمیل:** شکاف‌های مستندسازی برای این سه حوزه کاهش یافته‌اند؛ اما هیچ‌یک به معنی پیاده‌سازی event ledger یکپارچه، اجرای OOS، اتصال provider یا اعتبار علمی نیست. این موارد همچنان باید در ستون وضعیت اجرایی به‌عنوان باز/NOT IMPLEMENTED یا NOT TESTED نگهداری شوند.
+
+**وضعیت PR:** PR #15 همچنان Draft است. هیچ merge، deployment، اتصال provider، تنظیم secret یا عملیات معاملاتی انجام نشده است.

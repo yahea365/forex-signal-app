@@ -76,6 +76,7 @@ from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 from app.research.outcome_api import (router as outcome_router, register_discovery_candidates,
     register_family_manager_candidate, LEDGER as OUTCOME_LEDGER)
 from app.research.paper_trading_api import router as paper_trading_router
+from app.research.independent_ai_family import router as independent_ai_router
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -136,6 +137,7 @@ app.include_router(tool_specialization_router)
 app.include_router(organizational_router)
 app.include_router(outcome_router)
 app.include_router(paper_trading_router)
+app.include_router(independent_ai_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

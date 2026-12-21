@@ -14,12 +14,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from app.audit.daily import build_daily_audit
 from app.research.autonomy import run_autonomous_review
 from app.research.nightly_evaluator import run_nightly_snapshot_evaluations
 from app.research.research_calendar import inventor_status
 from app.research.probability_calibration import evaluate_ledger_probability_calibration
+from app.research.scheduled_market_scan import (
+    market_scan_config, MarketScanConfigurationError, run_scheduled_market_scan,
+)
 
 _scheduler = None
 
@@ -280,6 +284,37 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         max_instances=1,
         misfire_grace_time=6 * 3600,
     )
+
+    # Market polling is opt-in and never prevents the independent nightly audits.
+    try:
+        scan_config = market_scan_config()
+    except MarketScanConfigurationError as exc:
+        _atomic_json_write(output / "market_scan_configuration_error.json", {
+            "status": "DISABLED_INVALID_CONFIGURATION",
+            "error": str(exc)[:500],
+            "market_scan": "NOT_STARTED",
+        })
+        scan_config = None
+    if scan_config is not None and snapshot_store is not None:
+        def scheduled_market_scan():
+            return run_scheduled_market_scan(
+                snapshot_store,
+                symbols=scan_config["symbols"],
+                output_dir=output,
+            )
+
+        _scheduler.add_job(
+            scheduled_market_scan,
+            IntervalTrigger(
+                minutes=scan_config["interval_minutes"],
+                timezone=schedule["timezone"],
+            ),
+            id="imi-scheduled-market-scan",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=scan_config["interval_minutes"] * 60,
+        )
     _scheduler.start()
     return _scheduler
 

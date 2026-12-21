@@ -113,8 +113,13 @@ def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: s
     if (len(prompt_nodes) != 1 or prompt_nodes[0]["identity"] != model["prompt_sha256"]
             or prompt_nodes[0]["content_sha256"] != model["prompt_sha256"]):
         raise ValueError("dependency graph prompt node must match the prompt digest")
-    if len(provider_nodes) != 1 or provider_nodes[0]["identity"] != model["provider_id"]:
-        raise ValueError("dependency graph provider node must match the model provider")
+    data_provider_id = lineage_provider_id = None
+    if isinstance(data_lineage, list) and data_lineage and isinstance(data_lineage[0], dict):
+        lineage_provider_id = data_lineage[0].get("source")
+    if not isinstance(lineage_provider_id, str) or not lineage_provider_id.strip():
+        raise ValueError("data_lineage must identify the verified market-data source")
+    if len(provider_nodes) != 1 or provider_nodes[0]["identity"] != lineage_provider_id:
+        raise ValueError("dependency graph provider node must match the declared market-data source")
     adjacency = {node_id: [] for node_id in by_id}
     edge_keys = set()
     for edge in edges:
@@ -123,8 +128,8 @@ def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: s
         source, target, relation = edge["from_node"], edge["to_node"], edge["relation"]
         if source not in by_id or target not in by_id or source == target:
             raise ValueError("dependency graph edge references an unknown or identical node")
-        if not isinstance(relation, str) or not relation.strip():
-            raise ValueError("dependency graph edge relation is required")
+        if relation not in {"USES_PROMPT", "USES_FEATURE_PIPELINE", "USES_SNAPSHOT", "SOURCED_FROM"}:
+            raise ValueError("dependency graph edge relation is unsupported")
         identity = (source, target, relation)
         if identity in edge_keys:
             raise ValueError("dependency graph edges must be unique")

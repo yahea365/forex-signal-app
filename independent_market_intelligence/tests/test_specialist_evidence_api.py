@@ -121,11 +121,18 @@ def test_specialist_panel_endpoint_calls_gateway_and_persists_advisory_evidence(
     snapshot = stored_snapshot(tmp_path, monkeypatch)
     monkeypatch.setattr(main, "SPECIALIST_EVIDENCE",
         SpecialistEvidenceRegistry(str(tmp_path / "panel-specialists.sqlite")))
-    config = SimpleNamespace(provider_id="approved-ai-vendor", model_id="research-model")
+    class FakeRouteConfig:
+        @staticmethod
+        def route_for(role):
+            return SimpleNamespace(
+                provider_id="approved-ai-vendor",
+                model_id="research-model",
+                model_version="2026-12",
+            )
     class FakeGatewayConfig:
         @staticmethod
         def from_env():
-            return config
+            return FakeRouteConfig()
     monkeypatch.setattr(main, "SpecialistGatewayConfig", FakeGatewayConfig)
 
     def fake_request(role, manifest, config):

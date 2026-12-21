@@ -61,7 +61,10 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
     assert result.timezone == "Europe/Berlin"
     assert result.jobs[0][1].kwargs == {
         "hour": 21, "minute": 45, "timezone": "Europe/Berlin",
-        "weekly_hour": 20, "weekly_minute": 0,
+    }
+    assert result.jobs[1][1].kwargs == {
+        "day_of_week": "sun", "hour": 20, "minute": 0,
+        "timezone": "Europe/Berlin",
     }
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
     assert result.jobs[0][2]["max_instances"] == 1
@@ -233,4 +236,4 @@ def test_weekly_quality_cycle_persists_report(monkeypatch, tmp_path):
     assert result["report_id"] == "WQO-TEST"
     assert result["organization_status"] == "SHADOW_RESEARCH_ONLY"
     assert (tmp_path / "weekly_quality_office_report.json").is_file()
-    assert len(list(tmp_path.glob("weekly_quality_*.json"))) == 1
+    assert len(list(tmp_path.glob("weekly_quality_20*.json"))) == 1

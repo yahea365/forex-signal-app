@@ -24,6 +24,7 @@ from app.research.probability_calibration import evaluate_ledger_probability_cal
 from app.research.scheduled_market_scan import (
     market_scan_config, MarketScanConfigurationError, run_scheduled_market_scan,
 )
+from app.data.provider_client import ProviderConfig, ProviderNotConfigured
 
 _scheduler = None
 
@@ -288,9 +289,11 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
     # Market polling is opt-in and never prevents the independent nightly audits.
     try:
         scan_config = market_scan_config()
-    except MarketScanConfigurationError as exc:
+        if scan_config is not None:
+            ProviderConfig.from_env()
+    except (MarketScanConfigurationError, ProviderNotConfigured) as exc:
         _atomic_json_write(output / "market_scan_configuration_error.json", {
-            "status": "DISABLED_INVALID_CONFIGURATION",
+            "status": "DISABLED_INVALID_OR_INCOMPLETE_CONFIGURATION",
             "error": str(exc)[:500],
             "market_scan": "NOT_STARTED",
         })

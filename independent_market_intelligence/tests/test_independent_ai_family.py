@@ -50,7 +50,7 @@ def valid_candidate():
                  "content_sha256": "d" * 64, "dependency_domain": "FEATURE_ENGINE"},
                 {"node_id": "snapshot", "node_type": "DATA_SNAPSHOT", "identity": "snap-1",
                  "content_sha256": "a" * 64, "dependency_domain": "MARKET_DATA"},
-                {"node_id": "provider", "node_type": "DATA_PROVIDER", "identity": "approved-ai-vendor",
+                {"node_id": "provider", "node_type": "DATA_PROVIDER", "identity": "shared_verified_snapshot",
                  "content_sha256": "c" * 64, "dependency_domain": "MARKET_DATA"},
             ],
             "edges": [

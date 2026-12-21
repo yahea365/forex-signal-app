@@ -203,7 +203,12 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     if not isinstance(manifest, dict) or not manifest.get("request_sha256"):
         raise ValueError("a server-built specialist input manifest is required")
     config = config or SpecialistGatewayConfig.from_env()
-    route = route or config.route_for(role, manifest.get("family"))
+    configured_route = config.route_for(role, manifest.get("family"))
+    if route is not None and route != configured_route:
+        raise SpecialistGatewayNotConfigured(
+            "requested specialist route does not match the operator-approved role registry"
+        )
+    route = configured_route
     if route.provider_id not in config.approved_providers:
         raise SpecialistGatewayNotConfigured("specialist route provider is not operator-approved")
     try:

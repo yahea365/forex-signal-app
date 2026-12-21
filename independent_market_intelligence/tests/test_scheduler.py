@@ -42,6 +42,7 @@ def test_scheduler_runs_nightly_by_default(monkeypatch):
     assert result.running is True
     assert result.timezone == "Europe/Berlin"
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
+    assert result.jobs[1][2]["id"] == "imi-weekly-quality-office"
 
 
 def test_scheduler_can_be_disabled_explicitly(monkeypatch):
@@ -63,6 +64,7 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
     }
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
     assert result.jobs[0][2]["max_instances"] == 1
+    assert result.jobs[1][1].kwargs["day_of_week"] == "sun"
 
 
 @pytest.mark.parametrize(
@@ -86,7 +88,7 @@ def test_scheduler_start_is_idempotent(monkeypatch):
     first = scheduler.start_daily_audit(object())
     second = scheduler.start_daily_audit(object())
     assert second is first
-    assert len(first.jobs) == 1
+    assert len(first.jobs) == 2
 
 
 def test_stop_scheduler_shuts_down_running_scheduler(monkeypatch):
@@ -127,6 +129,10 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
     monkeypatch.setattr(scheduler, "evaluate_ledger_probability_calibration", calibration)
     monkeypatch.setattr(scheduler, "run_autonomous_review", autonomy)
     monkeypatch.setattr(scheduler, "inventor_status", calendar)
+    def organization_audit():
+        calls.append("organization_audit")
+        return {"status": "COMPLETED", "reports_seen": 0}
+    monkeypatch.setattr(scheduler, "_run_organization_nightly_audit", organization_audit)
 
     report = scheduler.execute_nightly_cycle(
         object(), object(), object(), output_dir=tmp_path,
@@ -134,7 +140,7 @@ def test_nightly_stages_are_isolated_and_report_is_persisted(tmp_path, monkeypat
         outcome_ledger=shared_outcome_ledger,
     )
 
-    assert calls == ["evaluation", "calibration", "audit", "autonomy", "calendar"]
+    assert calls == ["evaluation", "calibration", "audit", "autonomy", "calendar", "organization_audit"]
     assert report["stage_status"] == "PARTIAL_FAILURE"
     assert report["failed_stages"] == ["MARKET_DATA_EVALUATION"]
     assert report["stages"][1]["stage"] == "PROBABILITY_CALIBRATION_AUDIT"
@@ -197,3 +203,32 @@ def test_nightly_cycle_passes_shared_ledgers_to_autonomy(tmp_path, monkeypatch):
     )
     assert captured["invention_registry"] is inventions
     assert captured["assessment_registry"] is assessments
+
+def test_weekly_quality_cycle_persists_report(monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    from app.research import organizational_api
+
+    class EmptyReportRegistry:
+        def list(self, family=None, limit=2000):
+            return []
+
+    class EmptyAuditRegistry:
+        def append(self, receipt):
+            return {"audit_id": receipt["audit_id"], "idempotent_replay": False}
+
+    class QualityRegistry:
+        def append(self, report):
+            return {"report_id": "WQO-TEST", "report_sha256": "a" * 64}
+
+    monkeypatch.setattr(organizational_api, "REGISTRY", EmptyReportRegistry())
+    monkeypatch.setattr(organizational_api, "SELF_AUDIT_REGISTRY", EmptyAuditRegistry())
+    monkeypatch.setattr(organizational_api, "QUALITY_OFFICE_REGISTRY", QualityRegistry())
+
+    result = scheduler.execute_weekly_quality_cycle(
+        now=datetime(2026, 12, 20, 20, 0, tzinfo=timezone.utc),
+        output_dir=tmp_path,
+    )
+    assert result["report_id"] == "WQO-TEST"
+    assert result["organization_status"] == "SHADOW_RESEARCH_ONLY"
+    assert (tmp_path / "weekly_quality_office_report.json").is_file()
+    assert len(list(tmp_path.glob("weekly_quality_*.json"))) == 1

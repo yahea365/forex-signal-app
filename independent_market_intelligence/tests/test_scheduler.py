@@ -61,6 +61,7 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
     assert result.timezone == "Europe/Berlin"
     assert result.jobs[0][1].kwargs == {
         "hour": 21, "minute": 45, "timezone": "Europe/Berlin",
+        "weekly_hour": 20, "weekly_minute": 0,
     }
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
     assert result.jobs[0][2]["max_instances"] == 1
@@ -73,6 +74,7 @@ def test_scheduler_uses_operator_configured_time_and_timezone(monkeypatch):
         ("IMI_AUDIT_HOUR", "24"), ("IMI_AUDIT_HOUR", "-1"),
         ("IMI_AUDIT_MINUTE", "60"), ("IMI_AUDIT_MINUTE", "nope"),
         ("IMI_TIMEZONE", ""), ("IMI_TIMEZONE", "Mars/Phobos"),
+        ("IMI_WEEKLY_QUALITY_HOUR", "24"), ("IMI_WEEKLY_QUALITY_MINUTE", "60"),
     ],
 )
 def test_invalid_scheduler_configuration_fails_closed(monkeypatch, key, value):

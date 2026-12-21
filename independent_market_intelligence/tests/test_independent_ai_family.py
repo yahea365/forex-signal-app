@@ -96,6 +96,11 @@ def test_independent_ai_api_manifest_auth_and_chief_identity(monkeypatch, tmp_pa
                             json={"candidate": valid_candidate()})
     assert submitted.status_code == 200, submitted.text
     candidate_id = submitted.json()["candidate_id"]
+    inbox = client.get("/api/research/independent-ai/chief/inbox")
+    assert inbox.status_code == 200
+    assert inbox.json()["recipient"] == "CHIEF-DECISION-ENGINEER-001"
+    assert inbox.json()["items"][0]["candidate"]["candidate_id"] == candidate_id
+    assert inbox.json()["items"][0]["inbox_status"] == "PENDING_CHIEF_REVIEW"
     denied = client.post(f"/api/research/independent-ai/candidates/{candidate_id}/chief-review",
                          json={"verdict": "ACCEPT_SHADOW", "reviewer_id": "random",
                                "rationale": "Not the designated chief identity."})

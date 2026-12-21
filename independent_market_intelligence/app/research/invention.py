@@ -83,46 +83,57 @@ for _family in FAMILIES:
 
 
 def generate_inventions(family: str | None = None, limit: int = 32) -> list[dict[str, Any]]:
-    """Return deterministic, bounded, falsifiable hypothesis specifications."""
+    """Return deterministic, bounded hypotheses without starving later families.
+
+    With no family selected, proposals are interleaved by template position so
+    a global limit is distributed across all four families. A family-scoped
+    request preserves that family's declared template order.
+    """
     if family is not None:
         family = family.upper()
         if family not in FAMILIES:
             raise ValueError("unknown research family")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 32:
         raise ValueError("limit must be an integer between 1 and 32")
+
     selected = (family,) if family else FAMILIES
     proposals: list[dict[str, Any]] = []
-    for family_name in selected:
-        for template in TEMPLATES[family_name]:
-            spec = {
-                "grammar_version": GRAMMAR_VERSION,
-                "family": family_name,
-                "name": template["name"],
-                "expression_dsl": template["expression"],
-                "parameter_space": WINDOWS[family_name],
-                "falsifiable_hypothesis": template["expected"],
-                "required_controls": [
-                    "chronological purged walk-forward split",
-                    "untouched temporal holdout",
-                    "spread commission slippage and swap",
-                    "baseline and ablation comparison",
-                    "multiple-testing correction",
-                    "as-of timestamp and no-lookahead audit",
-                ],
-                "acceptance_gates": [
-                    "mathematical_validity",
-                    "statistical_validity",
-                    "data_sufficiency",
-                    "temporal_oos",
-                    "net_economic_validity",
-                ],
-                "execution_status": "SANDBOX_COMPILABLE_RESEARCH_ONLY" if "sandbox_binding" in template else "SPECIFICATION_ONLY_NOT_EXECUTABLE",
-                "sandbox_binding": template.get("sandbox_binding"),
-                "promotion_status": "FORBIDDEN_PENDING_ALL_FIVE_GATES_AND_INDEPENDENT_REVIEW",
-            }
-            canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-            spec["invention_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-            proposals.append(spec)
-            if len(proposals) >= limit:
-                return proposals
+    template_rows = [
+        (family_name, template)
+        for index in range(max(len(TEMPLATES[name]) for name in selected))
+        for family_name in selected
+        for template in TEMPLATES[family_name][index:index + 1]
+    ]
+    for family_name, template in template_rows:
+        spec = {
+            "grammar_version": GRAMMAR_VERSION,
+            "family": family_name,
+            "name": template["name"],
+            "expression_dsl": template["expression"],
+            "parameter_space": WINDOWS[family_name],
+            "falsifiable_hypothesis": template["expected"],
+            "required_controls": [
+                "chronological purged walk-forward split",
+                "untouched temporal holdout",
+                "spread commission slippage and swap",
+                "baseline and ablation comparison",
+                "multiple-testing correction",
+                "as-of timestamp and no-lookahead audit",
+            ],
+            "acceptance_gates": [
+                "mathematical_validity",
+                "statistical_validity",
+                "data_sufficiency",
+                "temporal_oos",
+                "net_economic_validity",
+            ],
+            "execution_status": "SANDBOX_COMPILABLE_RESEARCH_ONLY" if "sandbox_binding" in template else "SPECIFICATION_ONLY_NOT_EXECUTABLE",
+            "sandbox_binding": template.get("sandbox_binding"),
+            "promotion_status": "FORBIDDEN_PENDING_ALL_FIVE_GATES_AND_INDEPENDENT_REVIEW",
+        }
+        canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        spec["invention_id"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        proposals.append(spec)
+        if len(proposals) >= limit:
+            break
     return proposals

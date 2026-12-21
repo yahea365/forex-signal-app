@@ -13,6 +13,7 @@ from app.research.organizational_api import (router as organizational_router,
     REGISTRY as ORGANIZATION_REGISTRY, EXIT_REGISTRIES as FAMILY_EXIT_REGISTRIES)
 from app.research.currency_pair_taxonomy import classify_currency_pair
 from app.signals import SignalStore
+from app.research.signal_path_service import evaluate_stored_signal_against_snapshot
 from app.research.director import ResearchDirector
 from app.research.evaluation import evaluate_walk_forward, HOLD_BARS
 from app.research.comparison import compare_research_families, compare_aligned_research_families
@@ -392,6 +393,22 @@ def operations_readiness(authorization: str | None = Header(default=None)):
 @app.get("/",response_class=HTMLResponse)
 def dashboard():
     return (BASE/"app"/"dashboard.html").read_text(encoding="utf-8")
+
+@app.get("/api/research/signals/{signal_id}/path-evaluation/{snapshot_id}")
+def evaluate_signal_history_path(signal_id: str, snapshot_id: str,
+                                 authorization: str | None = Header(default=None)):
+    """Read-only TP/SL touch evaluation against a later, provenance-matched snapshot."""
+    authorize(authorization)
+    signal = STORE.get(signal_id)
+    if signal is None:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    try:
+        return evaluate_stored_signal_against_snapshot(signal, snapshot_id, SNAPSHOTS)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail="Snapshot integrity verification failed") from exc
+
 
 @app.get("/api/signals")
 def list_signals(family:str|None=Query(default=None),limit:int=Query(default=200,ge=1,le=500),

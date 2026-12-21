@@ -43,7 +43,7 @@ Family Manager -> Chief Decision Engineer -> Shadow scenario synthesis
 ## 2. آنچه اکنون واقعاً وجود دارد
 
 - قرارداد ورودی `imi-specialist-input-v1` و خروجی `imi-specialist-evidence-v1`.
-- role-specific routing افزوده شده است: `IMI_SPECIALIST_ROLE_ROUTES_JSON` می‌تواند برای هر role یک provider/model/version مستقل تعیین کند؛ هر provider باید در allowlist باشد. routeهای پیکربندی‌شده در readiness گزارش می‌شوند. route بدون provider تأییدشده رد می‌شود.
+- routing دو سطحی افزوده شده است: `IMI_SPECIALIST_ROLE_ROUTES_JSON` می‌تواند route عمومی هر role (مثل `NEWS`) یا route اختصاصی خانواده/نقش (مثل `SCALP:NEWS`) را تعیین کند؛ route اختصاصی بر route عمومی اولویت دارد. هر provider باید در allowlist باشد و routeهای پیکربندی‌شده در readiness گزارش می‌شوند.
 - timeout فراخوانی gateway از `IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS` با بازه محدود ۱ تا ۱۲۰ ثانیه کنترل می‌شود.
 - manifest سرورساخته، hash درخواست، hash snapshot، family/horizon و referenceهای evidence.
 - feature bundle مشتق‌شده؛ قرارداد صریحاً ارسال raw candles را ممنوع می‌کند.
@@ -125,7 +125,7 @@ Gateway باید payload را از prompt injection و محتویات غیرقا
 ## 8. سیاست چندمدلی پیشنهادی برای gateway
 
 برای تحقق «متخصصان مستقل» یک gateway server باید route map نسخه‌دار داشته باشد:
-- کلید route: `(family, role)`؛ امکان fallback فقط به route مجاز و ثبت‌شده.
+- کلید route: `(family, role)` با fallback کنترل‌شده به route عمومی همان role؛ امکان fallback به provider/role دیگر ممنوع است مگر route صریح و ثبت‌شده.
 - مقصد: provider ID، model ID، model version، endpoint class و capability tests.
 - credential: secret مجزا در secret manager سمت gateway؛ هیچ‌گاه در IMI.
 - بودجه: timeout، max tokens، concurrency، سقف هزینه per call/day و quota.

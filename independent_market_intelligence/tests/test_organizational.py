@@ -511,6 +511,10 @@ def test_organization_manifest_places_three_detection_systems_and_independent_go
     assert roles["INVENTION-EVALUATOR-001"]["independent_from_inventor"] is True
     assert "NIGHTLY-EVALUATOR-001" in roles
     assert "WEEKLY-QUALITY-OFFICE-001" in roles
+    assert manifest["invention_governance"]["inventor_may_evaluate_own_invention"] is False
+    assert manifest["invention_governance"]["independent_certification"] == "FINAL_CHAIN_AND_INDEPENDENT_REVIEW_REQUIRED"
+    assert manifest["operating_cadence"]["nightly_audit"]["includes_organization_wide_self_audit"] is True
+    assert manifest["operating_cadence"]["weekly_quality_office"]["day_of_week"] == "SUNDAY"
     for family in FAMILIES:
         team = build_family_team_manifest(family)
         assert any("RESEARCH_NEED_DETECTOR" == role for role in __import__(

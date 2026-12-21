@@ -27,6 +27,7 @@
 - `GET /api/research/independent-ai/manifest`
 - `POST /api/research/independent-ai/candidates`
 - `GET /api/research/independent-ai/candidates`
+- `GET /api/research/independent-ai/chief/inbox` (authenticated pull inbox addressed to `CHIEF-DECISION-ENGINEER-001`)
 - `POST /api/research/independent-ai/candidates/{candidate_id}/chief-review`
 - `GET /api/research/independent-ai/candidates/{candidate_id}/chief-reviews`
 
@@ -38,7 +39,7 @@
 - قرارداد نامزد و رد confidence عددی بدون کالیبراسیون؛
 - رد provider تأییدنشده و mismatch افق/scope؛
 - idempotent replay و append-only بودن هر دو ledger؛
-- manifest چهار scope و workflow رأی مدیر ارشد؛
+- manifest چهار scope، inbox مدیر ارشد و workflow رأی مدیر ارشد؛
 - رد هویت reviewer غیر از مدیر ارشد؛
 - fail-closed بودن submission وقتی هیچ provider در allowlist نیست.
 
@@ -51,7 +52,7 @@
 5. اتصال رأی مدیر ارشد به final scientific chain و پنج gate؛ رأی فعلی فقط تصمیم shadow است.
 6. اجرای blind/adversarial review و آزمون incremental value با OOS هم‌زمان و هزینه‌های یکسان.
 7. تست‌های امنیتی، احراز هویت نقش مدیر ارشد با هویت رمزنگاری‌شده و کنترل نرخ/حجم اختصاصی.
-8. CI روی commit `bba33fe02ea6d8f595febaead6f566a784ae0752` با run شماره `2548` و شناسه `50762525612` موفق شد: `832 passed, 0 failures, 0 errors, 0 skipped` در ۳۴٫۲۶ ثانیه؛ `compileall`، بررسی syntax داشبورد، Docker Compose، build تصویر runtime و ساخت/اعتبارسنجی آرشیو منبع نیز موفق بودند. این نتیجه دقیقاً به همان commit اشاره دارد؛ هر commit بعدی نیازمند CI مستقل است.
+8. CI قبلی روی commit `bba33fe02ea6d8f595febaead6f566a784ae0752` با run شماره `2548` و شناسه `50762525612` موفق شد: `832 passed, 0 failures, 0 errors, 0 skipped` در ۳۴٫۲۶ ثانیه. پس از افزودن Chief inbox، commit جدید باید با CI مستقل اعتبارسنجی شود؛ نتیجه run قبلی به تغییرات بعدی تعمیم داده نمی‌شود.
 
 ## مرزهای عملیاتی
 

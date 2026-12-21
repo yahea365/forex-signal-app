@@ -118,7 +118,7 @@ ENV=os.getenv("IMI_ENV","production")
 def authorize(authorization: str | None):
     if ENV=="development" and not API_TOKEN:return
     supplied=(authorization or "").removeprefix("Bearer ").strip()
-    if not API_TOKEN or not hmac.compare_digest(supplied,API_TOKEN):
+    if len(API_TOKEN) < 32 or not hmac.compare_digest(supplied,API_TOKEN):
         raise HTTPException(status_code=401,detail="Unauthorized")
 
 @asynccontextmanager

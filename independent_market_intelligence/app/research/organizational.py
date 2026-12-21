@@ -21,6 +21,43 @@ ORGANIZATION_ID = "IMI-FOUR-FAMILY-ORGANIZATION-001"
 ORGANIZATION_VERSION = "0.1.0"
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 
+# Three distinct detection pathways already present in the codebase. They share
+# the same verified snapshot and are algorithmically distinct, not statistically
+# independent data sources, probability voters, or signal authorities.
+DETECTION_SYSTEMS = (
+    {
+        "system_id": "IMI-DETECTION-TECHNICAL-SUITE-001",
+        "name": "Technical and statistical diagnostic suite",
+        "module": "app.research.scanner_suite.run_specialist_scanners",
+        "scope": list(FAMILIES),
+        "components": ["candle imaging", "wave anatomy", "spectral diagnostics", "change-point diagnostics", "GARCH volatility", "state-space/Kalman"],
+        "output_role": "DESCRIPTIVE_EVIDENCE_ONLY",
+    },
+    {
+        "system_id": "IMI-DETECTION-OPPORTUNITY-DISCOVERY-001",
+        "name": "Cross-family market opportunity discovery",
+        "module": "app.research.opportunity_intelligence.discover_opportunities",
+        "scope": list(FAMILIES),
+        "components": ["momentum alignment", "realized volatility", "trend efficiency"],
+        "output_role": "HEURISTIC_RESEARCH_CANDIDATE_ONLY",
+    },
+    {
+        "system_id": "IMI-DETECTION-TURNING-POINT-001",
+        "name": "Floor and ceiling turning-point detector",
+        "module": "app.research.turning_point_engine.detect_turning_point_candidates",
+        "scope": ["FUTURE_TURNING_POINT"],
+        "components": ["confirmed local pivots", "ATR distance", "directional reversal confirmation"],
+        "output_role": "TURNING_POINT_RESEARCH_CANDIDATE_ONLY",
+    },
+)
+DETECTION_GOVERNANCE = {
+    "relationship": "PARALLEL_EVIDENCE_PATHS_NOT_MAJORITY_VOTE",
+    "data_independence": "SHARED_VERIFIED_SNAPSHOT_ALGORITHMICALLY_DISTINCT_NOT_STATISTICALLY_INDEPENDENT",
+    "cross_family_evidence_borrowing": "FORBIDDEN",
+    "signal_emission": "DISABLED",
+    "scientific_promotion": "FORBIDDEN_PENDING_ALL_FIVE_GATES_AND_INDEPENDENT_REVIEW",
+}
+
 
 def canonical_sha256(value: Any) -> str:
     encoded = json.dumps(
@@ -52,7 +89,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "SHORT_HORIZON_SCANNER", "MOMENTUM_ANALYST",
             "MICROSTRUCTURE_ANALYST", "SESSION_ANALYST",
             "EVENT_NEWS_INTERPRETER", "FAMILY_RISK_EXIT_ENGINE",
-            "COST_AND_QUALITY_REVIEWER",
+            "COST_AND_QUALITY_REVIEWER", "RESEARCH_NEED_DETECTOR", "FAMILY_INVENTOR",
         ),
     },
     "SWING": {
@@ -74,7 +111,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "TREND_STRUCTURE_SCANNER", "PULLBACK_ANALYST",
             "VOLATILITY_REGIME_ANALYST", "MACRO_NEWS_INTERPRETER",
             "FAMILY_RISK_EXIT_ENGINE", "HOLDING_COST_REVIEWER",
-            "OUT_OF_SAMPLE_AUDITOR",
+            "OUT_OF_SAMPLE_AUDITOR", "RESEARCH_NEED_DETECTOR", "FAMILY_INVENTOR",
         ),
     },
     "MULTI_DAY": {
@@ -96,7 +133,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "HIGHER_TIMEFRAME_SCANNER", "TREND_CYCLE_ANALYST",
             "RATES_AND_CROSS_ASSET_ANALYST", "MACRO_EVENT_INTERPRETER",
             "FAMILY_RISK_EXIT_ENGINE", "SWAP_GAP_WEEKEND_REVIEWER",
-            "SCENARIO_AUDITOR",
+            "SCENARIO_AUDITOR", "RESEARCH_NEED_DETECTOR", "FAMILY_INVENTOR",
         ),
     },
     "FUTURE_TURNING_POINT": {
@@ -118,7 +155,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
             "TREND_EXHAUSTION_SCANNER", "STRUCTURAL_REVERSAL_ANALYST",
             "REGIME_CHANGE_ANALYST", "CYCLE_AND_MULTISCALE_ANALYST",
             "MACRO_CROSS_ASSET_INTERPRETER", "FAMILY_RISK_EXIT_ENGINE",
-            "ADVERSARIAL_REVERSAL_REVIEWER",
+            "ADVERSARIAL_REVERSAL_REVIEWER", "RESEARCH_NEED_DETECTOR", "FAMILY_INVENTOR",
         ),
     },
 }
@@ -140,6 +177,12 @@ CENTRAL_ROLES = (
     {"role_id": "SELF-EVALUATION-LEARNING-001", "title": "خودارزیابی و یادگیری کنترل‌شده", "scope": "CENTRAL", "authority": "IMPROVEMENT_PROPOSAL_ONLY"},
     {"role_id": "KNOWLEDGE-AUDIT-OFFICE-001", "title": "دفتر دانش، شواهد و ممیزی", "scope": "CENTRAL", "authority": "APPEND_ONLY_AUDIT"},
     {"role_id": "MLOPS-RELIABILITY-001", "title": "پایداری، پایش و عملیات مدل", "scope": "CENTRAL", "authority": "RELIABILITY_ONLY"},
+    {"role_id": "INVENTION-EVALUATOR-001", "title": "ارزیاب مستقل اختراعات", "scope": "CENTRAL", "authority": "BLIND_INDEPENDENT_FIVE_GATE_ASSESSMENT", "independent_from_inventor": True},
+    {"role_id": "NIGHTLY-EVALUATOR-001", "title": "ارزیاب شبانه سازمان", "scope": "CENTRAL", "authority": "NIGHTLY_AUDIT_AND_RESEARCH_HEALTH_REPORT_ONLY"},
+    {"role_id": "WEEKLY-QUALITY-OFFICE-001", "title": "دفتر مستقل بهبود کیفیت هفتگی", "scope": "CENTRAL", "authority": "PROCESS_QUALITY_AND_CORRECTIVE_ACTION_TRACKING_ONLY"},
+    {"role_id": "DETECTION-TECHNICAL-SUITE-001", "title": "سامانه تشخیص فنی و آماری", "scope": "ALL_FAMILIES", "authority": "DESCRIPTIVE_EVIDENCE_ONLY"},
+    {"role_id": "DETECTION-OPPORTUNITY-DISCOVERY-001", "title": "سامانه کشف فرصت بازار", "scope": "ALL_FAMILIES", "authority": "HEURISTIC_RESEARCH_CANDIDATE_ONLY"},
+    {"role_id": "DETECTION-TURNING-POINT-001", "title": "سامانه تشخیص کف و سقف", "scope": "FUTURE_TURNING_POINT", "authority": "TURNING_POINT_RESEARCH_CANDIDATE_ONLY"},
 )
 
 
@@ -180,6 +223,9 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
         "family": key,
         "manager": FAMILY_SPECS[key]["manager_id"],
         "manager_authority": "FAMILY_REVIEW_AND_REPORT_ONLY",
+        "detection_systems": [
+            dict(item) for item in DETECTION_SYSTEMS if key in item["scope"]
+        ],
         "specialist_roles": [
             {
                 "role": role,
@@ -236,6 +282,8 @@ def build_organization_manifest() -> dict[str, Any]:
         "organization_version": ORGANIZATION_VERSION,
         "status": "RESEARCH_DESIGN_AND_SHADOW_ONLY",
         "families": families,
+        "detection_systems": [dict(item) for item in DETECTION_SYSTEMS],
+        "detection_governance": dict(DETECTION_GOVERNANCE),
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
         "governance": {
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",

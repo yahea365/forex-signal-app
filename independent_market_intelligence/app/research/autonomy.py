@@ -146,10 +146,15 @@ def evaluate_invention_readiness(specification: dict[str, Any],
     result = {
         "invention_id": specification.get("invention_id"),
         "family": specification.get("family"), "status": status,
+        "evaluator_role": "INVENTION-EVALUATOR-001",
+        "assessment_type": "PRELIMINARY_EVIDENCE_INTAKE_SCREEN",
+        "evidence_source_status": "CALLER_SUPPLIED_REFERENCES_NOT_RESOLVED",
+        "independent_review_required": True,
+        "final_scientific_certification": "NOT_GRANTED",
         "failed_gates": failed, "missing_artifacts": missing_artifacts,
         "effective_oos_n": sample_n, "independent_date_clusters": independent_dates,
         "production_promotion": "FORBIDDEN",
-        "note": "Readiness permits only an isolated sandbox experiment; it does not validate profitability or authorize signal production.",
+        "note": "This is a preliminary evidence-intake screen only. Artifact references and gate claims are not independently resolved here; only the separate final-chain and independent-review process can certify research evidence. Sandbox eligibility is not production approval.",
         "assessed_at": datetime.now(timezone.utc).isoformat(),
     }
     result["assessment_id"] = _fingerprint(result)
@@ -400,7 +405,12 @@ def run_autonomous_review(signal_store, experiment_store, output_dir, now=None,
             autonomy_cycles.append(cycle)
             invention_ledger.add_many(cycle["inventions"])
             for spec, assessment in zip(cycle["inventions"], cycle["invention_evaluations"]):
-                assessment_ledger.record(spec["invention_id"], {}, assessment)
+                assessment_ledger.record(spec["invention_id"], {
+                    "evidence_source": "AUTONOMOUS_NIGHTLY_REVIEW",
+                    "evidence_status": "NO_VERIFIED_OOS_EVIDENCE_SUPPLIED",
+                    "diagnostic_id": cycle.get("diagnostic", {}).get("diagnostic_id"),
+                    "segment": cycle.get("segment"),
+                }, assessment)
             family_segment_reviews.append({
                 **cycle["segment"],
                 "diagnostic_id": cycle["diagnostic"]["diagnostic_id"],

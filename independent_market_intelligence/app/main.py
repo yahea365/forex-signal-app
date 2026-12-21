@@ -1705,8 +1705,8 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         raise HTTPException(status_code=503,detail=str(exc)) from exc
 
     def execute(role):
-        route=config.route_for(role,manifest["family"])
-        raw=request_specialist_review(role,manifest,config=config,route=route)
+        route=config.route_for(role)
+        raw=request_specialist_review(role,manifest,config=config)
         clean=validate_specialist_output(
             raw,manifest,{route.provider_id},verified_calibration_refs=set())
         if (clean["provider_id"]!=route.provider_id or clean["model_id"]!=route.model_id
@@ -1749,7 +1749,7 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         "distinct_model_route_count":len(distinct_models),
         "model_route_diversity":"MULTIPLE_DISTINCT_MODEL_ROUTES" if len(distinct_models)>1 else "SINGLE_MODEL_ROUTE_FOR_SUCCESSFUL_ROLES",
         "independence_claim":"NOT_VENDOR_VERIFIED",
-        "routing_mode":config.routing_mode,
+        "routing_mode":getattr(config,"routing_mode","TEST_DOUBLE_OR_LEGACY_CONFIG"),
         "decision_authority":"CHIEF_ENGINEER_ONLY",
         "specialist_semantics":"ADVISORY_EVIDENCE_NOT_VOTES",
         "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",

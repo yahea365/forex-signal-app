@@ -137,3 +137,16 @@
 - وضعیت سیگنال فعلی `RESEARCH_CANDIDATES_ONLY` است؛ سیگنال اجرایی و معامله همچنان غیرفعال‌اند.
 
 **وضعیت نهایی:** `ENGINEERING_CI_GREEN`؛ `EXTERNAL_AND_SCIENTIFIC_INPUTS_PENDING`؛ `VPS_NOT_PURCHASED`.
+
+
+## ۹. اصلاح ثبت تکراری APIها — ۲۱ دسامبر ۲۰۲۶
+
+ممیزی routeها در `app/main.py` تعداد ۱۲۹ decorator با ۸۳ زوج یکتای method/path را نشان داد. ۴۶ decorator تکراری حذف و آزمون regression یکتایی routeها اضافه شد. اسکن منبع پس از اصلاح، ۸۳ decorator و صفر زوج تکراری نشان داد.
+
+CI روی commit `f9f09ca9c584421f3d94c3f98a235cfa5deecdaf` سبز شد:
+- `801 passed, 1 warning in 32.25s`
+- compileall و JavaScript syntax validation موفق
+- source-package موفق
+- artifact تشخیصی و بسته منبع تولید شدند.
+
+مستند ممیزی routeها در `IMI_PRE_VPS_FINAL_AUDIT_AND_POST_PURCHASE_CHECKLIST_2026-12-21_FA.md` به‌روزرسانی شد. این اصلاح به‌تنهایی به معنای تأیید امنیت کامل APIها یا آمادگی عملیاتی نیست.

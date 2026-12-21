@@ -110,6 +110,17 @@ def run_scheduled_market_scan(
                     raise ValueError("provider snapshot symbol mismatch")
                 if str(payload.get("timeframe", "")).upper() != timeframe:
                     raise ValueError("provider snapshot timeframe mismatch")
+                source_time = datetime.fromisoformat(
+                    str(payload.get("source_timestamp", "")).replace("Z", "+00:00")
+                )
+                if source_time.tzinfo is None or source_time.utcoffset() is None:
+                    raise ValueError("provider source_timestamp must include a timezone")
+                age_seconds = (now.astimezone(timezone.utc) - source_time.astimezone(timezone.utc)).total_seconds()
+                freshness_limits = {"M5": 3600, "M15": 7200, "H1": 43200, "D1": 345600}
+                if age_seconds < -60:
+                    raise ValueError("provider snapshot is future-dated")
+                if age_seconds > freshness_limits[timeframe]:
+                    raise ValueError(f"provider snapshot is stale for {timeframe}; no fallback is permitted")
                 stored = snapshot_registry.save(payload)
                 if stored.get("status") not in {"STORED", "ALREADY_STORED"}:
                     raise ValueError("snapshot registry did not confirm storage")

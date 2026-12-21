@@ -127,3 +127,24 @@ GitHub Actions run `50753664038` برای دقیقاً همین HEAD با هر �
 - artifact تشخیصی و بسته منبع: بارگذاری شدند.
 
 این ممیزی، یکتایی ثبت routeها را تأیید می‌کند؛ جایگزین ممیزی کامل دسترسی، منطق تجاری، امنیت زیرساخت یا اعتبار علمی نیست.
+
+
+## 9) آماده‌سازی Docker برای VPS — ۲۱ دسامبر ۲۰۲۶
+
+فایل‌های `Dockerfile`، `compose.yaml`، `requirements-runtime.txt`، `.dockerignore` و راهنمای فارسی `IMI_VPS_DOCKER_DEPLOYMENT_001_FA.md` اضافه شدند. تنظیم پیش‌فرض:
+- یک replica و scheduler واحد؛
+- اجرای non-root؛
+- فایل‌سیستم read-only و `/tmp` موقت؛
+- حذف Linux capabilities و فعال‌سازی no-new-privileges؛
+- volume پایدار برای تمام SQLiteها و auditها؛
+- bind فقط روی `127.0.0.1:8000` برای reverse proxy میزبان؛
+- healthcheck و چرخش log.
+
+CI run `50755490593` روی commit `eac75f6d72689886579906bbb9ad708b38aa0dc7`:
+- **801 passed, 1 warning in 33.94s**؛
+- compileall و dashboard JavaScript syntax موفق؛
+- اعتبارسنجی `docker compose config` موفق؛
+- ساخت واقعی Docker runtime image موفق؛
+- source-package و artifactها موفق.
+
+هیچ VPS خریداری یا provision نشده و هیچ image/container روی سرور بیرونی اجرا نشده است. پیکربندی TLS/reverse proxy پس از تعیین دامنه و firewall واقعی روی VPS انجام می‌شود.

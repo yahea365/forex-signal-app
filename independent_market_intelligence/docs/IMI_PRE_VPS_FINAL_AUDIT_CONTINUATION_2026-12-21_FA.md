@@ -52,3 +52,16 @@
 - Corrective commits on the same research branch: 73e78ba6a703150f9c6dfc82d88d77d92e6e0350 normalizes timestamp comparison to timezone-aware UTC and splits license/dataset errors; 22868b2270fae4464b04dd6c9fb7904f446f9410 corrects the invalid test fixture.
 - **CI for corrected HEAD is still not visible/verified.** The previous failed run is diagnostic only; no green status is claimed. Next gate: GitHub Actions must execute against corrected HEAD and all jobs must pass before readiness status changes.
 - Project remains SHADOW_RESEARCH_ONLY; no VPS, merge, deployment, provider connection, broker integration or trading is authorized.
+
+
+## Corrective CI verification and final no-VPS readiness pass — 2026-12-21
+- Corrected branch HEAD is `fc190a748be23040d5be70ea5bf823cd15075a0f` (audit update commit).
+- GitHub Actions run `50784605068` / run 2679 completed **SUCCESS** against this HEAD. Both jobs succeeded:
+  - `test`: dependency installation, Python compileall, dashboard JavaScript syntax and pytest all passed; pytest reports **934 passed, 1 warning in 36.69 seconds**.
+  - `source-package`: Docker Compose config validation, runtime Docker image build, clean source archive validation and artifact upload all passed.
+- The 4 failing tests from run `50783904186` are resolved in corrected code/test fixtures; this successful fresh run supersedes the earlier failed run for this exact HEAD.
+- Docker deployment definition reviewed: non-root UID 10001, read-only container filesystem, dedicated persistent data volume, loopback-only port binding, dropped Linux capabilities, no-new-privileges, PID limit, bounded logs, tmpfs noexec/nosuid and healthcheck. Compose enforces production mode and scheduler defaults. This is configuration-level preparation, not a live-host security audit.
+- Environment template reviewed: secrets and approved provider IDs remain blank by default; scan disabled; no credentials were generated or committed. Vendor host allowlists, egress enforcement and real license approval still require external/operator evidence.
+- Source-package workflow excludes `.env` secrets, databases, caches and virtualenvs, and requires `.env.example`; latest package workflow passed. CI artifact is available at run 50784605068, artifact retention is GitHub-managed.
+- Final state remains **PRE-VPS CODE/CI PREPARATION PASSED; EXTERNAL DATA/REVIEW/ISOLATION/SECURITY READINESS BLOCKED**. Passing tests do not certify forecast performance, licensed vendor use, scientific validity, production security, repository separation, persistent scheduling or broker compatibility.
+- No VPS, purchase, merge, deploy, live provider, AI vendor, broker or trading action performed. ELIA QUANT, ELIA98, YK65, Railway and Render remain untouched. PR #15 remains Draft.

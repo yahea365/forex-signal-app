@@ -45,7 +45,19 @@ def _scheduler_config():
         ZoneInfo(timezone_name)
     except ZoneInfoNotFoundError as exc:
         raise ValueError(f"IMI_TIMEZONE is not a recognized IANA timezone: {timezone_name}") from exc
-    return {"hour": hour, "minute": minute, "timezone": timezone_name}
+    try:
+        weekly_hour = int(os.getenv("IMI_WEEKLY_QUALITY_HOUR", "20"))
+        weekly_minute = int(os.getenv("IMI_WEEKLY_QUALITY_MINUTE", "0"))
+    except ValueError as exc:
+        raise ValueError("IMI_WEEKLY_QUALITY_HOUR and IMI_WEEKLY_QUALITY_MINUTE must be integers") from exc
+    if not 0 <= weekly_hour <= 23:
+        raise ValueError("IMI_WEEKLY_QUALITY_HOUR must be between 0 and 23")
+    if not 0 <= weekly_minute <= 59:
+        raise ValueError("IMI_WEEKLY_QUALITY_MINUTE must be between 0 and 59")
+    return {
+        "hour": hour, "minute": minute, "timezone": timezone_name,
+        "weekly_hour": weekly_hour, "weekly_minute": weekly_minute,
+    }
 
 
 def _atomic_json_write(path: Path, payload: dict) -> None:
@@ -258,8 +270,8 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         weekly_quality_cycle,
         CronTrigger(
             day_of_week="sun",
-            hour=int(os.getenv("IMI_WEEKLY_QUALITY_HOUR", "20")),
-            minute=int(os.getenv("IMI_WEEKLY_QUALITY_MINUTE", "0")),
+            hour=schedule["weekly_hour"],
+            minute=schedule["weekly_minute"],
             timezone=schedule["timezone"],
         ),
         id="imi-weekly-quality-office",

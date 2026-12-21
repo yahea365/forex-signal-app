@@ -123,7 +123,7 @@ def test_specialist_panel_endpoint_calls_gateway_and_persists_advisory_evidence(
         SpecialistEvidenceRegistry(str(tmp_path / "panel-specialists.sqlite")))
     class FakeRouteConfig:
         @staticmethod
-        def route_for(role):
+        def route_for(role, family=None):
             return SimpleNamespace(
                 provider_id="approved-ai-vendor",
                 model_id="research-model",

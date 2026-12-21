@@ -296,13 +296,13 @@ def _authorize(authorization: str | None) -> None:
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
-def _authorize_chief(authorization: str | None) -> None:
-    """Require a dedicated Chief credential in production, separate from the general IMI API token."""
+def _authorize_chief(authorization: str | None, chief_token: str | None) -> None:
+    """Require both the general API token and a separate Chief-only credential in production."""
     _authorize(authorization)
     token = os.getenv("IMI_CHIEF_REVIEW_TOKEN", "")
     if os.getenv("IMI_ENV", "production") == "development" and not token:
         return
-    supplied = (authorization or "").removeprefix("Bearer ").strip()
+    supplied = (chief_token or "").strip()
     if len(token) < 32 or not hmac.compare_digest(supplied, token):
         raise HTTPException(status_code=401, detail="Chief authorization required")
 
@@ -367,9 +367,10 @@ def list_independent_ai_candidates(
 def independent_ai_chief_inbox(
     limit: int = Query(default=100, ge=1, le=500),
     authorization: str | None = Header(default=None),
+    chief_authorization: str | None = Header(default=None, alias="X-IMI-Chief-Token"),
 ):
     """Chief-facing inbox for independently generated candidates and their latest verdict."""
-    _authorize_chief(authorization)
+    _authorize_chief(authorization, chief_authorization)
     try:
         items = []
         for candidate in REGISTRY.list_candidates(limit=limit):
@@ -394,8 +395,9 @@ def independent_ai_chief_inbox(
 @router.post("/candidates/{candidate_id}/chief-review")
 def chief_review_independent_ai_candidate(
     candidate_id: str, body: ChiefReviewInput, authorization: str | None = Header(default=None),
+    chief_authorization: str | None = Header(default=None, alias="X-IMI-Chief-Token"),
 ):
-    _authorize_chief(authorization)
+    _authorize_chief(authorization, chief_authorization)
     if body.reviewer_id != "CHIEF-DECISION-ENGINEER-001":
         raise HTTPException(status_code=403, detail="Only the designated chief identity may record a chief verdict")
     if body.verdict not in _VERDICTS:

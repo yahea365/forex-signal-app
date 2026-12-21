@@ -237,3 +237,30 @@ def test_weekly_quality_cycle_persists_report(monkeypatch, tmp_path):
     assert result["organization_status"] == "SHADOW_RESEARCH_ONLY"
     assert (tmp_path / "weekly_quality_office_report.json").is_file()
     assert len(list(tmp_path.glob("weekly_quality_20*.json"))) == 1
+
+def test_nightly_organization_audit_persists_each_family_report(monkeypatch):
+    from app.research import organizational_api
+
+    report = {"family": "SCALP"}
+    persisted = []
+
+    class Reports:
+        def list(self, family=None, limit=2000):
+            assert family is None
+            assert limit == 2000
+            return [report]
+
+    class Audits:
+        def append(self, receipt):
+            persisted.append(receipt)
+            return {"audit_id": receipt["audit_id"], "idempotent_replay": False}
+
+    monkeypatch.setattr(organizational_api, "REGISTRY", Reports())
+    monkeypatch.setattr(organizational_api, "SELF_AUDIT_REGISTRY", Audits())
+    result = scheduler._run_organization_nightly_audit()
+    assert result["status"] == "COMPLETED"
+    assert result["reports_seen"] == 1
+    assert result["audits_persisted"] == 1
+    assert result["blocking_audits"] == 1
+    assert persisted[0]["family"] == "SCALP"
+    assert persisted[0]["promotion"] == "FORBIDDEN"

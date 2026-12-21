@@ -92,3 +92,17 @@ def test_self_audit_registry_rejects_tampered_receipt(tmp_path):
         assert "digest mismatch" in str(exc)
     else:
         raise AssertionError("tampered audit receipt was accepted")
+
+def test_self_audit_registry_rejects_recomputed_digest_with_forged_identity(tmp_path):
+    audit = audit_family_report(_report())
+    audit["audit_id"] = "IMI-AUDIT-" + "F" * 20
+    audit["audit_sha256"] = canonical_sha256({
+        key: value for key, value in audit.items() if key != "audit_sha256"
+    })
+    registry = OrganizationSelfAuditRegistry(str(tmp_path / "forged-audits.sqlite3"))
+    try:
+        registry.append(audit)
+    except ValueError as exc:
+        assert "identity mismatch" in str(exc)
+    else:
+        raise AssertionError("forged audit identity was accepted")

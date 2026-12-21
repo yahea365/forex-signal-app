@@ -13,7 +13,7 @@
 - نماد باید در allowlist صریح باشد.
 - حجم با min/max/step ترمینال کنترل می‌شود؛ tick value/size و spread باید معتبر باشند.
 - حداقل فاصله SL/TP، margin و اجازه معامله ترمینال بررسی می‌شوند.
-- SignalId یک‌بارمصرف است و باید ۱۲ تا ۲۰ نویسه امن باشد؛ زمان تولید و انقضای سیگنال الزامی است و عمر پیش‌فرض بیش از ۱۲۰ ثانیه رد می‌شود. تازگی سیگنال، هویت حساب، spread، مجوز نماد، lot-step، margin و هندسه SL/TP بلافاصله پیش از OrderSend دوباره کنترل می‌شوند. Global Variable پیش از تنها تلاش OrderSend ثبت می‌شود؛ ambiguous/failure به retry خودکار منجر نمی‌شود.
+- SignalId یک‌بارمصرف است و باید ۱۲ تا ۲۰ نویسه امن باشد؛ زمان تولید و انقضای سیگنال الزامی است و عمر پیش‌فرض بیش از ۱۲۰ ثانیه رد می‌شود. تازگی سیگنال، هویت حساب، spread، مجوز نماد، lot-step، margin و هندسه SL/TP بلافاصله پیش از OrderSend دوباره کنترل می‌شوند. claim موقت با Compare-and-Set برای جلوگیری از رقابت دو chart instance روی یک SignalId گرفته می‌شود و سپس marker پایدار قبل از تنها تلاش OrderSend نوشته می‌شود؛ اگر claim یا marker پایدار ساخته نشود، ارسال مسدود است. ambiguous/failure به retry خودکار منجر نمی‌شود.
 - سقف ریسک پیش‌فرض ۰٫۵٪ از Equity است و برآورد ریسک stop، ذخیره slippage، commission و swap را در بر می‌گیرد. دو ذخیره هزینه به‌صورت پیش‌فرض `-1` هستند؛ تا زمانی که اپراتور آن‌ها را با مقادیر معتبر حساب Demo پیکربندی نکند، EA ارسال را مسدود می‌کند.
 - هیچ Live mode، شبکه خارجی، OrderClose یا fallback به سرور دیگر وجود ندارد.
 
@@ -27,3 +27,5 @@ CI فقط تست ایستای متن MQL4 را اجرا می‌کند. کامپ�
 
 
 Static CI checks now also require the explicit cost reserves, the 0.5% equity risk cap and the final pre-send freshness/contract/margin checks. This remains source-level verification only; it is not an MQL4 compile or a broker execution test.
+
+The static source checks now assert the atomic temporary claim (`GlobalVariableTemp` + `GlobalVariableSetOnCondition`) and the durable pre-send idempotency marker. Terminal persistence/restart behavior still requires MT4 terminal testing.

@@ -3,7 +3,7 @@ import httpx
 import pytest
 
 from app.research.specialist_provider_client import (
-    SpecialistGatewayConfig, SpecialistGatewayNotConfigured,
+    SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistModelRoute,
     SpecialistGatewayContractError, request_specialist_review,
 )
 
@@ -176,3 +176,34 @@ def test_gateway_rejects_unknown_family_or_role_route(route_key):
     }))
     with pytest.raises(SpecialistGatewayNotConfigured):
         SpecialistGatewayConfig.from_env(configured)
+
+
+def test_gateway_rejects_route_override_not_in_operator_registry():
+    config = SpecialistGatewayConfig.from_env(ENV)
+    manifest = {"request_sha256": "c" * 64}
+    override = SpecialistModelRoute(
+        provider_id="approved-gateway",
+        model_id="unregistered-model",
+        model_version="v9",
+        families=tuple(sorted({"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"})),
+    )
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"output": _output("NEWS", manifest)})))
+    with pytest.raises(SpecialistGatewayNotConfigured, match="does not match"):
+        request_specialist_review("NEWS", manifest, config=config, route=override, client=client)
+
+
+def test_gateway_role_route_enforces_declared_family_scope():
+    configured = dict(ENV)
+    configured["IMI_SPECIALIST_ROLE_ROUTES_JSON"] = json.dumps({
+        "NEWS": {
+            "provider_id": "approved-gateway",
+            "model_id": "news-expert",
+            "model_version": "v1",
+            "families": ["SCALP"],
+        },
+    })
+    config = SpecialistGatewayConfig.from_env(configured)
+    assert config.route_for("NEWS", "SCALP").model_id == "news-expert"
+    with pytest.raises(SpecialistGatewayNotConfigured, match="not approved for family"):
+        config.route_for("NEWS", "SWING")

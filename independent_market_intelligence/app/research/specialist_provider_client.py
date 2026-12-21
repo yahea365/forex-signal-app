@@ -6,7 +6,6 @@ gateway; IMI sends only a server-built, derived-feature manifest.
 from __future__ import annotations
 
 import json
-import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -31,13 +30,6 @@ class SpecialistModelRoute:
     provider_id: str
     model_id: str
     model_version: str
-
-
-@dataclass(frozen=True)
-class SpecialistModelRoute:
-    provider_id: str
-    model_id: str
-    model_version: str
     families: tuple[str, ...]
 
 
@@ -49,6 +41,11 @@ class SpecialistGatewayConfig:
     approved_providers: frozenset[str]
     routes: dict[str, SpecialistModelRoute]
     routing_mode: str
+    timeout_seconds: float = 45.0
+
+    @property
+    def configured_roles(self) -> tuple[str, ...]:
+        return tuple(sorted(self.routes))
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "SpecialistGatewayConfig":
@@ -76,8 +73,21 @@ class SpecialistGatewayConfig:
             validate_https_provider_target(values["url"], hosts, label="Specialist gateway")
         except ValueError as exc:
             raise SpecialistGatewayNotConfigured(str(exc)) from exc
+        try:
+            timeout_seconds = float(source.get("IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS", "45"))
+        except (TypeError, ValueError) as exc:
+            raise SpecialistGatewayNotConfigured(
+                "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS must be between 1 and 120"
+            ) from exc
+        if not 1 <= timeout_seconds <= 120:
+            raise SpecialistGatewayNotConfigured(
+                "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS must be between 1 and 120"
+            )
 
-        raw_routes = source.get("IMI_SPECIALIST_ROLE_ROUTES", "").strip()
+        raw_routes = source.get(
+            "IMI_SPECIALIST_ROLE_ROUTES_JSON",
+            source.get("IMI_SPECIALIST_ROLE_ROUTES", ""),
+        ).strip()
         routes: dict[str, SpecialistModelRoute] = {}
         if raw_routes:
             try:
@@ -154,6 +164,7 @@ class SpecialistGatewayConfig:
             approved_providers=approved,
             routes=routes,
             routing_mode=routing_mode,
+            timeout_seconds=timeout_seconds,
         )
 
     def route_for(self, role: str, family: str | None = None) -> SpecialistModelRoute:
@@ -161,7 +172,7 @@ class SpecialistGatewayConfig:
         route = self.routes.get(normalized)
         if route is None:
             raise SpecialistGatewayNotConfigured(
-                f"no approved external specialist model route is configured for role {normalized}"
+                f"no approved provider/model route is configured for role {normalized}"
             )
         if family and str(family).upper() not in route.families:
             raise SpecialistGatewayNotConfigured(
@@ -189,7 +200,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     except ValueError as exc:
         raise SpecialistGatewayNotConfigured(str(exc)) from exc
     owned = client is None
-    http = client or httpx.Client(timeout=45.0, follow_redirects=False)
+    http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
     try:
         response = http.post(
             config.base_url + "/v1/specialist/review",

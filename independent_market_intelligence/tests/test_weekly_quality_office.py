@@ -78,3 +78,12 @@ def test_weekly_quality_office_registry_is_append_only_and_idempotent(tmp_path):
     listed = registry.list()
     assert len(listed) == 1
     assert listed[0]["report_sha256"] == first["report_sha256"]
+
+def test_weekly_quality_office_does_not_treat_unknown_audit_status_as_pass():
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
+    report = _report()
+    digest = canonical_sha256(report)
+    invalid_receipt = {"source_report_sha256": digest, "status": "UNKNOWN_OR_MALFORMED"}
+    result = build_weekly_quality_report([report], [invalid_receipt], now=now)
+    assert result["families"]["SCALP"]["components"]["scientific_gate_and_audit_discipline"] < 100
+    assert result["families"]["SCALP"]["status"] == "PROVISIONAL_LOW_SAMPLE"

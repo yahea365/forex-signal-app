@@ -148,3 +148,17 @@ CI run `50755490593` روی commit `eac75f6d72689886579906bbb9ad708b38aa0dc7`:
 - source-package و artifactها موفق.
 
 هیچ VPS خریداری یا provision نشده و هیچ image/container روی سرور بیرونی اجرا نشده است. پیکربندی TLS/reverse proxy پس از تعیین دامنه و firewall واقعی روی VPS انجام می‌شود.
+
+
+## 10) سخت‌سازی آخرین نقطه احراز هویت — ۲۱ دسامبر ۲۰۲۶
+
+تابع `authorize` اکنون در production، حتی اگر مقدار token درست ارائه شود، tokenهای کوتاه‌تر از ۳۲ کاراکتر را رد می‌کند. آزمون regression برای token ضعیف افزوده شد و آزمون مسیر مجاز از token آزمایشی قوی استفاده می‌کند.
+
+آخرین CI کامل روی commit کد `45f3045fec84559b90da95d69eac260e225a1f44`:
+- run `50755895262`
+- **802 passed, 1 warning in 46.15s**
+- compileall و JavaScript syntax validation موفق
+- Docker Compose validation و build واقعی image موفق
+- source-package موفق
+
+این CI آخرین نسخه کد، فایل‌های Docker و workflow ساخت image را پوشش داد. PR #15 همچنان Draft و ادغام‌نشده است.

@@ -442,8 +442,7 @@ def test_family_dispatch_profiles_encode_different_analysis_depths_without_claim
     assert families["FUTURE_TURNING_POINT"]["dispatch_profile"]["analysis_depth"] == "DEEP_ADVERSARIAL_STRUCTURAL_RESEARCH"
     assert all(
         item["dispatch_profile"]["profile_enforcement"] == "PRIORITY_RUNTIME_ENFORCED_ANALYSIS_DEPTH_DECLARATIVE"
-        for family in FAMILIES
-        for item in [families[family]]
+        for item in families.values()
     )
 
 

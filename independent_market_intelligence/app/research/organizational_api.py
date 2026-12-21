@@ -202,7 +202,7 @@ def organization_operational_status(authorization: str | None = Header(default=N
             item.strip() for item in os.getenv("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
             if item.strip()
         }
-        family_status["INDEPENDENT_AI"] = {
+        independent_ai_status = {
             "family_id": "FAMILY-INDEPENDENT-AI-001",
             "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
             "candidate_packets_observed_last_2000": len(ai_candidates),
@@ -224,6 +224,7 @@ def organization_operational_status(authorization: str | None = Header(default=N
                 else "SHADOW_RESEARCH_CONFIGURED_NOT_SCIENTIFICALLY_VALIDATED"
             ),
             "families": family_status,
+            "independent_ai_family": independent_ai_status,
             "family_reports_observed_last_2000_per_family": total_reports,
             "exit_plans_observed_last_2000_per_family": sum(
                 item["exit_plans_observed_last_2000"] for item in family_status.values()

@@ -12,15 +12,17 @@ def test_organization_manifest_requires_authentication(monkeypatch):
     assert response.status_code == 401
 
 
-def test_organization_manifest_exposes_four_families_without_trade_authority(monkeypatch):
+def test_organization_manifest_exposes_five_families_without_trade_authority(monkeypatch):
     monkeypatch.setenv("IMI_ENV", "development")
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     response = TestClient(app).get("/api/research/organization/manifest")
     assert response.status_code == 200
     payload = response.json()
     assert set(payload["families"]) == {
-        "SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"
+        "SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT", "INDEPENDENT_AI"
     }
+    assert payload["organizational_family_count"] == 5
+    assert payload["families"]["INDEPENDENT_AI"]["risk_exit_unit"] is None
     assert payload["governance"]["signal_emission"] == "DISABLED"
     assert payload["governance"]["broker_and_order_routing"] == "DISABLED"
 
@@ -129,6 +131,9 @@ def test_organization_status_reports_each_family_and_real_blockers(monkeypatch, 
     assert response.status_code == 200
     payload = response.json()
     assert payload["organization_state"] == "SHADOW_RESEARCH_ONLY"
+    assert payload["organizational_family_count"] == 5
+    assert payload["independent_ai_family"]["provider_status"] == "NOT_CONNECTED"
+    assert payload["independent_ai_family"]["signal_emission"] == "DISABLED"
     assert payload["operational_state"] == "BLOCKED_NO_APPROVED_LIVE_DATA_CONFIGURATION"
     assert set(payload["families"]) == {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}
     assert all(item["manager_reports_observed"] == 0 for item in payload["families"].values())

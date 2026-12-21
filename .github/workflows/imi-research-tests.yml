@@ -61,6 +61,15 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v4
+      - name: Validate Compose configuration and build runtime image
+        run: |
+          set -eu
+          cp independent_market_intelligence/.env.example independent_market_intelligence/.env
+          trap 'rm -f independent_market_intelligence/.env' EXIT
+          docker compose -f independent_market_intelligence/compose.yaml config --quiet
+          docker build --pull --tag imi-research:ci \
+            --file independent_market_intelligence/Dockerfile \
+            independent_market_intelligence
       - name: Validate source tree and create clean distributable archive
         run: |
           test -f independent_market_intelligence/app/main.py

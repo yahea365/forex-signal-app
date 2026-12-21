@@ -8,9 +8,11 @@ from app.research.specialist_provider_client import (
 )
 
 
+GATEWAY_TOKEN = "specialist-gateway-test-token-0123456789abcdef0123456789"
+
 ENV = {
     "IMI_SPECIALIST_GATEWAY_URL": "https://research-gateway.example.com",
-    "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-gateway-test-token-0123456789abcdef0123456789",
+    "IMI_SPECIALIST_GATEWAY_TOKEN": GATEWAY_TOKEN,
     "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "approved-gateway",
     "IMI_SPECIALIST_GATEWAY_MODEL_ID": "multi-agent-router",
     "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
@@ -52,7 +54,7 @@ def test_gateway_uses_allowlisted_https_and_sends_only_manifest():
     assert result["role"] == "NEWS"
     assert captured["url"] == "https://research-gateway.example.com/v1/specialist/review"
     assert captured["payload"]["input_manifest"] == manifest
-    assert strong not in captured["payload"]
+    assert GATEWAY_TOKEN not in captured["payload"]
 
 
 def test_gateway_rejects_wrong_role_and_model_identity():

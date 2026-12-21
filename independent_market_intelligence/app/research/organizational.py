@@ -177,7 +177,7 @@ CENTRAL_ROLES = (
     {"role_id": "SELF-EVALUATION-LEARNING-001", "title": "خودارزیابی و یادگیری کنترل‌شده", "scope": "CENTRAL", "authority": "IMPROVEMENT_PROPOSAL_ONLY"},
     {"role_id": "KNOWLEDGE-AUDIT-OFFICE-001", "title": "دفتر دانش، شواهد و ممیزی", "scope": "CENTRAL", "authority": "APPEND_ONLY_AUDIT"},
     {"role_id": "MLOPS-RELIABILITY-001", "title": "پایداری، پایش و عملیات مدل", "scope": "CENTRAL", "authority": "RELIABILITY_ONLY"},
-    {"role_id": "INVENTION-EVALUATOR-001", "title": "ارزیاب مستقل اختراعات", "scope": "CENTRAL", "authority": "BLIND_INDEPENDENT_FIVE_GATE_ASSESSMENT", "independent_from_inventor": True},
+    {"role_id": "INVENTION-EVALUATOR-001", "title": "ارزیاب مستقل اختراعات", "scope": "CENTRAL", "authority": "PRELIMINARY_EVIDENCE_SCREEN_ONLY_FINAL_CERTIFICATION_REQUIRES_INDEPENDENT_REVIEW", "independent_from_inventor": True},
     {"role_id": "NIGHTLY-EVALUATOR-001", "title": "ارزیاب شبانه سازمان", "scope": "CENTRAL", "authority": "NIGHTLY_AUDIT_AND_RESEARCH_HEALTH_REPORT_ONLY"},
     {"role_id": "WEEKLY-QUALITY-OFFICE-001", "title": "دفتر مستقل بهبود کیفیت هفتگی", "scope": "CENTRAL", "authority": "PROCESS_QUALITY_AND_CORRECTIVE_ACTION_TRACKING_ONLY"},
     {"role_id": "DETECTION-TECHNICAL-SUITE-001", "title": "سامانه تشخیص فنی و آماری", "scope": "ALL_FAMILIES", "authority": "DESCRIPTIVE_EVIDENCE_ONLY"},

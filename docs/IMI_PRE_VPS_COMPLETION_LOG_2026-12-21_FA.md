@@ -366,3 +366,18 @@ Manifest سازمان اکنون پنج عضو را صریحاً ثبت می‌�
 **قاعده مصرف منابع:** تست واحد، تست API، تحلیل تاریخی با داده مجاز، compileall، audit وابستگی، Docker build و smoke test در CI باید بیرون از VPS باقی بمانند. VPS فقط پس از تکمیل این موارد برای اجرای دائمی scheduler، polling زنده مجاز، نگهداری state پایدار و پایش ۲۴/۷ استفاده خواهد شد.
 
 **محدودیت‌های حفظ‌شده:** هیچ VPS، خرید، merge، deployment، provider connection، broker connection، سفارش Demo/Live یا تغییر در ELIA QUANT / ELIA98 / YK65 انجام نشده است. PR #15 همچنان Draft و باز باقی می‌ماند.
+
+
+## 23. نتیجه ممیزی وابستگی و وضعیت اصلاح امنیتی
+
+GitHub Actions run **2689 / 50799570513** روی نسخه پیش از اصلاح وابستگی‌ها اجرا شد:
+- job تست: `success` (917 تست، مطابق log کامل همان run).
+- job dependency audit: `failure`.
+- علت: `pip-audit` آسیب‌پذیری‌های شناخته‌شده در `pytest 8.4.2` و `cryptography 46.0.7` گزارش کرد؛ ۹ advisory record در دو package (شامل رکوردهای تکراری)، نه ۹ package مجزا.
+- `pip check` در همان run موفق بود؛ سازگاری dependencyها به‌تنهایی به معنی امن بودن آن‌ها نیست.
+- به‌روزرسانی قیدها انجام شد: pytest `>=9.0.3,<10` و cryptography `>=50.0.0,<51.0.0`؛ cryptography در manifest runtime نیز به همین بازه ارتقا یافت.
+- ممیزی اکنون هر دو manifest توسعه و runtime را هدف می‌گیرد و ساخت source package به موفقیت audit وابسته است.
+
+**وضعیت فعلی این اصلاح:** قیدهای امن‌تر در شاخه ثبت شده‌اند، اما اجرای مجدد `pip-audit` و کل تست‌ها روی نسخه جدید هنوز مشاهده نشده است. بنابراین این gap بسته اعلام نمی‌شود. هیچ advisory با ignore یا allow-failure نادیده گرفته نشده است. اجرای CI سبز 917 تست روی نسخه قدیمی، مدرک سازگاری pytest 9 یا رفع آسیب‌پذیری نیست.
+
+**دروازه قبل از VPS:** تا زمانی که اجرای CI روی قیدهای جدید، job dependency-audit و hardened container smoke test همگی موفق نشوند، بسته‌بندی نهایی و آمادگی پیش از VPS تأیید نهایی نمی‌گیرند.

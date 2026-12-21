@@ -302,8 +302,10 @@ def _authorize_chief(authorization: str | None, chief_token: str | None) -> None
     token = os.getenv("IMI_CHIEF_REVIEW_TOKEN", "")
     if os.getenv("IMI_ENV", "production") == "development" and not token:
         return
+    if len(token) < 32 or hmac.compare_digest(token, os.getenv("IMI_API_TOKEN", "")):
+        raise HTTPException(status_code=503, detail="A distinct 32-character Chief credential must be configured")
     supplied = (chief_token or "").strip()
-    if len(token) < 32 or not hmac.compare_digest(supplied, token):
+    if not hmac.compare_digest(supplied, token):
         raise HTTPException(status_code=401, detail="Chief authorization required")
 
 

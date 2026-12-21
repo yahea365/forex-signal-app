@@ -2408,6 +2408,8 @@ def _resolve_independent_review_subject(subject_type:str,subject_id:str):
         return _verify_sandbox_run_references(record)
     if subject_type == "MATHEMATICAL_RECEIPT":
         return MATH_VERIFICATIONS.get(subject_id)
+    if subject_type == "INVENTION_ASSESSMENT":
+        return INVENTIONS.get(subject_id)
     if subject_type == "PROVENANCE_ATTESTATION":
         record=PROVENANCE_ATTESTATIONS.get(subject_id,PROVENANCE_TRUSTED_KEYS)
         if record is None:

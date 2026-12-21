@@ -6,6 +6,7 @@ uses simulated broker events, performs no network/file I/O, and can never send o
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import re
@@ -24,6 +25,10 @@ TERMINAL_STATES = {
 
 class LifecycleSimulationError(ValueError):
     """Raised when an offline simulated lifecycle transition is invalid."""
+
+
+def hmac_compare_digest(left: str, right: str) -> bool:
+    return hmac.compare_digest(left, right)
 
 
 def _canonical(value: Any) -> str:
@@ -95,6 +100,11 @@ class DemoOrderLifecycleSimulator:
             raise LifecycleSimulationError("verified Demo account fingerprint is required")
         if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise LifecycleSimulationError("canonical intent SHA-256 is required")
+        canonical_intent = dict(intent)
+        canonical_intent.pop("intent_sha256", None)
+        calculated_digest = hashlib.sha256(_canonical(canonical_intent).encode("utf-8")).hexdigest()
+        if not hmac_compare_digest(calculated_digest, digest):
+            raise LifecycleSimulationError("intent SHA-256 does not match canonical content")
         idempotency_key = intent.get("idempotency_key")
         if not isinstance(idempotency_key, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{12,128}", idempotency_key):
             raise LifecycleSimulationError("valid intent idempotency key is required")
@@ -218,13 +228,23 @@ class DemoOrderLifecycleSimulator:
         order = self._get(order_id)
         if not self.connected:
             raise LifecycleSimulationError("reconciliation requires a reconnected simulated channel")
-        if order.status != "UNKNOWN":
-            raise LifecycleSimulationError("only UNKNOWN orders require reconciliation")
         if not isinstance(event_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", event_id):
             raise LifecycleSimulationError("event_id must be 8-128 safe characters")
         if not isinstance(simulated_broker_order_id, str) or not simulated_broker_order_id.startswith("SIM-BROKER-"):
             raise LifecycleSimulationError("only simulated broker identifiers are accepted")
         filled = _positive_number(cumulative_filled_lots, "cumulative_filled_lots", allow_zero=True)
+        payload = {
+            "order_id": order_id, "event_id": event_id, "broker_status": broker_status,
+            "cumulative_filled_lots": filled, "simulated_broker_order_id": simulated_broker_order_id,
+        }
+        event_digest = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
+        prior = self._event_ids.get(event_id)
+        if prior:
+            if prior != event_digest:
+                raise LifecycleSimulationError("event_id replayed with conflicting content")
+            return self.get_order(order_id)
+        if order.status != "UNKNOWN":
+            raise LifecycleSimulationError("only UNKNOWN orders require reconciliation")
         if filled > order.requested_lots + 1e-10 or filled + 1e-10 < order.filled_lots:
             raise LifecycleSimulationError("reconciliation volume is inconsistent with requested/prior fill")
         allowed = {"ACCEPTED", "PARTIALLY_FILLED", "FILLED", "REJECTED", "CANCELLED", "EXPIRED"}
@@ -247,16 +267,6 @@ class DemoOrderLifecycleSimulator:
             order.status = broker_status
         order.simulated_broker_order_id = simulated_broker_order_id
         order.pre_disconnect_status = None
-        payload = {
-            "order_id": order_id, "event_id": event_id, "broker_status": broker_status,
-            "cumulative_filled_lots": filled, "simulated_broker_order_id": simulated_broker_order_id,
-        }
-        event_digest = hashlib.sha256(_canonical(payload).encode("utf-8")).hexdigest()
-        prior = self._event_ids.get(event_id)
-        if prior and prior != event_digest:
-            raise LifecycleSimulationError("event_id replayed with conflicting content")
-        if prior:
-            return self.get_order(order_id)
         self._event_ids[event_id] = event_digest
         self._append_event(order, "RECONCILED", payload)
         return self.get_order(order_id)

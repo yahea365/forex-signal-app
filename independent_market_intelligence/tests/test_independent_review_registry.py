@@ -230,3 +230,17 @@ def test_independent_review_api_resolves_math_receipt_and_reviewer_claim(monkeyp
                            subject_id="f" * 64),
     })
     assert missing.status_code == 404
+
+
+
+def test_independent_review_registry_accepts_content_addressed_invention_assessment(tmp_path):
+    private, keys = reviewer_keys()
+    registry = IndependentReviewRegistry(str(tmp_path / "invention-review.sqlite3"))
+    invention_id = hashlib.sha256(b"immutable invention specification").hexdigest()
+    signed = receipt(private, subject_type="INVENTION_ASSESSMENT", subject_id=invention_id)
+    stored = registry.append(signed, keys)
+    assert stored["subject_type"] == "INVENTION_ASSESSMENT"
+    assert stored["subject_id"] == invention_id
+    assert stored["status"] == "INDEPENDENT_ATTESTOR_SIGNATURE_VERIFIED_CLAIM_ONLY"
+    assert stored["promotion"] == "FORBIDDEN"
+    assert len(registry.list("INVENTION_ASSESSMENT", invention_id, keys)) == 1

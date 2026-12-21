@@ -52,9 +52,11 @@ def test_demo_ea_requires_explicit_cost_reserves_and_caps_equity_risk():
     assert "MaxRiskPercentOfEquity = 0.50" in source
     assert "EstimatedRoundTurnCommissionPerLotAccountCurrency = -1.0" in source
     assert "EstimatedSwapReservePerLotAccountCurrency = -1.0" in source
+    assert "EstimatedGapRiskReservePerLotAccountCurrency = -1.0" in source
     assert "totalEstimatedRisk > riskLimitMoney" in source
     assert "finalRiskMoney > AccountEquity() * MaxRiskPercentOfEquity / 100.0" in source
-    assert "BLOCKED: estimated stop, slippage, commission and swap reserve exceed risk cap." in source
+    assert "gapReserveMoney" in source
+    assert "BLOCKED: estimated stop, slippage, commission, swap and gap reserves exceed risk cap." in source
 
 
 def test_demo_ea_rechecks_signal_freshness_and_contract_immediately_before_send():

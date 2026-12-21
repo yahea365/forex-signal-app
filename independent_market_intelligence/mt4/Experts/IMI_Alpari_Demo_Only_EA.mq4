@@ -11,6 +11,7 @@ input bool   EnableDemoOrders = false;
 input string AllowedDemoServer = "";
 input string AllowedSymbolsCsv = "EURUSD,GBPUSD";
 input string SignalId = "";
+// Both timestamps must use the broker server clock returned by TimeCurrent(), not local PC or UTC time.
 input datetime SignalGeneratedAt = 0;
 input datetime SignalExpiresAt = 0;
 input int    MaxSignalAgeSeconds = 120;

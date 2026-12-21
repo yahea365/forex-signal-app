@@ -16,10 +16,13 @@ def _result(scanner_id: str, operation):
         return {"scanner_id": scanner_id, "status": "COMPLETED",
                 "research_only": True, "signal_voting": "FORBIDDEN",
                 "production_promotion": "FORBIDDEN", "result": payload}
-    except (ValueError, TypeError, KeyError, OverflowError, ZeroDivisionError) as exc:
-        return {"scanner_id": scanner_id, "status": "INSUFFICIENT_OR_INVALID_INPUT",
+    except Exception as exc:
+        # A failed specialist must never abort the remaining independent scans.
+        # Keep the exception class for diagnostics without exposing a traceback.
+        return {"scanner_id": scanner_id, "status": "SCANNER_ERROR",
                 "research_only": True, "signal_voting": "FORBIDDEN",
-                "production_promotion": "FORBIDDEN", "reason": str(exc)[:400]}
+                "production_promotion": "FORBIDDEN",
+                "error_type": type(exc).__name__, "reason": str(exc)[:400]}
 
 
 def run_specialist_scanners(snapshot: Any) -> dict[str, Any]:

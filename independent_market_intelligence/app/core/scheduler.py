@@ -290,7 +290,16 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
     try:
         scan_config = market_scan_config()
         if scan_config is not None:
-            ProviderConfig.from_env()
+            provider_config = ProviderConfig.from_env()
+            approved_sources = {
+                item.strip().casefold()
+                for item in os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",")
+                if item.strip()
+            }
+            if provider_config.provider_id.casefold() not in approved_sources:
+                raise MarketScanConfigurationError(
+                    "configured market provider must appear in IMI_APPROVED_DATA_SOURCES"
+                )
     except (MarketScanConfigurationError, ProviderNotConfigured) as exc:
         _atomic_json_write(output / "market_scan_configuration_error.json", {
             "status": "DISABLED_INVALID_OR_INCOMPLETE_CONFIGURATION",

@@ -131,3 +131,54 @@ def test_readiness_reports_configured_specialist_gateway_without_claiming_connec
     result = operational_readiness(values)
     assert result["configured"]["specialist_gateway_configured"] is True
     assert result["external_ai_specialists"] == "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
+
+
+def test_readiness_reports_role_specific_specialist_routes_without_claiming_connection():
+    import json
+
+    values = {
+        "IMI_ENV": "production",
+        "IMI_API_TOKEN": "x" * 40,
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "provider-news,provider-macro",
+        "IMI_SPECIALIST_GATEWAY_URL": "https://gateway.example.com",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "gateway-secret",
+        "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "gateway.example.com",
+        "IMI_SPECIALIST_ROLE_ROUTES_JSON": json.dumps({
+            "NEWS": {
+                "provider_id": "provider-news",
+                "model_id": "news-model",
+                "model_version": "v1",
+            },
+            "MACRO": {
+                "provider_id": "provider-macro",
+                "model_id": "macro-model",
+                "model_version": "v2",
+            },
+        }),
+    }
+    result = operational_readiness(values)
+    assert result["configured"]["specialist_gateway_configured"] is True
+    assert result["configured"]["specialist_gateway_configured_roles"] == ["MACRO", "NEWS"]
+    assert result["external_ai_specialists"] == "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
+    assert "gateway-secret" not in str(result)
+
+
+def test_readiness_does_not_accept_unapproved_specialist_role_route():
+    import json
+
+    values = {
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "provider-news",
+        "IMI_SPECIALIST_GATEWAY_URL": "https://gateway.example.com",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "gateway-secret",
+        "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "gateway.example.com",
+        "IMI_SPECIALIST_ROLE_ROUTES_JSON": json.dumps({
+            "NEWS": {
+                "provider_id": "not-approved",
+                "model_id": "news-model",
+                "model_version": "v1",
+            },
+        }),
+    }
+    result = operational_readiness(values)
+    assert result["configured"]["specialist_gateway_configured"] is False
+    assert result["external_ai_specialists"] == "NOT_CONNECTED"

@@ -61,17 +61,121 @@ def _nonempty_text(value, field: str, max_length: int = 4000) -> str:
     return value.strip()
 
 
+def _validate_dependency_graph(graph: dict, snapshot_id: str, snapshot_sha256: str, model: dict) -> dict:
+    """Validate a content-addressed dependency DAG; never infer scientific independence from it."""
+    required = {"contract_version", "root_node_id", "nodes", "edges", "graph_sha256"}
+    if not isinstance(graph, dict) or set(graph) != required:
+        raise ValueError("dependency_graph must match the versioned graph contract")
+    if graph["contract_version"] != "imi-independent-ai-dependency-graph-v1":
+        raise ValueError("unsupported dependency graph contract")
+    if not isinstance(graph["root_node_id"], str) or not graph["root_node_id"].strip():
+        raise ValueError("dependency graph root_node_id is required")
+    nodes = graph["nodes"]
+    edges = graph["edges"]
+    if not isinstance(nodes, list) or not 4 <= len(nodes) <= 64:
+        raise ValueError("dependency graph must contain 4 to 64 nodes")
+    if not isinstance(edges, list) or not 3 <= len(edges) <= 128:
+        raise ValueError("dependency graph must contain 3 to 128 edges")
+    allowed_types = {"DATA_SNAPSHOT", "DATA_PROVIDER", "MODEL", "PROMPT", "FEATURE_PIPELINE"}
+    by_id = {}
+    for node in nodes:
+        if not isinstance(node, dict) or set(node) != {
+            "node_id", "node_type", "identity", "content_sha256", "dependency_domain"
+        }:
+            raise ValueError("dependency graph node does not match the node contract")
+        node_id = node["node_id"]
+        if not isinstance(node_id, str) or not node_id.strip() or node_id in by_id:
+            raise ValueError("dependency graph node IDs must be unique non-empty strings")
+        if node["node_type"] not in allowed_types:
+            raise ValueError("dependency graph contains an unsupported node type")
+        for field in ("identity", "dependency_domain"):
+            _nonempty_text(node[field], f"dependency_graph.{field}", 500)
+        if not isinstance(node["content_sha256"], str) or not _SHA256.fullmatch(node["content_sha256"]):
+            raise ValueError("dependency graph node content_sha256 must be lowercase SHA-256")
+        by_id[node_id] = node
+    if graph["root_node_id"] not in by_id or by_id[graph["root_node_id"]]["node_type"] != "MODEL":
+        raise ValueError("dependency graph root must identify its model node")
+    required_types = {"DATA_SNAPSHOT", "DATA_PROVIDER", "MODEL", "PROMPT", "FEATURE_PIPELINE"}
+    if {node["node_type"] for node in nodes} != required_types:
+        raise ValueError("dependency graph must disclose snapshot, provider, model, prompt and feature pipeline")
+    snapshot_nodes = [n for n in nodes if n["node_type"] == "DATA_SNAPSHOT"]
+    provider_nodes = [n for n in nodes if n["node_type"] == "DATA_PROVIDER"]
+    model_nodes = [n for n in nodes if n["node_type"] == "MODEL"]
+    prompt_nodes = [n for n in nodes if n["node_type"] == "PROMPT"]
+    pipeline_nodes = [n for n in nodes if n["node_type"] == "FEATURE_PIPELINE"]
+    if (len(snapshot_nodes) != 1 or snapshot_nodes[0]["identity"] != snapshot_id
+            or snapshot_nodes[0]["content_sha256"] != snapshot_sha256):
+        raise ValueError("dependency graph snapshot node must match the verified snapshot")
+    model_identity = "/".join((model["provider_id"], model["model_id"], model["model_version"]))
+    if (len(model_nodes) != 1 or model_nodes[0]["identity"] != model_identity
+            or model_nodes[0]["content_sha256"] != _sha(model)):
+        raise ValueError("dependency graph model node must match candidate model metadata")
+    if (len(prompt_nodes) != 1 or prompt_nodes[0]["identity"] != model["prompt_sha256"]
+            or prompt_nodes[0]["content_sha256"] != model["prompt_sha256"]):
+        raise ValueError("dependency graph prompt node must match the prompt digest")
+    if len(provider_nodes) != 1 or provider_nodes[0]["identity"] != model["provider_id"]:
+        raise ValueError("dependency graph provider node must match the model provider")
+    adjacency = {node_id: [] for node_id in by_id}
+    edge_keys = set()
+    for edge in edges:
+        if not isinstance(edge, dict) or set(edge) != {"from_node", "to_node", "relation"}:
+            raise ValueError("dependency graph edge does not match the edge contract")
+        source, target, relation = edge["from_node"], edge["to_node"], edge["relation"]
+        if source not in by_id or target not in by_id or source == target:
+            raise ValueError("dependency graph edge references an unknown or identical node")
+        if not isinstance(relation, str) or not relation.strip():
+            raise ValueError("dependency graph edge relation is required")
+        identity = (source, target, relation)
+        if identity in edge_keys:
+            raise ValueError("dependency graph edges must be unique")
+        edge_keys.add(identity)
+        adjacency[source].append(target)
+    visiting, visited = set(), set()
+    def visit(node_id):
+        if node_id in visiting:
+            raise ValueError("dependency graph must be acyclic")
+        if node_id in visited:
+            return
+        visiting.add(node_id)
+        for target in adjacency[node_id]:
+            visit(target)
+        visiting.remove(node_id)
+        visited.add(node_id)
+    for node_id in adjacency:
+        visit(node_id)
+    expected_edges = {
+        (model_nodes[0]["node_id"], prompt_nodes[0]["node_id"], "USES_PROMPT"),
+        (model_nodes[0]["node_id"], pipeline_nodes[0]["node_id"], "USES_FEATURE_PIPELINE"),
+        (pipeline_nodes[0]["node_id"], snapshot_nodes[0]["node_id"], "USES_SNAPSHOT"),
+        (snapshot_nodes[0]["node_id"], provider_nodes[0]["node_id"], "SOURCED_FROM"),
+    }
+    if not expected_edges.issubset(edge_keys):
+        raise ValueError("dependency graph is missing required model-to-data lineage edges")
+    graph_payload = {key: value for key, value in graph.items() if key != "graph_sha256"}
+    digest = _sha(graph_payload)
+    if graph["graph_sha256"] != digest:
+        raise ValueError("dependency graph content digest mismatch")
+    return {
+        "dependency_graph_sha256": digest,
+        "dependency_nodes": len(nodes),
+        "dependency_edges": len(edges),
+        "shared_dependency_domains": sorted({node["dependency_domain"] for node in nodes}),
+        "independence_assessment": "LINEAGE_DECLARED_NOT_INDEPENDENTLY_AUDITED",
+        "shared_snapshot_status": "SHARED_WITH_EXISTING_FAMILIES",
+    }
+
+
 def validate_candidate(payload: dict, approved_providers: set[str]) -> dict:
     required = {
         "contract_version", "scope_id", "symbol", "direction", "horizon",
         "as_of", "expires_at", "snapshot_id", "snapshot_sha256",
         "data_lineage", "model", "thesis", "evidence", "counter_evidence",
         "entry_hypothesis", "invalidation", "target_hypotheses", "costs",
-        "uncertainty", "dependency_disclosure",
+        "uncertainty", "dependency_disclosure", "dependency_graph",
     }
     if not isinstance(payload, dict) or set(payload) != required:
         raise ValueError("candidate packet must match the exact independent-AI contract")
-    if payload["contract_version"] != "imi-independent-ai-candidate-v1":
+    if payload["contract_version"] != "imi-independent-ai-candidate-v2":
         raise ValueError("unsupported independent-AI candidate contract")
     scope = payload["scope_id"]
     if scope not in _SCOPES:
@@ -139,7 +243,13 @@ def validate_candidate(payload: dict, approved_providers: set[str]) -> dict:
         raise ValueError("uncertainty status must be UNCALIBRATED or CALIBRATED")
     _nonempty_text(payload["dependency_disclosure"].get("shared_snapshot_status"), "dependency_disclosure.shared_snapshot_status", 200)
     _nonempty_text(payload["dependency_disclosure"].get("independence_claim"), "dependency_disclosure.independence_claim", 1000)
+    if uncertainty["status"] == "CALIBRATED":
+        raise ValueError("calibrated uncertainty is blocked until an independently certified calibration receipt registry exists")
+    dependency_assessment = _validate_dependency_graph(
+        payload["dependency_graph"], payload["snapshot_id"], payload["snapshot_sha256"], model
+    )
     normalized = dict(payload)
+    normalized["dependency_assessment"] = dependency_assessment
     normalized["symbol"] = symbol
     normalized["direction"] = payload["direction"]
     return normalized

@@ -43,6 +43,8 @@ Family Manager -> Chief Decision Engineer -> Shadow scenario synthesis
 ## 2. آنچه اکنون واقعاً وجود دارد
 
 - قرارداد ورودی `imi-specialist-input-v1` و خروجی `imi-specialist-evidence-v1`.
+- role-specific routing افزوده شده است: `IMI_SPECIALIST_ROLE_ROUTES_JSON` می‌تواند برای هر role یک provider/model/version مستقل تعیین کند؛ هر provider باید در allowlist باشد. routeهای پیکربندی‌شده در readiness گزارش می‌شوند. route بدون provider تأییدشده رد می‌شود.
+- timeout فراخوانی gateway از `IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS` با بازه محدود ۱ تا ۱۲۰ ثانیه کنترل می‌شود.
 - manifest سرورساخته، hash درخواست، hash snapshot، family/horizon و referenceهای evidence.
 - feature bundle مشتق‌شده؛ قرارداد صریحاً ارسال raw candles را ممنوع می‌کند.
 - خروجی‌های `SUPPORT`, `CONTRADICT`, `NEUTRAL`, `ABSTAIN` و فیلدهای dissent/assumptions.
@@ -54,7 +56,7 @@ Family Manager -> Chief Decision Engineer -> Shadow scenario synthesis
 ## 3. شکاف‌های واقعی قبل از اتصال چند متخصص مستقل
 
 1. **یک identity ثابت در پیکربندی فعلی:** gateway فعلی یک provider/model/version واحد دارد و همان هویت را برای همه roleها بررسی می‌کند. این برای یک gateway/model واحد یا gateway wrapper مناسب است، اما registry چند-provider و route مستقل role-to-model هنوز پیاده‌سازی نشده است.
-2. **Calibration registry غایب:** تا ایجاد و تأیید registry مستقل، خروجی `CALIBRATED` پذیرفته نمی‌شود؛ confidence عددی باید null باشد.
+2. **Calibration registry غایب:** ماژول `probability_calibration.py` ممیزی توصیفی OOS (Brier، log-loss، reliability bins) را از outcome ledger انجام می‌دهد؛ اما این یک registry مستقل برای صدور calibration receipt مدل متخصص نیست و مدل را certify نمی‌کند. تا ایجاد registry و رسید مستقل، خروجی `CALIBRATED` پذیرفته نمی‌شود؛ confidence عددی باید null باشد.
 3. **Capability verification غایب:** وجود provider ID در allowlist، اثبات پشتیبانی مدل از role نیست. باید آزمون capability واقعی، نسخه و latency برای هر route ثبت شود.
 4. **کنترل بودجه:** هزینه خروجی ثبت می‌شود، اما سقف هزینه روزانه/درخواست، circuit breaker و quota registry کامل نیست.
 5. **شبکه:** hostname allowlist در برنامه به‌تنهایی جلوی DNS rebinding یا تغییر IP را نمی‌گیرد. firewall خروجی و DNS/IP policy در میزبان/VPS لازم است.
@@ -154,6 +156,8 @@ IMI_SPECIALIST_GATEWAY_TOKEN=
 IMI_SPECIALIST_GATEWAY_PROVIDER_ID=
 IMI_SPECIALIST_GATEWAY_MODEL_ID=
 IMI_SPECIALIST_GATEWAY_MODEL_VERSION=
+IMI_SPECIALIST_ROLE_ROUTES_JSON=
+IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS=45
 IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
 ```
 
@@ -189,7 +193,7 @@ IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS=
 ## 13. محدودیت‌های صریح
 
 - اکنون هیچ provider یا مدل خارجی متصل نیست.
-- یک provider/model identity ثابت در client موجود است؛ multi-provider role routing کامل نشده.
+- multi-provider role routing اکنون در client پشتیبانی می‌شود، اما هنوز routeهای واقعی vendor پیکربندی یا capability آن‌ها با سرویس بیرونی تأیید نشده‌اند.
 - calibration registry مستقل وجود ندارد؛ confidence عددی باید غیرفعال بماند.
 - هیچ مدل محلی یا supercomputer در این VPS فرض نشده است.
 - اتصال هوش خارجی معادل استقلال علمی یا Win Rate بالاتر از ۷۰٪ نیست.

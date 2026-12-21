@@ -92,6 +92,9 @@ def test_gateway_supports_distinct_approved_provider_routes_per_role():
         },
     })
     configured["IMI_APPROVED_SPECIALIST_PROVIDERS"] = "approved-news,approved-macro"
+    configured["IMI_SPECIALIST_GATEWAY_PROVIDER_ID"] = ""
+    configured["IMI_SPECIALIST_GATEWAY_MODEL_ID"] = ""
+    configured["IMI_SPECIALIST_GATEWAY_MODEL_VERSION"] = ""
     config = SpecialistGatewayConfig.from_env(configured)
     assert config.route_for("NEWS").model_id == "news-expert"
     assert config.route_for("MACRO").provider_id == "approved-macro"

@@ -38,13 +38,27 @@ def evaluate_stored_signal_against_snapshot(signal: dict[str, Any], outcome_snap
         if snapshot.get("source") != signal.get("source"):
             raise ValueError(f"{label} snapshot source does not match signal provenance")
 
-    if original.get("source_timestamp") != signal.get("source_timestamp"):
+    try:
+        original_source_time = datetime.fromisoformat(
+            str(original.get("source_timestamp")).replace("Z", "+00:00")
+        )
+        signal_source_time = datetime.fromisoformat(
+            str(signal.get("source_timestamp")).replace("Z", "+00:00")
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("signal and original snapshot source_timestamp must be valid ISO-8601") from exc
+    if (original_source_time.tzinfo is None or original_source_time.utcoffset() is None
+            or signal_source_time.tzinfo is None or signal_source_time.utcoffset() is None
+            or original_source_time.astimezone(timezone.utc) != signal_source_time.astimezone(timezone.utc)):
         raise ValueError("signal source_timestamp does not match its original snapshot")
     if not original.get("source_license_ref") or not original.get("provider_dataset_id"):
         raise ValueError("original snapshot lacks approved license and provider dataset provenance")
     if (later.get("source_license_ref") != original.get("source_license_ref")
-            or later.get("provider_dataset_id") != original.get("provider_dataset_id")):
-        raise ValueError("outcome snapshot license or provider dataset differs from original signal snapshot")
+            or not later.get("source_license_ref")):
+        raise ValueError("outcome snapshot license differs from original signal snapshot")
+    if (later.get("provider_dataset_id") != original.get("provider_dataset_id")
+            or not later.get("provider_dataset_id")):
+        raise ValueError("outcome snapshot provider dataset differs from original signal snapshot")
 
     created = datetime.fromisoformat(str(signal["created_at"]).replace("Z", "+00:00"))
     later_time = datetime.fromisoformat(str(later["source_timestamp"]).replace("Z", "+00:00"))

@@ -76,6 +76,12 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     except (RuntimeError, TypeError, ValueError) as exc:
         specialist_gateway_error = str(exc)
     specialist_gateway_configured = specialist_gateway is not None
+    specialist_routes = specialist_gateway.routes if specialist_gateway_configured else {}
+    specialist_distinct_models = {
+        (route.provider_id, route.model_id, route.model_version)
+        for route in specialist_routes.values()
+    }
+    specialist_distinct_providers = {route.provider_id for route in specialist_routes.values()}
 
     if environment != "production":
         blockers.append("IMI_ENV must be production before network deployment")
@@ -129,6 +135,9 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "specialist_gateway_model_id": values.get("IMI_SPECIALIST_GATEWAY_MODEL_ID", "") or None,
             "specialist_gateway_configured_roles": list(specialist_gateway.configured_roles) if specialist_gateway_configured else [],
             "specialist_gateway_configured_routes": list(specialist_gateway.configured_routes) if specialist_gateway_configured else [],
+            "specialist_gateway_routing_mode": specialist_gateway.routing_mode if specialist_gateway_configured else "NOT_CONFIGURED",
+            "specialist_gateway_distinct_model_count": len(specialist_distinct_models),
+            "specialist_gateway_distinct_provider_count": len(specialist_distinct_providers),
             "specialist_gateway_configuration_error": specialist_gateway_error,
         },
         "research_core": "AVAILABLE",

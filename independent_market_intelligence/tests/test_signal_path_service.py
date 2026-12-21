@@ -40,7 +40,7 @@ def _bars(start, first_entry=False):
 def _signal(original):
     return {
         "id": "signal-001",
-        "created_at": "2026-12-21T10:00:00+00:00",
+        "created_at": "2025-01-01T10:00:00+00:00",
         "family": "SCALP",
         "symbol": "EURUSD",
         "direction": "BUY",
@@ -59,8 +59,8 @@ def _signal(original):
 
 def test_path_service_uses_only_same_source_immutable_later_snapshot(tmp_path):
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
-    original = _snapshot("original-001", "2026-12-21T09:55:00Z", _bars("2026-12-21T00:00:00Z"))
-    later = _snapshot("later-001", "2026-12-21T20:00:00Z", _bars("2026-12-21T10:05:00Z", first_entry=True))
+    original = _snapshot("original-001", "2025-01-01T09:55:00Z", _bars("2025-01-01T00:00:00Z"))
+    later = _snapshot("later-001", "2025-01-01T20:00:00Z", _bars("2025-01-01T10:05:00Z", first_entry=True))
     registry.save(original)
     registry.save(later)
     result = evaluate_stored_signal_against_snapshot(_signal(original), "later-001", registry)
@@ -72,8 +72,8 @@ def test_path_service_uses_only_same_source_immutable_later_snapshot(tmp_path):
 
 def test_path_service_rejects_different_provider_dataset(tmp_path):
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
-    original = _snapshot("original-001", "2026-12-21T09:55:00Z", _bars("2026-12-21T00:00:00Z"))
-    later = _snapshot("later-001", "2026-12-21T20:00:00Z", _bars("2026-12-21T10:05:00Z", first_entry=True))
+    original = _snapshot("original-001", "2025-01-01T09:55:00Z", _bars("2025-01-01T00:00:00Z"))
+    later = _snapshot("later-001", "2025-01-01T20:00:00Z", _bars("2025-01-01T10:05:00Z", first_entry=True))
     later["provider_dataset_id"] = "OTHER-DATASET"
     registry.save(original)
     registry.save(later)
@@ -83,10 +83,10 @@ def test_path_service_rejects_different_provider_dataset(tmp_path):
 
 def test_path_service_rejects_unlicensed_snapshot(tmp_path):
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
-    original = _snapshot("original-001", "2026-12-21T09:55:00Z", _bars("2026-12-21T00:00:00Z"))
+    original = _snapshot("original-001", "2025-01-01T09:55:00Z", _bars("2025-01-01T00:00:00Z"))
     original["source_license_ref"] = ""
     registry.save(original)
-    later = _snapshot("later-001", "2026-12-21T20:00:00Z", _bars("2026-12-21T10:05:00Z", first_entry=True))
+    later = _snapshot("later-001", "2025-01-01T20:00:00Z", _bars("2025-01-01T10:05:00Z", first_entry=True))
     registry.save(later)
     with pytest.raises(ValueError, match="license"):
         evaluate_stored_signal_against_snapshot(_signal(original), "later-001", registry)
@@ -94,8 +94,8 @@ def test_path_service_rejects_unlicensed_snapshot(tmp_path):
 
 def test_path_service_rejects_outcome_snapshot_not_after_signal(tmp_path):
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
-    original = _snapshot("original-001", "2026-12-21T09:55:00Z", _bars("2026-12-21T00:00:00Z"))
-    later = _snapshot("later-001", "2026-12-21T09:59:00Z", _bars("2026-12-21T09:50:00Z"))
+    original = _snapshot("original-001", "2025-01-01T09:55:00Z", _bars("2025-01-01T00:00:00Z"))
+    later = _snapshot("later-001", "2025-01-01T09:59:00Z", _bars("2025-01-01T09:50:00Z"))
     registry.save(original)
     registry.save(later)
     with pytest.raises(ValueError, match="strictly later"):

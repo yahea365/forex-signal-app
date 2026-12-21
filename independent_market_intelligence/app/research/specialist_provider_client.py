@@ -49,9 +49,7 @@ class SpecialistGatewayConfig:
 
     @property
     def configured_routes(self) -> tuple[str, ...]:
-        return tuple(sorted(
-            f"{key}[{','.join(route.families)}]" for key, route in self.routes.items()
-        ))
+        return tuple(sorted(self.routes))
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "SpecialistGatewayConfig":

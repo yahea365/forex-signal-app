@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 import pytest
 
 from app.data.snapshot_registry import SnapshotRegistry
+from app.core import scheduler
 from app.research.scheduled_market_scan import (
     FAMILY_TIMEFRAMES, MarketScanConfigurationError, market_scan_config,
     run_scheduled_market_scan,
@@ -127,3 +128,65 @@ def test_market_scan_rejects_bad_snapshot_identity(tmp_path):
             registry, symbols=["EURUSD", "EURUSD"],
             output_dir=tmp_path / "audits",
         )
+
+
+
+def test_scheduler_registers_market_polling_only_after_explicit_enable(monkeypatch, tmp_path):
+    class FakeScheduler:
+        def __init__(self, timezone):
+            self.jobs = []
+            self.running = False
+        def add_job(self, func, trigger, **kwargs):
+            self.jobs.append(kwargs["id"])
+        def start(self):
+            self.running = True
+        def shutdown(self, wait=False):
+            self.running = False
+
+    monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setattr(scheduler, "BackgroundScheduler", FakeScheduler)
+    monkeypatch.setattr(scheduler, "_scheduler_config", lambda: {
+        "hour": 22, "minute": 30, "timezone": "Europe/Berlin",
+        "weekly_hour": 20, "weekly_minute": 0,
+    })
+    monkeypatch.setattr(scheduler, "Path", lambda *args: tmp_path)
+    monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "false")
+    scheduler.start_daily_audit(object(), snapshot_store=object())
+    assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
+    scheduler.stop_scheduler()
+
+    monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
+    monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD")
+    monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15")
+    scheduler.start_daily_audit(object(), snapshot_store=object())
+    assert "imi-scheduled-market-scan" in scheduler._scheduler.jobs
+    scheduler.stop_scheduler()
+
+
+def test_invalid_market_scan_config_does_not_disable_nightly_scheduler(monkeypatch, tmp_path):
+    class FakeScheduler:
+        def __init__(self, timezone):
+            self.jobs = []
+            self.running = False
+        def add_job(self, func, trigger, **kwargs):
+            self.jobs.append(kwargs["id"])
+        def start(self):
+            self.running = True
+        def shutdown(self, wait=False):
+            self.running = False
+
+    monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setattr(scheduler, "BackgroundScheduler", FakeScheduler)
+    monkeypatch.setattr(scheduler, "_scheduler_config", lambda: {
+        "hour": 22, "minute": 30, "timezone": "Europe/Berlin",
+        "weekly_hour": 20, "weekly_minute": 0,
+    })
+    monkeypatch.setattr(scheduler, "Path", lambda *args: tmp_path)
+    monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
+    monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "INVALID")
+    scheduler.start_daily_audit(object(), snapshot_store=object())
+    assert scheduler._scheduler.running
+    assert "imi-nightly-research-audit" in scheduler._scheduler.jobs
+    assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
+    assert (tmp_path / "market_scan_configuration_error.json").exists()
+    scheduler.stop_scheduler()

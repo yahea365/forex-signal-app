@@ -14,7 +14,7 @@
 
 هر snapshot باید از adapter HTTPS دارای provider/dataset/license identity عبور کند، در SnapshotRegistry ذخیره و checksum آن دوباره خوانده شود، حداقل ۱۲۰ کندل معتبر داشته باشد و سپس به شش scanner تشخیصی و Opportunity Discovery برسد. فقط candidate تشخیصی متناظر با همان family ثبت می‌شود. ثبت candidate همچنان به پیکربندی کامل هزینه‌های spread/commission/slippage/swap نیاز دارد.
 
-خرابی یک نماد/افق اسکن‌های دیگر را متوقف نمی‌کند. هیچ fallback مصنوعی، خبر یا macro استنباطی، probability ساختگی، سیگنال یا سفارش تولید نمی‌شود. گزارش latest و archive در مسیر data/audits ذخیره می‌شوند.
+خرابی یک نماد/افق اسکن‌های دیگر را متوقف نمی‌کند. هیچ fallback مصنوعی، خبر یا macro استنباطی، probability ساختگی، سیگنال یا سفارش تولید نمی‌شود. گزارش latest و archive در مسیر data/audits ذخیره می‌شوند. وضعیت scan و وضعیت candidate capture جدا گزارش می‌شوند؛ بنابراین ممکن است snapshot و تحلیل موفق باشد اما به‌دلیل نبود هزینه‌های کامل، candidate در Outcome Ledger ثبت نشود.
 
 ## پیکربندی
 
@@ -23,7 +23,7 @@
 - IMI_MARKET_SCAN_INTERVAL_MINUTES=15؛ بازه مجاز ۵ تا ۱۴۴۰ دقیقه
 - تنظیمات market-data provider و چهار هزینهٔ معامله نیز باید کامل باشند.
 
-پیش‌فرض خاموش است. scheduler پیش از ثبت job، کامل بودن تنظیمات ProviderConfig، allowlist میزبان HTTPS و حضور دقیق provider_id در IMI_APPROVED_DATA_SOURCES را بررسی می‌کند؛ اگر نمادها یا provider ناقص باشند job ثبت نمی‌شود و فایل configuration error تولید می‌شود. در هر اجرا نیز timestamp باید timezone-aware، حداکثر ۶۰ ثانیه در آینده و تازه‌تر از سقف افق باشد: M5 یک ساعت، M15 دو ساعت، H1 دوازده ساعت و D1 چهار روز. داده stale/future بدون fallback رد می‌شود. بدون provider معتبر و مجاز، هیچ scan market request انجام نمی‌شود. scheduler داخل فرایند است؛ وقتی host متوقف یا sleep باشد اسکنی اجرا نمی‌شود. این قابلیت بدون VPS قابل اجرا روی میزبان موقت است، اما ۲۴/۷ تضمین ندارد.
+پیش‌فرض خاموش است. scheduler پیش از ثبت job، کامل بودن تنظیمات ProviderConfig، allowlist میزبان HTTPS و حضور دقیق provider_id در IMI_APPROVED_DATA_SOURCES را بررسی می‌کند؛ اگر نمادها یا provider ناقص باشند job ثبت نمی‌شود و فایل configuration error تولید می‌شود. در هر اجرا نیز timestamp باید timezone-aware، حداکثر ۶۰ ثانیه در آینده و تازه‌تر از سقف افق باشد: M5 یک ساعت، M15 دو ساعت، H1 دوازده ساعت و D1 چهار روز. داده stale/future بدون fallback رد می‌شود. بدون provider معتبر و مجاز، هیچ scan market request انجام نمی‌شود. scheduler داخل فرایند است؛ وقتی host متوقف یا sleep باشد اسکنی اجرا نمی‌شود. اولین poll بلافاصله پس از شروع scheduler اجرا می‌شود و سپس در فاصلهٔ تنظیم‌شده تکرار می‌شود. این قابلیت بدون VPS قابل اجرا روی میزبان موقت است، اما ۲۴/۷ تضمین ندارد.
 
 ## مرزهای عملیاتی
 

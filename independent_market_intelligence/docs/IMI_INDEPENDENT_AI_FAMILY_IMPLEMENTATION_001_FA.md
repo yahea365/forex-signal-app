@@ -52,7 +52,7 @@
 5. اتصال رأی مدیر ارشد به final scientific chain و پنج gate؛ رأی فعلی فقط تصمیم shadow است.
 6. اجرای blind/adversarial review و آزمون incremental value با OOS هم‌زمان و هزینه‌های یکسان.
 7. تست‌های امنیتی، احراز هویت نقش مدیر ارشد با هویت رمزنگاری‌شده و کنترل نرخ/حجم اختصاصی.
-8. CI قبلی روی commit `bba33fe02ea6d8f595febaead6f566a784ae0752` با run شماره `2548` و شناسه `50762525612` موفق شد: `832 passed, 0 failures, 0 errors, 0 skipped` در ۳۴٫۲۶ ثانیه. پس از افزودن Chief inbox، commit جدید باید با CI مستقل اعتبارسنجی شود؛ نتیجه run قبلی به تغییرات بعدی تعمیم داده نمی‌شود.
+8. CI نهایی روی commit `af700b14948d0e2970ab7f1bc9090ee038570a99` با run شماره `2561` و شناسه `50765169731` موفق شد: `833 passed, 0 failures, 0 errors, 0 skipped` در ۴۹٫۱۱ ثانیه. `compileall`، بررسی syntax داشبورد، Docker Compose، build تصویر runtime و ساخت/اعتبارسنجی آرشیو منبع نیز موفق بودند. این CI شامل آزمون inbox، رد credential مفقود، رد credential یکسان با API token، و پذیرش credential مجزای Chief است.
 
 ## مرزهای عملیاتی
 

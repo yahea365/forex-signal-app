@@ -249,3 +249,34 @@ def fetch_eurostat_dataset(dataset_id: str, *, filters: dict[str, str] | None = 
             "observations": items, "count": len(items),
             "update_note": "Eurostat datasets generally refresh twice daily; each dataset frequency varies.",
             "operational_eligibility": "MACRO_RESEARCH_CONTEXT_ONLY"}
+
+
+def fetch_stooq_snapshot(symbol: str, timeframe: str, *,
+                         env: dict[str, str] | None = None,
+                         client: httpx.Client | None = None) -> dict[str, Any]:
+    """Build IMI's provider snapshot contract from Stooq daily history only, with operator source attestation."""
+    env = __import__("os").environ if env is None else env
+    approved = {x.strip() for x in env.get("IMI_APPROVED_DATA_SOURCES", "").split(",") if x.strip()}
+    if "STOOQ_FX_HISTORY" not in approved:
+        raise FreeSourceUnavailable("STOOQ_FX_HISTORY is not in IMI_APPROVED_DATA_SOURCES")
+    license_ref = env.get("IMI_PROVIDER_LICENSE_REF", "").strip()
+    dataset_id = env.get("IMI_PROVIDER_DATASET_ID", "").strip()
+    if not license_ref or not dataset_id:
+        raise FreeSourceUnavailable("operator source terms/license reference and dataset ID are required")
+    tf = timeframe.strip().upper()
+    if tf != "D1":
+        raise ValueError("Stooq adapter supplies daily candles only; intraday timeframes are unsupported")
+    raw = fetch_stooq_daily_fx(symbol, client=client)
+    candles = raw["candles"]
+    if not candles:
+        raise FreeSourceUnavailable("Stooq returned no candles for requested range")
+    latest = candles[-1]["timestamp"]
+    import hashlib
+    snapshot_id = hashlib.sha256(
+        f"STOOQ_FX_HISTORY|{dataset_id}|{symbol.upper()}|D1|{latest}".encode()
+    ).hexdigest()
+    return {
+        "snapshot_id": snapshot_id, "symbol": symbol.upper(), "timeframe": "D1",
+        "provider_id": "STOOQ_FX_HISTORY", "dataset_id": dataset_id,
+        "license_reference": license_ref, "source_timestamp": latest, "candles": candles,
+    }

@@ -80,3 +80,19 @@ def eurostat(dataset_id: str = Query(..., min_length=1, max_length=100),
             key, value = part.split("=", 1)
             parsed[key.strip()] = value.strip()
     return _run(fetch_eurostat_dataset, dataset_id, filters=parsed, lang=lang)
+
+
+@router.get("/context/latest")
+def latest_context(authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    path = root / "data" / "market_scans" / "latest_scan_with_context.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="No scheduled free public context bundle has been stored yet")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=500, detail="Stored public context report is unreadable") from exc
+    return payload

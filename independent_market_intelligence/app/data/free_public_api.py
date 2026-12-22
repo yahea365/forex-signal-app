@@ -1,0 +1,63 @@
+"""Authenticated endpoints for keyless/free public research data sources."""
+from datetime import date
+import hmac
+import os
+from fastapi import APIRouter, Header, HTTPException, Query
+
+from app.data.free_public_adapters import (
+    FreeSourceUnavailable, FreeSourceContractError,
+    fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
+    fetch_stooq_daily_fx,
+)
+
+router = APIRouter(prefix="/api/data/free", tags=["free public data"])
+
+
+def _authorize(token: str | None):
+    expected = os.getenv("IMI_API_TOKEN", "").strip()
+    if not expected or len(expected) < 32 or not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing IMI API token")
+
+
+def _run(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FreeSourceUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FreeSourceContractError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/news")
+def news(query: str = Query("forex OR currency OR central bank OR inflation", max_length=600),
+         maxrecords: int = Query(50, ge=1, le=250), timespan: str = Query("24h", max_length=3),
+         authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return _run(fetch_gdelt_news, query, maxrecords, timespan)
+
+
+@router.get("/fx-reference")
+def fx_reference(base: str = Query("EUR", min_length=3, max_length=3),
+                 symbols: str = Query("USD,GBP,JPY", max_length=100),
+                 start: date | None = None, end: date | None = None,
+                 authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return _run(fetch_frankfurter_rates, base, symbols, start, end)
+
+
+@router.get("/ecb-reference")
+def ecb_reference(base: str = Query("USD", min_length=3, max_length=3),
+                  start: date | None = None, end: date | None = None,
+                  authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return _run(fetch_ecb_reference_rates, base, start, end)
+
+
+@router.get("/fx-history")
+def fx_history(symbol: str = Query("EURUSD", min_length=6, max_length=6),
+               start: date | None = None, end: date | None = None,
+               authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    return _run(fetch_stooq_daily_fx, symbol, start, end)

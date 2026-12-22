@@ -1,0 +1,142 @@
+import httpx
+import pytest
+from app.data.free_public_adapters import (
+    fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
+    fetch_stooq_daily_fx, fetch_eurostat_dataset, fetch_free_context_bundle, FreeSourceContractError,
+)
+
+
+def make_client(payload, headers=None):
+    def handler(request):
+        if isinstance(payload, str):
+            return httpx.Response(200, text=payload, headers=headers or {}, request=request)
+        return httpx.Response(200, json=payload, request=request)
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def test_gdelt_headlines_have_attribution_and_original_urls():
+    c = make_client({"articles":[{"title":"FX moves","url":"https://news.test/a","domain":"news.test",
+                                  "seendate":"20261223120000","language":"English","sourcecountry":"US"}]})
+    r = fetch_gdelt_news(client=c)
+    assert r["count"] == 1
+    assert r["items"][0]["url"] == "https://news.test/a"
+    assert "GDELT Project" in r["attribution"]
+    assert r["operational_eligibility"] == "RESEARCH_CONTEXT_ONLY"
+    c.close()
+
+
+def test_frankfurter_rates_are_reference_only_and_validate_values():
+    c = make_client([{"date":"2026-12-22","base":"EUR","quote":"USD","rate":1.17}])
+    r = fetch_frankfurter_rates(client=c)
+    assert r["items"][0]["rate"] == 1.17
+    assert r["rate_type"] == "REFERENCE_NOT_EXECUTABLE"
+    c.close()
+
+
+def test_ecb_csv_reference_rates_parse():
+    c = make_client("KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n",
+                    {"content-type":"text/csv"})
+    r = fetch_ecb_reference_rates(client=c)
+    assert r["count"] == 1 and r["items"][0]["quote"] == "USD"
+    assert "DAILY_REFERENCE" in r["rate_type"]
+    c.close()
+
+
+def test_stooq_daily_csv_ohlc_contract_and_research_gate():
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.2,1.0,1.15,0\n")
+    r = fetch_stooq_daily_fx(client=c)
+    assert r["count"] == 1 and r["candles"][0]["close"] == 1.15
+    assert "NOT_LIVE_TICK" in r["data_type"]
+    assert "terms_note" in r
+    c.close()
+
+
+def test_stooq_rejects_bad_high_low():
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.0,1.0,1.15,0\n")
+    with pytest.raises(FreeSourceContractError):
+        fetch_stooq_daily_fx(client=c)
+    c.close()
+
+
+def test_stooq_pair_allowlist_fails_closed():
+    with pytest.raises(ValueError):
+        fetch_stooq_daily_fx("BTCUSD")
+
+
+def test_eurostat_jsonstat_returns_indexed_finite_macro_values():
+    c = make_client({"id":["geo","time"],"size":[1,2],"dimension":{"geo":{"category":{"index":{"DE":0}}},"time":{"category":{"index":{"2025":0,"2026":1}}}},"value":[2.1,None]})
+    r = fetch_eurostat_dataset("demo_dataset", client=c)
+    assert r["count"] == 1 and r["observations"][0]["value"] == 2.1
+    assert r["provider_id"] == "EUROSTAT_API"
+    c.close()
+
+
+def test_stooq_snapshot_requires_operator_source_allowlist_and_d1():
+    from app.data.free_public_adapters import fetch_stooq_snapshot, FreeSourceUnavailable
+    env = {"IMI_APPROVED_DATA_SOURCES":"STOOQ_FX_HISTORY",
+           "IMI_PROVIDER_LICENSE_REF":"RESEARCH_ONLY_TERMS_REVIEWED",
+           "IMI_PROVIDER_DATASET_ID":"STOOQ_DAILY_FX"}
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.2,1.0,1.15,0\n")
+    result = fetch_stooq_snapshot("EURUSD", "D1", env=env, client=c)
+    assert result["provider_id"] == "STOOQ_FX_HISTORY"
+    assert result["license_reference"] == "RESEARCH_ONLY_TERMS_REVIEWED"
+    assert result["timeframe"] == "D1"
+    with pytest.raises(ValueError):
+        fetch_stooq_snapshot("EURUSD", "M5", env=env, client=c)
+    with pytest.raises(FreeSourceUnavailable):
+        fetch_stooq_snapshot("EURUSD", "D1", env={}, client=c)
+    c.close()
+
+
+def test_stooq_is_selectable_as_strict_d1_snapshot_provider(monkeypatch):
+    from datetime import date, timedelta
+    from app.data.provider_client import fetch_provider_snapshot
+    today = date(2026, 12, 22)
+    lines = ["Date,Open,High,Low,Close,Volume"]
+    for i in range(120):
+        d = today - timedelta(days=119-i)
+        lines.append(f"{d.isoformat()},1.1,1.2,1.0,1.15,0")
+    env = {
+        "IMI_MARKET_DATA_PROVIDER":"stooq",
+        "IMI_APPROVED_DATA_SOURCES":"STOOQ_FX_HISTORY",
+        "IMI_PROVIDER_LICENSE_REF":"RESEARCH_ONLY_TERMS_REVIEWED",
+        "IMI_PROVIDER_DATASET_ID":"STOOQ_DAILY_FX",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    c = make_client("\n".join(lines) + "\n")
+    snap = fetch_provider_snapshot("EURUSD", "D1", client=c)
+    assert snap["source"] == "STOOQ_FX_HISTORY"
+    assert snap["timeframe"] == "D1" and len(snap["candles"]) == 120
+    c.close()
+
+
+def test_free_context_bundle_collects_news_and_reference_rates_without_signal_authority():
+    def handler(request):
+        if "gdeltproject.org" in request.url.host:
+            return httpx.Response(200, json={"articles":[{"title":"FX news","url":"https://news.test/fx","domain":"news.test","seendate":"20261223120000"}]}, request=request)
+        if "frankfurter.dev" in request.url.host:
+            return httpx.Response(200, json=[{"date":"2026-12-22","base":"EUR","quote":"USD","rate":1.17}], request=request)
+        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n", headers={"content-type":"text/csv"}, request=request)
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    bundle = fetch_free_context_bundle(env={}, client=c)
+    assert bundle["sources"]["gdelt_news"]["data"]["count"] == 1
+    assert bundle["sources"]["frankfurter_fx_reference"]["data"]["count"] == 1
+    assert bundle["sources"]["ecb_fx_reference"]["data"]["count"] == 1
+    assert bundle["decision_authority"] == "CONTEXT_ONLY_NO_SIGNAL_VOTE_NO_ORDER"
+    c.close()
+
+
+def test_free_context_bundle_keeps_partial_data_when_news_provider_is_down():
+    def handler(request):
+        if "gdeltproject.org" in request.url.host:
+            return httpx.Response(503, text="temporary unavailable", request=request)
+        if "frankfurter.dev" in request.url.host:
+            return httpx.Response(200, json=[{"date":"2026-12-22","base":"EUR","quote":"USD","rate":1.17}], request=request)
+        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n", headers={"content-type":"text/csv"}, request=request)
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    bundle = fetch_free_context_bundle(env={}, client=c)
+    assert bundle["sources"]["gdelt_news"]["status"] == "UNAVAILABLE"
+    assert bundle["sources"]["frankfurter_fx_reference"]["status"] == "AVAILABLE"
+    assert bundle["available_source_count"] == 2
+    c.close()

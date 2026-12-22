@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+from urllib.parse import urlsplit
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -83,7 +85,11 @@ class SpecialistGatewayConfig:
             )
         hosts = tuple(item.strip() for item in values["allowed_hosts"].split(",") if item.strip())
         try:
-            validate_https_provider_target(values["url"], hosts, label="Specialist gateway")
+            parsed_url = urlsplit(values["url"])
+            if parsed_url.query or parsed_url.fragment or not parsed_url.netloc:
+                raise ValueError("Specialist gateway URL must not contain query or fragment")
+            origin = f"{parsed_url.scheme}://{parsed_url.netloc}"
+            validate_https_provider_target(origin, hosts, label="Specialist gateway")
         except ValueError as exc:
             raise SpecialistGatewayNotConfigured(str(exc)) from exc
         try:
@@ -239,9 +245,11 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     if route.provider_id not in config.approved_providers:
         raise SpecialistGatewayNotConfigured("specialist route provider is not operator-approved")
     try:
-        validate_https_provider_target(
-            config.base_url, config.allowed_hosts, label="Specialist gateway"
-        )
+        parsed_url = urlsplit(config.base_url)
+        if parsed_url.query or parsed_url.fragment or not parsed_url.netloc:
+            raise ValueError("Specialist gateway URL must not contain query or fragment")
+        origin = f"{parsed_url.scheme}://{parsed_url.netloc}"
+        validate_https_provider_target(origin, config.allowed_hosts, label="Specialist gateway")
     except ValueError as exc:
         raise SpecialistGatewayNotConfigured(str(exc)) from exc
     owned = client is None
@@ -263,6 +271,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "ABSTAIN must include a concise reason. Be skeptical, explain uncertainty, "
                 "and never claim evidence absent from the manifest."
             )
+            request_started = time.perf_counter()
             response = http.post(
                 config.base_url + "/chat/completions",
                 headers=headers,
@@ -277,6 +286,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 },
             )
             response.raise_for_status()
+            response.read()
             body = response.json()
             try:
                 content = body["choices"][0]["message"]["content"]
@@ -309,7 +319,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "dissent": model_payload.get("dissent"),
                 "assumptions": model_payload.get("assumptions"),
                 "abstain_reason": model_payload.get("abstain_reason"),
-                "latency_ms": int(response.elapsed.total_seconds() * 1000),
+                "latency_ms": int((time.perf_counter() - request_started) * 1000),
                 "cost_usd": config.estimated_cost_usd_per_call,
             }
         response = http.post(

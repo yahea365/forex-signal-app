@@ -103,6 +103,18 @@ def fetch_provider_snapshot(
     client: httpx.Client | None = None,
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
+    if os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower() == "stooq":
+        from app.data.free_public_adapters import fetch_stooq_snapshot, FreeSourceUnavailable
+        try:
+            payload = fetch_stooq_snapshot(symbol, timeframe, env=os.environ, client=client)
+            config = ProviderConfig(
+                base_url="https://stooq.com", token="free-public-access",
+                provider_id=payload["provider_id"], license_reference=payload["license_reference"],
+                dataset_id=payload["dataset_id"], allowed_hosts=("stooq.com",),
+            )
+            return validate_provider_payload(payload, config=config, symbol=symbol, timeframe=timeframe)
+        except FreeSourceUnavailable as exc:
+            raise ProviderNotConfigured(str(exc)) from exc
     config = config or ProviderConfig.from_env()
     try:
         validate_https_provider_target(config.base_url, config.allowed_hosts, label="Market-data provider")

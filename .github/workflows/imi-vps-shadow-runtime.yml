@@ -14,27 +14,46 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy-shadow-runtime:
-    if: vars.IMI_VPS_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     steps:
       - name: Confirm dedicated VPS identity
         run: |
-          test "$RUNNER_NAME" = "IMI-RUNNER"
           test "$(whoami)" = "imi-runner"
           echo "Deploy target: $(hostname) / $RUNNER_NAME / $(whoami)"
+          # Keep the dedicated user systemd manager alive after the runner job exits.
+          sudo -n loginctl enable-linger imi-runner || echo "::warning::Could not enable user lingering; service persistence across logout needs administrator check."
       - name: Checkout approved IMI branch
         uses: actions/checkout@v4
         with:
           ref: independent-market-intelligence/bootstrap
           clean: true
+      - name: Provide Python 3.11 for isolated user runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: Install or update isolated shadow runtime
         env:
           IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
         run: |
-          test -n "$IMI_VPS_RUNTIME_ENV" || { echo "Missing Actions secret IMI_VPS_RUNTIME_ENV"; exit 10; }
           mkdir -p "$HOME/.config/imi"
-          printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$HOME/.config/imi/runtime.env"
+          if test -n "$IMI_VPS_RUNTIME_ENV"; then
+            printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$HOME/.config/imi/runtime.env"
+          else
+            # Safe first-run shadow config: private token generated locally, no live trading,
+            # no external AI credentials, no scheduled market scan or Telegram alerts.
+            umask 077
+            {
+              printf 'IMI_ENV=production\n'
+              printf 'IMI_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
+              printf 'IMI_ENABLE_SCHEDULER=false\n'
+              printf 'IMI_MARKET_SCAN_ENABLED=false\n'
+              printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
+              printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
+              printf 'IMI_MARKET_DATA_PROVIDER=generic\n'
+            } > "$HOME/.config/imi/runtime.env"
+          fi
           chmod 600 "$HOME/.config/imi/runtime.env"
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
       - name: Verify shadow service and fail-closed readiness

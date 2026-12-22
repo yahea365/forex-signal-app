@@ -541,3 +541,27 @@ A manual-only workflow is available for validating the complete IMI Python test 
 - External AI and live data require real credentials, approved source IDs, licensing review and a successful provider run. Signal delivery destinations require separate operator-configured credentials. Broker automation remains disabled until broker integration, account-specific risk limits, demo validation and explicit live-trading approval.
 
 - Optional Telegram research alerts: set IMI_RESEARCH_ALERTS_ENABLED=true, IMI_TELEGRAM_BOT_TOKEN and IMI_TELEGRAM_CHAT_ID. Scheduled scans send only BUY/SELL diagnostic candidates with explicit "NOT A TRADING SIGNAL" language, source snapshot ID and score semantics. WAIT/no-direction candidates are skipped; delivery status is recorded in scan output. This is not a validated or execution-ready signal.
+
+
+## Free public data feeds
+
+This standalone change adds authenticated, no-key `/api/data/free/*` endpoints:
+- GDELT DOC 2.0 news headlines, metadata and original URLs. Free/open with GDELT attribution; courtesy rate limits and coverage/latency limitations apply.
+- Frankfurter reference FX rates and ECB daily reference rates. These are daily/central-bank reference data, not live bid/ask execution quotes.
+- Eurostat macro/statistical REST API, free to access; dataset frequency and dimensions vary by series.
+- Stooq daily historical FX OHLC CSV for a strict pair allowlist. It is not a streaming feed; access continuity and terms/redistribution rights need verification before use beyond research.
+
+Every endpoint requires `Authorization: <IMI_API_TOKEN>`. Returned values include source IDs, URLs, retrieval time and explicit research-only classification. No synthetic data or false live quote is generated. Free does not guarantee real-time, unlimited requests, full coverage or independent validation. Research feeds do not directly authorize signals/orders; source freshness, licensing, quality, spreads, costs and out-of-sample gates must pass first.
+
+
+Provider reference docs:
+- GDELT DOC API: https://www.gdeltproject.org/
+- Frankfurter API: https://frankfurter.dev/
+- ECB Data API: https://data.ecb.europa.eu/help/api
+- Eurostat API access and free data policy: https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction
+- Stooq CSV endpoint/terms: https://stooq.com/q/d/l/ and https://stooq.com/db/h/
+
+
+## VPS shadow deployment behavior
+
+The IMI deployment workflow is scoped only to `independent-market-intelligence/bootstrap` and the dedicated self-hosted runner account `imi-runner`. It uses Python 3.11, installs the user-owned systemd service bound only to `127.0.0.1:8018`, and verifies health/readiness. If no private runtime env secret is supplied, the workflow creates a random 256-bit API token on the VPS and stores it in a mode-600 file; it never prints that token. Default first-run configuration enables only daily free public context collection; market scans, Telegram alerts, trading, and external AI credentials remain off. The free context bundle is written to `data/market_scans/latest_scan_with_context.json`. Access from outside the VPS requires a private SSH tunnel or a separately reviewed secure access layer; no public port is opened.

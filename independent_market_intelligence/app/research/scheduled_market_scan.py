@@ -103,6 +103,10 @@ def run_scheduled_market_scan(
                 "symbol": symbol, "family": family, "timeframe": timeframe,
                 "status": "PENDING",
             }
+            if os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower() == "stooq" and timeframe != "D1":
+                item.update({"status": "SKIPPED_UNSUPPORTED_TIMEFRAME", "reason": "Free Stooq adapter provides daily history only; intraday data is unavailable and no fallback is permitted."})
+                items.append(item)
+                continue
             try:
                 payload = provider_fetcher(symbol, timeframe)
                 if not isinstance(payload, dict):

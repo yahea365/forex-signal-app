@@ -1,0 +1,337 @@
+"""Free/keyless public data adapters for IMI.
+
+GDELT news, Frankfurter reference FX rates, ECB reference rates, Eurostat macro
+statistics, and Stooq CSV history. All results are explicitly source-labelled.
+Reference rates and daily historical OHLC are not live broker quotes.
+Provider availability, terms, and attribution are preserved; never use these
+feeds alone to authorize orders or infer executable bid/ask prices.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import math
+import os
+from datetime import datetime, timezone, date, timedelta
+from typing import Any
+import httpx
+
+from app.data.egress_policy import validate_https_provider_target
+
+
+class FreeSourceUnavailable(RuntimeError):
+    pass
+
+
+class FreeSourceContractError(ValueError):
+    pass
+
+
+GDELT_HOST = "api.gdeltproject.org"
+FRANKFURTER_HOST = "api.frankfurter.dev"
+ECB_HOST = "data-api.ecb.europa.eu"
+EUROSTAT_HOST = "ec.europa.eu"
+STOOQ_HOST = "stooq.com"
+
+
+def _http(client: httpx.Client | None):
+    return client or httpx.Client(timeout=30.0, follow_redirects=False)
+
+
+def _json(client: httpx.Client, url: str, host: str, params: dict[str, Any]):
+    validate_https_provider_target(f"https://{host}", (host,), label=f"Free public data source {host}")
+    try:
+        r = client.get(url, params=params, headers={"Accept": "application/json"})
+        r.raise_for_status()
+        body = r.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise FreeSourceUnavailable(f"{host} request failed or returned invalid JSON") from exc
+    return body
+
+
+def fetch_gdelt_news(query: str = "forex OR currency OR central bank OR inflation",
+                     maxrecords: int = 50, timespan: str = "24h",
+                     *, client: httpx.Client | None = None) -> dict[str, Any]:
+    """Free no-key GDELT DOC 2.0 article metadata and original URLs."""
+    if not query.strip() or len(query) > 600:
+        raise ValueError("news query must be 1..600 characters")
+    if not 1 <= maxrecords <= 250:
+        raise ValueError("maxrecords must be 1..250")
+    if timespan not in {"1h", "3h", "6h", "12h", "24h", "48h", "7d", "30d"}:
+        raise ValueError("unsupported GDELT timespan")
+    http = _http(client)
+    url = f"https://{GDELT_HOST}/api/v2/doc/doc"
+    body = _json(http, url, GDELT_HOST, {
+        "query": query, "mode": "ArtList", "format": "json",
+        "maxrecords": maxrecords, "timespan": timespan, "sort": "datedesc",
+    })
+    if not isinstance(body, dict) or not isinstance(body.get("articles", []), list):
+        raise FreeSourceContractError("GDELT response lacks article list")
+    items = []
+    for row in body.get("articles", []):
+        if not isinstance(row, dict) or not row.get("url") or not row.get("title"):
+            continue
+        items.append({
+            "headline": str(row.get("title", ""))[:1000],
+            "url": str(row["url"]), "source_domain": str(row.get("domain", ""))[:300],
+            "published_at": str(row.get("seendate", "")),
+            "language": str(row.get("language", ""))[:20],
+            "source_country": str(row.get("sourcecountry", ""))[:20],
+            "provider_id": "GDELT_DOC_2",
+        })
+    return {
+        "provider_id": "GDELT_DOC_2", "dataset_id": f"GDELT:DOC:{timespan}",
+        "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "attribution": "Data: The GDELT Project — https://www.gdeltproject.org/",
+        "license_note": "GDELT states its released datasets are free for commercial use; cite/link GDELT. DOC API courtesy rate limit applies.",
+        "items": items, "count": len(items), "content_type": "HEADLINES_AND_LINKS_ONLY",
+        "operational_eligibility": "RESEARCH_CONTEXT_ONLY",
+    }
+
+
+def fetch_frankfurter_rates(base: str = "EUR", symbols: str = "USD,GBP,JPY",
+                            start: date | None = None, end: date | None = None,
+                            *, client: httpx.Client | None = None) -> dict[str, Any]:
+    """Free no-key reference FX rates, usually daily/central-bank sourced."""
+    base = base.upper().strip()
+    symbols = ",".join(x.strip().upper() for x in symbols.split(",") if x.strip())
+    if not base.isalpha() or len(base) != 3 or not symbols:
+        raise ValueError("base and symbols must be ISO three-letter currency codes")
+    end = end or datetime.now(timezone.utc).date()
+    start = start or end - timedelta(days=14)
+    if start > end:
+        raise ValueError("start must not be after end")
+    http = _http(client)
+    url = f"https://{FRANKFURTER_HOST}/v2/rates"
+    body = _json(http, url, FRANKFURTER_HOST, {
+        "base": base, "quotes": symbols, "from": start.isoformat(), "to": end.isoformat(),
+    })
+    if not isinstance(body, list):
+        raise FreeSourceContractError("Frankfurter response must be a list")
+    items = []
+    for row in body:
+        if not isinstance(row, dict):
+            continue
+        try:
+            dt = date.fromisoformat(str(row["date"]))
+            rate = float(row["rate"])
+            pair_base, quote = str(row["base"]), str(row["quote"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not math.isfinite(rate) or rate <= 0:
+            continue
+        items.append({"date": dt.isoformat(), "base": pair_base, "quote": quote,
+                      "rate": rate, "provider_id": "FRANKFURTER_REFERENCE"})
+    return {"provider_id": "FRANKFURTER_REFERENCE", "dataset_id": f"FRANKFURTER:{base}:{symbols}",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "items": items, "count": len(items), "rate_type": "REFERENCE_NOT_EXECUTABLE",
+            "operational_eligibility": "RESEARCH_CONTEXT_ONLY"}
+
+
+def fetch_ecb_reference_rates(base: str = "USD", start: date | None = None,
+                              end: date | None = None, *, client: httpx.Client | None = None):
+    """ECB daily EUR-based reference rates via free public SDW API."""
+    quote = base.upper().strip()
+    if len(quote) != 3 or not quote.isalpha() or quote == "EUR":
+        raise ValueError("ECB reference quote must be a non-EUR ISO currency code")
+    end = end or datetime.now(timezone.utc).date()
+    start = start or end - timedelta(days=30)
+    if start > end:
+        raise ValueError("start must not be after end")
+    http = _http(client)
+    url = f"https://{ECB_HOST}/service/data/EXR/D.{quote}.EUR.SP00.A"
+    validate_https_provider_target(f"https://{ECB_HOST}", (ECB_HOST,), label="ECB reference exchange rates")
+    try:
+        response = http.get(url, params={"startPeriod": start.isoformat(), "endPeriod": end.isoformat(),
+                                         "format": "csvdata"})
+        response.raise_for_status()
+        rows = list(csv.DictReader(io.StringIO(response.text)))
+    except (httpx.HTTPError, csv.Error) as exc:
+        raise FreeSourceUnavailable("ECB reference rate request failed") from exc
+    items = []
+    for row in rows:
+        try:
+            value = float(row.get("OBS_VALUE", ""))
+            dt = date.fromisoformat(row.get("TIME_PERIOD", ""))
+        except (ValueError, TypeError):
+            continue
+        if math.isfinite(value) and value > 0:
+            items.append({"date": dt.isoformat(), "base": "EUR", "quote": quote,
+                          "rate": value, "provider_id": "ECB_EXR"})
+    return {"provider_id": "ECB_EXR", "dataset_id": f"ECB:EXR:D.{quote}.EUR.SP00.A",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "items": items, "count": len(items), "rate_type": "DAILY_REFERENCE_NOT_EXECUTABLE",
+            "operational_eligibility": "RESEARCH_CONTEXT_ONLY"}
+
+
+def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
+                          end: date | None = None, *, client: httpx.Client | None = None):
+    """Free-to-access Stooq daily CSV FX history; not a streaming or broker quote."""
+    symbol = symbol.upper().strip()
+    if symbol not in {"EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD"}:
+        raise ValueError("pair not in explicit Stooq FX allowlist")
+    end = end or datetime.now(timezone.utc).date()
+    start = start or end - timedelta(days=365)
+    if start > end:
+        raise ValueError("start must not be after end")
+    http = _http(client)
+    url = f"https://{STOOQ_HOST}/q/d/l/"
+    validate_https_provider_target(f"https://{STOOQ_HOST}", (STOOQ_HOST,), label="Stooq historical FX CSV")
+    try:
+        response = http.get(url, params={"s": symbol.lower(), "d1": start.strftime("%Y%m%d"),
+                                         "d2": end.strftime("%Y%m%d"), "i": "d"})
+        response.raise_for_status()
+        rows = list(csv.DictReader(io.StringIO(response.text)))
+    except (httpx.HTTPError, csv.Error) as exc:
+        raise FreeSourceUnavailable("Stooq history request failed") from exc
+    if not rows or "Date" not in rows[0]:
+        raise FreeSourceContractError("Stooq returned no daily OHLC history")
+    candles = []
+    last = None
+    for row in rows:
+        try:
+            dt = date.fromisoformat(row["Date"])
+            o, h, l, c = [float(row[k]) for k in ("Open", "High", "Low", "Close")]
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c)):
+            continue
+        if h < max(o, c, l) or l > min(o, c, h):
+            raise FreeSourceContractError("Stooq OHLC high/low bounds invalid")
+        if last and dt <= last:
+            raise FreeSourceContractError("Stooq dates are not strictly ascending")
+        last = dt
+        candles.append({"timestamp": datetime.combine(dt, datetime.min.time(), timezone.utc).isoformat(),
+                        "open": o, "high": h, "low": l, "close": c})
+    return {"provider_id": "STOOQ_FX_HISTORY", "dataset_id": f"STOOQ:{symbol}:D",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "symbol": symbol, "interval": "1day", "candles": candles, "count": len(candles),
+            "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
+            "terms_note": "Free public CSV access; verify Stooq terms before storing, redistributing or commercial use. Source warns of possible errors and access continuity limits.",
+            "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
+
+
+def fetch_eurostat_dataset(dataset_id: str, *, filters: dict[str, str] | None = None,
+                           lang: str = "en", client: httpx.Client | None = None):
+    """Free no-key Eurostat statistics API; returns compact JSON-stat indexed observations."""
+    if not dataset_id or len(dataset_id) > 100 or not all(ch.isalnum() or ch in "_-" for ch in dataset_id):
+        raise ValueError("invalid Eurostat dataset id")
+    if lang not in {"en", "de", "fr"}:
+        raise ValueError("Eurostat language must be en, de or fr")
+    filters = filters or {}
+    if len(filters) > 12 or any(not k.isalnum() or not v or len(v) > 100 for k, v in filters.items()):
+        raise ValueError("Eurostat filters must be short dimension/value pairs")
+    http = _http(client)
+    url = f"https://{EUROSTAT_HOST}/api/dissemination/statistics/1.0/data/{dataset_id}"
+    params = {"lang": lang, **filters}
+    body = _json(http, url, EUROSTAT_HOST, params)
+    if not isinstance(body, dict) or not isinstance(body.get("value"), list):
+        raise FreeSourceContractError("Eurostat JSON-stat response lacks value array")
+    dims = body.get("id")
+    sizes = body.get("size")
+    dimensions = body.get("dimension")
+    if not isinstance(dims, list) or not isinstance(sizes, list) or not isinstance(dimensions, dict):
+        raise FreeSourceContractError("Eurostat JSON-stat dimension contract invalid")
+    values = body["value"]
+    items = []
+    for i, raw in enumerate(values):
+        if raw is None:
+            continue
+        try:
+            val = float(raw)
+        except (ValueError, TypeError):
+            continue
+        if not math.isfinite(val):
+            continue
+        items.append({"flat_index": i, "value": val})
+    return {"provider_id": "EUROSTAT_API", "dataset_id": f"EUROSTAT:{dataset_id}",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "dimensions": dims, "dimension_sizes": sizes, "dimension_metadata": dimensions,
+            "observations": items, "count": len(items),
+            "update_note": "Eurostat datasets generally refresh twice daily; each dataset frequency varies.",
+            "operational_eligibility": "MACRO_RESEARCH_CONTEXT_ONLY"}
+
+
+def fetch_stooq_snapshot(symbol: str, timeframe: str, *,
+                         env: dict[str, str] | None = None,
+                         client: httpx.Client | None = None) -> dict[str, Any]:
+    """Build IMI's provider snapshot contract from Stooq daily history only, with operator source attestation."""
+    env = os.environ if env is None else env
+    approved = {x.strip() for x in env.get("IMI_APPROVED_DATA_SOURCES", "").split(",") if x.strip()}
+    if "STOOQ_FX_HISTORY" not in approved:
+        raise FreeSourceUnavailable("STOOQ_FX_HISTORY is not in IMI_APPROVED_DATA_SOURCES")
+    license_ref = env.get("IMI_PROVIDER_LICENSE_REF", "").strip()
+    dataset_id = env.get("IMI_PROVIDER_DATASET_ID", "").strip()
+    if not license_ref or not dataset_id:
+        raise FreeSourceUnavailable("operator source terms/license reference and dataset ID are required")
+    tf = timeframe.strip().upper()
+    if tf != "D1":
+        raise ValueError("Stooq adapter supplies daily candles only; intraday timeframes are unsupported")
+    raw = fetch_stooq_daily_fx(symbol, client=client)
+    candles = raw["candles"]
+    if not candles:
+        raise FreeSourceUnavailable("Stooq returned no candles for requested range")
+    latest = candles[-1]["timestamp"]
+    import hashlib
+    snapshot_id = hashlib.sha256(
+        f"STOOQ_FX_HISTORY|{dataset_id}|{symbol.upper()}|D1|{latest}".encode()
+    ).hexdigest()
+    return {
+        "snapshot_id": snapshot_id, "symbol": symbol.upper(), "timeframe": "D1",
+        "provider_id": "STOOQ_FX_HISTORY", "dataset_id": dataset_id,
+        "license_reference": license_ref, "source_timestamp": latest, "candles": candles,
+    }
+
+
+def fetch_free_context_bundle(*, env: dict[str, str] | None = None,
+                              client: httpx.Client | None = None) -> dict[str, Any]:
+    """Collect free headline/reference-rate context once; isolate provider failures."""
+    env = os.environ if env is None else env
+    owned = client is None
+    http = client or httpx.Client(timeout=30.0, follow_redirects=False)
+    sources: dict[str, Any] = {}
+
+    def capture(name: str, fn, **kwargs):
+        try:
+            result = fn(client=http, **kwargs)
+            sources[name] = {"status": "AVAILABLE", "count": result.get("count", 0), "data": result}
+        except Exception as exc:
+            # Store only exception type/status, never credentials, request URLs, or provider body.
+            sources[name] = {"status": "UNAVAILABLE", "error_type": type(exc).__name__}
+
+    try:
+        capture("gdelt_news", fetch_gdelt_news,
+                query=env.get("IMI_FREE_NEWS_QUERY", "forex OR currency OR central bank OR inflation"),
+                maxrecords=int(env.get("IMI_FREE_NEWS_MAXRECORDS", "50")),
+                timespan=env.get("IMI_FREE_NEWS_TIMESPAN", "24h"))
+        capture("frankfurter_fx_reference", fetch_frankfurter_rates,
+                base=env.get("IMI_FREE_FX_BASE", "EUR"),
+                symbols=env.get("IMI_FREE_FX_QUOTES", "USD,GBP,JPY"))
+        capture("ecb_fx_reference", fetch_ecb_reference_rates,
+                base=env.get("IMI_FREE_ECB_QUOTE", "USD"))
+        dataset_id = env.get("IMI_FREE_EUROSTAT_DATASET", "").strip()
+        if dataset_id:
+            raw_filters = env.get("IMI_FREE_EUROSTAT_FILTERS", "").strip()
+            filters = {}
+            if raw_filters:
+                for part in raw_filters.split(","):
+                    if "=" not in part:
+                        sources["eurostat_macro"] = {"status": "CONFIGURATION_ERROR", "error_type": "ValueError"}
+                        return {
+                            "bundle_id": "IMI_FREE_PUBLIC_CONTEXT_V1",
+                            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                            "sources": sources, "decision_authority": "CONTEXT_ONLY_NO_SIGNAL_VOTE_NO_ORDER",
+                        }
+                    key, value = part.split("=", 1)
+                    filters[key.strip()] = value.strip()
+            capture("eurostat_macro", fetch_eurostat_dataset, dataset_id=dataset_id, filters=filters)
+        available = sum(1 for item in sources.values() if item.get("status") == "AVAILABLE")
+        return {
+            "bundle_id": "IMI_FREE_PUBLIC_CONTEXT_V1",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "sources": sources, "available_source_count": available,
+            "decision_authority": "CONTEXT_ONLY_NO_SIGNAL_VOTE_NO_ORDER",
+        }
+    finally:
+        if owned:
+            http.close()

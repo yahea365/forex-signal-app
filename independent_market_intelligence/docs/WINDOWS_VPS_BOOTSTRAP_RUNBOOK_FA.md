@@ -10,24 +10,25 @@
 Windows Server 2019/2022، PowerShell 5.1، دسترسی Administrator، حداقل 3GB فضای خالی، خروجی HTTPS به GitHub و python.org. Git و winget لازم نیست.
 
 ## اجرا از پنل VPS / Console
-PowerShell را با Run as Administrator باز کن و این دستورات را اجرا کن:
+PowerShell را با Run as Administrator باز کن. دستورها از نسخهٔ hardening ثابت‌شده روی commit `44a90ba31f1c7fb2df9a66fa44b5b6e48d6c9bd3` دریافت می‌شوند؛ این اسکریپت خودِ برنامه را از commit پایهٔ `26f0f625d4504cd4636347e617ac7bff5f0adba4` نصب می‌کند تا سورس برنامه قابل بازتولید بماند.
 
 ```powershell
+New-Item -ItemType Directory -Force C:\IMI-Research | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$u = "https://raw.githubusercontent.com/yahea365/forex-signal-app/independent-market-intelligence/bootstrap/independent_market_intelligence/scripts/windows-vps-bootstrap.ps1"
+$u = "https://raw.githubusercontent.com/yahea365/forex-signal-app/44a90ba31f1c7fb2df9a66fa44b5b6e48d6c9bd3/independent_market_intelligence/scripts/windows-vps-bootstrap.ps1"
 Invoke-WebRequest -Uri $u -OutFile C:\IMI-Research\windows-vps-bootstrap.ps1 -UseBasicParsing
 Unblock-File C:\IMI-Research\windows-vps-bootstrap.ps1
 Set-ExecutionPolicy -Scope Process Bypass -Force
 C:\IMI-Research\windows-vps-bootstrap.ps1
 ```
 
-برای اجرای نسخهٔ hardening، فایل را از شاخهٔ `imi/windows-vps-bootstrap-hardening-20261222` دریافت کن، نه از شاخهٔ اصلی. پس از تأیید PR و تثبیت commit، URL دانلود را به commit مشخص تغییر بده.
+قبل اجرا، متن اسکریپت را بازبینی کن. این نصب به دسترسی Administrator نیاز دارد و فقط برای محیط پژوهش سایه است.
 
 ## کارهای اسکریپت
 1. کنترل Administrator، فضای دیسک و HTTPS.
-2. دانلود سورس IMI از commit ثابت و Python 3.11.9 در صورت نبود آن.
+2. دانلود سورس IMI از commit ثابت و Python 3.11.9 در صورت نبود آن؛ فایل نصب Python قبل از اجرا با Authenticode بررسی می‌شود و فقط امضای معتبر پذیرفته می‌شود.
 3. بررسی وجود `app/main.py` و `requirements-runtime.txt`.
-4. حفظ `.env` و داده‌های SQLite قبلی و ساخت backup برنامهٔ قبلی.
+4. حفظ `.env` و داده‌های SQLite قبلی و ساخت backup برنامهٔ قبلی؛ ACL فایل `.env` با SIDهای ثابت Windows تنظیم می‌شود تا به نام گروه‌های محلی/زبان وابسته نباشد.
 5. ساخت venv، نصب runtime dependencies و تست import.
 6. ثبت Scheduled Task با اجرا تحت SYSTEM و bind فقط روی `127.0.0.1:8000`.
 7. انتظار تا 90 ثانیه و بررسی `/health`؛ در شکست، نمایش آخر log و توقف با خطا.

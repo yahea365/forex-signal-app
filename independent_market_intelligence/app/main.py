@@ -49,6 +49,7 @@ from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigu
 from app.data.public_macro_client import fetch_ecb_reference_rates, PublicMacroSourceError
 from app.data.context_provider_client import fetch_context_envelope, ContextProviderNotConfigured, ContextProviderContractError
 from app.data.vendor_api import router as vendor_data_router
+from app.data.free_public_api import router as free_public_data_router
 from app.research.optimizer import next_parameter_generation
 from app.audit.daily import build_daily_audit
 from app.core.scheduler import start_daily_audit, stop_scheduler
@@ -141,6 +142,7 @@ app.include_router(outcome_router)
 app.include_router(paper_trading_router)
 app.include_router(independent_ai_router)
 app.include_router(vendor_data_router)
+app.include_router(free_public_data_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

@@ -1,0 +1,39 @@
+# Optional local-model overlay. Start with:
+# docker compose -f compose.yaml -f compose.ollama.yaml up -d
+# Pull a small model explicitly after startup:
+# docker compose -f compose.yaml -f compose.ollama.yaml exec ollama ollama pull qwen2.5:1.5b
+services:
+  imi:
+    environment:
+      IMI_LOCAL_MODEL_BASE_URL: http://ollama:11434
+      IMI_LOCAL_MODEL_NAME: qwen2.5:1.5b
+      IMI_LOCAL_MODEL_TIMEOUT_SECONDS: "120"
+      IMI_LOCAL_MODEL_KEEP_ALIVE: 5m
+    depends_on:
+      ollama:
+        condition: service_healthy
+  ollama:
+    image: ollama/ollama:latest
+    container_name: imi-ollama
+    restart: unless-stopped
+    volumes:
+      - imi-ollama-models:/root/.ollama
+    expose:
+      - "11434"
+    # Conservative limits for the currently documented CPU-only VPS.
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 3G
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  imi-ollama-models:
+    name: imi-ollama-models

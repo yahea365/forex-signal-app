@@ -120,8 +120,8 @@ def test_free_context_bundle_collects_news_and_reference_rates_without_signal_au
         return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n", headers={"content-type":"text/csv"}, request=request)
     c = httpx.Client(transport=httpx.MockTransport(handler))
     bundle = fetch_free_context_bundle(env={}, client=c)
-    assert bundle["news"]["count"] == 1
-    assert bundle["frankfurter_fx_reference"]["count"] == 1
-    assert bundle["ecb_fx_reference"]["count"] == 1
+    assert bundle["sources"]["gdelt_news"]["data"]["count"] == 1
+    assert bundle["sources"]["frankfurter_fx_reference"]["data"]["count"] == 1
+    assert bundle["sources"]["ecb_fx_reference"]["data"]["count"] == 1
     assert bundle["decision_authority"] == "CONTEXT_ONLY_NO_SIGNAL_VOTE_NO_ORDER"
     c.close()

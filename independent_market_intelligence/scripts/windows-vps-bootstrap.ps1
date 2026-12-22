@@ -1,6 +1,7 @@
 # IMI Windows Server bootstrap - SHADOW RESEARCH ONLY
 # Run once in elevated PowerShell. Does not open firewall or enable trading.
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $Root = "C:\IMI-Research"
 $App = "$Root\independent_market_intelligence"
 $Logs = "$Root\logs"
@@ -27,8 +28,8 @@ $Python = "C:\Python311\python.exe"
 $Vpy = "$App\.venv\Scripts\python.exe"
 & $Vpy -m pip install --upgrade pip
 & $Vpy -m pip install -r "$App\requirements-runtime.txt"
-$Api = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$Chief = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$Api = [BitConverter]::ToString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace("-", "")
+$Chief = [BitConverter]::ToString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace("-", "")
 @"
 IMI_ENV=production
 IMI_API_TOKEN=$Api

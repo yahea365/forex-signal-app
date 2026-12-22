@@ -34,7 +34,7 @@ if [[ ! -f "$APP_SOURCE/app/main.py" || ! -f "$APP_SOURCE/requirements-runtime.t
 fi
 
 mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi"
-rsync -a --delete --exclude=data/ --exclude=.env "$APP_SOURCE/" "$APP_HOME/"
+tar --exclude=data --exclude=.env --exclude=.venv -cf - -C "$APP_SOURCE" . | tar -xf - -C "$APP_HOME"
 python3.11 -m venv "$APP_HOME/.venv"
 "$APP_HOME/.venv/bin/python" -m pip install --upgrade pip
 "$APP_HOME/.venv/bin/python" -m pip install -r "$APP_HOME/requirements-runtime.txt"

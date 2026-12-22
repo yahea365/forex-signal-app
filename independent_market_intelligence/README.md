@@ -555,3 +555,18 @@ The authenticated `/api/data/vendors/*` API now includes optional direct adapter
 Keys are only read from `IMI_TWELVEDATA_API_KEY`, `IMI_FINNHUB_API_KEY` and `IMI_FRED_API_KEY`; never commit them. All endpoints require the strong IMI API token in the `Authorization` header. Provider payloads retain source/dataset IDs, retrieval time and raw provenance; no candle synthesis or fake fallbacks are used. These adapters do **not** make a data feed licensed, independently verified, complete, live-trading eligible, or a confirmed signal. Operator must review vendor subscription/redistribution terms, exact source IDs, dataset lineage and coverage, then use the existing source allowlist and scientific gates. News/calendar are research context only. Data endpoints are not wired to broker execution.
 
 Example private VPS configuration in `$HOME/.config/imi/runtime.env` (do not share keys in chat or commit them): set `IMI_API_TOKEN` and the selected vendor key(s), then restart only the IMI user service. Twelve Data, Finnhub and FRED may require account/API plans; a successful endpoint response does not imply redistribution rights.
+
+
+## Free public sources (keyless endpoints)
+
+IMI now includes a separate authenticated read-only `/api/data/free/*` group using public sources with no paid API subscription or provider key:
+
+- `GET /api/data/free/news?query=forex&timespan=24h&maxrecords=50` — GDELT DOC 2.0 article headlines, source domains, publication metadata and original URLs. GDELT data is free/open with attribution; the DOC API applies courtesy rate limits and coverage/latency are not guaranteed.
+- `GET /api/data/free/fx-reference?base=EUR&symbols=USD,GBP,JPY` — Frankfurter central-bank/reference FX rates. Reference rates are not live bid/ask quotes and update according to upstream source publication.
+- `GET /api/data/free/ecb-reference?base=USD` — ECB daily reference rates through the public Data API.
+- `GET /api/data/free/eurostat?dataset_id=...&filters=geo=DE,time=2025` — free Eurostat statistical data; dataset IDs, dimensions, frequency and update cadence vary by series.
+- `GET /api/data/free/fx-history?symbol=EURUSD` — Stooq historical daily FX OHLC CSV for the explicit pair allowlist. It is not a streaming feed or executable quote; provider warns that data may contain errors and access continuity may vary. Check current provider terms before retention, redistribution or commercial use.
+
+Each route requires `Authorization: <IMI_API_TOKEN>`. Responses preserve provider IDs, source URLs, retrieval timestamps and data-type limitations. Free does not mean real-time, unlimited requests, complete coverage, or independently validated. Missing data fails closed; no synthetic candle or false live quote is generated. These feeds are research context only until source/licensing, freshness, coverage, integrity, spread/slippage and out-of-sample validation gates pass. They do not directly trigger broker orders.
+
+Optional Twelve Data/Finnhub/FRED adapters remain available in the separate paid/keyed adapter group but are not required for these public free-source endpoints.

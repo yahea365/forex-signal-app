@@ -22,6 +22,8 @@ jobs:
         run: |
           test "$(whoami)" = "imi-runner"
           echo "Deploy target: $(hostname) / $RUNNER_NAME / $(whoami)"
+          # Keep the dedicated user systemd manager alive after the runner job exits.
+          sudo -n loginctl enable-linger imi-runner || echo "::warning::Could not enable user lingering; service persistence across logout needs administrator check."
       - name: Checkout approved IMI branch
         uses: actions/checkout@v4
         with:

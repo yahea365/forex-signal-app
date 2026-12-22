@@ -281,3 +281,44 @@ def fetch_stooq_snapshot(symbol: str, timeframe: str, *,
         "provider_id": "STOOQ_FX_HISTORY", "dataset_id": dataset_id,
         "license_reference": license_ref, "source_timestamp": latest, "candles": candles,
     }
+
+
+def fetch_free_context_bundle(*, env: dict[str, str] | None = None,
+                              client: httpx.Client | None = None) -> dict[str, Any]:
+    """Collect free headline/reference-rate context once for an IMI research cycle."""
+    env = os.environ if env is None else env
+    owned = client is None
+    http = client or httpx.Client(timeout=30.0, follow_redirects=False)
+    try:
+        news = fetch_gdelt_news(
+            query=env.get("IMI_FREE_NEWS_QUERY", "forex OR currency OR central bank OR inflation"),
+            maxrecords=int(env.get("IMI_FREE_NEWS_MAXRECORDS", "50")),
+            timespan=env.get("IMI_FREE_NEWS_TIMESPAN", "24h"), client=http,
+        )
+        fx = fetch_frankfurter_rates(
+            base=env.get("IMI_FREE_FX_BASE", "EUR"),
+            symbols=env.get("IMI_FREE_FX_QUOTES", "USD,GBP,JPY"), client=http,
+        )
+        ecb = fetch_ecb_reference_rates(base=env.get("IMI_FREE_ECB_QUOTE", "USD"), client=http)
+        eurostat = None
+        dataset_id = env.get("IMI_FREE_EUROSTAT_DATASET", "").strip()
+        if dataset_id:
+            raw_filters = env.get("IMI_FREE_EUROSTAT_FILTERS", "").strip()
+            filters = {}
+            if raw_filters:
+                for part in raw_filters.split(","):
+                    if "=" not in part:
+                        raise ValueError("IMI_FREE_EUROSTAT_FILTERS format must be dimension=value,...")
+                    key, value = part.split("=", 1)
+                    filters[key.strip()] = value.strip()
+            eurostat = fetch_eurostat_dataset(dataset_id, filters=filters, client=http)
+        return {
+            "bundle_id": "IMI_FREE_PUBLIC_CONTEXT_V1",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "news": news, "frankfurter_fx_reference": fx, "ecb_fx_reference": ecb,
+            "eurostat_macro": eurostat,
+            "decision_authority": "CONTEXT_ONLY_NO_SIGNAL_VOTE_NO_ORDER",
+        }
+    finally:
+        if owned:
+            http.close()

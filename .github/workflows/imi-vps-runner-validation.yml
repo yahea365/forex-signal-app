@@ -2,6 +2,12 @@ name: IMI VPS self-hosted runner validation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-vps-runner-validation.yml"
 
 permissions:
   contents: read
@@ -19,6 +25,19 @@ jobs:
       run:
         working-directory: independent_market_intelligence
     steps:
+      - name: Confirm this job is running on the registered VPS runner
+        run: |
+          echo "Runner name: $RUNNER_NAME"
+          echo "Runner OS: $RUNNER_OS"
+          echo "Runner architecture: $RUNNER_ARCH"
+          echo "Hostname: $(hostname)"
+          echo "User: $(whoami)"
+          echo "Workspace: $GITHUB_WORKSPACE"
+          test "$RUNNER_NAME" = "IMI-RUNNER"
+          test "$RUNNER_OS" = "Linux"
+          test "$RUNNER_ARCH" = "X64"
+          test "$(whoami)" = "imi-runner"
+
       - name: Checkout the authorized IMI research branch
         uses: actions/checkout@v4
         with:
@@ -55,7 +74,7 @@ jobs:
           if not scripts:
               raise SystemExit("Dashboard script block is missing")
           Path("/tmp/imi-dashboard-runner.js").write_text(
-              "\n".join(scripts), encoding="utf-8"
+              "\\n".join(scripts), encoding="utf-8"
           )
           PY
           node --check /tmp/imi-dashboard-runner.js

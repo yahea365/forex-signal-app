@@ -38,7 +38,7 @@ def _http(client: httpx.Client | None):
 
 
 def _json(client: httpx.Client, url: str, host: str, params: dict[str, Any]):
-    validate_https_provider_target(url, (host,), label=f"Free public data source {host}")
+    validate_https_provider_target(f"https://{host}", (host,), label=f"Free public data source {host}")
     try:
         r = client.get(url, params=params, headers={"Accept": "application/json"})
         r.raise_for_status()
@@ -139,7 +139,7 @@ def fetch_ecb_reference_rates(base: str = "USD", start: date | None = None,
         raise ValueError("start must not be after end")
     http = _http(client)
     url = f"https://{ECB_HOST}/service/data/EXR/D.{quote}.EUR.SP00.A"
-    validate_https_provider_target(url, (ECB_HOST,), label="ECB reference exchange rates")
+    validate_https_provider_target(f"https://{ECB_HOST}", (ECB_HOST,), label="ECB reference exchange rates")
     try:
         response = http.get(url, params={"startPeriod": start.isoformat(), "endPeriod": end.isoformat(),
                                          "format": "csvdata"})
@@ -175,7 +175,7 @@ def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
         raise ValueError("start must not be after end")
     http = _http(client)
     url = f"https://{STOOQ_HOST}/q/d/l/"
-    validate_https_provider_target(url, (STOOQ_HOST,), label="Stooq historical FX CSV")
+    validate_https_provider_target(f"https://{STOOQ_HOST}", (STOOQ_HOST,), label="Stooq historical FX CSV")
     try:
         response = http.get(url, params={"s": symbol.lower(), "d1": start.strftime("%Y%m%d"),
                                          "d2": end.strftime("%Y%m%d"), "i": "d"})

@@ -208,3 +208,44 @@ def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
             "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
             "terms_note": "Free public CSV access; verify Stooq terms before storing, redistributing or commercial use. Source warns of possible errors and access continuity limits.",
             "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
+
+
+def fetch_eurostat_dataset(dataset_id: str, *, filters: dict[str, str] | None = None,
+                           lang: str = "en", client: httpx.Client | None = None):
+    """Free no-key Eurostat statistics API; returns compact JSON-stat indexed observations."""
+    if not dataset_id or len(dataset_id) > 100 or not all(ch.isalnum() or ch in "_-" for ch in dataset_id):
+        raise ValueError("invalid Eurostat dataset id")
+    if lang not in {"en", "de", "fr"}:
+        raise ValueError("Eurostat language must be en, de or fr")
+    filters = filters or {}
+    if len(filters) > 12 or any(not k.isalnum() or not v or len(v) > 100 for k, v in filters.items()):
+        raise ValueError("Eurostat filters must be short dimension/value pairs")
+    http = _http(client)
+    url = f"https://{EUROSTAT_HOST}/api/dissemination/statistics/1.0/data/{dataset_id}"
+    params = {"lang": lang, **filters}
+    body = _json(http, url, EUROSTAT_HOST, params)
+    if not isinstance(body, dict) or not isinstance(body.get("value"), list):
+        raise FreeSourceContractError("Eurostat JSON-stat response lacks value array")
+    dims = body.get("id")
+    sizes = body.get("size")
+    dimensions = body.get("dimension")
+    if not isinstance(dims, list) or not isinstance(sizes, list) or not isinstance(dimensions, dict):
+        raise FreeSourceContractError("Eurostat JSON-stat dimension contract invalid")
+    values = body["value"]
+    items = []
+    for i, raw in enumerate(values):
+        if raw is None:
+            continue
+        try:
+            val = float(raw)
+        except (ValueError, TypeError):
+            continue
+        if not math.isfinite(val):
+            continue
+        items.append({"flat_index": i, "value": val})
+    return {"provider_id": "EUROSTAT_API", "dataset_id": f"EUROSTAT:{dataset_id}",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "dimensions": dims, "dimension_sizes": sizes, "dimension_metadata": dimensions,
+            "observations": items, "count": len(items),
+            "update_note": "Eurostat datasets generally refresh twice daily; each dataset frequency varies.",
+            "operational_eligibility": "MACRO_RESEARCH_CONTEXT_ONLY"}

@@ -20,6 +20,7 @@ from app.data.snapshot_registry import SnapshotRegistry
 from app.research.opportunity_intelligence import discover_opportunities
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
+from app.research.signal_delivery import send_research_candidate
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",
@@ -144,6 +145,7 @@ def run_scheduled_market_scan(
                 if len(selected) != 1:
                     raise ValueError("discovery must return exactly one candidate diagnostic for the requested family")
                 candidate_result = candidate_registrar(verified, selected)
+                alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
                     "status": "COMPLETED",
                     "snapshot_id": verified["snapshot_id"],
@@ -152,7 +154,8 @@ def run_scheduled_market_scan(
                     "scanner_suite": scanner_result,
                     "opportunity_discovery": selected[0],
                     "candidate_registration": candidate_result,
-                    "signal_emission": "DISABLED",
+                    "signal_emission": "RESEARCH_ALERT_ONLY",
+                    "research_alert_delivery": alert_delivery,
                     "broker_execution": "DISABLED",
                 })
             except Exception as exc:

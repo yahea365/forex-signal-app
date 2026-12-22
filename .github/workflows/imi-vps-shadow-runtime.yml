@@ -1,0 +1,44 @@
+name: IMI VPS shadow runtime deployment
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-vps-shadow-runtime.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-shadow-runtime
+  cancel-in-progress: false
+jobs:
+  deploy-shadow-runtime:
+    if: vars.IMI_VPS_DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - name: Confirm dedicated VPS identity
+        run: |
+          test "$RUNNER_NAME" = "IMI-RUNNER"
+          test "$(whoami)" = "imi-runner"
+          echo "Deploy target: $(hostname) / $RUNNER_NAME / $(whoami)"
+      - name: Checkout approved IMI branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
+      - name: Install or update isolated shadow runtime
+        env:
+          IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
+        run: |
+          test -n "$IMI_VPS_RUNTIME_ENV" || { echo "Missing Actions secret IMI_VPS_RUNTIME_ENV"; exit 10; }
+          mkdir -p "$HOME/.config/imi"
+          printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$HOME/.config/imi/runtime.env"
+          chmod 600 "$HOME/.config/imi/runtime.env"
+          bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+      - name: Verify shadow service and fail-closed readiness
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:8018/health
+          curl --fail --silent --show-error http://127.0.0.1:8018/api/operations/readiness
+          systemctl --user is-active imi-shadow.service

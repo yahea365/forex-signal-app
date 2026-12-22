@@ -21,7 +21,8 @@ if ! grep -Eq '^IMI_API_TOKEN=.{32,}$' "$ENV_SOURCE"; then
   echo "Runtime env must include IMI_API_TOKEN with 32+ characters." >&2
   exit 5
 fi
-SCAN_INTERVAL="$(grep '^IMI_MARKET_SCAN_INTERVAL_MINUTES=' "$ENV_SOURCE" | tail -n 1 | cut -d= -f2)"
+SCAN_INTERVAL="$(grep '^IMI_MARKET_SCAN_INTERVAL_MINUTES=' "$ENV_SOURCE" || true)"
+SCAN_INTERVAL="${SCAN_INTERVAL##*=}"
 SCAN_INTERVAL="${SCAN_INTERVAL:-1440}"
 if ! [[ "$SCAN_INTERVAL" =~ ^[0-9]+$ ]] || (( SCAN_INTERVAL < 15 || SCAN_INTERVAL > 1440 )); then
   echo "IMI_MARKET_SCAN_INTERVAL_MINUTES must be 15..1440" >&2

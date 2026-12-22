@@ -3,6 +3,7 @@ from datetime import date
 import hmac
 import os
 from fastapi import APIRouter, Header, HTTPException, Query
+import httpx
 
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
@@ -21,7 +22,9 @@ def _authorize(token: str | None):
 
 def _run(fn, *args, **kwargs):
     try:
-        return fn(*args, **kwargs)
+        with httpx.Client(timeout=30.0, follow_redirects=False) as client:
+            kwargs["client"] = client
+            return fn(*args, **kwargs)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except FreeSourceUnavailable as exc:

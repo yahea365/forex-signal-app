@@ -74,7 +74,7 @@ jobs:
           if not scripts:
               raise SystemExit("Dashboard script block is missing")
           Path("/tmp/imi-dashboard-runner.js").write_text(
-              "\\n".join(scripts), encoding="utf-8"
+              "\n".join(scripts), encoding="utf-8"
           )
           PY
           node --check /tmp/imi-dashboard-runner.js

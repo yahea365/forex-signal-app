@@ -34,7 +34,7 @@ def test_frankfurter_rates_are_reference_only_and_validate_values():
 
 
 def test_ecb_csv_reference_rates_parse():
-    c = make_client("KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\\n",
+    c = make_client("KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n",
                     {"content-type":"text/csv"})
     r = fetch_ecb_reference_rates(client=c)
     assert r["count"] == 1 and r["items"][0]["quote"] == "USD"
@@ -43,7 +43,7 @@ def test_ecb_csv_reference_rates_parse():
 
 
 def test_stooq_daily_csv_ohlc_contract_and_research_gate():
-    c = make_client("Date,Open,High,Low,Close,Volume\\n2026-12-22,1.1,1.2,1.0,1.15,0\\n")
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.2,1.0,1.15,0\n")
     r = fetch_stooq_daily_fx(client=c)
     assert r["count"] == 1 and r["candles"][0]["close"] == 1.15
     assert "NOT_LIVE_TICK" in r["data_type"]
@@ -52,7 +52,7 @@ def test_stooq_daily_csv_ohlc_contract_and_research_gate():
 
 
 def test_stooq_rejects_bad_high_low():
-    c = make_client("Date,Open,High,Low,Close,Volume\\n2026-12-22,1.1,1.0,1.0,1.15,0\\n")
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.0,1.0,1.15,0\n")
     with pytest.raises(FreeSourceContractError):
         fetch_stooq_daily_fx(client=c)
     c.close()

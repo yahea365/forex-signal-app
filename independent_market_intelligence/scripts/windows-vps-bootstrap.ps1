@@ -31,6 +31,8 @@ Write-Host "[2/8] Downloading pinned IMI source and Python 3.11..."
 Invoke-WebRequest -Uri $ArchiveUrl -OutFile $Zip -UseBasicParsing -TimeoutSec 180
 if (!(Test-Path $Python)) {
     Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe" -OutFile $PyInstaller -UseBasicParsing -TimeoutSec 180
+    $signature = Get-AuthenticodeSignature -FilePath $PyInstaller
+    if ($signature.Status -ne "Valid") { throw "Python installer Authenticode signature is not valid: $($signature.Status)" }
     $install = Start-Process -FilePath $PyInstaller -ArgumentList "/quiet InstallAllUsers=1 Include_pip=1 Include_launcher=1 TargetDir=C:\Python311" -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "Python installer exit code: $($install.ExitCode)" }
 }
@@ -77,7 +79,7 @@ IMI_SLIPPAGE_BPS=
 IMI_SWAP_BPS=
 "@ | Set-Content (Join-Path $Stage ".env") -Encoding ASCII
 }
-icacls (Join-Path $Stage ".env") /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" | Out-Null
+icacls (Join-Path $Stage ".env") /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not restrict .env ACL." }
 
 Write-Host "[5/8] Creating isolated Python environment and installing runtime..."

@@ -104,7 +104,7 @@ def test_stooq_is_selectable_as_strict_d1_snapshot_provider(monkeypatch):
     }
     for key, value in env.items():
         monkeypatch.setenv(key, value)
-    c = make_client("\\n".join(lines) + "\\n")
+    c = make_client("\n".join(lines) + "\n")
     snap = fetch_provider_snapshot("EURUSD", "D1", client=c)
     assert snap["source"] == "STOOQ_FX_HISTORY"
     assert snap["timeframe"] == "D1" and len(snap["candles"]) == 120

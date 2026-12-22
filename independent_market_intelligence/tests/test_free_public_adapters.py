@@ -61,3 +61,11 @@ def test_stooq_rejects_bad_high_low():
 def test_stooq_pair_allowlist_fails_closed():
     with pytest.raises(ValueError):
         fetch_stooq_daily_fx("BTCUSD")
+
+
+def test_eurostat_jsonstat_returns_indexed_finite_macro_values():
+    c = make_client({"id":["geo","time"],"size":[1,2],"dimension":{"geo":{"category":{"index":{"DE":0}}},"time":{"category":{"index":{"2025":0,"2026":1}}}},"value":[2.1,None]})
+    r = fetch_eurostat_dataset("demo_dataset", client=c)
+    assert r["count"] == 1 and r["observations"][0]["value"] == 2.1
+    assert r["provider_id"] == "EUROSTAT_API"
+    c.close()

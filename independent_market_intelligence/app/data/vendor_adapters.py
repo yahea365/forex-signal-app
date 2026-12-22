@@ -191,7 +191,7 @@ def fetch_finnhub_economic_calendar(
                 continue
             items.append({
                 "event": str(event.get("event", ""))[:500], "country": str(event.get("country", ""))[:100],
-                "currency": str(event.get("country", ""))[:20], "impact": event.get("impact"),
+                "country_code": str(event.get("country", ""))[:20], "currency": None, "impact": event.get("impact"),
                 "actual": event.get("actual"), "estimate": event.get("estimate"),
                 "prev": event.get("prev"), "unit": event.get("unit"),
                 "time": event.get("time"), "source": "FINNHUB_ECONOMIC_CALENDAR",

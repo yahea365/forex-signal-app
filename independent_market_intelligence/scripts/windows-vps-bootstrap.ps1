@@ -94,6 +94,16 @@ if ($LASTEXITCODE -ne 0) { throw "Runtime dependency installation failed." }
 if ($LASTEXITCODE -ne 0) { throw "Runtime import smoke test failed." }
 
 Write-Host "[6/8] Replacing application files safely..."
+# Stop a prior IMI task first; do not let an old listener satisfy the new health check.
+$ExistingTask = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+if ($ExistingTask) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
+for ($i = 0; $i -lt 6; $i++) {
+    $Listener = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+    if (!$Listener) { break }
+    Start-Sleep -Seconds 5
+}
+$Listener = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+if ($Listener) { throw "Port 8000 is still occupied after stopping the previous IMI task; refusing to replace files or accept a false health check." }
 $Backup = Join-Path $Root ("backup-imi-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 if (Test-Path $App) { Move-Item $App $Backup }
 Move-Item $Stage $App
@@ -125,6 +135,15 @@ for ($i = 0; $i -lt 18; $i++) {
 if (!$Healthy) {
     Write-Host "Health check FAILED. Recent log output:" -ForegroundColor Red
     if (Test-Path (Join-Path $Logs "imi.log")) { Get-Content (Join-Path $Logs "imi.log") -Tail 80 }
+    if ($Backup -and (Test-Path $Backup)) {
+        Write-Host "Rolling back to the previous app backup..." -ForegroundColor Yellow
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        $FailedApp = Join-Path $Root ("failed-imi-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+        if (Test-Path $App) { Move-Item $App $FailedApp }
+        Move-Item $Backup $App
+        Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Write-Host "Previous app restored. Failed staged app preserved at: $FailedApp"
+    }
     throw "IMI did not become healthy. Previous app backup: $Backup"
 }
 Write-Host "IMI SHADOW RESEARCH is healthy at http://127.0.0.1:8000/ ." -ForegroundColor Green

@@ -253,3 +253,38 @@ def fetch_fred_observations(
     finally:
         if owned:
             http.close()
+
+
+def fetch_twelvedata_snapshot(symbol: str, timeframe: str, *,
+                              env: dict[str, str] | None = None,
+                              client: httpx.Client | None = None) -> dict[str, Any]:
+    """Adapt Twelve Data candles to IMI's strict snapshot contract; allowlist still applies."""
+    env = os.environ if env is None else env
+    provider_id = "TWELVE_DATA_FX"
+    approved = {x.strip() for x in env.get("IMI_APPROVED_DATA_SOURCES", "").split(",") if x.strip()}
+    if provider_id not in approved:
+        raise VendorNotConfigured("TWELVE_DATA_FX is not in IMI_APPROVED_DATA_SOURCES")
+    license_ref = env.get("IMI_PROVIDER_LICENSE_REF", "").strip()
+    dataset_id = env.get("IMI_PROVIDER_DATASET_ID", "").strip()
+    if not license_ref or not dataset_id:
+        raise VendorNotConfigured("operator license reference and dataset ID are required")
+    interval_map = {"M1":"1min", "M5":"5min", "M15":"15min", "M30":"30min",
+                    "H1":"1h", "H4":"4h", "D1":"1day"}
+    tf = timeframe.strip().upper()
+    if tf not in interval_map:
+        raise ValueError("unsupported IMI timeframe for Twelve Data")
+    raw = fetch_twelvedata_fx_candles(
+        symbol=symbol[:3] + "/" + symbol[3:], interval=interval_map[tf],
+        outputsize=500, env=env, client=client)
+    candles = raw["candles"]
+    latest = candles[-1]["timestamp"]
+    import hashlib
+    snapshot_id = hashlib.sha256(
+        f"{provider_id}|{dataset_id}|{symbol.upper()}|{tf}|{latest}".encode()
+    ).hexdigest()
+    return {
+        "snapshot_id": snapshot_id, "symbol": symbol.upper(), "timeframe": tf,
+        "source": provider_id, "source_timestamp": latest,
+        "source_license_ref": license_ref, "provider_dataset_id": dataset_id,
+        "candles": candles,
+    }

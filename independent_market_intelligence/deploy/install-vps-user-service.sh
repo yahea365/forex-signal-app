@@ -7,6 +7,11 @@ UNIT_DIR="$HOME/.config/systemd/user"
 UNIT_FILE="$UNIT_DIR/imi-shadow.service"
 SCAN_UNIT="$UNIT_DIR/imi-market-scan.service"
 SCAN_TIMER="$UNIT_DIR/imi-market-scan.timer"
+SCAN_INTERVAL="$(grep '^IMI_MARKET_SCAN_INTERVAL_MINUTES=' "$ENV_SOURCE" | tail -n 1 | cut -d= -f2)"
+SCAN_INTERVAL="${SCAN_INTERVAL:-15}"
+if ! [[ "$SCAN_INTERVAL" =~ ^[0-9]+$ ]] || (( SCAN_INTERVAL < 15 || SCAN_INTERVAL > 1440 )); then
+  echo "IMI_MARKET_SCAN_INTERVAL_MINUTES must be 15..1440" >&2; exit 6
+fi
 if [[ ! -f "$APP_SOURCE/app/main.py" || ! -f "$APP_SOURCE/requirements-runtime.txt" ]]; then echo "IMI source tree not found: $APP_SOURCE" >&2; exit 2; fi
 if [[ ! -f "$ENV_SOURCE" ]]; then echo "Runtime env file missing: $ENV_SOURCE" >&2; exit 3; fi
 if ! grep -q '^IMI_ENV=production$' "$ENV_SOURCE"; then echo "Runtime config must set IMI_ENV=production." >&2; exit 4; fi
@@ -60,7 +65,7 @@ cat > "$SCAN_TIMER" <<EOF
 Description=Periodic IMI research market polling (15-minute base cadence)
 [Timer]
 OnBootSec=3min
-OnUnitActiveSec=15min
+OnUnitActiveSec=${SCAN_INTERVAL}min
 AccuracySec=30sec
 Persistent=true
 [Install]

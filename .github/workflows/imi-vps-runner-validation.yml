@@ -1,0 +1,68 @@
+name: IMI VPS self-hosted runner validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-runner-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-on-vps:
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: independent_market_intelligence
+    steps:
+      - name: Checkout the authorized IMI research branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip check
+
+      - name: Compile application and test sources
+        run: python -m compileall -q app tests
+
+      - name: Validate dashboard JavaScript syntax
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          html = Path("app/dashboard.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if not scripts:
+              raise SystemExit("Dashboard script block is missing")
+          Path("/tmp/imi-dashboard-runner.js").write_text(
+              "\\n".join(scripts), encoding="utf-8"
+          )
+          PY
+          node --check /tmp/imi-dashboard-runner.js
+
+      - name: Run the complete IMI test suite on the VPS runner
+        run: pytest -q tests --tb=short -rA --junitxml=runner-test-results.xml
+
+      - name: Upload VPS test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-vps-runner-diagnostics-${{ github.sha }}
+          path: independent_market_intelligence/runner-test-results.xml
+          if-no-files-found: warn
+          retention-days: 7

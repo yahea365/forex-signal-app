@@ -41,7 +41,7 @@ def test_config_requires_model_and_url() -> None:
 
 def test_review_returns_research_only_contract() -> None:
     review = {
-        "role": "STATISTICAL",
+        "role": "QUANT_STATISTICIAN",
         "assessment": "INSUFFICIENT_EVIDENCE",
         "findings": ["sample is too small"],
         "limitations": ["no out-of-sample evidence"],
@@ -58,7 +58,7 @@ def test_review_returns_research_only_contract() -> None:
         })
     client = httpx.Client(transport=httpx.MockTransport(handler))
     result = request_local_specialist_review(
-        "STATISTICAL",
+        "QUANT_STATISTICIAN",
         {"request_sha256": "a" * 64, "features": {"return": 0.001}},
         config=LocalModelConfig("http://ollama:11434", "qwen2.5:1.5b"),
         client=client,
@@ -78,7 +78,7 @@ def test_review_rejects_bad_model_contract() -> None:
     ))
     with pytest.raises(LocalModelContractError):
         request_local_specialist_review(
-            "STATISTICAL", {"request_sha256": "b" * 64},
+            "QUANT_STATISTICIAN", {"request_sha256": "b" * 64},
             config=LocalModelConfig("http://ollama:11434", "test"),
             client=client,
         )

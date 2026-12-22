@@ -284,6 +284,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 },
             )
             response.raise_for_status()
+            response.read()
             body = response.json()
             try:
                 content = body["choices"][0]["message"]["content"]

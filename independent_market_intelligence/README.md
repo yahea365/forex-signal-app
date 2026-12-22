@@ -541,3 +541,17 @@ A manual-only workflow is available for validating the complete IMI Python test 
 - External AI and live data require real credentials, approved source IDs, licensing review and a successful provider run. Signal delivery destinations require separate operator-configured credentials. Broker automation remains disabled until broker integration, account-specific risk limits, demo validation and explicit live-trading approval.
 
 - Optional Telegram research alerts: set IMI_RESEARCH_ALERTS_ENABLED=true, IMI_TELEGRAM_BOT_TOKEN and IMI_TELEGRAM_CHAT_ID. Scheduled scans send only BUY/SELL diagnostic candidates with explicit "NOT A TRADING SIGNAL" language, source snapshot ID and score semantics. WAIT/no-direction candidates are skipped; delivery status is recorded in scan output. This is not a validated or execution-ready signal.
+
+
+## Concrete vendor read-only feeds (new, gated)
+
+The authenticated `/api/data/vendors/*` API now includes optional direct adapters:
+
+- `GET /api/data/vendors/fx-candles?symbol=EUR/USD&interval=5min&outputsize=500`: Twelve Data FX OHLC candles (supported intervals are explicitly enumerated).
+- `GET /api/data/vendors/forex-news?start=YYYY-MM-DD&end=YYYY-MM-DD`: Finnhub forex headlines, summaries, source URLs and UTC publication timestamps.
+- `GET /api/data/vendors/economic-calendar?start=YYYY-MM-DD&end=YYYY-MM-DD`: Finnhub macro calendar events and reported fields.
+- `GET /api/data/vendors/fred?series_id=FEDFUNDS&start=YYYY-MM-DD&end=YYYY-MM-DD`: FRED time series for macro context; available series/frequency are determined by FRED.
+
+Keys are only read from `IMI_TWELVEDATA_API_KEY`, `IMI_FINNHUB_API_KEY` and `IMI_FRED_API_KEY`; never commit them. All endpoints require the strong IMI API token in the `Authorization` header. Provider payloads retain source/dataset IDs, retrieval time and raw provenance; no candle synthesis or fake fallbacks are used. These adapters do **not** make a data feed licensed, independently verified, complete, live-trading eligible, or a confirmed signal. Operator must review vendor subscription/redistribution terms, exact source IDs, dataset lineage and coverage, then use the existing source allowlist and scientific gates. News/calendar are research context only. Data endpoints are not wired to broker execution.
+
+Example private VPS configuration in `$HOME/.config/imi/runtime.env` (do not share keys in chat or commit them): set `IMI_API_TOKEN` and the selected vendor key(s), then restart only the IMI user service. Twelve Data, Finnhub and FRED may require account/API plans; a successful endpoint response does not imply redistribution rights.

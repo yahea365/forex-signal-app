@@ -541,3 +541,14 @@ A manual-only workflow is available for validating the complete IMI Python test 
 - External AI and live data require real credentials, approved source IDs, licensing review and a successful provider run. Signal delivery destinations require separate operator-configured credentials. Broker automation remains disabled until broker integration, account-specific risk limits, demo validation and explicit live-trading approval.
 
 - Optional Telegram research alerts: set IMI_RESEARCH_ALERTS_ENABLED=true, IMI_TELEGRAM_BOT_TOKEN and IMI_TELEGRAM_CHAT_ID. Scheduled scans send only BUY/SELL diagnostic candidates with explicit "NOT A TRADING SIGNAL" language, source snapshot ID and score semantics. WAIT/no-direction candidates are skipped; delivery status is recorded in scan output. This is not a validated or execution-ready signal.
+
+
+## Free public data feeds
+
+This standalone change adds authenticated, no-key `/api/data/free/*` endpoints:
+- GDELT DOC 2.0 news headlines, metadata and original URLs. Free/open with GDELT attribution; courtesy rate limits and coverage/latency limitations apply.
+- Frankfurter reference FX rates and ECB daily reference rates. These are daily/central-bank reference data, not live bid/ask execution quotes.
+- Eurostat macro/statistical REST API, free to access; dataset frequency and dimensions vary by series.
+- Stooq daily historical FX OHLC CSV for a strict pair allowlist. It is not a streaming feed; access continuity and terms/redistribution rights need verification before use beyond research.
+
+Every endpoint requires `Authorization: <IMI_API_TOKEN>`. Returned values include source IDs, URLs, retrieval time and explicit research-only classification. No synthetic data or false live quote is generated. Free does not guarantee real-time, unlimited requests, full coverage or independent validation. Research feeds do not directly authorize signals/orders; source freshness, licensing, quality, spreads, costs and out-of-sample gates must pass first.

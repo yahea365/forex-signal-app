@@ -118,4 +118,11 @@
 
 ## 11. وضعیت فعلی
 
-کد فعلی فقط allowlist provider و ثبت candidate خارجی را پشتیبانی می‌کند؛ مسیر فراخوانی واقعی provider و adapterهای OpenAI/Claude/Gemini در این مرحله اضافه نشده‌اند. `ALLOWLIST_CONFIGURED` اتصال را اثبات نمی‌کند. این سند مجوز ارسال داده، ساخت حساب، خرید API یا تنظیم secret نیست.
+کد فعلی علاوه بر allowlist و دفتر append-only، یک درگاه HTTPS مدیریت‌شده توسط اپراتور و endpoint پنل متخصصان (`POST /api/research/specialists/panel/{snapshot_id}`) دارد. این مسیر فقط پس از تکمیل تنظیمات و allowlist اپراتور فراخوانی می‌شود، manifest مشتق‌شده و نسخه‌دار را ارسال می‌کند و پاسخ را با قرارداد نقش/مدل اعتبارسنجی و در دفتر شواهد ثبت می‌کند. با این حال:
+
+- هیچ provider واقعی در محیط فعلی پیکربندی یا smoke-test نشده است؛ `GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED` صرفاً وضعیت تنظیمات است.
+- adapterهای بومی و مستقل OpenAI/Claude/Gemini در خود برنامه وجود ندارند؛ gateway باید قرارداد `imi-specialist-gateway-v1` را پیاده کند و secretهای vendor در همان gateway بمانند.
+- timeout وجود دارد، اما retry محدود، circuit breaker، بودجهٔ هزینهٔ قابل‌اجرا و آزمون واقعی provider هنوز معیارهای بازِ پذیرش هستند.
+- اتصال واقعی، ارسال داده، ساخت حساب، خرید API یا تنظیم secret بدون تأیید جداگانه و امن انجام نمی‌شود.
+
+خروجی متخصصان همچنان advisory-only است و هیچ اختیار vote، veto، سیگنال، promotion یا معامله ندارد.

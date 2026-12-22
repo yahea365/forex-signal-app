@@ -1,4 +1,5 @@
 import httpx
+import json
 from app.research.signal_delivery import send_research_candidate, telegram_config
 
 ENV = {"IMI_RESEARCH_ALERTS_ENABLED":"true","IMI_TELEGRAM_BOT_TOKEN":"test-token-not-real-1234567890123456789","IMI_TELEGRAM_CHAT_ID":"123456"}
@@ -12,7 +13,7 @@ def test_telegram_alert_is_explicitly_research_only_and_never_contains_orders():
  captured={}
  def handler(request):
   captured["url"]=str(request.url)
-  captured["payload"]=request.json()
+  captured["payload"]=json.loads(request.content)
   return httpx.Response(200,json={"ok":True,"result":{"message_id":77}})
  client=httpx.Client(transport=httpx.MockTransport(handler))
  result=send_research_candidate(CANDIDATE,env=ENV,client=client)

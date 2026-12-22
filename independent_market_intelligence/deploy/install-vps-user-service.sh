@@ -147,9 +147,15 @@ else
   echo "IMI cron supervisor configured for dedicated user."
 fi
 
-for _ in $(seq 1 20); do
+for _ in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
   sleep 1
 done
-curl --fail --silent --show-error http://127.0.0.1:8018/health
+if ! curl --fail --silent http://127.0.0.1:8018/health; then
+  echo "IMI service failed health check; recent service log follows:" >&2
+  tail -n 120 "$APP_HOME/logs/service.log" 2>/dev/null || true
+  echo "Process diagnostics:" >&2
+  pgrep -af 'uvicorn app.main:app' || true
+  exit 8
+fi
 curl --fail --silent --show-error http://127.0.0.1:8018/api/operations/readiness

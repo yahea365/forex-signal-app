@@ -33,8 +33,8 @@ if [[ ! -f "$APP_SOURCE/app/main.py" || ! -f "$APP_SOURCE/requirements-runtime.t
   exit 2
 fi
 
-mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi"
-rsync -a --delete --exclude=data/ --exclude=.env "$APP_SOURCE/" "$APP_HOME/"
+mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi" "$APP_HOME/logs" "$APP_HOME/deploy"
+tar --exclude=data --exclude=.env --exclude=.venv -cf - -C "$APP_SOURCE" . | tar -xf - -C "$APP_HOME/"
 python3.11 -m venv "$APP_HOME/.venv"
 "$APP_HOME/.venv/bin/python" -m pip install --upgrade pip
 "$APP_HOME/.venv/bin/python" -m pip install -r "$APP_HOME/requirements-runtime.txt"
@@ -90,14 +90,66 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-systemctl --user daemon-reload
-systemctl --user enable --now imi-shadow.service
-if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
-  systemctl --user enable --now imi-market-scan.timer
-else
-  systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+cat > "$APP_HOME/deploy/ensure_shadow_service.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+APP_HOME="$APP_HOME"
+ENV_SOURCE="$ENV_SOURCE"
+mkdir -p "$APP_HOME/logs"
+set -a
+source "$ENV_SOURCE"
+set +a
+if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
+  cd "$APP_HOME"
+  nohup "$APP_HOME/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8018 >> "$APP_HOME/logs/service.log" 2>&1 </dev/null &
 fi
-sleep 3
-systemctl --user --no-pager --full status imi-shadow.service
+EOF
+
+cat > "$APP_HOME/deploy/run_free_context.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+APP_HOME="$APP_HOME"
+ENV_SOURCE="$ENV_SOURCE"
+set -a
+source "$ENV_SOURCE"
+set +a
+cd "$APP_HOME"
+"$APP_HOME/.venv/bin/python" -m app.run_market_scan >> "$APP_HOME/logs/free-context.log" 2>&1
+EOF
+chmod 700 "$APP_HOME/deploy/ensure_shadow_service.sh" "$APP_HOME/deploy/run_free_context.sh"
+
+if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-shadow.service 2>/dev/null; then
+  if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
+    systemctl --user enable --now imi-market-scan.timer
+  else
+    systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+  fi
+  echo "IMI user-systemd service and timer configured."
+else
+  echo "User systemd bus unavailable; configuring dedicated-user cron supervision."
+  if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
+    echo "No active cron daemon available. A system administrator must enable user lingering or cron." >&2
+    exit 7
+  fi
+  CONTEXT_ENABLED="$(grep '^IMI_FREE_CONTEXT_ENABLED=' "$ENV_SOURCE" || true)"
+  SCAN_ENABLED="$(grep '^IMI_MARKET_SCAN_ENABLED=' "$ENV_SOURCE" || true)"
+  CRON_SCAN="0 3 * * *"
+  if (( SCAN_INTERVAL <= 59 )); then CRON_SCAN="*/${SCAN_INTERVAL} * * * *"; fi
+  {
+    crontab -l 2>/dev/null | grep -v 'IMI_SHADOW_SERVICE' | grep -v 'IMI_FREE_CONTEXT_SCAN' || true
+    echo "@reboot /bin/bash $APP_HOME/deploy/ensure_shadow_service.sh # IMI_SHADOW_SERVICE"
+    echo "* * * * * /bin/bash $APP_HOME/deploy/ensure_shadow_service.sh # IMI_SHADOW_SERVICE"
+    if [[ "$CONTEXT_ENABLED" =~ =(1|true|yes)$ || "$SCAN_ENABLED" =~ =(1|true|yes)$ ]]; then
+      echo "$CRON_SCAN /bin/bash $APP_HOME/deploy/run_free_context.sh # IMI_FREE_CONTEXT_SCAN"
+    fi
+  } | crontab -
+  /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
+  echo "IMI cron supervisor configured for dedicated user."
+fi
+
+for _ in $(seq 1 20); do
+  if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
+  sleep 1
+done
 curl --fail --silent --show-error http://127.0.0.1:8018/health
 curl --fail --silent --show-error http://127.0.0.1:8018/api/operations/readiness

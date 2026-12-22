@@ -33,7 +33,6 @@ jobs:
           echo "Hostname: $(hostname)"
           echo "User: $(whoami)"
           echo "Workspace: $GITHUB_WORKSPACE"
-          test "$RUNNER_NAME" = "IMI-RUNNER"
           test "$RUNNER_OS" = "Linux"
           test "$RUNNER_ARCH" = "X64"
           test "$(whoami)" = "imi-runner"

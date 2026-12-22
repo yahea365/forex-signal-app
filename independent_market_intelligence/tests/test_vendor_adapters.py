@@ -68,3 +68,9 @@ def test_fred_filters_vendor_missing_observations():
     assert result["count"] == 1 and result["items"][0]["value"] == 3.5
     assert result["instrument_type"] == "MACROECONOMIC_CONTEXT_ONLY"
     c.close()
+
+
+def test_twelvedata_snapshot_requires_allowlist_and_operator_license():
+    from app.data.vendor_adapters import fetch_twelvedata_snapshot
+    with pytest.raises(VendorNotConfigured):
+        fetch_twelvedata_snapshot("EURUSD", "M5", env={"IMI_TWELVEDATA_API_KEY":"test"})

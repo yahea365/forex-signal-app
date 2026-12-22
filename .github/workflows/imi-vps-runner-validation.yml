@@ -26,6 +26,7 @@ jobs:
         working-directory: independent_market_intelligence
     steps:
       - name: Confirm this job is running on the registered VPS runner
+        working-directory: .
         run: |
           echo "Runner name: $RUNNER_NAME"
           echo "Runner OS: $RUNNER_OS"

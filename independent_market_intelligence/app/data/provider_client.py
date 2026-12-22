@@ -103,6 +103,9 @@ def fetch_provider_snapshot(
     client: httpx.Client | None = None,
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
+    if os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower() == "twelvedata":
+        from app.data.vendor_adapters import fetch_twelvedata_snapshot
+        return fetch_twelvedata_snapshot(symbol, timeframe, env=os.environ, client=client)
     config = config or ProviderConfig.from_env()
     try:
         validate_https_provider_target(config.base_url, config.allowed_hosts, label="Market-data provider")

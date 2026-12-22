@@ -552,3 +552,11 @@ This standalone change adds authenticated, no-key `/api/data/free/*` endpoints:
 - Stooq daily historical FX OHLC CSV for a strict pair allowlist. It is not a streaming feed; access continuity and terms/redistribution rights need verification before use beyond research.
 
 Every endpoint requires `Authorization: <IMI_API_TOKEN>`. Returned values include source IDs, URLs, retrieval time and explicit research-only classification. No synthetic data or false live quote is generated. Free does not guarantee real-time, unlimited requests, full coverage or independent validation. Research feeds do not directly authorize signals/orders; source freshness, licensing, quality, spreads, costs and out-of-sample gates must pass first.
+
+
+Provider reference docs:
+- GDELT DOC API: https://www.gdeltproject.org/
+- Frankfurter API: https://frankfurter.dev/
+- ECB Data API: https://data.ecb.europa.eu/help/api
+- Eurostat API access and free data policy: https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction
+- Stooq CSV endpoint/terms: https://stooq.com/q/d/l/ and https://stooq.com/db/h/

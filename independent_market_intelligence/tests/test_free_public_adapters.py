@@ -86,3 +86,26 @@ def test_stooq_snapshot_requires_operator_source_allowlist_and_d1():
     with pytest.raises(FreeSourceUnavailable):
         fetch_stooq_snapshot("EURUSD", "D1", env={}, client=c)
     c.close()
+
+
+def test_stooq_is_selectable_as_strict_d1_snapshot_provider(monkeypatch):
+    from datetime import date, timedelta
+    from app.data.provider_client import fetch_provider_snapshot
+    today = date(2026, 12, 22)
+    lines = ["Date,Open,High,Low,Close,Volume"]
+    for i in range(120):
+        d = today - timedelta(days=119-i)
+        lines.append(f"{d.isoformat()},1.1,1.2,1.0,1.15,0")
+    env = {
+        "IMI_MARKET_DATA_PROVIDER":"stooq",
+        "IMI_APPROVED_DATA_SOURCES":"STOOQ_FX_HISTORY",
+        "IMI_PROVIDER_LICENSE_REF":"RESEARCH_ONLY_TERMS_REVIEWED",
+        "IMI_PROVIDER_DATASET_ID":"STOOQ_DAILY_FX",
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    c = make_client("\\n".join(lines) + "\\n")
+    snap = fetch_provider_snapshot("EURUSD", "D1", client=c)
+    assert snap["source"] == "STOOQ_FX_HISTORY"
+    assert snap["timeframe"] == "D1" and len(snap["candles"]) == 120
+    c.close()

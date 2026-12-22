@@ -7,7 +7,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
-    fetch_stooq_daily_fx,
+    fetch_stooq_daily_fx, fetch_eurostat_dataset,
 )
 
 router = APIRouter(prefix="/api/data/free", tags=["free public data"])
@@ -61,3 +61,19 @@ def fx_history(symbol: str = Query("EURUSD", min_length=6, max_length=6),
                authorization: str | None = Header(default=None)):
     _authorize(authorization)
     return _run(fetch_stooq_daily_fx, symbol, start, end)
+
+
+@router.get("/eurostat")
+def eurostat(dataset_id: str = Query(..., min_length=1, max_length=100),
+             lang: str = Query("en", min_length=2, max_length=2),
+             filters: str = Query("", max_length=1200),
+             authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    parsed = {}
+    if filters:
+        for part in filters.split(","):
+            if "=" not in part:
+                raise HTTPException(status_code=422, detail="filters format: dimension=value,dimension=value")
+            key, value = part.split("=", 1)
+            parsed[key.strip()] = value.strip()
+    return _run(fetch_eurostat_dataset, dataset_id, filters=parsed, lang=lang)

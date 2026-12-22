@@ -133,7 +133,7 @@ def test_free_context_bundle_keeps_partial_data_when_news_provider_is_down():
             return httpx.Response(503, text="temporary unavailable", request=request)
         if "frankfurter.dev" in request.url.host:
             return httpx.Response(200, json=[{"date":"2026-12-22","base":"EUR","quote":"USD","rate":1.17}], request=request)
-        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\\n", headers={"content-type":"text/csv"}, request=request)
+        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n", headers={"content-type":"text/csv"}, request=request)
     c = httpx.Client(transport=httpx.MockTransport(handler))
     bundle = fetch_free_context_bundle(env={}, client=c)
     assert bundle["sources"]["gdelt_news"]["status"] == "UNAVAILABLE"

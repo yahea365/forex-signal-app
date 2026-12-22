@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+from urllib.parse import urlsplit
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -83,7 +84,11 @@ class SpecialistGatewayConfig:
             )
         hosts = tuple(item.strip() for item in values["allowed_hosts"].split(",") if item.strip())
         try:
-            validate_https_provider_target(values["url"], hosts, label="Specialist gateway")
+            parsed_url = urlsplit(values["url"])
+            if parsed_url.query or parsed_url.fragment or not parsed_url.netloc:
+                raise ValueError("Specialist gateway URL must not contain query or fragment")
+            origin = f"{parsed_url.scheme}://{parsed_url.netloc}"
+            validate_https_provider_target(origin, hosts, label="Specialist gateway")
         except ValueError as exc:
             raise SpecialistGatewayNotConfigured(str(exc)) from exc
         try:

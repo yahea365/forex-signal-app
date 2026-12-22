@@ -528,3 +528,7 @@ The organization defines four separate evaluator offices:
 Nightly reports are exposed at `GET /api/research/organization/nightly-reports` and in the authenticated Chief inbox. Weekly reports remain available at `GET /api/research/organization/quality-office/weekly`. The detailed Persian charter is `docs/IMI_FOUR_EVALUATORS_CHARTER_001_FA.md`.
 
 The nightly executive ledger is append-only and SHA-256 verified. New registry tests were added; the new code is pending a fresh CI run and is not yet certified by the previous CI result.
+
+## VPS self-hosted runner validation
+
+A manual-only workflow is available for validating the complete IMI Python test suite on the dedicated Linux VPS runner. It is intentionally not triggered by pull requests or pushes and does not receive provider/broker secrets or perform deployment/trading. See [IMI VPS runner validation record](docs/IMI_VPS_RUNNER_VALIDATION_001_FA.md) and run **IMI VPS self-hosted runner validation** from GitHub Actions only when the repository runner is online.

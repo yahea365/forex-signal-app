@@ -560,3 +560,8 @@ Provider reference docs:
 - ECB Data API: https://data.ecb.europa.eu/help/api
 - Eurostat API access and free data policy: https://ec.europa.eu/eurostat/web/user-guides/data-browser/api-data-access/api-introduction
 - Stooq CSV endpoint/terms: https://stooq.com/q/d/l/ and https://stooq.com/db/h/
+
+
+## VPS shadow deployment behavior
+
+The IMI deployment workflow is scoped only to `independent-market-intelligence/bootstrap` and the dedicated self-hosted runner account `imi-runner`. It uses Python 3.11, installs the user-owned systemd service bound only to `127.0.0.1:8018`, and verifies health/readiness. If no private runtime env secret is supplied, the workflow creates a random 256-bit API token on the VPS and stores it in a mode-600 file; it never prints that token. Default first-run configuration enables only daily free public context collection; market scans, Telegram alerts, trading, and external AI credentials remain off. The free context bundle is written to `data/market_scans/latest_scan_with_context.json`. Access from outside the VPS requires a private SSH tunnel or a separately reviewed secure access layer; no public port is opened.

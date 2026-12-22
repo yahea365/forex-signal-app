@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from urllib.parse import urlsplit
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -270,6 +271,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "ABSTAIN must include a concise reason. Be skeptical, explain uncertainty, "
                 "and never claim evidence absent from the manifest."
             )
+            request_started = time.perf_counter()
             response = http.post(
                 config.base_url + "/chat/completions",
                 headers=headers,
@@ -317,7 +319,7 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "dissent": model_payload.get("dissent"),
                 "assumptions": model_payload.get("assumptions"),
                 "abstain_reason": model_payload.get("abstain_reason"),
-                "latency_ms": int(response.elapsed.total_seconds() * 1000),
+                "latency_ms": int((time.perf_counter() - request_started) * 1000),
                 "cost_usd": config.estimated_cost_usd_per_call,
             }
         response = http.post(

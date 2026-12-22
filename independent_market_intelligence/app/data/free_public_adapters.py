@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import math
+import os
 from datetime import datetime, timezone, date, timedelta
 from typing import Any
 import httpx
@@ -255,7 +256,7 @@ def fetch_stooq_snapshot(symbol: str, timeframe: str, *,
                          env: dict[str, str] | None = None,
                          client: httpx.Client | None = None) -> dict[str, Any]:
     """Build IMI's provider snapshot contract from Stooq daily history only, with operator source attestation."""
-    env = __import__("os").environ if env is None else env
+    env = os.environ if env is None else env
     approved = {x.strip() for x in env.get("IMI_APPROVED_DATA_SOURCES", "").split(",") if x.strip()}
     if "STOOQ_FX_HISTORY" not in approved:
         raise FreeSourceUnavailable("STOOQ_FX_HISTORY is not in IMI_APPROVED_DATA_SOURCES")

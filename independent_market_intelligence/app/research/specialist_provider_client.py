@@ -244,9 +244,11 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     if route.provider_id not in config.approved_providers:
         raise SpecialistGatewayNotConfigured("specialist route provider is not operator-approved")
     try:
-        validate_https_provider_target(
-            config.base_url, config.allowed_hosts, label="Specialist gateway"
-        )
+        parsed_url = urlsplit(config.base_url)
+        if parsed_url.query or parsed_url.fragment or not parsed_url.netloc:
+            raise ValueError("Specialist gateway URL must not contain query or fragment")
+        origin = f"{parsed_url.scheme}://{parsed_url.netloc}"
+        validate_https_provider_target(origin, config.allowed_hosts, label="Specialist gateway")
     except ValueError as exc:
         raise SpecialistGatewayNotConfigured(str(exc)) from exc
     owned = client is None

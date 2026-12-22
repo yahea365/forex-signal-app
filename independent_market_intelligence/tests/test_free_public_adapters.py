@@ -117,7 +117,7 @@ def test_free_context_bundle_collects_news_and_reference_rates_without_signal_au
             return httpx.Response(200, json={"articles":[{"title":"FX news","url":"https://news.test/fx","domain":"news.test","seendate":"20261223120000"}]}, request=request)
         if "frankfurter.dev" in request.url.host:
             return httpx.Response(200, json=[{"date":"2026-12-22","base":"EUR","quote":"USD","rate":1.17}], request=request)
-        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\\n", headers={"content-type":"text/csv"}, request=request)
+        return httpx.Response(200, text="KEY,FREQ,CURRENCY,UNIT,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE\nEXR,D,USD,USD,SP00,A,2026-12-22,1.17\n", headers={"content-type":"text/csv"}, request=request)
     c = httpx.Client(transport=httpx.MockTransport(handler))
     bundle = fetch_free_context_bundle(env={}, client=c)
     assert bundle["news"]["count"] == 1

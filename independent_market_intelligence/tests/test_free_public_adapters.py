@@ -2,7 +2,7 @@ import httpx
 import pytest
 from app.data.free_public_adapters import (
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
-    fetch_stooq_daily_fx, fetch_eurostat_dataset, FreeSourceContractError,
+    fetch_stooq_daily_fx, fetch_eurostat_dataset, fetch_free_context_bundle, FreeSourceContractError,
 )
 
 

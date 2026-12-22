@@ -39,6 +39,11 @@ jobs:
       - name: Compile application and test sources
         run: python -m compileall -q app tests
 
+      - name: Set up Node.js for dashboard syntax validation
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
       - name: Validate dashboard JavaScript syntax
         run: |
           python - <<'PY'

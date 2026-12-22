@@ -76,7 +76,7 @@ def test_stooq_snapshot_requires_operator_source_allowlist_and_d1():
     env = {"IMI_APPROVED_DATA_SOURCES":"STOOQ_FX_HISTORY",
            "IMI_PROVIDER_LICENSE_REF":"RESEARCH_ONLY_TERMS_REVIEWED",
            "IMI_PROVIDER_DATASET_ID":"STOOQ_DAILY_FX"}
-    c = make_client("Date,Open,High,Low,Close,Volume\\n2026-12-22,1.1,1.2,1.0,1.15,0\\n")
+    c = make_client("Date,Open,High,Low,Close,Volume\n2026-12-22,1.1,1.2,1.0,1.15,0\n")
     result = fetch_stooq_snapshot("EURUSD", "D1", env=env, client=c)
     assert result["provider_id"] == "STOOQ_FX_HISTORY"
     assert result["license_reference"] == "RESEARCH_ONLY_TERMS_REVIEWED"

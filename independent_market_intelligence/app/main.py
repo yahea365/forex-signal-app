@@ -395,6 +395,12 @@ def operations_readiness(authorization: str | None = Header(default=None)):
 
 @app.get("/",response_class=HTMLResponse)
 def dashboard():
+    """Serve the professional IMI terminal as the default application."""
+    return (BASE/"app"/"professional_terminal.html").read_text(encoding="utf-8")
+
+@app.get("/legacy",response_class=HTMLResponse)
+def legacy_dashboard():
+    """Keep the original research dashboard accessible for existing workflows."""
     return (BASE/"app"/"dashboard.html").read_text(encoding="utf-8")
 
 @app.get("/api/research/signals/{signal_id}/path-evaluation/{snapshot_id}")

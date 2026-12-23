@@ -149,8 +149,9 @@ jobs:
               -H "Authorization: Bearer $IMI_API_TOKEN" \
               "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \
               -o /tmp/imi-scan-status.json
-            TERMINAL="$(python -c 'import json; print(json.load(open("/tmp/imi-scan-status.json")).get("status", ""))')"
-            echo "IMI_SCAN_STATUS=$TERMINAL"
+            TERMINAL="$(python -c 'import json; d=json.load(open("/tmp/imi-scan-status.json")); p=d.get("progress") or {}; print(d.get("status", ""), p.get("completed_scans", 0), p.get("requested_scans", 0), (p.get("last_item") or {}).get("symbol", ""), (p.get("last_item") or {}).get("timeframe", ""))')"
+            echo "IMI_SCAN_PROGRESS=$TERMINAL"
+            TERMINAL="${TERMINAL%% *}"
             if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
             sleep 10
           done

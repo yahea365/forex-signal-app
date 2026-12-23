@@ -3,6 +3,13 @@ name: Build standalone IMI Android APK
 # Signal-only release: never enables broker execution.
 
 on:
+  pull_request:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "imi-android-shell/**"
+      - "imi-android/**"
+      - ".github/workflows/imi-android-apk.yml"
   push:
     branches:
       - "imi/biquote-live-market-terminal"

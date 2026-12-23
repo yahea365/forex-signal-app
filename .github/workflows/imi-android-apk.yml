@@ -91,7 +91,19 @@ jobs:
               for bar in closed:
                   o, h, low, close = (float(bar[k]) for k in ("open", "high", "low", "close"))
                   assert min(o, h, low, close) > 0 and h >= max(o, close, low) and low <= min(o, close, h)
-          print("BiQuote OHLC contract smoke test passed for M5, M15, H1 and D1")
+          quote_url = base + "/api/latest?" + urllib.parse.urlencode([
+              ("symbols", "EURUSD"), ("symbols", "GBPUSD"), ("symbols", "USDJPY")
+          ])
+          with urllib.request.urlopen(quote_url, timeout=20) as response:
+              quotes = json.loads(response.read())
+          assert isinstance(quotes, dict), "BiQuote latest-tick response must be an object"
+          for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
+              quote = quotes.get(symbol) or quotes.get(symbol.lower())
+              assert isinstance(quote, dict), f"Missing BiQuote quote for {symbol}"
+              assert all(key in quote for key in ("bid", "ask", "mid", "spread", "timestamp", "marketState"))
+              assert float(quote["bid"]) > 0 and float(quote["ask"]) >= float(quote["bid"])
+          print("BiQuote OHLC and live-quote contract smoke tests passed")
+
           PY
       - name: Build independent IMI APK
         working-directory: imi-android

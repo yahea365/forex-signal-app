@@ -164,3 +164,38 @@ def test_stooq_dxy_index_rejects_bad_ohlc_and_unknown_symbols():
     with pytest.raises(ValueError):
         fetch_stooq_daily_index("UUP", client=c)
     c.close()
+
+
+def test_yahoo_daily_fx_and_dxy_chart_payload_is_parsed_as_research_ohlc():
+    payload = {"chart": {"result": [{
+        "timestamp": [1797897600, 1797984000],
+        "meta": {"symbol": "EURUSD=X"},
+        "indicators": {"quote": [{
+            "open": [1.17, 1.18], "high": [1.19, 1.20],
+            "low": [1.16, 1.17], "close": [1.18, 1.19],
+        }]},
+    }], "error": None}}
+    c = make_client(payload)
+    result = fetch_yahoo_daily_history("EURUSD", client=c)
+    assert result["provider_id"] == "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH"
+    assert result["count"] == 2 and result["candles"][0]["close"] == 1.18
+    assert result["operational_eligibility"] == "RESEARCH_ONLY_NO_EXECUTION_OR_REDISTRIBUTION"
+    c.close()
+
+
+def test_yahoo_daily_history_uses_exact_dxy_ticker_and_rejects_unlisted_symbols():
+    payload = {"chart": {"result": [{
+        "timestamp": [1797897600],
+        "meta": {"symbol": "DX-Y.NYB"},
+        "indicators": {"quote": [{
+            "open": [98.1], "high": [98.5], "low": [97.9], "close": [98.3],
+        }]},
+    }], "error": None}}
+    c = make_client(payload)
+    result = fetch_yahoo_daily_history("DXY", client=c)
+    assert result["ticker"] == "DX-Y.NYB" and result["symbol"] == "DXY"
+    c.close()
+    with pytest.raises(ValueError):
+        fetch_yahoo_daily_history("UUP")
+
+

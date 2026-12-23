@@ -462,8 +462,8 @@ async function refreshIndependentAI(){
  if(state){state.textContent='CHECKING';state.className='engine-status off'}
  try{
   const d=await api('/api/research/independent-ai/generator/status');
-  if(state){state.textContent=d.status;state.className='engine-status '+(d.status==='CONFIGURED_NOT_TESTED'?'ready':'off')}
-  if(label)label.textContent=d.status==='CONFIGURED_NOT_TESTED'?'Provider settings validated; first real model call not yet tested. Provider '+d.provider_id+' · Model '+d.model_id+' · '+d.model_version+' · Cost model: '+(d.cost_model||'UNKNOWN')+' (unknown values stay null, never zero).':'مولد مستقل هنوز آماده نیست: '+(d.reason||'پیکربندی ناقص');
+  if(state){state.textContent=d.status;state.className='engine-status '+(String(d.status||'').startsWith('CONFIGURED_')?'ready':'off')}
+  if(label)label.textContent=d.connection_test==='MODEL_CALL_SUCCEEDED'?'Groq verified: a real response was validated and stored. Provider '+d.provider_id+' · Model '+d.model_id+' · '+d.model_version+' · Cost model: '+(d.cost_model||'UNKNOWN')+' · Candidate '+(d.last_candidate_id||'—')+'.':'مولد مستقل هنوز آماده نیست: '+(d.reason||('وضعیت اتصال: '+(d.connection_test||'NOT_PROBED')+' · مدل هزینه: '+(d.cost_model||'UNKNOWN')));
  }catch(e){if(label)label.textContent='وضعیت قابل دریافت نیست: '+e.message}
  await refreshIndependentAISnapshots();
  await loadIndependentAICandidates();

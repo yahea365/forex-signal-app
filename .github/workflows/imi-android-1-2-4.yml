@@ -67,6 +67,14 @@ jobs:
           grep -q "auto_trading:'DISABLED'" app/src/main/assets/index.html
           grep -q "broker_execution:'DISABLED'" app/src/main/assets/index.html
           grep -q "trading:'NOT_EXECUTED'" app/src/main/assets/index.html
+          grep -q "Math.min(2,jobs.length)" app/src/main/assets/index.html
+          grep -q "Math.min(2,entries.length)" app/src/main/assets/index.html
+          grep -q "let activeSignalScan=null" app/src/main/assets/index.html
+          grep -q "UPSTREAM_TIMEOUT" app/src/main/assets/index.html
+          grep -q "status:'DATA_ERROR'" app/src/main/assets/index.html
+          grep -q "NIGHTLY_RESEARCH_AUDIT" app/src/main/assets/index.html
+          grep -q "WEEKLY_QUALITY_REVIEW" app/src/main/assets/index.html
+          grep -q "safeHttpsUrl" app/src/main/assets/index.html
           ! grep -Eq 'orderSend|OrderSend|/trade/execute|/orders/submit' app/src/main/assets/index.html app/src/main/java/app/imi/terminal/MainActivity.java
 
       - name: Assemble standalone Android APK

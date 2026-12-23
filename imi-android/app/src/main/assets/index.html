@@ -1,89 +1,229 @@
 <!doctype html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#07111d"><title>IMI | Independent Market Intelligence</title>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IMI | Market Intelligence Terminal</title>
+<meta name="theme-color" content="#07111f">
 <style>
-:root{color-scheme:dark;--bg:#07111d;--panel:#0d1b2b;--panel2:#102238;--line:#203950;--text:#eaf3fb;--muted:#91a9bf;--cyan:#54d7d0;--blue:#6e9eff;--green:#51d5a1;--amber:#f2c46f;--red:#ff7188}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 82% -10%,#174263 0,transparent 42%),linear-gradient(160deg,#091827,#060d17 70%);color:var(--text);font-family:Tahoma,Arial,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 0 calc(82px + env(safe-area-inset-bottom))}
-button,input{font:inherit}button{cursor:pointer}.shell{max-width:980px;margin:auto;padding:16px 14px 26px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px 16px}.brand{display:flex;align-items:center;gap:11px}.mark{width:46px;height:46px;border-radius:15px;display:grid;place-items:center;font-size:20px;font-weight:900;letter-spacing:1px;background:linear-gradient(145deg,#35d3cf,#5379ed);color:#061421;box-shadow:0 8px 28px #2bc4c533}.brand h1{font-size:18px;margin:0;letter-spacing:.7px;direction:ltr;text-align:right}.brand p{margin:5px 0 0;color:var(--muted);font-size:10px;letter-spacing:.6px;direction:ltr}.status{border:1px solid var(--line);border-radius:30px;padding:8px 11px;color:var(--amber);font-size:11px;white-space:nowrap}.status.ok{color:var(--green);border-color:#27634f}.status.bad{color:var(--red);border-color:#693347}
-.hero{border:1px solid #28506a;border-radius:22px;padding:19px;background:linear-gradient(125deg,#102b40,#0e1e31 72%);position:relative;overflow:hidden}.hero:after{content:"";position:absolute;width:190px;height:190px;border-radius:50%;border:1px solid #62cbd01d;right:-60px;top:-90px;box-shadow:0 0 0 22px #62cbd00a,0 0 0 46px #62cbd008}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--cyan);direction:ltr;text-align:right}.hero h2{font-size:20px;line-height:1.6;margin:9px 0 6px}.hero p{color:#a9bfd2;font-size:12px;line-height:2;margin:0;max-width:650px}.hero-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:15px}.chip{border:1px solid #31516a;border-radius:30px;padding:6px 9px;color:#b9d1e4;font-size:10px;background:#0a1a2a99}.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:23px 2px 10px}.section-head h3{margin:0;font-size:14px}.hint{font-size:10px;color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.metric,.panel,.candidate{background:linear-gradient(145deg,#102238,#0b1928);border:1px solid var(--line);border-radius:16px;padding:14px}.metric small{color:var(--muted);font-size:10px}.metric strong{display:block;font-size:17px;margin:9px 0 5px;direction:ltr;text-align:right}.metric span{color:var(--muted);font-size:10px;line-height:1.8}.panel h3{font-size:13px;margin:0 0 11px}.field{display:grid;gap:6px;margin:10px 0}.field label{font-size:10px;color:#a9bfd2}.field input{width:100%;border:1px solid #29435b;border-radius:10px;background:#071522;color:var(--text);padding:12px;direction:ltr;text-align:left;outline:none}.field input:focus{border-color:var(--cyan)}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.btn{border:1px solid #315a72;border-radius:11px;padding:11px 14px;color:#eafaff;background:#173c57;font-size:11px;flex:1;min-width:110px}.btn.primary{background:linear-gradient(110deg,#16a998,#4fc9ce);border:0;color:#05221f;font-weight:bold}.btn.ghost{background:#0b1b2b}.btn:disabled{opacity:.5;cursor:default}.notice{font-size:10px;line-height:1.9;color:var(--muted);margin-top:10px}.notice.warn{color:var(--amber)}.notice.error{color:var(--red)}.notice.good{color:var(--green)}.list{display:grid;gap:9px}.candidate{padding:13px}.candidate-top{display:flex;justify-content:space-between;gap:8px;align-items:center}.symbol{font-size:15px;font-weight:bold;direction:ltr}.tag{font-size:9px;border:1px solid #31516a;border-radius:30px;padding:5px 8px;color:var(--cyan)}.candidate p{font-size:11px;line-height:1.9;color:#b4c7d9;margin:9px 0}.meta{display:flex;flex-wrap:wrap;gap:7px;color:var(--muted);font-size:9px}.empty{padding:18px;text-align:center;border:1px dashed #29435a;border-radius:14px;color:var(--muted);font-size:11px;line-height:2}.rowline{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #1b3044;font-size:10px}.rowline:last-child{border:0}.rowline span:first-child{color:var(--muted)}.bottom{position:fixed;bottom:0;left:0;right:0;z-index:5;display:flex;justify-content:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#07121ff2;border-top:1px solid #203950;backdrop-filter:blur(16px)}.bottom button{border:1px solid #29445c;background:#0d2032;color:#9eb5c9;border-radius:12px;padding:10px 12px;font-size:10px;flex:1;max-width:170px}.bottom button.active{background:#164153;border-color:#347e7a;color:#7be0d5}.foot{text-align:center;color:#71899e;font-size:9px;line-height:1.9;margin:20px 10px 0}
-@media(min-width:700px){.shell{padding:24px}.hero{padding:26px}.grid{grid-template-columns:repeat(4,minmax(0,1fr))}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}}
-
-/* IMI Premium Quant mobile identity — aligned with the user's visual reference */
-:root{color-scheme:dark;--bg:#030914;--panel:#091729;--panel2:#10263d;--line:#294862;--text:#f0f8ff;--muted:#91abc4;--cyan:#5be6ff;--blue:#4b9dff;--green:#00e6a0;--amber:#f6c766;--red:#ff526b}
-html,body{background:#030914!important;color:var(--text);font-family:"Vazirmatn","Segoe UI",Tahoma,Arial,sans-serif}
-body{background:radial-gradient(ellipse at 12% -10%,#153c62 0,transparent 38%),radial-gradient(ellipse at 100% 20%,#112b4b 0,transparent 35%),linear-gradient(180deg,#030914,#06101d 70%,#030914)!important}
-.shell{max-width:1120px;padding:clamp(13px,3vw,30px) 14px 100px}
-.mark{background:linear-gradient(145deg,#11d7ed,#2466c7 58%,#6656ed);color:#04121e;box-shadow:0 0 0 1px #78eaff66,0 12px 35px #0e8ac755;border-radius:17px}
-.brand h1{font-weight:900;letter-spacing:1.2px;color:#effaff}.brand p{color:#8fb1ca}
-.status{background:#092a32;border-color:#147b78;color:#6af4cf}
-.hero{background:linear-gradient(135deg,#102b44,#091a2d 72%);border-color:#32617d;box-shadow:0 18px 45px #0005,inset 0 1px #ffffff12;border-radius:23px}
-.hero:after{border-color:#62dff51d;box-shadow:0 0 0 24px #62dff50b,0 0 0 52px #62dff507}
-.eyebrow{color:#5be6ff;font-weight:800;letter-spacing:2px}
-.hero h2{font-size:clamp(20px,4vw,27px);font-weight:900;color:#f2fbff}.hero p{color:#a9c1d7}
-.chip{background:#0a1e31;border-color:#31536f;color:#c1d8eb}
-.metric,.panel,.candidate{background:linear-gradient(145deg,#112940,#091827 75%);border-color:#294862;box-shadow:0 12px 34px #0004,inset 0 1px #ffffff09;border-radius:17px}
-.metric{position:relative;overflow:hidden}.metric:after{content:"";position:absolute;right:-28px;bottom:-45px;width:100px;height:100px;border-radius:50%;background:radial-gradient(circle,#3edbf522,transparent 70%)}
-.metric strong{font-size:clamp(18px,4vw,23px);font-weight:900;color:#f2fbff;font-variant-numeric:tabular-nums}
-.metric small{color:#9db8d0}
-.section-head h3{font-weight:800;color:#eaf7ff}.hint{color:#8fa9c1}
-.field input{background:#061523;border-color:#31516d;border-radius:12px}.field input:focus{border-color:#5be6ff;box-shadow:0 0 0 3px #5be6ff1b}
-.btn{border-color:#35617d;background:linear-gradient(120deg,#104967,#1c507e);border-radius:12px;font-weight:800}
-.btn.primary{background:linear-gradient(110deg,#00cba1,#55dce8);color:#03201d;box-shadow:0 8px 24px #00d9a72b}
-.btn.ghost{background:#0c2135;color:#c1d7e9}
-.candidate{border-radius:16px}.tag{color:#65e8fa;border-color:#35617d;background:#0a2033}
-.notice.warn{color:#f4d28e}.notice.good{color:#49e3b1}.notice.error{color:#ff7187}
-.empty{border-color:#31506b;color:#9bb2c8;background:#091a2a}
-.bottom{background:#050f1df2;border-top:1px solid #294862;box-shadow:0 -10px 32px #0005;backdrop-filter:blur(20px)}
-.bottom button{background:#0b1d30;border-color:#2b4a66;color:#9fb9d0;border-radius:13px;font-weight:700}
-.bottom button.active{background:linear-gradient(120deg,#10536a,#1e4777);border-color:#4bcce5;color:#effcff;box-shadow:0 0 20px #00cce51a}
-.foot{color:#7893aa}
-button:focus-visible,input:focus-visible{outline:2px solid #5be6ff;outline-offset:3px}
-@media(min-width:700px){.hero{padding:30px}.metric,.panel{padding:18px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap');
+:root{--bg:#07111f;--panel:#0d1b2c;--panel2:#102238;--line:#203851;--text:#e7f0fb;--muted:#91a7bf;--cyan:#5bd7f5;--green:#43d6a0;--red:#ff6b85;--amber:#f5c46b;--purple:#b99cff}
+/* IMI premium terminal refinement — mobile-first visual hierarchy, accessible focus and richer signal cards */
+:root{--bg:#050c17;--panel:#0b1828;--panel2:#11253b;--line:#29445f;--text:#edf5ff;--muted:#9bb0c8;--cyan:#6be4ff;--green:#4be0ad;--red:#ff718f;--amber:#ffd071;--purple:#c3a6ff;--blue:#77b7ff}
+body{background:radial-gradient(ellipse at 82% -8%,#1d4568 0,transparent 42%),radial-gradient(ellipse at 0% 40%,#101d37 0,transparent 35%),var(--bg);letter-spacing:.05px}
+.shell{max-width:1540px;padding:clamp(12px,2.4vw,30px)}
+.head{padding:10px 0 16px}.brand h1{letter-spacing:1.2px;font-size:clamp(18px,2.2vw,25px)}.logo{width:50px;height:50px;border-radius:16px;box-shadow:0 0 0 1px #77e7ff55,0 12px 35px #0e8ac755}
+.status{font-weight:700;letter-spacing:.3px;box-shadow:inset 0 0 0 1px #64cce522}
+.nav{position:sticky;top:8px;z-index:20;backdrop-filter:blur(16px);background:#091523e8;box-shadow:0 12px 32px #0005;border-color:#36516d}
+.nav button{transition:background .18s,color .18s,transform .18s}.nav button:active{transform:scale(.97)}
+.card,.panel,.signal{background:linear-gradient(145deg,#11263b,#0a1727 72%);border-color:#2a4560;box-shadow:0 16px 38px #0002,inset 0 1px #ffffff08;transition:border-color .2s,transform .2s}
+.card:hover,.signal:hover{border-color:#4b789c;transform:translateY(-2px)}
+.metric .value{font-variant-numeric:tabular-nums;letter-spacing:-.4px}.metric .label{font-weight:600}
+.section-head{margin:25px 0 14px}.section-head h2{font-size:clamp(16px,1.8vw,20px);letter-spacing:.1px}
+.signal{border-radius:19px;padding:clamp(15px,2vw,21px)}.signal:before{width:4px;box-shadow:0 0 18px var(--accent)}.pair{font-size:clamp(21px,2.5vw,27px);letter-spacing:.2px}.tag{background:#102238;color:#c0d3e8;border-color:#385673}
+.price{background:#071321;border-radius:12px}.price b{font-variant-numeric:tabular-nums;font-size:clamp(14px,1.7vw,17px)}
+button,input,select,textarea{border-radius:12px;transition:border-color .18s,filter .18s}button{font-weight:600;box-shadow:0 4px 12px #0002}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.table th{background:#0d1d2e;position:sticky;top:0}.table td{font-variant-numeric:tabular-nums}
+.disclaimer{line-height:1.8;border-radius:14px}.small,.sub{line-height:1.65}
+@media(max-width:600px){.shell{padding:10px}.head{align-items:flex-start}.nav{top:4px;margin:12px 0;padding:6px;border-radius:13px}.nav button{padding:9px 12px;font-size:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric .value{font-size:19px}.signal{padding:14px}.prices{gap:7px}.panel{padding:13px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -5%,#163758 0,transparent 45%),var(--bg);color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;font-size:14px}
+.shell{max-width:1480px;margin:auto;padding:20px}.head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.brand{display:flex;gap:12px;align-items:center}.logo{width:45px;height:45px;border-radius:14px;background:linear-gradient(135deg,#39c6e8,#5571ed);display:grid;place-items:center;font-weight:800;font-size:20px;box-shadow:0 10px 30px #1a86bf40}.brand h1{font-size:21px;margin:0;letter-spacing:.4px}.sub{color:var(--muted);font-size:12px}.status{border:1px solid #29556a;background:#10293a;color:#73e2f6;border-radius:30px;padding:7px 12px;font-size:12px}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin:23px 0 17px;padding:8px;background:#0b1929;border:1px solid var(--line);border-radius:16px}.nav button{background:transparent;color:var(--muted);border:0;padding:10px 15px;border-radius:10px;font:inherit;cursor:pointer}.nav button.active{background:linear-gradient(120deg,#1d5574,#273f78);color:white;box-shadow:inset 0 0 0 1px #4e8bb7}
+.page{display:none}.page.active{display:block}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:14px 0}.card,.panel{background:linear-gradient(155deg,#102238,#0c1929);border:1px solid var(--line);border-radius:17px;padding:17px;box-shadow:0 12px 30px #00000012}.metric .label{color:var(--muted);font-size:12px}.metric .value{font-size:25px;font-weight:700;margin:7px 0}.metric .foot{font-size:11px;color:var(--muted)}.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:22px 0 12px}.section-head h2{font-size:17px;margin:0}.section-head p{margin:4px 0;color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:var(--text);background:#0b1929;border:1px solid #29415b;border-radius:10px;padding:10px 12px}button{cursor:pointer;background:#1a5072;border-color:#2c6e96}button:hover{filter:brightness(1.13)}button.secondary{background:#14263a}.toolbar{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.signals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.signal{background:#0d1b2c;border:1px solid #29415b;border-radius:16px;padding:17px;position:relative;overflow:hidden}.signal:before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--accent,#43d6a0)}.signal.scalp{--accent:#43d6a0}.signal.swing{--accent:#62a8ff}.signal.multi{--accent:#b99cff}.signal.turn{--accent:#f5c46b}.signal .shead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.tag{font-size:11px;border:1px solid #34516b;border-radius:20px;padding:4px 9px;color:var(--muted)}.pair{font-size:21px;font-weight:700;margin:13px 0 4px}.dir.buy{color:var(--green)}.dir.sell{color:var(--red)}.dir.wait{color:var(--amber)}.prices{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:14px 0}.price{background:#091523;border:1px solid #203851;border-radius:10px;padding:10px}.price small{color:var(--muted);display:block}.price b{display:block;font-size:15px;margin-top:5px}.price.entry{border-color:#2c7197}.price.entry b{color:var(--cyan)}.price.stop{border-color:#75384a}.price.stop b{color:var(--red)}.price.tp{border-color:#236d58}.price.tp b{color:var(--green)}.price.targets{grid-column:1/-1}.empty{color:var(--muted);text-align:center;padding:35px}.two{display:grid;grid-template-columns:1.6fr 1fr;gap:14px}.chart-wrap{height:320px;position:relative}.chart-wrap svg{width:100%;height:100%}.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11px}.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:5px}.table{width:100%;border-collapse:collapse;font-size:12px}.table th,.table td{padding:11px 8px;border-bottom:1px solid #203851;text-align:right}.table th{color:var(--muted);font-weight:500}.news{display:grid;gap:10px}.newsitem{padding:14px;border:1px solid var(--line);border-radius:13px;background:#0d1b2c}.newsitem a{color:#d8eaff;text-decoration:none;font-weight:600}.newsitem a:hover{color:var(--cyan)}.newsitem .meta{font-size:11px;color:var(--muted);margin-top:7px}.report{border-right:3px solid #5b9bca;padding:12px 15px;margin:10px 0;background:#0b1929;border-radius:10px}.disclaimer{border:1px solid #5c4828;background:#211b12;color:#e5c990;border-radius:12px;padding:12px;font-size:12px;margin:14px 0}.error{color:var(--red)}.good{color:var(--green)}.small{font-size:11px;color:var(--muted)}.loading{opacity:.7}.dxy-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.dxy-number{font-size:38px;font-weight:800;color:var(--cyan)}@media(max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}@media(max-width:600px){.shell{padding:12px}.signals{grid-template-columns:1fr}.grid{gap:8px}.card{padding:13px}.metric .value{font-size:21px}.nav{overflow-x:auto;flex-wrap:nowrap}.nav button{white-space:nowrap}.chart-wrap{height:250px}}
 </style></head>
 <body><main class="shell">
-<header class="top"><div class="brand"><div class="mark">IMI</div><div><h1>INDEPENDENT MARKET INTELLIGENCE</h1><p>AUTONOMOUS QUANTITATIVE RESEARCH LAB</p></div></div><div class="status" id="connectionState">آفلاین</div></header>
-<section class="hero"><div class="eyebrow">MARKET INTELLIGENCE TERMINAL</div><h2>پایش مستقل بازار، با شواهد قابل ردیابی</h2><p>محیط پژوهشی چندافقی برای بررسی فرصت‌ها، ارزیابی داده و ثبت شواهد. هیچ قیمت، احتمال برد یا سیگنال تأییدنشده‌ای ساخته نمی‌شود.</p><div class="hero-meta"><span class="chip">SCALP · M5</span><span class="chip">SWING · H1</span><span class="chip">MULTI-DAY · D1</span><span class="chip">TURNING POINT · M15</span></div></section>
-<div class="section-head"><h3>وضعیت سامانه</h3><span class="hint" id="lastUpdate">هنوز همگام‌سازی نشده</span></div>
-<section class="grid">
-<div class="metric"><small>API / SERVICE</small><strong id="healthValue">—</strong><span id="healthText">در انتظار اتصال امن</span></div>
-<div class="metric"><small>OPERATIONAL READINESS</small><strong id="readyValue">—</strong><span id="readyText">بررسی پس از احراز هویت</span></div>
-<div class="metric"><small>RESEARCH CANDIDATES</small><strong id="candidateCount">—</strong><span>فرصت‌های پژوهشی؛ نه سیگنال معاملاتی</span></div>
-<div class="metric"><small>TRADE EXECUTION</small><strong style="color:var(--red)">DISABLED</strong><span>ارسال سفارش بروکر غیرفعال است</span></div>
-</section>
-<div class="section-head"><h3>اتصال امن به سرور IMI</h3><span class="hint">HTTPS · SESSION ONLY</span></div>
-<section class="panel">
-<div class="field"><label for="serverUrl">نشانی HTTPS سرور مستقل IMI</label><input id="serverUrl" type="url" placeholder="https://your-imi-domain.example" autocomplete="url" spellcheck="false"></div>
-<div class="field"><label for="apiToken">توکن دسترسی API</label><input id="apiToken" type="password" placeholder="توکن ۳۲ کاراکتری یا بیشتر" autocomplete="off"></div>
-<div class="actions"><button class="btn primary" id="connectBtn" onclick="connectServer()">اتصال و همگام‌سازی</button><button class="btn ghost" id="refreshBtn" onclick="refreshAll()" disabled>به‌روزرسانی داده‌ها</button></div>
-<div id="connectionMessage" class="notice warn">توکن فقط تا زمان بسته‌شدن برنامه در حافظه نشست نگهداری می‌شود و ذخیره دائمی ندارد.</div>
-</section>
-<div class="cols">
-<div><div class="section-head"><h3>فرصت‌های پژوهشی اخیر</h3><span class="hint" id="candidateStatus">بدون داده</span></div><section id="candidateList" class="list"><div class="empty">برای دریافت فرصت‌های پژوهشی، ابتدا به سرور IMI متصل شوید.</div></section><div class="actions"><button class="btn ghost" id="scanBtn" onclick="runScan()" disabled>اجرای اسکن پژوهشی</button></div><div class="notice warn">خروجی این بخش صرفاً Candidate پژوهشی است. تا تأیید علمی و فعال‌سازی مجاز، BUY/SELL عملیاتی محسوب نمی‌شود.</div></div>
-<div><div class="section-head"><h3>دفتر سیگنال‌ها</h3><span class="hint">READ ONLY</span></div><section id="signalList" class="panel"><div class="empty">تاریخچه سیگنال‌ها پس از اتصال نمایش داده می‌شود. در حال حاضر emission در هسته IMI غیرفعال است.</div></section>
-<div class="section-head"><h3>موانع آمادگی عملیاتی</h3></div><section id="readinessPanel" class="panel"><div class="empty">پس از احراز هویت، جزئیات readiness از سرور خوانده می‌شود.</div></section></div>
-</div>
-<div class="foot">IMI · INDEPENDENT RESEARCH ONLY · NO SYNTHETIC MARKET DATA · NO BROKER ORDERS<br>هدف‌های تعداد و کیفیت، معیار پژوهشی‌اند و تضمین عملکرد یا سودآوری نیستند.</div>
-</main>
-<nav class="bottom"><button class="active" onclick="scrollToTop(this)">نمای کلی</button><button onclick="scrollToSection('candidateList',this)">فرصت‌ها</button><button onclick="scrollToSection('signalList',this)">دفتر سیگنال</button><button onclick="scrollToSection('readinessPanel',this)">آمادگی</button></nav>
+<header class="head"><div class="brand"><div class="logo">IMI</div><div><h1>MARKET INTELLIGENCE</h1><div class="sub">پایانه حرفه‌ای پژوهش و پایش بازار — Independent Quant Lab</div></div></div><div class="head"><span class="status">● SHADOW RESEARCH / PAPER ONLY</span><input id="serverUrl" type="url" placeholder="HTTPS سرور مستقل IMI" style="max-width:230px" autocomplete="url"><input id="token" type="password" placeholder="توکن API (فقط در نشست)" style="max-width:180px" autocomplete="off"><button class="secondary" onclick="saveToken()">اتصال امن</button><button class="secondary" onclick="refreshAll()">⟳ به‌روزرسانی</button></div></header>
+<nav class="nav"><button class="active" data-page="overview" onclick="page('overview')">نمای کلی</button><button data-page="live" onclick="page('live')">قیمت زنده</button><button data-page="signals" onclick="page('signals')">سیگنال‌ها</button><button data-page="charts" onclick="page('charts')">نمودار بازار</button><button data-page="dxy" onclick="page('dxy')">شاخص DXY</button><button data-page="news" onclick="page('news')">اخبار</button><button data-page="audit" onclick="page('audit')">ممیزی سیگنال</button><button data-page="paper" onclick="page('paper')">معاملات کاغذی</button><button data-page="reports" onclick="page('reports')">دفتر گزارشات</button></nav>
+<section id="overview" class="page active"><div class="grid" id="metrics"><div class="card metric"><div class="label">در حال بارگذاری</div><div class="value">—</div></div></div><div class="section-head"><div><h2>وضعیت بازار و خانواده‌های پژوهشی</h2><p>اطلاعات فقط از منابع واقعی و خروجی‌های ثبت‌شده؛ بدون کندل یا سیگنال ساختگی</p></div></div><div class="two"><div class="panel"><div class="section-head"><h2>EUR/USD — Daily OHLC</h2><button class="secondary" onclick="loadChart('EURUSD')">دریافت تاریخچه</button></div><div class="chart-wrap" id="overviewChart"></div><div class="legend"><span><i style="background:#5bd7f5"></i>Close Price</span><span>منبع: Yahoo Finance (Daily، پژوهشی)</span></div></div><div class="panel"><h2>خلاصه چهار خانواده</h2><div id="familySummary" class="news"><div class="empty">منتظر داده سیگنال‌ها</div></div><div class="disclaimer">خروجی‌های فعلی پژوهشی هستند؛ مجوز سیگنال معاملاتی زنده و اجرای سفارش فعال نیست.</div></div></div></section>
+<section id="live" class="page"><div class="section-head"><div><h2>قیمت‌های زنده بازار</h2><p>دریافت مستقیم Bid / Ask / Mid از BiQuote؛ دادهٔ شاخصی و غیررسمی، فقط برای مشاهده و پژوهش</p></div><div class="toolbar"><span id="liveStatus" class="live-status">در انتظار دریافت داده…</span><button class="secondary" onclick="loadLiveQuotes()">به‌روزرسانی</button></div></div><div id="liveCards" class="grid"><div class="empty">برای دریافت قیمت، توکن دسترسی را وارد و ذخیره کنید.</div></div><div class="panel"><div class="disclaimer">این feed رایگان و بدون کلید است، اما سهمیهٔ درخواست دارد و قیمت‌ها از فید MT5/CFD ارائه می‌شوند؛ قیمت رسمی بورس یا اجرای بروکر نیستند. دادهٔ کهنه/بازار بسته با برچسب جدا نمایش داده می‌شود. هیچ قیمت یا سیگنال ساختگی تولید نمی‌شود. موتور صدور سیگنال و اجرای معامله همچنان غیرفعال است تا اعتبارسنجی علمی و آزمون دمو کامل شود.</div><div id="liveMeta" class="small">Provider: BiQuote · REST public API · polling محدود به ۳۰ ثانیه</div></div></section>
+<section id="signals" class="page"><div class="section-head"><div><h2>کارت‌های خروجی چهار خانواده</h2><p>هر کارت با رنگ مستقل، زمان صدور، جفت ارز، ورود، SL و TPها</p></div></div><div class="toolbar"><select id="filterFamily" onchange="renderSignals()"><option value="">همه خانواده‌ها</option><option>SCALP</option><option>SWING</option><option>MULTI_DAY</option><option>FUTURE_TURNING_POINT</option></select><select id="filterStatus" onchange="renderSignals()"><option value="">همه وضعیت‌ها</option><option>ACTIVE</option><option>WAIT</option><option>HIT_TP</option><option>HIT_SL</option><option>EXPIRED</option></select><button onclick="loadSignals()">دریافت سیگنال‌ها</button><button onclick="scanNow(this)">اسکن پژوهشی</button><button onclick="generateRealSignals(this)">تولید سیگنال واقعی از داده معتبر</button></div><div id="realSignalStatus" class="disclaimer">سیگنال‌های معاملاتی قاعده‌محور فقط پس از دریافت کندل معتبر صادر می‌شوند؛ هیچ win-rate یا اعتبار آینده‌نگر ادعا نشده است.</div><div class="signals" id="realSignalList"><div class="empty">برای تولید سیگنال واقعی، توکن API را وارد و سپس دکمه تولید را بزنید.</div></div><div class="signals" id="signalList"><div class="empty">هنوز سیگنال ثبت‌شده‌ای در پایگاه داده نیست.</div></div><div class="section-head"><div><h2>کاندیداهای پژوهشی چهار خانواده</h2><p>نتیجه اسکن داده واقعی Yahoo؛ اولویت اکتشافی، نه احتمال برد یا سیگنال اجرایی</p></div></div><div class="signals" id="researchCandidateList"><div class="empty">برای دریافت خروجی پژوهشی، اسکن را اجرا کنید.</div></div><div class="panel" id="aiReviewResults"><div class="section-head"><div><h3>بازبینی هوش خارجی</h3><p>نظر مشورتی مستقل؛ بدون رأی‌دهی، صدور سیگنال یا مجوز معامله</p></div></div><div class="small">برای هر کاندیدا می‌توانید یک بازبینی محدود و داده‌محور درخواست کنید.</div><div id="aiReviewOutput" class="news"></div></div><div class="disclaimer">کاندیداها فقط برای آزمایش پژوهش هستند. Entry / SL / TP تا زمانی که مدل معاملاتی و ارزیابی خارج از نمونه تأیید نشوند، صادر نمی‌شود. Signal emission و trading خاموش‌اند.</div></section>
+<section id="charts" class="page"><div class="section-head"><div><h2>نمودار جفت‌ارزها</h2><p>تاریخچه روزانه، نه قیمت لحظه‌ای یا کندل مصنوعی</p></div><div class="toolbar"><select id="chartPair" onchange="loadChart(this.value,$('chartTimeframe').value,'mainChart')"><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option></select><select id="chartTimeframe" onchange="loadChart($('chartPair').value,this.value,'mainChart')"><option value="M5">M5 · SCALP</option><option value="M15" selected>M15 · TURNING</option><option value="H1">H1 · SWING</option><option value="D1">D1 · MULTI-DAY</option></select></div></div><div class="panel"><div class="dxy-head"><div><div class="sub">BiQuote OHLC · انتخاب بازه زمانی</div><div class="dxy-number" id="chartLast">—</div><div class="small" id="chartMeta">منبع: Yahoo Finance Daily —</div></div><button onclick="loadChart($('chartPair').value,$('chartTimeframe').value,'mainChart')">بارگیری کندل واقعی</button></div><div class="chart-wrap" id="mainChart"></div><div class="legend"><span><i style="background:#43d6a0"></i>کندل صعودی</span><span><i style="background:#ff6b85"></i>کندل نزولی</span><span>فقط کندل بسته و غیر Backfill</span></div></div><div class="disclaimer">کندل‌ها از OHLC واقعی BiQuote دریافت می‌شوند؛ کندل باز و داده Backfill از این نمودار و موتور سیگنال حذف می‌شود. در نبود داده کافی، نمودار خالی می‌ماند.</div></section>
+<section id="dxy" class="page"><div class="section-head"><div><h2>US Dollar Index — DXY</h2><p>شاخص دلار؛ مرجع قدرت نسبی USD در برابر سبد ارزها</p></div><button onclick="loadDxy()">بارگیری تاریخچه DXY</button></div><div class="panel"><div class="dxy-head"><div><div class="sub">آخرین مقدار در دیتاست</div><div class="dxy-number" id="dxyValue">—</div><div class="small" id="dxyDate">داده هنوز دریافت نشده</div></div><span class="status">DXY / DAILY HISTORY</span></div><div class="chart-wrap" id="dxyChart"></div><div class="legend"><span><i style="background:#b99cff"></i>Dollar Index Close</span><span>منبع و تاریخ بازیابی در زیر نمودار</span></div><div id="dxySource" class="small"></div></div><div class="disclaimer">DXY از یک شاخص واقعی provider دریافت می‌شود. در صورت نبود داده/دسترسی، نمودار خالی می‌ماند و هیچ سری جایگزین یا تخمینی ساخته نمی‌شود.</div></section>
+<section id="news" class="page"><div class="section-head"><div><h2>اخبار بازار ارز</h2><p>تیتر و لینک ناشر؛ خلاصه‌سازی یا درجه‌بندی اثر خبری به‌صورت خودکار انجام نشده</p></div><div class="toolbar"><select id="newsSpan"><option value="24h">۲۴ ساعت</option><option value="7d">۷ روز</option><option value="30d">۳۰ روز</option></select><button onclick="loadNews()">بارگیری اخبار</button></div></div><div id="newsList" class="news"><div class="empty">برای دریافت خبر، بارگیری را بزنید.</div></div><div class="small" id="newsAttribution"></div></section>
+<section id="audit" class="page"><div class="section-head"><div><h2>ممیزی و نتیجه سیگنال‌ها</h2><p>گزارش موجود API؛ فقط نتایج ثبت‌شده/قابل اثبات، بدون نتیجه‌سازی</p></div><button onclick="loadAudit()">دریافت ممیزی</button></div><div class="grid" id="auditMetrics"></div><div class="panel"><div id="auditFamilies" class="news"></div><details><summary>JSON ممیزی کامل</summary><pre id="auditRaw" class="small" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details></div><div class="disclaimer">در این نسخه ممیزی‌های API نمایش داده می‌شود. بسته‌شدن خودکار هر سیگنال روی رسیدن به TP/SL نیازمند evaluator و ثبت کندل‌های بعدی منطبق با snapshot و قواعد هر خانواده است؛ اگر داده بعدی در دسترس نباشد، نتیجه «نامشخص/در انتظار» می‌ماند.</div></section>
+<section id="paper" class="page"><div class="section-head"><div><h2>دفتر معاملات کاغذی</h2><p>سرمایه مبنا ۱۰۰ USD، حجم ثابت ۰٫۰۱ lot — شبیه‌سازی فقط با سیگنال و snapshot معتبر</p></div><button onclick="loadPaper()">دریافت دفتر شبیه‌سازی</button></div><div class="grid" id="paperMetrics"></div><div class="panel"><div id="paperRuns" class="news"></div><div class="disclaimer">معاملات کاغذی نباید از قیمت جعلی یا outcome دستی بدون داده provenance استفاده کنند. اجرای replay موجود به snapshot نتیجه و اجزای هزینه نیاز دارد. این صفحه سفارش واقعی نمی‌فرستد.</div></div></section>
+<section id="reports" class="page"><div class="section-head"><div><h2>دفتر گزارشات پژوهش و ارزیابی</h2><p>گزارش‌های شبانه، ارزیابی اختراع‌ها و ممیزی هفتگی کیفیت</p></div><button onclick="loadReports()">به‌روزرسانی گزارشات</button></div><div class="panel"><h3>گزارش شبانه / ممیزی اخیر</h3><div id="nightReport" class="news"></div></div><div class="panel"><h3>گزارش هفتگی کیفیت و ارزیابی اختراع</h3><div id="weekReport" class="news"></div></div></section>
+<div class="small" style="margin-top:22px">IMI • Independent Market Intelligence • Data source attribution required • Broker execution: disabled</div></main>
 <script>
-var serverBase='',sessionToken='',busy=false;
-function el(id){return document.getElementById(id)}
-function safeText(v){return v===null||v===undefined?'—':String(v)}
-function showMessage(s,kind){el('connectionMessage').textContent=s;el('connectionMessage').className='notice '+(kind||'')}
-function setStatus(s,kind){el('connectionState').textContent=s;el('connectionState').className='status '+(kind||'')}
-function nativeRequest(path,method,done){if(!window.imiNative){done({ok:false,error:'رابط امن بومی در دسترس نیست'});return}var id=String(Date.now())+String(Math.floor(Math.random()*100000));window.imiCallbacks=window.imiCallbacks||{};window.imiCallbacks[id]=done;window.imiNative.request(serverBase,path,sessionToken,method||'GET',id)}
-function request(path,method){return new Promise(function(resolve){nativeRequest(path,method,resolve)})}
-function renderReadiness(d){var status=d.status||d.mode||'UNKNOWN';el('readyValue').textContent=status;el('readyText').textContent='Trading: '+safeText(d.trading||'DISABLED');var rows=[];function walk(o,prefix){if(!o||typeof o!=='object'||rows.length>18)return;if(Array.isArray(o)){o.forEach(function(v,i){walk(v,prefix+'['+i+']')});return}Object.keys(o).forEach(function(k){var v=o[k],name=prefix?prefix+'.'+k:k;if(v&&typeof v==='object')walk(v,name);else rows.push([name,safeText(v)])})}walk(d,'');el('readinessPanel').innerHTML=rows.length?rows.map(function(r){return '<div class="rowline"><span>'+escapeHtml(r[0])+'</span><b>'+escapeHtml(r[1])+'</b></div>'}).join(''):'<div class="empty">جزئیات آمادگی موجود نیست.</div>'}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function renderCandidates(d){var items=Array.isArray(d.items)?d.items:[];var cards=[];items.forEach(function(x){var c=x.candidate||{},ops=Array.isArray(c.opportunities)?c.opportunities:[c],sym=x.symbol||(c.snapshot&&c.snapshot.symbol)||'MARKET';ops.forEach(function(o){var family=o.family||x.family||'RESEARCH',dir=o.candidate_direction||o.direction||'WAIT',score=o.diagnostic_priority_score,why=o.research_thesis||o.rationale||'جزئیات بیشتر در پرونده پژوهشی سرور موجود است.',features=o.features||{};var ftxt=Object.keys(features).map(function(k){return k+': '+features[k]}).join(' · ');cards.push('<article class="candidate"><div class="candidate-top"><b class="symbol">'+escapeHtml(sym)+'</b><span class="tag">'+escapeHtml(family)+'</span></div><p><b>'+escapeHtml(dir)+'</b> · '+escapeHtml(why)+'</p><div class="meta"><span>TF: '+escapeHtml(x.timeframe||c.snapshot&&c.snapshot.timeframe||'—')+'</span><span>Priority: '+escapeHtml(score===undefined?'—':score)+'</span><span>VERIFIED SNAPSHOT</span></div><div class="notice">'+escapeHtml(ftxt)+'</div><div class="notice warn">امتیاز اولویت تشخیصی است؛ احتمال برد یا سیگنال معاملاتی نیست.</div></article>')})});el('candidateCount').textContent=String(cards.length);el('candidateStatus').textContent=safeText(d.status||'UNKNOWN');if(!cards.length){el('candidateList').innerHTML='<div class="empty">هنوز Candidate واجد شرایطی در آخرین گزارش ثبت نشده است.<br>اسکن فقط با منبع داده مجاز و پیکربندی‌شده اجرا می‌شود.</div>';return}el('candidateList').innerHTML=cards.join('')}
-function renderSignals(d){var items=Array.isArray(d.items)?d.items:[];if(!items.length){el('signalList').innerHTML='<div class="empty">دفتر سیگنال خالی است.<br>هسته انتشار سیگنال معاملاتی را عمداً DISABLED نگه داشته است؛ فرصت‌های پژوهشی در بخش بالا جداگانه نمایش داده می‌شوند.</div>';return}el('signalList').innerHTML=items.map(function(x){return '<div class="rowline"><span>'+escapeHtml(x.symbol)+' · '+escapeHtml(x.family)+'</span><b>'+escapeHtml(x.direction)+' / '+escapeHtml(x.status)+'</b></div>'}).join('')}
-async function connectServer(){if(busy)return;var u=el('serverUrl').value.trim().replace(/\/+$/,'');var t=el('apiToken').value.trim();if(!/^https:\/\/[^/]+/i.test(u)){showMessage('نشانی معتبر HTTPS لازم است.','error');return}if(/elia.?quant|elia98/i.test(u)){showMessage('برای حفظ استقلال، نشانی ELIA QUANT یا ELIA98 پذیرفته نمی‌شود.','error');return}if(!t||t.length<32){showMessage('توکن API معتبر با حداقل ۳۲ نویسه وارد کنید.','error');return}serverBase=u;sessionToken=t;await refreshAll()}
-async function refreshAll(){if(!serverBase||!sessionToken||busy)return;busy=true;el('refreshBtn').disabled=true;el('scanBtn').disabled=true;setStatus('در حال اتصال','');showMessage('در حال دریافت سلامت، آمادگی، Candidateها و تاریخچه از سرور مستقل…','');try{var h=await request('/health','GET');if(!h.ok)throw Error(h.error||'Health request failed');el('healthValue').textContent=(h.body&&h.body.status)||'ONLINE';el('healthText').textContent='پاسخ زنده از سرور IMI';var r=await request('/api/operations/readiness','GET');if(!r.ok)throw Error(r.error||'Readiness HTTP error');renderReadiness(r.body||{});var c=await request('/api/research/candidates/latest','GET');if(!c.ok)throw Error(c.error||'Candidates HTTP error');renderCandidates(c.body||{});var s=await request('/api/signals?limit=100','GET');if(s.ok)renderSignals(s.body||{});setStatus('متصل','ok');el('lastUpdate').textContent='آخرین بررسی: '+new Date().toLocaleTimeString('fa-IR');el('refreshBtn').disabled=false;el('scanBtn').disabled=false;showMessage('داده‌ها از سرور دریافت شدند. Candidateها پژوهشی‌اند و readiness به‌معنای مجوز معامله نیست.','good')}catch(e){setStatus('اتصال ناموفق','bad');el('healthValue').textContent='OFFLINE';showMessage('خطا در اتصال یا احراز هویت: '+e.message,'error')}finally{busy=false;el('refreshBtn').disabled=!serverBase;el('scanBtn').disabled=!serverBase}}
-async function runScan(){if(!serverBase||busy)return;busy=true;el('scanBtn').disabled=true;showMessage('درخواست اسکن پژوهشی ارسال شد؛ فقط منبع مجاز و داده تازه پذیرفته می‌شود.','');var failed='';try{var r=await request('/api/research/candidates/scan-now','POST');if(!r.ok)throw Error(r.error||'Scan blocked');showMessage('درخواست اسکن ثبت شد. در حال تازه‌سازی گزارش…','good')}catch(e){failed=e.message}finally{busy=false;el('scanBtn').disabled=!serverBase}if(failed){showMessage('اسکن انجام نشد یا پیکربندی منبع داده کامل نیست: '+failed,'warn');return}await refreshAll()}
-function scrollToTop(b){window.scrollTo({top:0,behavior:'smooth'});document.querySelectorAll('.bottom button').forEach(x=>x.classList.remove('active'));b.classList.add('active')}
-function scrollToSection(id,b){el(id).scrollIntoView({behavior:'smooth',block:'center'});document.querySelectorAll('.bottom button').forEach(x=>x.classList.remove('active'));b.classList.add('active')}
-window.imiCallbacks=window.imiCallbacks||{};window.imiNativeResult=function(id,result){var cb=window.imiCallbacks[id];if(cb){delete window.imiCallbacks[id];cb(result)}};
+const $=id=>document.getElementById(id);let signals=[],auditData=null,apiBase="",accessToken="";
+const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function token(){return accessToken||$('token')?.value||''}
+function saveToken(){
+ const raw=$('serverUrl').value.trim().replace(/\/+$/,'');
+ const key=$('token').value.trim();
+ try{
+  const u=new URL(raw);
+  if(u.protocol!=='https:'||!u.hostname||u.username||u.password||u.search||u.hash||(u.pathname&&u.pathname!=='/'))throw Error('HTTPS origin only');
+  if(/elia.?quant|elia98/i.test(u.hostname))throw Error('ELIA hosts are not allowed');
+ }catch(e){alert('نشانی سرور مستقل IMI باید HTTPS و بدون مسیر اضافی باشد.');return}
+ if(key.length<32){alert('توکن API باید حداقل ۳۲ نویسه داشته باشد.');return}
+ apiBase=raw;accessToken=key;
+ $('connectionState').textContent='آماده اتصال';$('connectionState').className='status';
+ refreshAll();
+}
+function headers(){let t=token();return t?{'Authorization':'Bearer '+t}:{}}
+async function api(url,options={}){
+ if(!apiBase||!token())throw Error('ابتدا نشانی HTTPS سرور IMI و توکن API را وارد و اتصال امن را انتخاب کنید.');
+ if(!window.imiNative)throw Error('رابط امن بومی اندروید در دسترس نیست.');
+ const path=url.startsWith('/')?url:(new URL(url,apiBase)).pathname+(new URL(url,apiBase)).search;
+ const method=String(options.method||'GET').toUpperCase();
+ const body=options.body||'';
+ return await new Promise((resolve,reject)=>{
+  const id=String(Date.now())+String(Math.floor(Math.random()*100000));
+  window.imiCallbacks=window.imiCallbacks||{};
+  window.imiCallbacks[id]=result=>{
+   delete window.imiCallbacks[id];
+   if(!result||!result.ok){reject(Error(result?.error||('HTTP '+(result?.status||'network error'))));return}
+   resolve(result.body||{});
+  };
+  window.imiNative.request(apiBase,path,token(),method,body,id);
+ });
+}
+function page(id){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===id));if(id==='live')loadLiveQuotes();if(id==='signals')loadSignals();if(id==='charts')loadChart($('chartPair').value,$('chartTimeframe').value,'mainChart');if(id==='dxy')loadDxy();if(id==='news')loadNews();if(id==='audit')loadAudit();if(id==='paper')loadPaper();if(id==='reports')loadReports()}
+function familyClass(f){return f==='SCALP'?'scalp':f==='SWING'?'swing':f==='MULTI_DAY'?'multi':'turn'}
+function familyName(f){return f==='SCALP'?'اسکالپ':f==='SWING'?'سوئینگ':f==='MULTI_DAY'?'چندروزه':'نقطه چرخش'}
+async function loadLiveQuotes(){
+ const box=$('liveCards'),status=$('liveStatus');
+ if(!box||!status)return;
+ box.innerHTML='<div class="empty">دریافت quoteهای زنده از BiQuote…</div>';
+ try{
+  const d=await api('/api/data/free/biquote-live');
+  status.textContent=d.status+' · '+d.fresh_count+'/'+d.quote_count+' قیمت تازه';
+  box.innerHTML=(d.quotes||[]).map(q=>{
+   const fresh=q.freshness==='FRESH',closed=q.freshness==='CLOSED';
+   const cls=fresh?'ok':closed?'':'bad';
+   return '<article class="card livequote"><div class="section-head"><b>'+esc(q.symbol)+'</b><span class="status-tag '+cls+'">'+esc(q.freshness)+'</span></div><div class="value">'+esc(Number(q.mid).toFixed(q.symbol==='USDJPY'?3:5))+'</div><div class="row"><span>Bid</span><b>'+esc(q.bid)+'</b></div><div class="row"><span>Ask</span><b>'+esc(q.ask)+'</b></div><div class="row"><span>Spread</span><b>'+esc(q.spread)+'</b></div><div class="meta">زمان: '+esc(q.timestamp)+' · سن داده: '+esc(q.quote_age_seconds)+'s</div><div class="meta">وضعیت بازار: '+esc(q.market_state)+' · منبع بالادستی: '+esc(q.upstream_source)+'</div></article>';
+  }).join('')||'<div class="empty">هیچ quote معتبری دریافت نشد.</div>';
+  $('liveMeta').textContent=d.provider_id+' · '+d.data_type+' · '+
+    (d.failures||[]).map(x=>x.symbol+': '+x.error).join(' | ');
+ }catch(e){
+  status.textContent='FEED UNAVAILABLE';
+  box.innerHTML='<div class="empty error">'+esc(e.message)+'<br>در صورت خطا، دادهٔ قبلی به‌عنوان قیمت زنده نمایش داده نمی‌شود.</div>';
+ }
+}
+async function generateRealSignals(btn){
+ const box=$('realSignalList'),status=$('realSignalStatus');if(btn)btn.disabled=true;
+ box.innerHTML='<div class="empty">دریافت و اعتبارسنجی کندل‌های واقعی BiQuote…</div>';
+ try{
+  const d=await api('/api/signals/generate',{method:'POST'});
+  status.textContent='تولید '+d.active_signals+' سیگنال از '+d.count+' درخواست · اجرای معامله خاموش · اعتبارسنجی آینده‌نگر هنوز انجام نشده';
+  const items=(d.signals||[]).filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL');
+  box.innerHTML=items.length?items.map(x=>'<article class="signal '+familyClass(x.family)+'"><div class="shead"><span class="tag">'+familyName(x.family)+'</span><span class="tag">'+esc(x.timeframe)+'</span><span class="tag">BIQUOTE REAL OHLC</span></div><div class="pair">'+esc(x.symbol)+' <span class="dir '+(x.direction==='BUY'?'buy':'sell')+'">'+esc(x.direction)+'</span></div><div class="small">صدور '+esc(new Date(x.created_at).toLocaleString('fa-IR'))+' · کندل منبع '+esc(x.market_timestamp)+'</div><div class="prices"><div class="price entry"><small>ورود مرجع</small><b>'+esc(x.entry)+'</b></div><div class="price stop"><small>حد ضرر SL</small><b>'+esc(x.stop_loss)+'</b></div><div class="price tp"><small>هدف ۱</small><b>'+esc(x.take_profits[0])+'</b></div><div class="price tp"><small>هدف ۲</small><b>'+esc(x.take_profits[1])+'</b></div><div class="price tp targets"><small>هدف ۳</small><b>'+esc(x.take_profits[2])+'</b></div></div><div class="small">RSI '+esc(x.rsi14)+' · ATR '+esc(x.atr14)+' · EMA20/50 '+esc(x.ema20)+' / '+esc(x.ema50)+'</div><div class="small">Snapshot '+esc(x.snapshot_id)+' · '+esc(x.source)+' · '+esc(x.strategy_version)+'</div><div class="disclaimer">سیگنال بر اساس کندل‌های بسته واقعی و قیمت Bid/Ask تازه ساخته شده است؛ هنوز خارج از نمونه و آینده‌نگر اعتبارسنجی نشده. احتمال برد گزارش نمی‌شود و هیچ معامله‌ای اجرا نشده است.</div></article>').join(''):'<div class="empty">در این اسکن ستاپ تأییدشده‌ای وجود ندارد. '+esc(d.no_signal)+' مورد NO SIGNAL؛ هیچ فرصت مصنوعی ساخته نشد.</div>';
+  await loadSignals();
+ }catch(e){status.textContent='خطای دریافت یا اعتبارسنجی';box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+ finally{if(btn)btn.disabled=false}
+}
+async function loadSignals(){try{const d=await api('/api/signals/active?limit=100');signals=d.items||[];renderSignals();loadResearchCandidates();$('metrics').innerHTML=[['سیگنال‌های ثبت‌شده',signals.length],['BUY',signals.filter(x=>x.direction==='BUY').length],['SELL',signals.filter(x=>x.direction==='SELL').length],['WAIT / بدون داده',signals.filter(x=>x.direction==='WAIT'||x.data_status!=='VERIFIED').length]].map(x=>'<div class="card metric"><div class="label">'+esc(x[0])+'</div><div class="value">'+esc(x[1])+'</div><div class="foot">فقط ثبت‌شده</div></div>').join('');$('familySummary').innerHTML=['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'].map(f=>'<div class="report"><b>'+familyName(f)+'</b><span class="tag">'+signals.filter(x=>x.family===f).length+' خروجی</span></div>').join('')}catch(e){$('signalList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+function renderSignals(){
+ let f=$('filterFamily').value,s=$('filterStatus').value;
+ let data=signals.filter(x=>(!f||x.family===f)&&(!s||x.status===s));
+ $('signalList').innerHTML=data.length?data.map(x=>{
+  const entry=x.entry??x.reference_price??x.entry_low;
+  const targets=x.take_profits||x.targets||[];
+  const stamp=x.created_at||x.generated_at;
+  return '<article class="signal '+familyClass(x.family)+'"><div class="shead"><span class="tag">'+familyName(x.family)+'</span><span class="tag">'+esc(x.status)+'</span><span class="tag">'+esc(x.timeframe||x.horizon)+'</span></div><div class="pair">'+esc(x.symbol)+' <span class="dir '+(x.direction==='BUY'?'buy':x.direction==='SELL'?'sell':'wait')+'">'+esc(x.direction)+'</span></div><div class="small">زمان صدور: '+esc(stamp?new Date(stamp).toLocaleString('fa-IR'):'—')+'</div><div class="prices"><div class="price entry"><small>Entry</small><b>'+esc(entry)+'</b></div><div class="price stop"><small>حد ضرر SL</small><b>'+esc(x.stop_loss)+'</b></div><div class="price tp"><small>TP1</small><b>'+esc(targets[0])+'</b></div><div class="price tp"><small>TP2</small><b>'+esc(targets[1])+'</b></div><div class="price tp targets"><small>TP3</small><b>'+esc(targets[2])+'</b></div></div><div class="small">ID: '+esc(x.signal_id||x.id)+' · Snapshot: '+esc(x.snapshot_id)+' · '+esc(x.source)+'</div><div class="small">ارزیابی: '+esc(x.validation_status||x.evaluation||'در انتظار ارزیابی')+' · اجرای بروکر: غیرفعال</div></article>'
+ }).join(''):'<div class="empty">سیگنال ثبت‌شده‌ای مطابق فیلتر نیست.</div>';
+}
+
+async function loadResearchCandidates(){
+ try{
+  const d=await api('/api/research/candidates/latest');
+  const items=(d.items||[]).map(scan=>({...scan,...(scan.candidate||{}),symbol:scan.symbol,family:scan.family,timeframe:scan.timeframe,snapshot_id:scan.snapshot_id,snapshot_sha256:scan.snapshot_sha256,source_timestamp:scan.source_timestamp,technical_signal:scan.technical_signal||null}));
+  const cards=items.length?items.map(x=>{
+   const s=x.technical_signal||{};
+   const live=!!s.signal_id;
+   const targets=Array.isArray(s.take_profits)?s.take_profits:['—','—','—'];
+   const direction=x.candidate_direction||'WAIT';
+   return '<article class="signal '+familyClass(x.family)+'"><div class="shead"><span class="tag">'+familyName(x.family)+'</span><span class="tag">'+(live?'TECHNICAL SETUP':'NO SETUP')+'</span><span class="tag">'+esc(x.timeframe)+'</span></div><div class="pair">'+esc(x.symbol)+' <span class="dir '+(direction==='BUY'?'buy':direction==='SELL'?'sell':'wait')+'">'+esc(direction)+'</span></div><div class="small">داده: '+esc(x.source_timestamp)+' · اولویت تشخیصی '+esc(x.diagnostic_priority_score)+' (نه احتمال برد)</div><div class="prices"><div class="price entry"><small>Entry</small><b>'+(live?esc(s.entry):'—')+'</b></div><div class="price stop"><small>SL</small><b>'+(live?esc(s.stop_loss):'—')+'</b></div><div class="price tp targets"><small>TP1 / TP2 / TP3</small><b>'+(live?targets.map(esc).join(' / '):'تا زمانی که جهت معتبر نباشد تعیین نمی‌شود')+'</b></div></div><p>'+esc(x.research_thesis||'داده کافی برای جهت‌گیری نداریم.')+'</p><div class="small">Snapshot: '+esc(x.snapshot_id)+' · '+esc(s.signal_kind||x.score_semantics||'research diagnostic')+' · احتمال برد: گزارش نشده · اجرای بروکر و معامله خودکار: خاموش</div><button onclick="runExternalReview(\x27'+esc(x.snapshot_id)+'\x27,\x27'+esc(x.family)+'\x27,\x27'+esc(x.snapshot_sha256)+'\x27)">بازبینی مستقل</button></article>'
+  }).join(''):'<div class="empty">'+esc(d.status||'NO_SCAN_YET')+' — هنوز داده/اسکن معتبر دریافت نشده است.</div>';
+  const failures=d.scan_diagnostics||[];
+  const diagnosticHtml=failures.length?'<details class="panel"><summary>جزئیات '+failures.length+' اسکن ناموفق از '+esc(d.requested_scans)+' درخواست</summary>'+failures.map(x=>'<div class="report"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status)+'</span><div class="small">'+esc(x.error_type||'—')+' · '+esc(x.reason||'No detail')+'</div></div>').join('')+'</details>':'';
+  $('researchCandidateList').innerHTML=cards+diagnosticHtml;
+ }catch(e){$('researchCandidateList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+}
+async function runExternalReview(snapshotId,family,snapshotSha256){
+ const output=$('aiReviewOutput');
+ output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
+ try{
+  if(!snapshotId||!family||!snapshotSha256)throw Error('شناسه یا checksum داده معتبر نیست');
+  const body={
+   family:family,horizon:family,roles:['ADVERSARIAL_AUDITOR'],
+   evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]
+  };
+  const response=await fetch('/api/research/specialists/panel/'+encodeURIComponent(snapshotId),{
+   method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  const data=await response.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));
+  if(!response.ok)throw Error(data.detail||'بازبینی هوش خارجی ناموفق بود');
+  const records=data.items||[];
+  output.innerHTML='<div class="section-head"><b>وضعیت: '+esc(data.panel_status)+'</b><span class="tag">Advisory only</span></div>'+
+   (records.length?records.map(record=>{const item=record.output||{};return '<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>'}).join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
+   (data.errors?.length?'<div class="empty error">'+esc(data.errors.map(x=>x.role+': '+x.error).join(' · '))+'</div>':'')+
+   '<details><summary>جزئیات کامل</summary><pre class="small">'+esc(JSON.stringify(data,null,2))+'</pre></details>'+
+   '<div class="disclaimer">این نظر مشورتی است؛ نه پیش‌بینی قطعی، نه احتمال کالیبره، نه رأی سیگنال و نه مجوز معامله.</div>';
+ }catch(e){output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+}
+async function scanNow(button){
+ if(button){button.disabled=true;button.textContent='در حال آماده‌سازی اسکن…'}
+ try{
+  const r=await fetch('/api/research/candidates/scan-now',{method:'POST',headers:headers()});
+  const queued=await r.json().catch(()=>({detail:'Invalid scan response'}));
+  if(!r.ok)throw Error(queued.detail||'Scan could not be queued');
+  const jobId=queued.job_id;
+  if(!jobId)throw Error('شناسه اجرای اسکن دریافت نشد');
+  let result=null;
+  for(let attempt=0;attempt<240;attempt++){
+   result=await api('/api/research/candidates/scan-status/'+encodeURIComponent(jobId));
+   if(['COMPLETED','PARTIAL','FAILED_CLOSED','REJECTED'].includes(result.status))break;
+   if(button){
+    const progress=result.progress||{};
+    const done=progress.completed_scans??result.completed_scans??0;
+    const total=progress.requested_scans??result.requested_scans??12;
+    const last=progress.last_item||{};
+    button.textContent='اسکن '+done+'/'+total+' · '+(last.symbol||'در حال دریافت')+' '+(last.timeframe||'');
+   }
+   await new Promise(resolve=>setTimeout(resolve,5000));
+  }
+  if(!result||['QUEUED','RUNNING'].includes(result.status))throw Error('اسکن هنوز در حال اجراست؛ بعداً فهرست کاندیداها را تازه‌سازی کنید.');
+  await loadResearchCandidates();
+  if(button)button.textContent='اجرای اسکن پژوهشی Yahoo';
+  alert('Scan '+result.status+': '+(result.completed_scans??0)+' succeeded, '+(result.failed_scans??0)+' failed. Research-only; no trading.');
+ }catch(e){alert('Scan failed: '+e.message)}finally{if(button){button.disabled=false;button.textContent='اجرای اسکن پژوهشی Yahoo'}}
+}
+function drawChart(id,candles,color){
+ if(!candles?.length){$(id).innerHTML='<div class="empty">داده تاریخی واقعی در دسترس نیست.</div>';return}
+ const rows=candles.filter(x=>[x.open,x.high,x.low,x.close].every(v=>Number.isFinite(Number(v)))).slice(-180);
+ if(rows.length<2){$(id).innerHTML='<div class="empty">کندل معتبر کافی برای نمودار وجود ندارد.</div>';return}
+ const lo=Math.min(...rows.map(x=>Number(x.low))),hi=Math.max(...rows.map(x=>Number(x.high))),range=hi-lo||1,w=900,h=300,p=22,step=(w-2*p)/rows.length,cw=Math.max(2,Math.min(10,step*.62));
+ const y=v=>h-p-(Number(v)-lo)*(h-2*p)/range;
+ const grid=[0,1,2,3,4].map(i=>'<line x1="'+p+'" y1="'+(p+i*(h-2*p)/4)+'" x2="'+(w-p)+'" y2="'+(p+i*(h-2*p)/4)+'" stroke="#203851" stroke-width="1"/>').join('');
+ const candlesSvg=rows.map((x,i)=>{
+  const xx=p+i*step+step/2,up=Number(x.close)>=Number(x.open),fill=color||(up?'#43d6a0':'#ff6b85');
+  const top=Math.min(y(x.open),y(x.close)),body=Math.max(1.5,Math.abs(y(x.open)-y(x.close)));
+  return '<line x1="'+xx+'" y1="'+y(x.high)+'" x2="'+xx+'" y2="'+y(x.low)+'" stroke="'+(color|| (up?'#43d6a0':'#ff6b85'))+'" stroke-width="1.5"/><rect x="'+(xx-cw/2)+'" y="'+top+'" width="'+cw+'" height="'+body+'" rx="1" fill="'+(color||(up?'#43d6a0':'#ff6b85'))+'" opacity=".92"/>'
+ }).join('');
+ $(id).innerHTML='<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none">'+grid+candlesSvg+'</svg>';
+}
+async function loadChart(pair,timeframe='M15',targetId='mainChart'){
+ const target=$(targetId);if(!target)return;
+ target.innerHTML='<div class="empty">دریافت کندل‌های واقعی '+esc(pair)+' '+esc(timeframe)+' از BiQuote…</div>';
+ try{
+  const d=await api('/api/data/free/biquote-ohlc?symbol='+encodeURIComponent(pair)+'&timeframe='+encodeURIComponent(timeframe));
+  drawChart(target.id,d.candles);
+  if(targetId==='mainChart'){$('chartLast').textContent=d.candles.at(-1)?.close??'—';$('chartMeta').textContent=d.provider_id+' · '+d.dataset_id+' · '+d.count+' کندل بسته · '+d.timeframe+' · '+d.source_timestamp}
+ }catch(e){target.innerHTML='<div class="empty error">'+esc(e.message)+'<br>در صورت نبود داده کافی یا تازگی معتبر، هیچ کندل جایگزین ساخته نمی‌شود.</div>'}
+}
+async function loadDxy(){ $('dxyChart').innerHTML='<div class="empty">در حال دریافت DXY…</div>';try{let d=await api('/api/data/free/yahoo-history?symbol=DXY');drawChart('dxyChart',d.candles,'#b99cff');$('dxyValue').textContent=d.candles.at(-1)?.close??'—';$('dxyDate').textContent=d.candles.at(-1)?.timestamp??'—';$('dxySource').textContent=d.provider_id+' · '+d.dataset_id+' · '+d.data_type+' · '+d.count+' bars · quality '+(d.data_quality_status||'VALIDATED')+' · excluded bad OHLC '+(d.invalid_ohlc_rows_excluded||0)}catch(e){$('dxyChart').innerHTML='<div class="empty error">'+esc(e.message)+'<br>اگر DXY از منبع رایگان در دسترس نباشد، هیچ proxy اشتباه نمایش داده نمی‌شود.</div>'}}
+async function loadNews(){ $('newsList').innerHTML='<div class="empty">دریافت اخبار از GDELT…</div>';try{let d=await api('/api/data/free/news?timespan='+$('newsSpan').value+'&maxrecords=60');$('newsList').innerHTML=d.items.length?d.items.map(x=>'<article class="newsitem"><a href="'+esc(x.url)+'" target="_blank" rel="noopener">'+esc(x.headline)+'</a><div class="meta">'+esc(x.source_domain)+' · '+esc(x.published_at)+' · '+esc(x.language)+'</div></article>').join(''):'<div class="empty">خبری در بازه انتخاب‌شده یافت نشد.</div>';$('newsAttribution').textContent=d.attribution+' · '+d.license_note}catch(e){$('newsList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+async function loadAudit(){try{let d=await api('/api/audit/latest');auditData=d;$('auditRaw').textContent=JSON.stringify(d,null,2);$('auditMetrics').innerHTML=[['سیگنال ممیزی‌شده',d.signals_reviewed],['TP / سودده',Object.values(d.per_family||{}).reduce((a,x)=>a+(x.profitable_signals||0),0)],['SL / زیانده',Object.values(d.per_family||{}).reduce((a,x)=>a+(x.losing_signals||0),0)],['در انتظار',Object.values(d.per_family||{}).reduce((a,x)=>a+(x.pending_signals||0),0)]].map(x=>'<div class="card metric"><div class="label">'+esc(x[0])+'</div><div class="value">'+esc(x[1]??'—')+'</div></div>').join('');$('auditFamilies').innerHTML=Object.entries(d.per_family||{}).map(([f,x])=>'<div class="report"><b>'+familyName(f)+'</b><div class="small">کل '+esc(x.total)+' · TP '+esc(x.profitable_signals)+' · SL '+esc(x.losing_signals)+' · انتظار '+esc(x.pending_signals)+' · نمونه '+esc(x.sample_quality)+'</div></div>').join('')}catch(e){$('auditFamilies').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+async function loadPaper(){try{let d=await api('/api/paper-trading/replays');$('paperMetrics').innerHTML=[['سرمایه مبنا','$100'],['حجم هر معامله','0.01 lot'],['تعداد replay',d.items.length],['وضعیت','Paper only']].map(x=>'<div class="card metric"><div class="label">'+esc(x[0])+'</div><div class="value">'+esc(x[1])+'</div></div>').join('');$('paperRuns').innerHTML=d.items.length?d.items.map(x=>'<div class="report"><b>'+esc(x.run_id)+'</b><div class="small">شروع '+esc(x.starting_capital_usd)+' USD · پایان '+esc(x.ending_equity_usd)+' USD · '+esc(x.trade_count)+' معامله · '+esc(x.created_at)+'</div></div>').join(''):'<div class="empty">هنوز معامله کاغذی ثبت نشده است؛ بدون سیگنال و outcome معتبر چیزی ساخته نمی‌شود.</div>'}catch(e){$('paperRuns').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+async function loadReports(){try{let [latest,history,inventions]=await Promise.all([api('/api/audit/latest'),api('/api/audit/history?limit=30'),api('/api/research/inventions?limit=50')]);$('nightReport').innerHTML='<div class="report"><b>آخرین ممیزی شبانه — '+esc(latest.audit_date)+'</b><div class="small">زمان اجرا '+esc(latest.scheduled_local_time)+' · '+esc(latest.timezone)+' · بررسی '+esc(latest.signals_reviewed)+' سیگنال</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(latest.per_family,null,2))+'</pre></div>'+(history.items||[]).map(x=>'<div class="report"><b>'+esc(x.report_type||'گزارش ثبت‌شده')+' · '+esc(x.audit_date||x.created_at||x.date||'—')+'</b><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x,null,2))+'</pre></div>').join('');let inv=(inventions.items||[]).slice(0,20);let evaluations=await Promise.all(inv.map(async x=>{try{return {invention:x,records:(await api('/api/research/inventions/'+encodeURIComponent(x.invention_id)+'/evaluations?limit=20')).items||[]}}catch(e){return {invention:x,records:[],error:e.message}}}));$('weekReport').innerHTML='<div class="report"><b>گزارش کیفیت هفتگی — داده ثبت‌شده</b><div class="small">مبنای گزارش: آخرین ۷ ممیزی ذخیره‌شده و ارزیابی‌های ثبت‌شده اختراعات؛ این گزارش به‌صورت خلاصه داده موجود ساخته می‌شود و به‌تنهایی اثبات بهبود عملکرد نیست.</div><div class="small">تعداد گزارش‌های موجود: '+esc((history.items||[]).length)+' · اختراعات پژوهشی: '+esc(inv.length)+'</div></div>'+(history.items||[]).slice(0,7).map(x=>'<div class="report"><b>'+esc(x.audit_date||x.created_at||x.date||'گزارش')+'</b><div class="small">سیگنال‌های بررسی‌شده: '+esc(x.signals_reviewed??'—')+' · '+esc(x.report_type||'ممیزی')+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x.per_family||x.summary||{},null,2))+'</pre></div>').join('')+evaluations.map(x=>'<div class="report"><b>اختراع: '+esc(x.invention.title||x.invention.name||x.invention.invention_id)+'</b><div class="small">شناسه '+esc(x.invention.invention_id)+' · وضعیت '+esc(x.invention.status||x.invention.readiness||'ثبت پژوهشی')+' · ارزیابی‌ها '+esc(x.records.length)+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x.records,null,2))+'</pre></div>').join('')+(inv.length?'':'<div class="empty">هنوز اختراع/ارزیابی ثبت‌شده‌ای برای گزارش هفتگی وجود ندارد.</div>')}catch(e){$('nightReport').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'; $('weekReport').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+async function refreshAll(){
+ if(!apiBase||!token()){
+  $('connectionState').textContent='نیاز به اتصال';$('connectionState').className='status';
+  $('realSignalStatus').textContent='برای دریافت سیگنال، ابتدا نشانی HTTPS سرور IMI و توکن معتبر را وارد کنید.';
+  return;
+ }
+ await loadSignals();loadLiveQuotes();loadChart('EURUSD','H1','overviewChart');loadNews();loadAudit();loadPaper();loadReports();
+}
+setInterval(()=>{if(document.visibilityState==='visible'&&apiBase&&token())loadLiveQuotes()},30000);
 </script></body></html>

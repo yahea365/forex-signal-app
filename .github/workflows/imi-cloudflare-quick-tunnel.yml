@@ -1,5 +1,5 @@
 name: IMI Cloudflare temporary HTTPS tunnel
-# Refresh the owner-only connection artifact after the validated scan-status and closed-candle deployment.
+# Refresh owner-only connection and trigger a personalized Android auto-connect build after success.
 
 on:
   push:

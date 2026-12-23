@@ -87,10 +87,10 @@ jobs:
             cat "$temporary_env" > "$runtime_env"
             rm -f "$temporary_env"
             {
-              printf 'GROQ_API_KEY=%s\\n' "$GROQ_API_KEY"
-              printf 'IMI_ENABLE_EXTERNAL_AI=true\\n'
-              printf 'IMI_GROQ_MODEL_ID=openai/gpt-oss-120b\\n'
-              printf 'IMI_GROQ_MODEL_VERSION=UNPINNED_GROQ_MODEL_REVISION\\n'
+              printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"
+              printf 'IMI_ENABLE_EXTERNAL_AI=true\n'
+              printf 'IMI_GROQ_MODEL_ID=openai/gpt-oss-120b\n'
+              printf 'IMI_GROQ_MODEL_VERSION=UNPINNED_GROQ_MODEL_REVISION\n'
             } >> "$runtime_env"
             chmod 600 "$runtime_env"
             echo "Groq specialist credentials configured; secret value was not printed."

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from app.research.trading_signal_api import build_signal
+from app.research.trading_signal_api import FAMILY_TF, build_signal
 
 
 def _snapshot(direction: str = "up") -> dict:
@@ -23,6 +23,14 @@ def _snapshot(direction: str = "up") -> dict:
     return {"snapshot_id":"fixture-only", "symbol":"EURUSD", "timeframe":"M5",
             "source":"TEST_FIXTURE_NOT_MARKET_DATA", "candles":candles}
 
+
+def test_signal_family_timeframes_match_the_approved_horizon_contract():
+    assert FAMILY_TF == {
+        "SCALP": "M5",
+        "SWING": "M15",
+        "MULTI_DAY": "H1",
+        "FUTURE_TURNING_POINT": "D1",
+    }
 
 def test_signal_plan_contains_ordered_levels_and_real_provenance_fields():
     # Pure function contract test using an explicitly synthetic fixture, not a market signal.

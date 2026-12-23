@@ -172,6 +172,54 @@ def _validate_feature_evidence(items: list, features: dict, label: str) -> list[
     return canonical
 
 
+def _flatten_feature_paths(value: dict, prefix: str = "") -> list[str]:
+    paths = []
+    for key, item in value.items():
+        path = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(item, dict):
+            paths.extend(_flatten_feature_paths(item, path))
+        elif item is not None and not isinstance(item, (bool, list)):
+            paths.append(path)
+    return sorted(paths)
+
+
+def _response_schema(allowed_feature_paths: list[str]) -> dict:
+    evidence_item = {
+        "type": "object",
+        "properties": {
+            "feature": {"type": "string", "enum": allowed_feature_paths},
+            "interpretation": {"type": "string"},
+            "limitation": {"type": "string"},
+        },
+        "required": ["feature", "interpretation", "limitation"],
+        "additionalProperties": False,
+    }
+    schema = {
+        "type": "object",
+        "properties": {
+            "direction": {"type": "string", "enum": ["BUY", "SELL", "NEUTRAL"]},
+            "thesis": {"type": "string"},
+            "evidence": {"type": "array", "items": evidence_item},
+            "counter_evidence": {"type": "array", "items": evidence_item},
+            "entry_hypothesis": {
+                "type": "object",
+                "properties": {"method": {"type": "string"}, "rationale": {"type": "string"}},
+                "required": ["method", "rationale"],
+                "additionalProperties": False,
+            },
+            "invalidation": {
+                "type": "object",
+                "properties": {"condition": {"type": "string"}, "rationale": {"type": "string"}},
+                "required": ["condition", "rationale"],
+                "additionalProperties": False,
+            },
+        },
+        "required": list(OUTPUT_KEYS),
+        "additionalProperties": False,
+    }
+    return {"name": "imi_independent_candidate", "strict": True, "schema": schema}
+
+
 def _system_prompt(family: str) -> str:
     return (
         "You are the independent quantitative hypothesis generator for IMI. "
@@ -181,11 +229,8 @@ def _system_prompt(family: str) -> str:
         "(string), evidence (array), counter_evidence (array), entry_hypothesis (object), "
         "invalidation (object). Evidence and counter_evidence items must contain only "
         "feature (exact feature path from the supplied bundle), interpretation and limitation. "
-        "Valid feature paths are: reference_price, atr14, recent_high20, recent_low20, "
-        "momentum_bps.5, momentum_bps.20, momentum_bps.60, "
-        "realized_volatility_bps.20, realized_volatility_bps.60, range_position_20, "
-        "ema_context.ema20, ema_context.ema50, ema_context.ema200, bar_count, "
-        "last_closed_bar, symbol and timeframe. Do not invent aliases or paths and do not "
+        "The user payload contains an allowed_feature_paths list; choose evidence feature "
+        "values only from that exact list. Do not invent aliases or paths and do not "
         "reference a null-valued feature. Do not include observed_value; the server resolves "
         "the exact observed value from the "
         "immutable snapshot. Include at least two evidence items and at least one counter-evidence "
@@ -343,14 +388,19 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
     if snapshot is None:
         raise HTTPException(status_code=404, detail="Verified market snapshot not found")
     features = _feature_bundle(snapshot)
+    allowed_feature_paths = _flatten_feature_paths(features)
+    if not allowed_feature_paths:
+        raise HTTPException(status_code=503, detail="Verified snapshot has no scalar research features")
     family = FAMILIES[body.scope_id][0]
     prompt = _system_prompt(family)
     request_payload = {
         "model":config["model_id"],"temperature":0,"max_tokens":1600,
-        "response_format":{"type":"json_object"},
+        "response_format":{"type":"json_schema","json_schema":_response_schema(allowed_feature_paths)},
         "messages":[
             {"role":"system","content":prompt},
-            {"role":"user","content":json.dumps({"family":family,"features":features},sort_keys=True,ensure_ascii=False)},
+            {"role":"user","content":json.dumps({
+                "family":family,"features":features,"allowed_feature_paths":allowed_feature_paths
+            },sort_keys=True,ensure_ascii=False)},
         ],
     }
     try:

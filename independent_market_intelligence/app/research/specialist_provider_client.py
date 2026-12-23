@@ -234,6 +234,22 @@ class SpecialistGatewayConfig:
             )
         return route
 
+def _post_with_rate_limit_retry(http: httpx.Client, url: str, *, headers: dict,
+                               json_body: dict, max_attempts: int = 3):
+    """Retry transient HTTP 429 responses with bounded Retry-After/backoff."""
+    for attempt in range(max_attempts):
+        response = http.post(url, headers=headers, json=json_body)
+        if response.status_code != 429 or attempt + 1 >= max_attempts:
+            return response
+        retry_after = response.headers.get("Retry-After", "")
+        try:
+            delay = float(retry_after)
+        except (TypeError, ValueError):
+            delay = float(attempt + 1)
+        time.sleep(max(0.0, min(delay, 5.0)))
+    raise SpecialistGatewayContractError("specialist gateway retry loop exhausted")
+
+
 def request_specialist_review(role: str, manifest: dict[str, Any], *,
                               config: SpecialistGatewayConfig | None = None,
                               route: SpecialistModelRoute | None = None,
@@ -288,10 +304,11 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "and never claim evidence absent from the manifest."
             )
             request_started = time.perf_counter()
-            response = http.post(
+            response = _post_with_rate_limit_retry(
+                http,
                 config.base_url + "/chat/completions",
                 headers=headers,
-                json={
+                json_body={
                     "model": route.model_id,
                     "temperature": 0,
                     "response_format": {"type": "json_object"},
@@ -338,10 +355,11 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
                 "latency_ms": int((time.perf_counter() - request_started) * 1000),
                 "cost_usd": config.estimated_cost_usd_per_call,
             }
-        response = http.post(
+        response = _post_with_rate_limit_retry(
+            http,
             config.base_url + "/v1/specialist/review",
             headers=headers,
-            json={
+            json_body={
                 "gateway_contract": "imi-specialist-gateway-v1",
                 "role": role,
                 "provider_id": route.provider_id,

@@ -6,6 +6,9 @@ on:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
       - "feat/imi-premium-quant-terminal"
+      - "feat/imi-full-android-terminal-biquote-signals"
+      - "independent-market-intelligence/full-android-terminal-biquote-signals"
+      - "independent-market-intelligence/android-signal-release-1-2-1"
     paths:
       - "imi-android-shell/**"
       - "imi-android/**"
@@ -51,6 +54,58 @@ jobs:
           Path("/tmp/imi-android-terminal.js").write_text(scripts[0], encoding="utf-8")
           PY
           node --check /tmp/imi-android-terminal.js
+      - name: Smoke-test public BiQuote OHLC feed
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.parse
+          import urllib.request
+
+          base = "https://biquote.io"
+          for symbol, interval, limit in (
+              ("EURUSD", "5m", 288),
+              ("GBPUSD", "15m", 192),
+              ("USDJPY", "1h", 168),
+              ("EURUSD", "1d", 500),
+          ):
+              url = base + f"/api/{symbol}/ohlc?" + urllib.parse.urlencode(
+                  {"interval": interval, "limit": limit}
+              )
+              last_error = None
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=20) as response:
+                          payload = json.loads(response.read())
+                      break
+                  except Exception as exc:
+                      last_error = exc
+                      if attempt == 2:
+                          raise
+                      time.sleep(2)
+              assert payload.get("symbol", "").upper() == symbol, (symbol, interval)
+              assert payload.get("interval", "").lower() == interval, (symbol, interval)
+              bars = payload.get("bars")
+              assert isinstance(bars, list), (symbol, interval, last_error)
+              closed = [bar for bar in bars if not bar.get("isOpen") and not bar.get("backfilled")]
+              assert len(closed) >= 120, (symbol, interval, len(closed))
+              for bar in closed:
+                  o, h, low, close = (float(bar[k]) for k in ("open", "high", "low", "close"))
+                  assert min(o, h, low, close) > 0 and h >= max(o, close, low) and low <= min(o, close, h)
+          quote_url = base + "/api/latest?" + urllib.parse.urlencode([
+              ("symbols", "EURUSD"), ("symbols", "GBPUSD"), ("symbols", "USDJPY")
+          ])
+          with urllib.request.urlopen(quote_url, timeout=20) as response:
+              quotes = json.loads(response.read())
+          assert isinstance(quotes, dict), "BiQuote latest-tick response must be an object"
+          for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
+              quote = quotes.get(symbol) or quotes.get(symbol.lower())
+              assert isinstance(quote, dict), f"Missing BiQuote quote for {symbol}"
+              assert all(key in quote for key in ("bid", "ask", "mid", "spread", "timestamp", "marketState"))
+              assert float(quote["bid"]) > 0 and float(quote["ask"]) >= float(quote["bid"])
+          print("BiQuote OHLC and live-quote contract smoke tests passed")
+
+          PY
       - name: Build independent IMI APK
         working-directory: imi-android
         run: gradle --no-daemon assembleDebug

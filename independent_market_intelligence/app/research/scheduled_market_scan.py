@@ -81,6 +81,7 @@ def run_scheduled_market_scan(
     candidate_registrar: Callable[[dict, list[dict]], dict] | None = None,
     output_dir: str | Path | None = None,
     now: datetime | None = None,
+    progress_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
     if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
@@ -106,6 +107,8 @@ def run_scheduled_market_scan(
             if os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower() == "stooq" and timeframe != "D1":
                 item.update({"status": "SKIPPED_UNSUPPORTED_TIMEFRAME", "reason": "Free Stooq adapter provides daily history only; intraday data is unavailable and no fallback is permitted."})
                 items.append(item)
+                if progress_callback is not None:
+                    progress_callback({"completed_scans": sum(x["status"] in {"COMPLETED", "FAILED_CLOSED", "SKIPPED_UNSUPPORTED_TIMEFRAME"} for x in items), "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES), "last_item": dict(item)})
                 continue
             try:
                 payload = provider_fetcher(symbol, timeframe)
@@ -176,6 +179,8 @@ def run_scheduled_market_scan(
                     "broker_execution": "DISABLED",
                 })
             items.append(item)
+            if progress_callback is not None:
+                progress_callback({"completed_scans": len(items), "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES), "last_item": dict(item)})
 
     completed_items = [item for item in items if item["status"] == "COMPLETED"]
     completed = len(completed_items)

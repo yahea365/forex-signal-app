@@ -269,11 +269,15 @@ jobs:
           d=json.loads(Path("/tmp/imi-ai-review-result.json").read_text())
           print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))
           for item in d.get("items", []):
-              print("IMI_EXTERNAL_AI_ITEM",item.get("role"),item.get("provider_id"),
-                    item.get("model_id"),item.get("assessment"),
-                    "findings",len(item.get("findings") or []),
-                    "dissent",len(item.get("dissent") or []),
-                    "abstain",item.get("abstain_reason"))
+              output=item.get("output") or {}
+              manifest=item.get("manifest") or {}
+              print("IMI_EXTERNAL_AI_ITEM",output.get("role"),output.get("provider_id"),
+                    output.get("model_id"),output.get("assessment"),
+                    "findings",len(output.get("findings") or []),
+                    "dissent",len(output.get("dissent") or []),
+                    "abstain",output.get("abstain_reason"),
+                    "family",manifest.get("family"),
+                    "source_trust",item.get("source_trust"))
           for item in d.get("errors", []):
               print("IMI_EXTERNAL_AI_ERROR", item.get("role"), item.get("error"))
           PY

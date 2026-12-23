@@ -182,10 +182,20 @@ if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-sha
 else
   configure_cron_supervisor
   # Files were updated in place; restart the already-running process so it imports the new release.
-  pkill -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
-  sleep 2
+  APP_UID="$(id -u)"
+  # Force the old process to exit before the new EnvironmentFile is loaded.
+  # A healthy old process must not be mistaken for the newly configured release.
+  pkill -TERM -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
+  for _ in $(seq 1 10); do
+    if ! pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  if pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+    pkill -KILL -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
+    sleep 1
+  fi
   /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
-  echo "IMI cron supervisor configured for dedicated user."
+  echo "IMI cron supervisor configured; previous app process was replaced."
 fi
 for _ in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi

@@ -51,11 +51,20 @@ jobs:
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
               printf 'IMI_MARKET_DATA_PROVIDER=yahoo\n'
+              printf 'IMI_YAHOO_RESEARCH_ACK=true\n'
               printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
               printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
             } > "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
+          if grep -qx 'IMI_MARKET_DATA_PROVIDER=yahoo' "$HOME/.config/imi/runtime.env"; then
+            if grep -q '^IMI_YAHOO_RESEARCH_ACK=' "$HOME/.config/imi/runtime.env"; then
+              sed -i 's#^IMI_YAHOO_RESEARCH_ACK=.*#IMI_YAHOO_RESEARCH_ACK=true#' "$HOME/.config/imi/runtime.env"
+            else
+              printf 'IMI_YAHOO_RESEARCH_ACK=true\\n' >> "$HOME/.config/imi/runtime.env"
+            fi
+            chmod 600 "$HOME/.config/imi/runtime.env"
+          fi
       - name: Keep external AI disabled without explicit operator opt-in
         run: |
           if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then

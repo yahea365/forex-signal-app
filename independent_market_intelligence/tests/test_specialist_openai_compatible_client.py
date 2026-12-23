@@ -51,3 +51,36 @@ def test_openai_compatible_mode_requires_allowlisted_https_provider():
   SpecialistGatewayConfig.from_env(dict(ENV,IMI_APPROVED_SPECIALIST_PROVIDERS="other"))
  with pytest.raises(Exception,match="allowlist"):
   SpecialistGatewayConfig.from_env(dict(ENV,IMI_SPECIALIST_GATEWAY_URL="https://attacker.invalid/v1"))
+
+
+def test_openai_compatible_gateway_retries_bounded_http_429(monkeypatch):
+ config=SpecialistGatewayConfig.from_env(ENV)
+ import app.research.specialist_provider_client as client_module
+ monkeypatch.setattr(client_module.time, "sleep", lambda _seconds: None)
+ calls={"count":0}
+ def handler(request):
+  calls["count"]+=1
+  if calls["count"]==1:
+   return httpx.Response(429,headers={"Retry-After":"0"},json={"error":"rate limited"})
+  return httpx.Response(200,json={"choices":[{"message":{"content":json.dumps({
+   "assessment":"NEUTRAL","findings":["Recovered after a transient rate limit."],
+   "dissent":[],"assumptions":["Retry is not a quality guarantee."],
+   "abstain_reason":None})}}]})
+ client=httpx.Client(transport=httpx.MockTransport(handler))
+ result=request_specialist_review("NEWS",MANIFEST,config=config,client=client)
+ assert calls["count"]==2
+ assert result["assessment"]=="NEUTRAL"
+
+
+def test_openai_compatible_gateway_stops_after_three_http_429_responses(monkeypatch):
+ config=SpecialistGatewayConfig.from_env(ENV)
+ import app.research.specialist_provider_client as client_module
+ monkeypatch.setattr(client_module.time, "sleep", lambda _seconds: None)
+ calls={"count":0}
+ def handler(request):
+  calls["count"]+=1
+  return httpx.Response(429,headers={"Retry-After":"0"},json={"error":"rate limited"})
+ client=httpx.Client(transport=httpx.MockTransport(handler))
+ with pytest.raises(SpecialistGatewayContractError,match="HTTP 429"):
+  request_specialist_review("NEWS",MANIFEST,config=config,client=client)
+ assert calls["count"]==3

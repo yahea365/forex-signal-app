@@ -1,6 +1,8 @@
 package app.imi.terminal;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.view.View;
 import android.os.Bundle;
@@ -47,8 +49,13 @@ public final class MainActivity extends Activity {
     web.setWebChromeClient(new WebChromeClient());
     web.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        String u = request.getUrl().toString();
-        return !u.startsWith("file:///android_asset/");
+        Uri uri = request.getUrl();
+        if ("file".equalsIgnoreCase(uri.getScheme()) &&
+            "android_asset".equalsIgnoreCase(uri.getHost())) return false;
+        if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
+          try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+        }
+        return true;
       }
       @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
         handler.cancel();
@@ -60,7 +67,7 @@ public final class MainActivity extends Activity {
 
   private final class NativeApi {
     @JavascriptInterface
-    public void request(String base, String path, String token, String method, String callbackId) {
+    public void request(String base, String path, String token, String method, String body, String callbackId) {
       if (callbackId == null || !callbackId.matches("[0-9]{10,20}")) return;
       io.execute(() -> {
         JSONObject result = new JSONObject();
@@ -70,27 +77,34 @@ public final class MainActivity extends Activity {
           String host = baseUri.getHost();
           if (!"https".equalsIgnoreCase(baseUri.getScheme()) || host == null ||
               baseUri.getUserInfo() != null || baseUri.getFragment() != null || baseUri.getQuery() != null ||
+              (baseUri.getPort() != -1 && baseUri.getPort() != 443) ||
               (baseUri.getPath() != null && !baseUri.getPath().isEmpty() && !baseUri.getPath().equals("/")) ||
-              host.toLowerCase().contains("eliaquant") || host.toLowerCase().contains("elia98"))
-            throw new IllegalArgumentException("Only an independent HTTPS IMI host is allowed");
-          if (!(path.equals("/health") || path.equals("/api/operations/readiness") ||
-                path.equals("/api/research/candidates/latest") ||
-                path.equals("/api/signals?limit=100") ||
-                path.equals("/api/research/candidates/scan-now")))
-            throw new IllegalArgumentException("API route is not allowlisted");
-          if (!("GET".equals(method) || ("POST".equals(method) &&
-                path.equals("/api/research/candidates/scan-now"))))
-            throw new IllegalArgumentException("HTTP method is not allowed");
+              host.toLowerCase().contains("eliaquant") || host.toLowerCase().contains("elia98") ||
+              host.equalsIgnoreCase("localhost") || host.equals("127.0.0.1") || host.equals("::1"))
+            throw new IllegalArgumentException("Only an independent public HTTPS IMI host is allowed");
+          URI route = URI.create(path);
+          String routePath = route.getPath();
+          if (!path.startsWith("/") || route.getScheme() != null || route.getAuthority() != null ||
+              route.getFragment() != null || routePath == null || routePath.contains("..") ||
+              routePath.contains("//") || !isAllowedRoute(method, routePath))
+            throw new IllegalArgumentException("API route or method is not allowlisted");
+          if (body != null && body.length() > 65536) throw new IllegalArgumentException("Request body exceeds size limit");
           if (token == null || token.length() < 32) throw new IllegalArgumentException("API token is missing");
           String full = base.replaceAll("/+$", "") + path;
           conn = (HttpsURLConnection) new URL(full).openConnection();
           conn.setRequestMethod(method);
           conn.setConnectTimeout(12000);
-          conn.setReadTimeout(20000);
+          conn.setReadTimeout(25000);
           conn.setInstanceFollowRedirects(false);
           conn.setRequestProperty("Accept", "application/json");
           conn.setRequestProperty("Authorization", "Bearer " + token);
           conn.setRequestProperty("Cache-Control", "no-store");
+          if ("POST".equals(method)) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+            try (java.io.OutputStream output = conn.getOutputStream()) { output.write(bytes); }
+          }
           int code = conn.getResponseCode();
           InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
           String body = in == null ? "" : readLimited(in, 1024 * 1024);
@@ -114,6 +128,32 @@ public final class MainActivity extends Activity {
         }
       });
     }
+  }
+
+
+  private boolean isAllowedRoute(String method, String path) {
+    if ("GET".equals(method)) {
+      return path.equals("/health") ||
+          path.equals("/api/operations/readiness") ||
+          path.equals("/api/signals/active") ||
+          path.equals("/api/data/free/biquote-live") ||
+          path.equals("/api/data/free/biquote-ohlc") ||
+          path.equals("/api/data/free/yahoo-history") ||
+          path.equals("/api/data/free/news") ||
+          path.equals("/api/audit/latest") ||
+          path.equals("/api/audit/history") ||
+          path.equals("/api/paper-trading/replays") ||
+          path.equals("/api/research/candidates/latest") ||
+          path.equals("/api/research/inventions") ||
+          path.matches("/api/research/candidates/scan-status/[A-Za-z0-9_-]+") ||
+          path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
+    }
+    if ("POST".equals(method)) {
+      return path.equals("/api/signals/generate") ||
+          path.equals("/api/research/candidates/scan-now") ||
+          path.matches("/api/research/specialists/panel/[A-Za-z0-9_-]+");
+    }
+    return false;
   }
 
   private static String readLimited(InputStream in, int max) throws Exception {

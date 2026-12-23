@@ -60,4 +60,5 @@ jobs:
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8018/health
           echo "Protected readiness diagnostic remains separate; shadow trading stays disabled."
-          systemctl --user is-active imi-shadow.service
+          pgrep -u "$(id -u)" -f "[u]vicorn app.main:app" >/dev/null
+          echo "Shadow runtime process verified (systemd or cron fallback)."

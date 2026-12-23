@@ -7,8 +7,8 @@ android {
         applicationId 'app.imi.terminal'
         minSdk 26
         targetSdk 35
-        versionCode 8
-        versionName '1.2.5' // secure IMI backend pairing and corrected four-family horizons; MT4 execution not yet connected
+        versionCode 9
+        versionName '1.2.6' // secure IMI backend pairing and corrected four-family horizons; MT4 execution not yet connected
     }
     buildTypes { release { minifyEnabled false } }
 }

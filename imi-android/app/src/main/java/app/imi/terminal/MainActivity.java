@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
     web.setBackgroundColor(Color.rgb(3, 9, 20));
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
-    s.setDomStorageEnabled(false);
+    s.setDomStorageEnabled(true);
     s.setAllowFileAccess(true);
     s.setAllowContentAccess(false);
     s.setAllowFileAccessFromFileURLs(false);
@@ -86,8 +86,8 @@ public final class MainActivity extends Activity {
           String routePath = route.getPath();
           if (!path.startsWith("/") || route.getScheme() != null || route.getAuthority() != null ||
               route.getFragment() != null || routePath == null || routePath.contains("..") ||
-              routePath.contains("//") || !isAllowedRoute(method, routePath))
-            throw new IllegalArgumentException("API route or method is not allowlisted");
+              routePath.contains("//"))
+            throw new IllegalArgumentException("Invalid API path");
           if (body != null && body.length() > 65536) throw new IllegalArgumentException("Request body exceeds size limit");
           boolean publicMarketHost = "biquote.io".equalsIgnoreCase(host);
           if (publicMarketHost) {

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - "independent_market_intelligence/**"
       - ".github/workflows/imi-vps-runner-validation.yml"
@@ -18,7 +19,7 @@ concurrency:
 
 jobs:
   validate-on-vps:
-    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/fix/imi-vps-scan-progress-and-timeout'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 25
     defaults:
@@ -41,7 +42,7 @@ jobs:
       - name: Checkout the authorized IMI research branch
         uses: actions/checkout@v4
         with:
-          ref: independent-market-intelligence/bootstrap
+          ref: ${{ github.ref }}
           clean: true
 
       - name: Set up Python

@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/**"
+      - "feat/imi-full-android-terminal-biquote-signals"
     paths:
       - "independent_market_intelligence/**"
       - "docs/AUTONOMOUS_IMI_*.md"

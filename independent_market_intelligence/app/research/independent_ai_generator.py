@@ -103,6 +103,11 @@ def _feature_bundle(snapshot: dict) -> dict:
             value = alpha * item + (1.0 - alpha) * value
         return value
     high20, low20 = max(highs[-20:]), min(lows[-20:])
+    true_ranges = [
+        max(highs[i] - lows[i], abs(highs[i] - closes[i-1]), abs(lows[i] - closes[i-1]))
+        for i in range(1, len(closes))
+    ]
+    atr14 = sum(true_ranges[-14:]) / 14
     return {
         "schema": "imi-independent-ai-features-v1",
         "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],

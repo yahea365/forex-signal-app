@@ -75,30 +75,21 @@ jobs:
             fi
             chmod 600 "$HOME/.config/imi/runtime.env"
           fi
-      - name: Configure Groq specialist access when a repository secret is provided
+      - name: Configure Groq specialist access from the repository secret
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "${GROQ_API_KEY:-}" ]]; then
-            runtime_env="$HOME/.config/imi/runtime.env"
-            temporary_env="$(mktemp)"
-            grep -vE '^(GROQ_API_KEY|IMI_ENABLE_EXTERNAL_AI|IMI_GROQ_MODEL_ID|IMI_GROQ_MODEL_VERSION)=' "$runtime_env" > "$temporary_env" || true
-            cat "$temporary_env" > "$runtime_env"
-            rm -f "$temporary_env"
-            {
-              printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"
-              printf 'IMI_ENABLE_EXTERNAL_AI=true\n'
-              printf 'IMI_GROQ_MODEL_ID=openai/gpt-oss-120b\n'
-              printf 'IMI_GROQ_MODEL_VERSION=UNPINNED_GROQ_MODEL_REVISION\n'
-            } >> "$runtime_env"
-            if ! grep -qE '^IMI_SPECIALIST_GATEWAY_URL=.+          else
-            echo "GROQ_API_KEY repository secret is not set; no Groq credentials were added."
+          runtime_env="$HOME/.config/imi/runtime.env"
+          if [[ -z "${GROQ_API_KEY:-}" ]]; then
+            echo "GROQ_API_KEY repository secret is absent; external AI stays disabled."
+            exit 0
           fi
-      - name: Keep external AI disabled without explicit operator opt-in
-        run: |
+          # Do not silently replace an explicitly configured operator gateway.
+          if grep -qE '^IMI_SPECIALIST_GATEWAY_URL=.+        run: |
           if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then
-            for key in GROQ_API_KEY IMI_GROQ_MODEL_ID IMI_GROQ_MODEL_VERSION IMI_SPECIALIST_GATEWAY_PROTOCOL IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
+            for key in IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
               if grep -q "^$key=" "$HOME/.config/imi/runtime.env"; then
                 sed -i "s#^$key=.*#$key=#" "$HOME/.config/imi/runtime.env"
               else
@@ -182,18 +173,25 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8018/legacy | grep -q "page-candidates"
           echo "IMI professional terminal, preserved research dashboard, and candidate API smoke checks passed."
  "$runtime_env"; then
-              sed -i '/^IMI_SPECIALIST_GATEWAY_PROTOCOL=/d' "$runtime_env"
-              printf 'IMI_SPECIALIST_GATEWAY_PROTOCOL=openai-compatible\n' >> "$runtime_env"
-            fi
-            chmod 600 "$runtime_env"
-            echo "Groq specialist credentials configured; secret value was not printed."
-          else
-            echo "GROQ_API_KEY repository secret is not set; no Groq credentials were added."
+            echo "::error::A custom specialist gateway URL is configured; refusing to overwrite it with Groq."
+            exit 1
           fi
+          temporary_env="$(mktemp)"
+          grep -vE '^(GROQ_API_KEY|IMI_ENABLE_EXTERNAL_AI|IMI_GROQ_MODEL_ID|IMI_GROQ_MODEL_VERSION|IMI_SPECIALIST_GATEWAY_PROTOCOL|IMI_SPECIALIST_GATEWAY_PROVIDER_ID|IMI_SPECIALIST_GATEWAY_MODEL_ID|IMI_SPECIALIST_GATEWAY_MODEL_VERSION|IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS|IMI_APPROVED_SPECIALIST_PROVIDERS)=' "$runtime_env" > "$temporary_env" || true
+          cat "$temporary_env" > "$runtime_env"
+          rm -f "$temporary_env"
+          {
+            printf 'GROQ_API_KEY=%s\\n' "$GROQ_API_KEY"
+            printf 'IMI_ENABLE_EXTERNAL_AI=true\\n'
+            printf 'IMI_GROQ_MODEL_ID=openai/gpt-oss-120b\\n'
+            printf 'IMI_GROQ_MODEL_VERSION=UNPINNED_GROQ_MODEL_REVISION\\n'
+          } >> "$runtime_env"
+          chmod 600 "$runtime_env"
+          echo "Groq secret injected into protected runtime environment; value not displayed."
       - name: Keep external AI disabled without explicit operator opt-in
         run: |
           if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then
-            for key in GROQ_API_KEY IMI_GROQ_MODEL_ID IMI_GROQ_MODEL_VERSION IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
+            for key in IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
               if grep -q "^$key=" "$HOME/.config/imi/runtime.env"; then
                 sed -i "s#^$key=.*#$key=#" "$HOME/.config/imi/runtime.env"
               else

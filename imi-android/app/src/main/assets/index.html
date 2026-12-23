@@ -83,10 +83,11 @@ async function biquoteQuotes(){
  const values=Array.isArray(raw)?raw:Object.keys(raw||{}).map(k=>({...raw[k],symbol:raw[k].symbol||k}));
  const now=Date.now();
  const quotes=values.filter(Boolean).map(q=>{
-  const age=Number.isFinite(Number(q.quoteAgeSeconds))?Number(q.quoteAgeSeconds):Math.max(0,(now-Date.parse(q.timestamp))/1000);
-  const state=String(q.marketState||'unknown').toLowerCase();
-  const fresh=q.stale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
-  return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:q.timestamp,quote_age_seconds:age,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',upstream_source:q.source||'BiQuote MT5 feed'};
+  const rawAge=q.quoteAgeSeconds??q.quote_age_seconds,stamp=q.timestamp||q.time;
+  const age=Number.isFinite(Number(rawAge))?Number(rawAge):Math.max(0,(now-Date.parse(stamp))/1000);
+  const state=String(q.marketState||q.market_state||'unknown').toLowerCase();
+  const fresh=q.stale!==true&&q.isStale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
+  return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:stamp,quote_age_seconds:age,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',upstream_source:q.source||'BiQuote MT5 feed'};
  }).filter(q=>q.symbol);
  return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',provider_url:'https://biquote.io',retrieved_at:new Date(now).toISOString(),quote_count:quotes.length,fresh_count:quotes.filter(q=>q.freshness==='FRESH').length,status:quotes.some(q=>q.freshness==='FRESH')?'LIVE':'NO_FRESH_QUOTES',quotes,failures:[]};
 }

@@ -1,4 +1,5 @@
 name: IMI Cloudflare temporary HTTPS tunnel
+# Refresh this owner-only connection artifact after the VPS scan timeout fix.
 
 on:
   push:

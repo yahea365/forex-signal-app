@@ -310,12 +310,10 @@ jobs:
             echo "IMI_INDEPENDENT_AI_GENERATION skipped=operator_disabled"
             exit 0
           fi
-          for key in GROQ_API_KEY IMI_INDEPENDENT_AI_SPREAD_BPS IMI_INDEPENDENT_AI_COMMISSION_BPS IMI_INDEPENDENT_AI_SLIPPAGE_BPS IMI_INDEPENDENT_AI_SWAP_BPS; do
-            if [[ -z "${!key:-}" ]]; then
-              echo "IMI_INDEPENDENT_AI_GENERATION skipped=missing_explicit_configuration variable=$key"
-              exit 0
-            fi
-          done
+          if [[ -z "${GROQ_API_KEY:-}" ]]; then
+            echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_API_KEY_missing"
+            exit 0
+          fi
           if [[ ",${IMI_APPROVED_INDEPENDENT_AI_PROVIDERS:-}," != *",GROQ,"* ]]; then
             echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_not_allowlisted"
             exit 0

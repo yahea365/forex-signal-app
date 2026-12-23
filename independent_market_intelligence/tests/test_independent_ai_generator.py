@@ -41,12 +41,12 @@ def _output():
             {"feature": "range_position_20", "observed_value": 0.92,
              "interpretation": "Price is near the recent range high", "limitation": "Breakout may fail"},
         ],
-        "entry_hypothesis": {"method": "pullback", "reference_level": 1.08},
-        "invalidation": {"condition": "close below support", "reference_level": 1.07},
+        "entry_hypothesis": {"method": "pullback", "rationale": "Wait for retracement"},
+        "invalidation": {"condition": "close below support", "rationale": "Trend thesis invalidated"},
         "target_hypotheses": [
-            {"method": "structure", "reference_level": 1.09, "rationale": "First structure"},
-            {"method": "range", "reference_level": 1.10, "rationale": "Range extension"},
-            {"method": "volatility", "reference_level": 1.11, "rationale": "Volatility extension"},
+            {"method": "structure", "rationale": "First structure"},
+            {"method": "range", "rationale": "Range extension"},
+            {"method": "volatility", "rationale": "Volatility extension"},
         ],
     }
 

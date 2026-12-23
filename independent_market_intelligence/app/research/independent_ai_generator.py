@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -394,7 +395,7 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
     family = FAMILIES[body.scope_id][0]
     prompt = _system_prompt(family)
     request_payload = {
-        "model":config["model_id"],"temperature":0,"max_tokens":1600,
+        "model":config["model_id"],"temperature":0,"max_tokens":1600,"reasoning_effort":"low",
         "response_format":{"type":"json_schema","json_schema":_response_schema(allowed_feature_paths)},
         "messages":[
             {"role":"system","content":prompt},
@@ -403,21 +404,46 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
             },sort_keys=True,ensure_ascii=False)},
         ],
     }
+    body_json = None
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=90, follow_redirects=False) as client:
+                response=client.post(
+                    config["base_url"]+"/chat/completions",
+                    headers={"Authorization":"Bearer "+config["key"],"Accept":"application/json","Content-Type":"application/json"},
+                    json=request_payload,
+                )
+                response.raise_for_status()
+                body_json=response.json()
+            break
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if attempt == 0 and status in {429, 500, 502, 503, 504}:
+                time.sleep(1)
+                continue
+            raise HTTPException(
+                status_code=502, detail=f"Groq provider returned HTTP {status}"
+            ) from exc
+        except httpx.TransportError as exc:
+            if attempt == 0:
+                time.sleep(1)
+                continue
+            raise HTTPException(
+                status_code=504, detail="Groq provider transport timed out after one bounded retry"
+            ) from exc
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=502, detail="Groq provider returned invalid JSON"
+            ) from exc
     try:
-        with httpx.Client(timeout=60, follow_redirects=False) as client:
-            response=client.post(
-                config["base_url"]+"/chat/completions",
-                headers={"Authorization":"Bearer "+config["key"],"Accept":"application/json","Content-Type":"application/json"},
-                json=request_payload,
-            )
-            response.raise_for_status()
-            body_json=response.json()
         raw=body_json["choices"][0]["message"]["content"]
         model_output=json.loads(raw)
         if not isinstance(model_output,dict):
             raise ValueError("model output must be a JSON object")
-    except (httpx.HTTPError,KeyError,IndexError,TypeError,ValueError) as exc:
-        raise HTTPException(status_code=502,detail="Independent-AI provider request or response validation failed") from exc
+    except (KeyError,IndexError,TypeError,ValueError) as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Groq response contract invalid: {type(exc).__name__}"
+        ) from exc
     candidate=_build_candidate(snapshot,body.scope_id,config,model_output,prompt)
     try:
         record=REGISTRY.append_candidate(candidate)

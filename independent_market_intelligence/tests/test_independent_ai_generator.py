@@ -27,18 +27,20 @@ def _snapshot():
     }
 
 
-def _output():
+def _output(snapshot=None):
+    snapshot = snapshot or _snapshot()
+    features = _feature_bundle(snapshot)
     return {
         "direction": "BUY",
         "thesis": "The supplied short and medium momentum features are positive.",
         "evidence": [
-            {"feature": "momentum_bps.20", "observed_value": 18.0,
+            {"feature": "momentum_bps.20", "observed_value": features["momentum_bps"]["20"],
              "interpretation": "Positive 20-bar momentum", "limitation": "Lagging feature"},
-            {"feature": "trend_efficiency_ratio.20", "observed_value": 0.55,
+            {"feature": "ema_context.ema20", "observed_value": features["ema_context"]["ema20"],
              "interpretation": "Directional movement dominates noise", "limitation": "Not predictive proof"},
         ],
         "counter_evidence": [
-            {"feature": "range_position_20", "observed_value": 0.92,
+            {"feature": "range_position_20", "observed_value": features["range_position_20"],
              "interpretation": "Price is near the recent range high", "limitation": "Breakout may fail"},
         ],
         "entry_hypothesis": {"method": "pullback", "rationale": "Wait for retracement"},
@@ -83,6 +85,12 @@ def test_candidate_builder_creates_valid_uncalibrated_research_candidate():
     assert candidate["dependency_assessment"]["shared_snapshot_status"] == "SHARED_WITH_EXISTING_FAMILIES"
     assert candidate["dependency_assessment"]["independence_assessment"] == "LINEAGE_DECLARED_NOT_INDEPENDENTLY_AUDITED"
 
+
+def test_candidate_builder_rejects_fabricated_feature_observation():
+    output = _output()
+    output["evidence"][0]["observed_value"] += 10
+    with pytest.raises(Exception, match="does not match verified snapshot"):
+        _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
 
 def test_candidate_builder_rejects_missing_counter_evidence():
     output = _output()

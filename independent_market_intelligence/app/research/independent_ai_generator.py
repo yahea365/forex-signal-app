@@ -112,6 +112,8 @@ def _feature_bundle(snapshot: dict) -> dict:
         "schema": "imi-independent-ai-features-v1",
         "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],
         "bar_count": len(closes), "last_closed_bar": candles[-1]["timestamp"],
+        "reference_price": round(closes[-1], 8), "atr14": round(atr14, 8),
+        "recent_high20": round(high20, 8), "recent_low20": round(low20, 8),
         "momentum_bps": {str(n): momentum(n) for n in (5, 20, 60)},
         "realized_volatility_bps": {str(n): volatility(n) for n in (20, 60)},
         "range_position_20": round((closes[-1]-low20)/(high20-low20), 5) if high20 > low20 else 0.5,

@@ -430,8 +430,14 @@ function renderAIEvidenceIndex(data){
   const models=[...new Set(rows.map(x=>[x.provider_id,x.model_id,x.model_version].filter(Boolean).join(' / ')).filter(Boolean))];
   const latency=rows.reduce((n,x)=>n+(Number(x.latency_ms)||0),0);
   const cost=rows.reduce((n,x)=>n+(Number(x.cost_usd)||0),0);
-  meta.textContent=score===null?'مدل پاسخ قابل امتیازدهی ارائه نکرد یا abstain کرد؛ شاخص عددی ساخته نشد.':'توازن شواهد '+assessed+' ارزیابی · '+(models.join('؛ ')||'مدل ثبت نشده')+' · مجموع تأخیر '+latency+'ms · هزینه ثبت‌شده 
- const output=$('aiReviewOutput');if(output)output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
+  meta.textContent=score===null?'مدل پاسخ قابل امتیازدهی ارائه نکرد یا abstain کرد؛ شاخص عددی ساخته نشد.':'توازن شواهد '+assessed+' ارزیابی · '+(models.join('؛ ')||'مدل ثبت نشده')+' · مجموع تأخیر '+latency+'ms · هزینه ثبت‌شده '+cost.toFixed(6)+' USD';
+ }
+ if(breakdown)breakdown.innerHTML='<span class="support">حمایت: '+support+'</span><span class="contradict">تناقض: '+contradict+'</span><span class="neutral">خنثی: '+neutral+'</span><span class="abstain">امتناع: '+abstain+'</span>';
+ return score;
+}
+async function runExternalReview(snapshotId,family,snapshotSha256){
+ const output=$('aiReviewOutput');
+ if(output)output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
  try{
   if(!snapshotId||!family||!snapshotSha256)throw Error('شناسه یا checksum داده معتبر نیست');
   const body={family:family,horizon:family,roles:['ADVERSARIAL_AUDITOR'],evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]};
@@ -443,7 +449,13 @@ function renderAIEvidenceIndex(data){
    (data.errors?.length?'<div class="empty error">'+esc(data.errors.map(x=>x.role+': '+x.error).join(' · '))+'</div>':'')+
    '<details><summary>جزئیات کامل</summary><pre class="small">'+esc(JSON.stringify(data,null,2))+'</pre></details>'+
    '<div class="disclaimer">شاخص فقط توازن ارزیابی‌های SUPPORT / CONTRADICT / NEUTRAL را خلاصه می‌کند؛ احتمال برد، پیش‌بینی جهت، رأی سیگنال یا مجوز معامله نیست. ABSTAIN در محاسبه وارد نمی‌شود.</div>';
- }catch(e){if(output)output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>';const state=$('aiEvidenceState'),index=$('aiEvidenceIndex'),meta=$('aiEvidenceMeta');if(state){state.textContent='REVIEW FAILED';state.className='engine-status off'}if(index)index.textContent='—';if(meta)meta.textContent='بازبینی انجام نشد: '+e.message}
+ }catch(e){
+  if(output)output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>';
+  const state=$('aiEvidenceState'),index=$('aiEvidenceIndex'),meta=$('aiEvidenceMeta');
+  if(state){state.textContent='REVIEW FAILED';state.className='engine-status off'}
+  if(index)index.textContent='—';
+  if(meta)meta.textContent='بازبینی انجام نشد: '+e.message;
+ }
 }
 async function scanNow(button){
  if(button){button.disabled=true;button.textContent='اسکن هم‌زمان بازار…'}

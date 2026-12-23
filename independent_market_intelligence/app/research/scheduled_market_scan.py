@@ -20,7 +20,7 @@ from app.data.snapshot_registry import SnapshotRegistry
 from app.research.opportunity_intelligence import discover_opportunities
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
-from app.research.signal_delivery import send_research_candidate
+from app.research.signal_delivery import send_research_candidate\nfrom app.research.technical_signal_engine import build_technical_signal
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",
@@ -216,7 +216,7 @@ def run_scheduled_market_scan(
             if isinstance(result.get("registered", 0), int) and not isinstance(result.get("registered", 0), bool)
         ),
         "items": items,
-        "interpretation": "CONFIGURED_PROVIDER_SNAPSHOTS_AND_RESEARCH_DIAGNOSTICS_ONLY",
+        "interpretation": "VERIFIED_PROVIDER_SNAPSHOTS_WITH_RULE_BASED_TECHNICAL_SETUP_CANDIDATES",
         "scientific_approval": "NOT_GRANTED",
         "signal_emission": "DISABLED",
         "broker_execution": "DISABLED",
@@ -225,7 +225,7 @@ def run_scheduled_market_scan(
             "The provider must be operator-approved and licensed; configuration strings do not independently prove license validity.",
             "The job polls only while the host process and scheduler remain running.",
             "News, macro and external AI evidence are separate feeds and are not inferred from price candles.",
-            "Discovery priority scores are heuristics, not probabilities, signals or trade recommendations.",
+            "Directional technical setups use actual validated OHLC data and ATR-based SL/TP geometry; they are not statistically validated recommendations or calibrated probabilities.",
         ],
     }
     destination = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"

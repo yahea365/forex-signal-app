@@ -5,8 +5,10 @@ on:
     branches:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
+      - "feat/imi-premium-quant-terminal"
     paths:
       - "imi-android-shell/**"
+      - "imi-android/**"
       - ".github/workflows/imi-android-apk.yml"
   workflow_dispatch:
 
@@ -40,21 +42,23 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
-          html = Path("imi-android-shell/app/src/main/assets/www/index.html").read_text(encoding="utf-8")
+          html = Path("imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-          if len(scripts) != 1:
-              raise SystemExit("Expected exactly one embedded IMI application script")
+          if len(scripts) > 1:
+              raise SystemExit("Unexpected multiple embedded application scripts")
+          if not scripts:
+              raise SystemExit("No embedded application script found")
           Path("/tmp/imi-android-terminal.js").write_text(scripts[0], encoding="utf-8")
           PY
           node --check /tmp/imi-android-terminal.js
       - name: Build independent IMI APK
-        working-directory: imi-android-shell
+        working-directory: imi-android
         run: gradle --no-daemon assembleDebug
       - name: Verify package identity and APK signature
         run: |
-          APK="imi-android-shell/app/build/outputs/apk/debug/app-debug.apk"
+          APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.market'"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.terminal'"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK" > "$APK.sha256"
       - name: Upload installable APK
@@ -62,7 +66,7 @@ jobs:
         with:
           name: IMI-Android-APK
           path: |
-            imi-android-shell/app/build/outputs/apk/debug/app-debug.apk
-            imi-android-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+            imi-android/app/build/outputs/apk/debug/app-debug.apk
+            imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 30

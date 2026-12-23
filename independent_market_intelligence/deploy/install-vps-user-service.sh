@@ -147,7 +147,7 @@ configure_cron_supervisor() {
   CONTEXT_ENABLED="$(grep '^IMI_FREE_CONTEXT_ENABLED=' "$ENV_SOURCE" || true)"
   SCAN_ENABLED="$(grep '^IMI_MARKET_SCAN_ENABLED=' "$ENV_SOURCE" || true)"
   if (( SCAN_INTERVAL < 60 )); then
-    CRON_SCAN="*/\${SCAN_INTERVAL} * * * *"
+    CRON_SCAN="*/${SCAN_INTERVAL} * * * *"
   elif (( SCAN_INTERVAL % 60 == 0 )); then
     CRON_SCAN="0 */$((SCAN_INTERVAL / 60)) * * *"
   else

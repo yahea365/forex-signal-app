@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.imi.terminal'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.imi.terminal'
+        minSdk 26
+        targetSdk 35
+        versionCode 4
+        versionName '1.2.1'
+    }
+    buildTypes { release { minifyEnabled false } }
+}

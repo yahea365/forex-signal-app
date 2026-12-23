@@ -48,10 +48,12 @@ jobs:
               printf 'IMI_ENV=production\n'
               printf 'IMI_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
               printf 'IMI_ENABLE_SCHEDULER=false\n'
-              printf 'IMI_MARKET_SCAN_ENABLED=false\n'
+              printf 'IMI_MARKET_SCAN_ENABLED=true\n'
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
-              printf 'IMI_MARKET_DATA_PROVIDER=generic\n'
+              printf 'IMI_MARKET_DATA_PROVIDER=yahoo\n'
+              printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
+              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
             } > "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"

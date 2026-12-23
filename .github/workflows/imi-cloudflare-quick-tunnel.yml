@@ -182,7 +182,12 @@ jobs:
           echo "::add-mask::$URL"
           echo "::add-mask::$API_TOKEN"
 
-          if ! systemctl --user is-active imi-cloudflared-quick-tunnel.service >/dev/null 2>&1; then
+          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+          if [[ "$LINGER_STATE" != "yes" ]]; then
+            if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
+              echo "User lingering is disabled and cron is unavailable; persistent tunnel cannot be guaranteed." >&2
+              exit 1
+            fi
             cat > "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh" <<'EOF'
           #!/usr/bin/env bash
           set -euo pipefail

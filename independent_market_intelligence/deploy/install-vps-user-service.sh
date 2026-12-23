@@ -138,23 +138,21 @@ cd "$APP_HOME"
 EOF
 chmod 700 "$APP_HOME/deploy/ensure_shadow_service.sh" "$APP_HOME/deploy/run_free_context.sh"
 
-if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-shadow.service 2>/dev/null; then
-  if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
-    systemctl --user enable --now imi-market-scan.timer
-  else
-    systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
-  fi
-  echo "IMI user-systemd service and timer configured."
-else
-  echo "User systemd bus unavailable; configuring dedicated-user cron supervision."
+configure_cron_supervisor() {
+  echo "Configuring dedicated-user cron supervision for session-independent uptime."
   if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
     echo "No active cron daemon available. A system administrator must enable user lingering or cron." >&2
     exit 7
   fi
   CONTEXT_ENABLED="$(grep '^IMI_FREE_CONTEXT_ENABLED=' "$ENV_SOURCE" || true)"
   SCAN_ENABLED="$(grep '^IMI_MARKET_SCAN_ENABLED=' "$ENV_SOURCE" || true)"
-  CRON_SCAN="0 3 * * *"
-  if (( SCAN_INTERVAL <= 59 )); then CRON_SCAN="*/${SCAN_INTERVAL} * * * *"; fi
+  if (( SCAN_INTERVAL < 60 )); then
+    CRON_SCAN="*/\${SCAN_INTERVAL} * * * *"
+  elif (( SCAN_INTERVAL % 60 == 0 )); then
+    CRON_SCAN="0 */$((SCAN_INTERVAL / 60)) * * *"
+  else
+    CRON_SCAN="0 3 * * *"
+  fi
   {
     crontab -l 2>/dev/null | grep -v 'IMI_SHADOW_SERVICE' | grep -v 'IMI_FREE_CONTEXT_SCAN' || true
     echo "@reboot /bin/bash $APP_HOME/deploy/ensure_shadow_service.sh # IMI_SHADOW_SERVICE"
@@ -163,13 +161,30 @@ else
       echo "$CRON_SCAN /bin/bash $APP_HOME/deploy/run_free_context.sh # IMI_FREE_CONTEXT_SCAN"
     fi
   } | crontab -
+}
+
+if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-shadow.service 2>/dev/null; then
+  LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+  if [[ "$LINGER_STATE" == "yes" ]]; then
+    if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
+      systemctl --user enable --now imi-market-scan.timer
+    else
+      systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+    fi
+    echo "IMI user-systemd service and timer configured with lingering enabled."
+  else
+    systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+    configure_cron_supervisor
+    echo "User-systemd app is active; cron keeps it alive after SSH logout because lingering is unavailable."
+  fi
+else
+  configure_cron_supervisor
   # Files were updated in place; restart the already-running process so it imports the new release.
   pkill -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
   sleep 2
   /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
   echo "IMI cron supervisor configured for dedicated user."
 fi
-
 for _ in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
   sleep 1

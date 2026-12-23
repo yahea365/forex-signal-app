@@ -35,6 +35,18 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Validate embedded IMI terminal JavaScript
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("imi-android-shell/app/src/main/assets/www/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if len(scripts) != 1:
+              raise SystemExit("Expected exactly one embedded IMI application script")
+          Path("/tmp/imi-android-terminal.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/imi-android-terminal.js
       - name: Build independent IMI APK
         working-directory: imi-android-shell
         run: gradle --no-daemon assembleDebug

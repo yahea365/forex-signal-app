@@ -83,7 +83,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
     })
     monkeypatch.setattr(api, "build_signal", lambda snapshot, family: {
         "signal_id": f"signal-{family}", "status": "ACTIVE_RULE_BASED_SIGNAL",
-        "family": family, "symbol": "EURUSD", "timeframe": snapshot.timeframe,
+        "family": family, "symbol": "EURUSD", "timeframe": snapshot["timeframe"],
         "direction": "BUY", "entry": 1.0790, "stop_loss": 1.0774,
         "take_profits": [1.0814, 1.0830, 1.0846], "risk_distance": 0.0016,
         "market_timestamp": now.isoformat(), "created_at": now.isoformat(),

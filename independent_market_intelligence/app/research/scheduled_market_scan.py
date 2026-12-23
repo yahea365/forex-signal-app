@@ -92,8 +92,8 @@ def run_scheduled_market_scan(
     scanner = scanner or run_specialist_scanners
     discoverer = discoverer or discover_opportunities
     candidate_registrar = candidate_registrar or register_discovery_candidates
-    now = now or datetime.now(timezone.utc)
-    if now.tzinfo is None or now.utcoffset() is None:
+    scan_started = now or datetime.now(timezone.utc)
+    if scan_started.tzinfo is None or scan_started.utcoffset() is None:
         raise MarketScanConfigurationError("now must be timezone-aware")
 
     items = []
@@ -120,7 +120,11 @@ def run_scheduled_market_scan(
                 )
                 if source_time.tzinfo is None or source_time.utcoffset() is None:
                     raise ValueError("provider source_timestamp must include a timezone")
-                age_seconds = (now.astimezone(timezone.utc) - source_time.astimezone(timezone.utc)).total_seconds()
+                # Validate each response against the clock at the time it was fetched.
+                # A single scan-start timestamp can incorrectly mark later provider
+                # responses as future-dated when a multi-symbol scan takes minutes.
+                reference_now = now or datetime.now(timezone.utc)
+                age_seconds = (reference_now.astimezone(timezone.utc) - source_time.astimezone(timezone.utc)).total_seconds()
                 freshness_limits = {"M5": 3600, "M15": 7200, "H1": 43200, "D1": 345600}
                 if age_seconds < -60:
                     raise ValueError("provider snapshot is future-dated")
@@ -193,7 +197,7 @@ def run_scheduled_market_scan(
     )
     report = {
         "scan_id": "IMI-SCHEDULED-MARKET-SCAN-001",
-        "run_id": now.astimezone(timezone.utc).isoformat(),
+        "run_id": scan_started.astimezone(timezone.utc).isoformat(),
         "status": "COMPLETED" if failed == 0 else "PARTIAL" if completed else "FAILED",
         "symbols": normalized,
         "family_timeframes": FAMILY_TIMEFRAMES,
@@ -221,6 +225,6 @@ def run_scheduled_market_scan(
     }
     destination = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"
     _atomic_report(destination / "market_scan_latest.json", report)
-    archive = f"market_scan_{now.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+    archive = f"market_scan_{scan_started.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
     _atomic_report(destination / archive, report)
     return report

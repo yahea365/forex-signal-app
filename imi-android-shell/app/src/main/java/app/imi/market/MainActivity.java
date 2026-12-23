@@ -84,7 +84,7 @@ public final class MainActivity extends Activity {
                     connection.setReadTimeout(15000);
                     connection.setInstanceFollowRedirects(false);
                     connection.setRequestProperty("Accept", "application/json");
-                    connection.setRequestProperty("User-Agent", "IMI-Android/1.1 market-research");
+                    connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 IMI/1.1");
                     int status = connection.getResponseCode();
                     InputStream stream = status >= 200 && status < 300
                         ? connection.getInputStream() : connection.getErrorStream();

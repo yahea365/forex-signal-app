@@ -71,9 +71,17 @@ class SpecialistGatewayConfig:
             raise SpecialistGatewayNotConfigured(
                 "specialist gateway configuration is incomplete: " + ", ".join(missing)
             )
-        if len(values["token"]) < 32:
+        parsed_url = urlsplit(values["url"])
+        anonymous_ovh = (
+            protocol == "openai-compatible"
+            and parsed_url.scheme == "https"
+            and parsed_url.hostname == "oai.endpoints.kepler.ai.cloud.ovh.net"
+            and values["token"].casefold() in {"anonymous", "not-needed"}
+        )
+        if len(values["token"]) < 32 and not anonymous_ovh:
             raise SpecialistGatewayNotConfigured(
-                "IMI_SPECIALIST_GATEWAY_TOKEN must be at least 32 characters"
+                "IMI_SPECIALIST_GATEWAY_TOKEN must be at least 32 characters; "
+                "the exact OVHcloud anonymous endpoint may use ANONYMOUS"
             )
         approved = frozenset(
             item.strip() for item in source.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").split(",")
@@ -256,10 +264,18 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
     try:
         headers = {
-            "Authorization": "Bearer " + config.token,
             "Accept": "application/json",
             "Content-Type": "application/json",
         }
+        # The OVHcloud anonymous tier explicitly requires no bearer header.
+        # This exception is limited to its exact HTTPS hostname and cannot be
+        # generalized to arbitrary user-configured endpoints.
+        if not (
+            config.protocol == "openai-compatible"
+            and urlsplit(config.base_url).hostname == "oai.endpoints.kepler.ai.cloud.ovh.net"
+            and config.token.casefold() in {"anonymous", "not-needed"}
+        ):
+            headers["Authorization"] = "Bearer " + config.token
         if config.protocol == "openai-compatible":
             system_prompt = (
                 "You are an independent quantitative research reviewer, not a trader. "

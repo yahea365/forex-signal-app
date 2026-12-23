@@ -95,22 +95,30 @@ jobs:
             echo "External AI endpoint unavailable; no model output will be fabricated or promoted."
           fi
 
-      - name: Deploy and restart IMI research service
+      - name: Ensure IMI research service is healthy without disrupting persistent processes
         shell: bash
         run: |
           set -euo pipefail
-          bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
-          if systemctl --user is-enabled imi-shadow.service >/dev/null 2>&1; then
-            systemctl --user restart imi-shadow.service
-          fi
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
-            sleep 2
-          done
-          curl --fail --silent --show-error http://127.0.0.1:8018/health
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
+          HEALTHY=false
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:8018/health >/dev/null 2>&1; then
+              if curl --fail --silent --max-time 5 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest >/dev/null 2>&1; then
+                HEALTHY=true
+                break
+              fi
+            fi
+            sleep 2
+          done
+          if [[ "$HEALTHY" != "true" ]]; then
+            echo "IMI service did not recover from its persistent supervisor; deploying once."
+            bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+          else
+            echo "IMI service is already healthy; leaving the persistent process untouched."
+          fi
+          curl --fail --silent --show-error http://127.0.0.1:8018/health
           curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest >/dev/null
 
       - name: Install official cloudflared binary
@@ -124,7 +132,7 @@ jobs:
           chmod 755 "$HOME/.local/bin/cloudflared"
           "$HOME/.local/bin/cloudflared" --version
 
-      - name: Start persistent Cloudflare Quick Tunnel and store private connection details
+      - name: Ensure persistent Cloudflare Quick Tunnel and store private connection details
         shell: bash
         run: |
           set -euo pipefail
@@ -133,9 +141,12 @@ jobs:
           TUNNEL_HOME="$HOME/.local/share/imi-cloudflared-home"
           LOG="$STATE/cloudflared.log"
           UNIT="$HOME/.config/systemd/user/imi-cloudflared-quick-tunnel.service"
-          mkdir -p "$STATE" "$TUNNEL_HOME" "$HOME/.config/imi"
-          : > "$LOG"
-          cat > "$UNIT" <<EOF
+          mkdir -p "$STATE" "$TUNNEL_HOME" "$HOME/.config/imi" "$HOME/imi-runtime/deploy"
+          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+          if [[ "$LINGER_STATE" == "yes" ]]; then
+            if ! systemctl --user is-active imi-cloudflared-quick-tunnel.service >/dev/null 2>&1; then
+              : > "$LOG"
+              cat > "$UNIT" <<EOF
           [Unit]
           Description=IMI temporary Cloudflare HTTPS Quick Tunnel
           After=network-online.target imi-shadow.service
@@ -150,42 +161,12 @@ jobs:
           [Install]
           WantedBy=default.target
           EOF
-          if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-cloudflared-quick-tunnel.service 2>/dev/null && systemctl --user restart imi-cloudflared-quick-tunnel.service 2>/dev/null; then
-            echo "Cloudflare tunnel running under systemd user service."
+              systemctl --user daemon-reload
+              systemctl --user enable --now imi-cloudflared-quick-tunnel.service
+            fi
           else
             if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
-              echo "Neither a usable systemd user manager nor cron is available for persistent tunnel supervision." >&2
-              exit 1
-            fi
-            pkill -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' 2>/dev/null || true
-            nohup env HOME="$TUNNEL_HOME" "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile "$LOG" >> "$LOG" 2>&1 </dev/null &
-          fi
-          URL=""
-          for attempt in $(seq 1 60); do
-            URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" 2>/dev/null | tail -n 1 || true)"
-            if test -n "$URL"; then break; fi
-            sleep 2
-          done
-          if test -z "$URL"; then
-            systemctl --user status imi-cloudflared-quick-tunnel.service --no-pager || true
-            tail -n 100 "$LOG" || true
-            exit 1
-          fi
-          API_TOKEN="$(sed -n 's/^IMI_API_TOKEN=//p' "$HOME/.config/imi/runtime.env" | tail -n 1)"
-          test "${#API_TOKEN}" -ge 32
-          printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
-          {
-            printf 'SERVER_URL=%s\n' "$URL"
-            printf 'API_TOKEN=%s\n' "$API_TOKEN"
-          } > "$HOME/.config/imi/connection.txt"
-          chmod 600 "$HOME/.config/imi/cloudflare-url" "$HOME/.config/imi/connection.txt"
-          echo "::add-mask::$URL"
-          echo "::add-mask::$API_TOKEN"
-
-          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
-          if [[ "$LINGER_STATE" != "yes" ]]; then
-            if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
-              echo "User lingering is disabled and cron is unavailable; persistent tunnel cannot be guaranteed." >&2
+              echo "No persistent supervisor is available for Cloudflare Quick Tunnel." >&2
               exit 1
             fi
             cat > "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh" <<'EOF'
@@ -218,8 +199,30 @@ jobs:
               echo "@reboot /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
               echo "* * * * * /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
             } | crontab -
-            echo "Cloudflare tunnel recovery configured using dedicated-user cron."
+            echo "Cron now owns tunnel startup; this workflow will not spawn or restart cloudflared."
           fi
+          URL=""
+          for attempt in $(seq 1 90); do
+            if test -s "$HOME/.config/imi/cloudflare-url" && pgrep -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' >/dev/null 2>&1; then
+              URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+              if [[ "$URL" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]; then break; fi
+            fi
+            sleep 2
+          done
+          if test -z "$URL"; then
+            echo "Persistent supervisor has not created a Cloudflare URL." >&2
+            tail -n 100 "$LOG" || true
+            exit 1
+          fi
+          API_TOKEN="$(sed -n 's/^IMI_API_TOKEN=//p' "$HOME/.config/imi/runtime.env" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          {
+            printf 'SERVER_URL=%s\n' "$URL"
+            printf 'API_TOKEN=%s\n' "$API_TOKEN"
+          } > "$HOME/.config/imi/connection.txt"
+          chmod 600 "$HOME/.config/imi/cloudflare-url" "$HOME/.config/imi/connection.txt"
+          echo "::add-mask::$URL"
+          echo "::add-mask::$API_TOKEN"
 
       - name: Stage non-secret server origin for Android setup
         shell: bash

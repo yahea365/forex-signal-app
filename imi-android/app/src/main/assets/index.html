@@ -457,6 +457,50 @@ async function runExternalReview(snapshotId,family,snapshotSha256){
   if(meta)meta.textContent='بازبینی انجام نشد: '+e.message;
  }
 }
+async function refreshIndependentAI(){
+ const state=$('indAIStatus'),label=$('indAIStatusText');
+ if(state){state.textContent='CHECKING';state.className='engine-status off'}
+ try{
+  const d=await api('/api/research/independent-ai/generator/status');
+  if(state){state.textContent=d.status;state.className='engine-status '+(d.status==='CONFIGURED'?'ready':'off')}
+  if(label)label.textContent=d.status==='CONFIGURED'?'Provider '+d.provider_id+' · Model '+d.model_id+' · '+d.model_version+' · Cost model configured.':'مولد مستقل هنوز آماده نیست: '+(d.reason||'پیکربندی ناقص');
+ }catch(e){if(label)label.textContent='وضعیت قابل دریافت نیست: '+e.message}
+ await refreshIndependentAISnapshots();
+ await loadIndependentAICandidates();
+}
+async function refreshIndependentAISnapshots(){
+ const select=$('indAISnapshot');if(!select)return;
+ select.innerHTML='<option value="">در حال دریافت snapshotها…</option>';
+ try{
+  const d=await api('/api/research/snapshots?limit=100');
+  const items=d.items||[];
+  select.innerHTML=items.length?items.map(x=>'<option value="'+esc(x.snapshot_id)+'">'+esc(x.symbol)+' · '+esc(x.timeframe)+' · '+esc(x.source_timestamp)+' · '+esc(x.candle_count)+' bars</option>').join(''):'<option value="">هیچ snapshot ذخیره‌شده‌ای نیست</option>';
+ }catch(e){select.innerHTML='<option value="">خطا: '+esc(e.message)+'</option>'}
+}
+async function generateIndependentAI(button){
+ const select=$('indAISnapshot'),scope=$('indAIScope'),status=$('indAIGenerateStatus');
+ if(!select?.value){if(status)status.textContent='ابتدا یک snapshot ذخیره‌شده و معتبر انتخاب کن.';return}
+ if(button){button.disabled=true;button.textContent='در حال تحلیل مدل خارجی…'}
+ if(status)status.textContent='درخواست به مدل مستقل ارسال شد؛ پاسخ تا اعتبارسنجی قرارداد Candidate منتشر نمی‌شود.';
+ try{
+  const d=await api('/api/research/independent-ai/generate',{method:'POST',body:JSON.stringify({snapshot_id:select.value,scope_id:scope.value})});
+  if(status)status.textContent='Candidate ثبت شد: '+d.candidate_id+' · '+d.candidate.symbol+' · '+d.candidate.direction+' · وضعیت علمی '+d.scientific_status+' · صدور سیگنال و معامله خاموش.';
+  await loadIndependentAICandidates();
+ }catch(e){if(status)status.textContent='تولید Candidate انجام نشد: '+e.message}
+ finally{if(button){button.disabled=false;button.textContent='تولید فرضیه با هوش خارجی'}}
+}
+async function loadIndependentAICandidates(){
+ const box=$('indAICandidates');if(!box)return;
+ box.innerHTML='<div class="empty">در حال بارگیری دفتر تغییرناپذیر…</div>';
+ try{
+  const d=await api('/api/research/independent-ai/candidates?limit=100');
+  const items=d.items||[];
+  box.innerHTML=items.length?items.map(record=>{
+   const c=record.candidate||{},targets=c.target_hypotheses||[];
+   return '<article class="signal"><div class="shead"><span class="tag">INDEPENDENT AI · '+esc(c.horizon)+'</span><span class="tag">'+esc(record.scientific_status)+'</span><span class="tag">'+esc(record.review_status)+'</span></div><div class="pair">'+esc(c.symbol)+' <span class="dir '+(c.direction==='BUY'?'buy':c.direction==='SELL'?'sell':'wait')+'">'+esc(c.direction)+'</span></div><div class="small">مدل: '+esc(c.model?.provider_id)+' / '+esc(c.model?.model_id)+' · '+esc(record.created_at)+'</div><p>'+esc(c.thesis)+'</p><div class="small">Entry hypothesis: '+esc(JSON.stringify(c.entry_hypothesis))+'</div><div class="small">Invalidation: '+esc(JSON.stringify(c.invalidation))+'</div><div class="small">سه هدف فرضی: '+esc(targets.map(x=>x.reference_level).join(' · '))+'</div><div class="small">شواهد: '+esc((c.evidence||[]).map(x=>x.interpretation||x.feature).join(' | '))+'</div><div class="small">شواهد مخالف: '+esc((c.counter_evidence||[]).map(x=>x.interpretation||x.reason||JSON.stringify(x)).join(' | '))+'</div><div class="disclaimer">UNCALIBRATED · SHARED MARKET DATA · RESEARCH CANDIDATE ONLY · LIVE SIGNAL DISABLED · TRADING DISABLED</div><div class="small">شناسه: '+esc(record.candidate_id)+' · SHA-256: '+esc(record.candidate_sha256)+'</div></article>'
+  }).join(''):'<div class="empty">هنوز Candidate مستقلی ثبت نشده است.</div>';
+ }catch(e){box.innerHTML='<div class="empty error">دفتر مستقل در دسترس نیست: '+esc(e.message)+'</div>'}
+}
 async function scanNow(button){
  if(button){button.disabled=true;button.textContent='اسکن هم‌زمان بازار…'}
  try{await generateRealSignals(button)}

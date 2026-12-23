@@ -5,6 +5,25 @@
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800&display=swap');
 :root{--bg:#07111f;--panel:#0d1b2c;--panel2:#102238;--line:#203851;--text:#e7f0fb;--muted:#91a7bf;--cyan:#5bd7f5;--green:#43d6a0;--red:#ff6b85;--amber:#f5c46b;--purple:#b99cff}
+/* IMI premium terminal refinement — mobile-first visual hierarchy, accessible focus and richer signal cards */
+:root{--bg:#050c17;--panel:#0b1828;--panel2:#11253b;--line:#29445f;--text:#edf5ff;--muted:#9bb0c8;--cyan:#6be4ff;--green:#4be0ad;--red:#ff718f;--amber:#ffd071;--purple:#c3a6ff;--blue:#77b7ff}
+body{background:radial-gradient(ellipse at 82% -8%,#1d4568 0,transparent 42%),radial-gradient(ellipse at 0% 40%,#101d37 0,transparent 35%),var(--bg);letter-spacing:.05px}
+.shell{max-width:1540px;padding:clamp(12px,2.4vw,30px)}
+.head{padding:10px 0 16px}.brand h1{letter-spacing:1.2px;font-size:clamp(18px,2.2vw,25px)}.logo{width:50px;height:50px;border-radius:16px;box-shadow:0 0 0 1px #77e7ff55,0 12px 35px #0e8ac755}
+.status{font-weight:700;letter-spacing:.3px;box-shadow:inset 0 0 0 1px #64cce522}
+.nav{position:sticky;top:8px;z-index:20;backdrop-filter:blur(16px);background:#091523e8;box-shadow:0 12px 32px #0005;border-color:#36516d}
+.nav button{transition:background .18s,color .18s,transform .18s}.nav button:active{transform:scale(.97)}
+.card,.panel,.signal{background:linear-gradient(145deg,#11263b,#0a1727 72%);border-color:#2a4560;box-shadow:0 16px 38px #0002,inset 0 1px #ffffff08;transition:border-color .2s,transform .2s}
+.card:hover,.signal:hover{border-color:#4b789c;transform:translateY(-2px)}
+.metric .value{font-variant-numeric:tabular-nums;letter-spacing:-.4px}.metric .label{font-weight:600}
+.section-head{margin:25px 0 14px}.section-head h2{font-size:clamp(16px,1.8vw,20px);letter-spacing:.1px}
+.signal{border-radius:19px;padding:clamp(15px,2vw,21px)}.signal:before{width:4px;box-shadow:0 0 18px var(--accent)}.pair{font-size:clamp(21px,2.5vw,27px);letter-spacing:.2px}.tag{background:#102238;color:#c0d3e8;border-color:#385673}
+.price{background:#071321;border-radius:12px}.price b{font-variant-numeric:tabular-nums;font-size:clamp(14px,1.7vw,17px)}
+button,input,select,textarea{border-radius:12px;transition:border-color .18s,filter .18s}button{font-weight:600;box-shadow:0 4px 12px #0002}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.table th{background:#0d1d2e;position:sticky;top:0}.table td{font-variant-numeric:tabular-nums}
+.disclaimer{line-height:1.8;border-radius:14px}.small,.sub{line-height:1.65}
+@media(max-width:600px){.shell{padding:10px}.head{align-items:flex-start}.nav{top:4px;margin:12px 0;padding:6px;border-radius:13px}.nav button{padding:9px 12px;font-size:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.metric .value{font-size:19px}.signal{padding:14px}.prices{gap:7px}.panel{padding:13px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -5%,#163758 0,transparent 45%),var(--bg);color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;font-size:14px}
 .shell{max-width:1480px;margin:auto;padding:20px}.head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.brand{display:flex;gap:12px;align-items:center}.logo{width:45px;height:45px;border-radius:14px;background:linear-gradient(135deg,#39c6e8,#5571ed);display:grid;place-items:center;font-weight:800;font-size:20px;box-shadow:0 10px 30px #1a86bf40}.brand h1{font-size:21px;margin:0;letter-spacing:.4px}.sub{color:var(--muted);font-size:12px}.status{border:1px solid #29556a;background:#10293a;color:#73e2f6;border-radius:30px;padding:7px 12px;font-size:12px}
 .nav{display:flex;gap:8px;flex-wrap:wrap;margin:23px 0 17px;padding:8px;background:#0b1929;border:1px solid var(--line);border-radius:16px}.nav button{background:transparent;color:var(--muted);border:0;padding:10px 15px;border-radius:10px;font:inherit;cursor:pointer}.nav button.active{background:linear-gradient(120deg,#1d5574,#273f78);color:white;box-shadow:inset 0 0 0 1px #4e8bb7}

@@ -17,7 +17,10 @@ router = APIRouter(prefix="/api/data/free", tags=["free public data"])
 
 def _authorize(token: str | None):
     expected = os.getenv("IMI_API_TOKEN", "").strip()
-    if not expected or len(expected) < 32 or not token or not hmac.compare_digest(token, expected):
+    supplied = (token or "").strip()
+    if supplied[:7].casefold() == "bearer ":
+        supplied = supplied[7:].strip()
+    if not expected or len(expected) < 32 or not supplied or not hmac.compare_digest(supplied, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing IMI API token")
 
 

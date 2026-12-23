@@ -249,7 +249,8 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "completed_scans":report.get("completed_scans",0),
             "failed_scans":report.get("failed_scans",0),
             "candidate_capture_status":report.get("candidate_capture_status"),
-            "signal_emission":"DISABLED",
+            "paper_signal_count":report.get("paper_signal_count",0),
+            "signal_emission":report.get("signal_emission","PAPER_ONLY_NO_QUALIFIED_SETUP"),
             "trading":"DISABLED",
         })
         _write_scan_job(job)

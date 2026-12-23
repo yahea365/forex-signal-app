@@ -190,6 +190,45 @@ jobs:
           if int(job.get("completed_scans",0)) < 1:
               raise SystemExit("No completed provenance-checked scan available")
           PY
+      - name: Verify real BiQuote signal-plan generation without broker execution
+        if: always()
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          curl --fail --silent --show-error --max-time 120 -X POST \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            "http://127.0.0.1:8018/api/signals/generate?symbols=EURUSD" \
+            -o /tmp/imi-signal-generation.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/imi-signal-generation.json").read_text())
+          signals=data.get("signals", [])
+          failures=data.get("provider_failures", [])
+          print("IMI_SIGNAL_PLAN_SMOKE", "requested", data.get("count"),
+                "active", data.get("active_signals"), "no_signal", data.get("no_signal"),
+                "provider_failures", len(failures), "execution", data.get("execution"))
+          for item in signals:
+              if item.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
+                  print("IMI_REAL_SIGNAL_PLAN", item.get("symbol"), item.get("family"),
+                        item.get("timeframe"), item.get("direction"), "entry", item.get("entry"),
+                        "SL", item.get("stop_loss"), "TP", item.get("take_profits"),
+                        "source", item.get("source"), "validation", item.get("validation_status"))
+              else:
+                  print("IMI_NO_SIGNAL", item.get("family"), item.get("reason"))
+          for failure in failures:
+              print("IMI_SIGNAL_PROVIDER_FAILURE", failure.get("symbol"),
+                    failure.get("family"), failure.get("reason"))
+          if data.get("execution") != "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED":
+              raise SystemExit("Unexpected execution policy in signal generation response")
+          if failures or data.get("count") != 4:
+              raise SystemExit("Real-data signal generation did not complete all four EURUSD families cleanly")
+          if data.get("performance_claim") is None:
+              raise SystemExit("Signal generation must state its performance-validation limitation")
+          PY
+
       - name: Verify end-to-end external AI advisory review (non-gating)
         if: always()
         continue-on-error: true
@@ -219,6 +258,12 @@ jobs:
           from pathlib import Path
           d=json.loads(Path("/tmp/imi-ai-review-result.json").read_text())
           print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))
+          for item in d.get("items", []):
+              print("IMI_EXTERNAL_AI_ITEM",item.get("role"),item.get("provider_id"),
+                    item.get("model_id"),item.get("assessment"),
+                    "findings",len(item.get("findings") or []),
+                    "dissent",len(item.get("dissent") or []),
+                    "abstain",item.get("abstain_reason"))
           for item in d.get("errors", []):
               print("IMI_EXTERNAL_AI_ERROR", item.get("role"), item.get("error"))
           PY

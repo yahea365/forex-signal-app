@@ -6,7 +6,6 @@ on:
       - "independent-market-intelligence/bootstrap"
     paths:
       - ".github/workflows/imi-cloudflare-quick-tunnel.yml"
-      - "independent_market_intelligence/**"
   workflow_dispatch:
 
 permissions:

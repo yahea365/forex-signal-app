@@ -174,8 +174,10 @@ if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now i
     echo "IMI user-systemd service and timer configured with lingering enabled."
   else
     systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+    systemctl --user disable --now imi-shadow.service 2>/dev/null || true
     configure_cron_supervisor
-    echo "User-systemd app is active; cron keeps it alive after SSH logout because lingering is unavailable."
+    /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
+    echo "User-systemd app disabled; dedicated-user cron now supervises the process independently of SSH login."
   fi
 else
   configure_cron_supervisor

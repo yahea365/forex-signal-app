@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from app.research.trading_signal_api import FAMILY_TF, build_signal
+from app.research.scheduled_market_scan import FAMILY_TIMEFRAMES
 
 
 def _snapshot(direction: str = "up") -> dict:
@@ -31,6 +32,7 @@ def test_signal_family_timeframes_match_the_approved_horizon_contract():
         "MULTI_DAY": "H1",
         "FUTURE_TURNING_POINT": "D1",
     }
+    assert FAMILY_TIMEFRAMES == FAMILY_TF
 
 def test_signal_plan_contains_ordered_levels_and_real_provenance_fields():
     # Pure function contract test using an explicitly synthetic fixture, not a market signal.

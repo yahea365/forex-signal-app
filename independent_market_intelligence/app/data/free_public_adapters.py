@@ -81,7 +81,7 @@ def fetch_gdelt_news(query: str = "forex OR currency OR central bank OR inflatio
         })
     return {
         "provider_id": "GDELT_DOC_2", "dataset_id": f"GDELT:DOC:{timespan}",
-        "source_url": url, "retrieved_at": retrieved_at.isoformat(),
+        "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
         "attribution": "Data: The GDELT Project — https://www.gdeltproject.org/",
         "license_note": "GDELT states its released datasets are free for commercial use; cite/link GDELT. DOC API courtesy rate limit applies.",
         "items": items, "count": len(items), "content_type": "HEADLINES_AND_LINKS_ONLY",
@@ -466,7 +466,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
     if invalid_ohlc_rows > allowed_invalid:
         raise FreeSourceContractError(f"Yahoo OHLC bounds invalid in {invalid_ohlc_rows}/{len(timestamps)} rows; exceeds 2% quality threshold")
     return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:{interval}:{history_range}",
-            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "source_url": url, "retrieved_at": retrieved_at.isoformat(),
             "symbol": symbol, "ticker": ticker, "interval": timeframe, "candles": candles,
             "count": len(candles), "invalid_ohlc_rows_excluded": invalid_ohlc_rows,
             "incomplete_bars_excluded": incomplete_bars_excluded,

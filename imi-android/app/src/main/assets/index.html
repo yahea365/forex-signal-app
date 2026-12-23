@@ -279,11 +279,16 @@ async function evaluateSignalOutcomes(){
   if(!signal.symbol||!signal.timeframe||!signal.market_timestamp||!Array.isArray(signal.take_profits)||!Number.isFinite(Number(signal.stop_loss)))continue;
   const key=signal.symbol+'|'+signal.timeframe;(groups[key]=groups[key]||[]).push(signal);
  }
- const results=await Promise.all(Object.entries(groups).map(async([key,rows])=>{
-  const [symbol,timeframe]=key.split('|');
-  try{return {key,rows,candles:(await biquoteCandles(symbol,timeframe)).candles,error:null}}
-  catch(e){return {key,rows,candles:[],error:String(e.message||e)}}
- }));
+ const entries=Object.entries(groups),results=new Array(entries.length);let nextGroup=0;
+ async function auditWorker(){
+  while(true){
+   const index=nextGroup++;if(index>=entries.length)return;
+   const [key,rows]=entries[index],[symbol,timeframe]=key.split('|');
+   try{results[index]={key,rows,candles:(await biquoteCandles(symbol,timeframe)).candles,error:null}}
+   catch(e){results[index]={key,rows,candles:[],error:String(e.message||e)}}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(2,entries.length)},()=>auditWorker()));
  let changed=false;
  for(const group of results){
   if(group.error)continue;
@@ -298,6 +303,26 @@ async function evaluateSignalOutcomes(){
  }
  if(changed)writeLocalLedger(ledger);
  return {updated:changed,groups_checked:results.length,groups_failed:results.filter(x=>x.error).map(x=>({key:x.key,error:x.error}))};
+}
+async function runScheduledResearchAudit(){
+ const now=new Date(),day=now.toISOString().slice(0,10);
+ const isoWeek=(()=>{const d=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));const y=d.getUTCFullYear(),start=new Date(Date.UTC(y,0,1));return y+'-W'+String(Math.ceil((((d-start)/86400000)+1)/7)).padStart(2,'0')})();
+ const lastDay=localStorage.getItem('imi_last_nightly_audit_date')||'';
+ const lastWeek=localStorage.getItem('imi_last_weekly_audit_key')||'';
+ if(lastDay===day&&lastWeek===isoWeek)return {daily:false,weekly:false};
+ const evaluation=await evaluateSignalOutcomes(),audit=buildLocalAudit(),history=readAuditHistory();
+ const created=now.toISOString();
+ if(lastDay!==day){
+  history.unshift({audit_date:day,created_at:created,report_type:'NIGHTLY_RESEARCH_AUDIT',signals_reviewed:audit.signals_reviewed,verified_outcomes:audit.verified_outcomes,win_rate:audit.win_rate,per_family:audit.per_family,evaluation_errors:evaluation.groups_failed,performance_claim:audit.performance_claim,execution:'DISABLED'});
+  localStorage.setItem('imi_last_nightly_audit_date',day);
+ }
+ if(lastWeek!==isoWeek){
+  const resolved=Object.values(audit.per_family).reduce((a,x)=>a+x.profitable_signals+x.losing_signals,0);
+  history.unshift({audit_date:day,created_at:created,report_type:'WEEKLY_QUALITY_REVIEW',week:isoWeek,signals_reviewed:audit.signals_reviewed,verified_outcomes:resolved,per_family:audit.per_family,quality_note:'Descriptive historical first-touch outcomes only; no OOS or net-expectancy claim.',execution:'DISABLED'});
+  localStorage.setItem('imi_last_weekly_audit_key',isoWeek);
+ }
+ writeAuditHistory(history);
+ return {daily:lastDay!==day,weekly:lastWeek!==isoWeek,evaluation_errors:evaluation.groups_failed.length};
 }
 function buildLocalAudit(){
  const ledger=readLocalLedger(),families={};
@@ -457,6 +482,7 @@ async function refreshAll(){
  await loadLiveQuotes();
  await generateRealSignals(null);
  await loadSignals();
+ try{await runScheduledResearchAudit()}catch(e){$('connectionState').textContent='BiQuote · گزارش ارزیابی در انتظار داده';}
  loadChart('EURUSD','D1','overviewChart');loadNews();loadPaper();
 }
 setInterval(()=>{if(document.visibilityState==='visible')loadLiveQuotes()},30000);

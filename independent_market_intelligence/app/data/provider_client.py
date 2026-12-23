@@ -103,7 +103,8 @@ def fetch_provider_snapshot(
     client: httpx.Client | None = None,
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
-    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", "biquote").strip().lower()
+    default_provider = "generic" if config is not None else "biquote"
+    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", default_provider).strip().lower()
     if selected_provider == "biquote":
         return fetch_biquote_snapshot(symbol, timeframe, client=client)
     if selected_provider == "yahoo":

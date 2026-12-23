@@ -195,23 +195,35 @@ async function generateLocalSignals(){
  try{quoteData=await biquoteQuotes()}
  catch(e){
   const reason='PROVIDER_UNREACHABLE: '+String(e.message||e).slice(0,160);
-  const blocked=jobs.map(job=>({...job,status:'NO_SIGNAL',reason}));
-  return {generated_at:new Date().toISOString(),count:jobs.length,active_signals:ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length,no_signal:jobs.length,signals:[],diagnostics:blocked,provider_failures:blocked,provider_error:reason,execution:'DISABLED',performance_claim:'NONE; forward validation required'};
+  const blocked=jobs.map(job=>({...job,status:'DATA_ERROR',reason_code:'PROVIDER_UNREACHABLE',reason}));
+  return {generated_at:new Date().toISOString(),count:jobs.length,active_signals:ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length,no_signal:0,signals:[],diagnostics:blocked,provider_failures:blocked,provider_error:reason,execution:'DISABLED',performance_claim:'NONE; forward validation required'};
  }
  const quoteMap=Object.fromEntries(quoteData.quotes.map(q=>[q.symbol,q]));
- const results=await Promise.all(jobs.map(async job=>{
-  const quote=quoteMap[job.symbol];
-  if(!quote||quote.freshness!=='FRESH'||![quote.bid,quote.ask,quote.mid,quote.spread].every(Number.isFinite)||quote.bid<=0||quote.ask<quote.bid){
-   return {...job,status:'NO_SIGNAL',reason:'NO_FRESH_BID_ASK_QUOTE'};
+ // Keep upstream pressure bounded: BiQuote is queried by at most two candle jobs at once.
+ // The stable result array preserves the original symbol/family ordering in the audit UI.
+ const results=new Array(jobs.length);let nextJob=0;
+ async function candleWorker(){
+  while(true){
+   const index=nextJob++;if(index>=jobs.length)return;
+   const job=jobs[index],quote=quoteMap[job.symbol];
+   if(!quote||quote.freshness!=='FRESH'||![quote.bid,quote.ask,quote.mid,quote.spread].every(Number.isFinite)||quote.bid<=0||quote.ask<quote.bid){
+    results[index]={...job,status:'DATA_ERROR',reason_code:'NO_FRESH_BID_ASK_QUOTE',reason:'NO_FRESH_BID_ASK_QUOTE'};continue;
+   }
+   try{results[index]={...job,status:'READY',quote,data:await biquoteCandles(job.symbol,job.timeframe)}}
+   catch(e){
+    const message=String(e.message||e).slice(0,180);
+    results[index]={...job,status:'DATA_ERROR',reason_code:/timeout|timed out|socket/i.test(message)?'UPSTREAM_TIMEOUT':'CANDLE_DATA_UNAVAILABLE',reason:message};
+   }
   }
-  try{return {...job,status:'READY',quote,data:await biquoteCandles(job.symbol,job.timeframe)}}
-  catch(e){return {...job,status:'NO_SIGNAL',reason:String(e.message||e).slice(0,180)}}
- }));
+ }
+ await Promise.all(Array.from({length:Math.min(2,jobs.length)},()=>candleWorker()));
  let noSignal=0;
  for(const result of results){
   if(result.status!=='READY'){
-   noSignal++;const item={symbol:result.symbol,family:result.family,timeframe:result.timeframe,status:'NO_SIGNAL',reason:result.reason};
-   diagnostics.push(item);failures.push(item);items.push(item);continue;
+   const item={symbol:result.symbol,family:result.family,timeframe:result.timeframe,status:result.status,reason_code:result.reason_code,reason:result.reason};
+   diagnostics.push(item);items.push(item);
+   if(result.status==='DATA_ERROR')failures.push(item);else noSignal++;
+   continue;
   }
   const {symbol,family,timeframe,quote,data}=result;
   const candles=data.candles,closes=candles.map(x=>x.close),last=candles[candles.length-1];
@@ -235,7 +247,7 @@ async function generateLocalSignals(){
   if(oldIndex>=0&&ledger[oldIndex].signal_id!==signalId)ledger[oldIndex]={...ledger[oldIndex],status:'SUPERSEDED',superseded_at:signal.created_at,superseded_by:signalId};
   let saved=ledger.find(x=>x.signal_id===signalId);
   if(!saved){ledger.push(signal);saved=signal}
-  items.push(saved);diagnostics.push({...saved,status:'ACTIVE_RULE_BASED_SIGNAL',reason:'SETUP_CONFIRMED'});
+  items.push(saved);diagnostics.push({...saved,status:'ACTIVE_RULE_BASED_SIGNAL',reason_code:'SETUP_CONFIRMED',reason:'SETUP_CONFIRMED'});
  }
  const active=ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length;
  writeLocalLedger(ledger);
@@ -331,8 +343,8 @@ function renderScanDiagnostics(d){
  const rows=d.diagnostics||d.provider_failures||[];
  const counts={};rows.forEach(x=>{const key=x.reason||x.status||'UNKNOWN';counts[key]=(counts[key]||0)+1});
  const summary='<div class="grid"><div class="card metric"><div class="label">درخواست‌های بررسی‌شده</div><div class="value">'+esc(d.count||0)+'</div></div><div class="card metric"><div class="label">سیگنال فعال</div><div class="value">'+esc(d.active_signals||0)+'</div></div><div class="card metric"><div class="label">بدون ستاپ تأییدشده</div><div class="value">'+esc(d.no_signal||0)+'</div></div><div class="card metric"><div class="label">خطای داده / اتصال</div><div class="value">'+esc((d.provider_failures||[]).length)+'</div></div></div>';
- const labels={NO_FRESH_BID_ASK_QUOTE:'قیمت Bid/Ask تازه موجود نیست',SETUP_NOT_CONFIRMED_OR_CONFLICTING:'شروط استراتژی هم‌زمان تأیید نشد',SPREAD_OR_ATR_RISK_GATE_BLOCKED:'فاصله Spread نسبت به ATR زیاد است',CANDLE_DATA_UNAVAILABLE:'کندل معتبر دریافت نشد'};
- const detail=rows.length?rows.map(x=>'<div class="diag-row"><b>'+esc(x.symbol||'—')+'</b><span>'+esc(x.family||'—')+' · '+esc(x.timeframe||'—')+'</span><span class="diag-reason">'+esc(labels[x.reason]||x.reason||x.message||'بدون جزئیات')+'</span><span class="diag-state '+(x.status==='ACTIVE_RULE_BASED_SIGNAL'?'good':'wait')+'">'+esc(x.status||'NO_SIGNAL')+'</span></div>').join(''):'<div class="empty">جزئیات تشخیصی در این چرخه ثبت نشده است.</div>';
+ const labels={NO_FRESH_BID_ASK_QUOTE:'قیمت Bid/Ask تازه موجود نیست',UPSTREAM_TIMEOUT:'پاسخ BiQuote در مهلت مقرر نرسید؛ داده‌ای برای این مسیر ثبت نشد',PROVIDER_UNREACHABLE:'اتصال به منبع داده برقرار نشد',SETUP_NOT_CONFIRMED_OR_CONFLICTING:'شروط استراتژی هم‌زمان تأیید نشد',SPREAD_OR_ATR_RISK_GATE_BLOCKED:'فاصله Spread نسبت به ATR زیاد است',CANDLE_DATA_UNAVAILABLE:'کندل معتبر دریافت نشد'};
+ const detail=rows.length?rows.map(x=>'<div class="diag-row"><b>'+esc(x.symbol||'—')+'</b><span>'+esc(x.family||'—')+' · '+esc(x.timeframe||'—')+'</span><span class="diag-reason">'+esc(labels[x.reason]||x.reason||x.message||'بدون جزئیات')+'</span><span class="diag-state '+(x.status==='ACTIVE_RULE_BASED_SIGNAL'?'good':x.status==='DATA_ERROR'?'bad':'wait')+'">'+esc(x.status||'NO_SIGNAL')+'</span></div>').join(''):'<div class="empty">جزئیات تشخیصی در این چرخه ثبت نشده است.</div>';
  box.innerHTML=summary+'<div class="small" style="margin:8px 0 12px">آخرین چرخه: '+esc(d.generated_at?new Date(d.generated_at).toLocaleString('fa-IR'):'—')+' · منبع: BiQuote · بدون معامله بروکر</div>'+detail;
 }
 async function generateRealSignals(btn){

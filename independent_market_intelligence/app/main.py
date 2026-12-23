@@ -80,6 +80,7 @@ from app.research.outcome_api import (router as outcome_router, register_discove
 from app.research.paper_trading_api import router as paper_trading_router
 from app.research.independent_ai_family import router as independent_ai_router
 from app.research.scheduled_market_scan import market_scan_config, run_scheduled_market_scan
+from app.research.trading_signal_api import router as trading_signal_router
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -229,6 +230,7 @@ app.include_router(outcome_router)
 app.include_router(paper_trading_router)
 app.include_router(independent_ai_router)
 app.include_router(free_public_data_router)
+app.include_router(trading_signal_router)
 
 class ScientificEvidenceInput(BaseModel):
     artifact:dict

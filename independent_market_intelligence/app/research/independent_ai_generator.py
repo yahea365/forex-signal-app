@@ -309,11 +309,22 @@ def independent_ai_generator_status(authorization: str | None = Header(default=N
     _authorize(authorization)
     try:
         config = _configuration()
+        prior = REGISTRY.list_candidates(limit=100)
+        verified = next((
+            item for item in prior
+            if (item.get("candidate") or {}).get("model", {}).get("provider_id") == config["provider_id"]
+            and (item.get("candidate") or {}).get("model", {}).get("model_id") == config["model_id"]
+        ), None)
+        tested = verified is not None
         return {
-            "status":"CONFIGURED_NOT_TESTED", "connection_test":"NOT_PROBED", "provider_id":config["provider_id"],
-            "model_id":config["model_id"], "model_version":config["model_version"],
-            "cost_model":config["cost_model_status"], "signal_emission":"DISABLED",
-            "decision_authority":"RESEARCH_CANDIDATE_ONLY", "trading":"DISABLED",
+            "status":"CONFIGURED_TESTED" if tested else "CONFIGURED_NOT_TESTED",
+            "connection_test":"MODEL_CALL_SUCCEEDED" if tested else "NOT_PROBED",
+            "provider_id":config["provider_id"], "model_id":config["model_id"],
+            "model_version":config["model_version"], "cost_model":config["cost_model_status"],
+            "last_candidate_id":verified.get("candidate_id") if verified else None,
+            "last_candidate_at":verified.get("created_at") if verified else None,
+            "signal_emission":"DISABLED", "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+            "trading":"DISABLED",
         }
     except HTTPException as exc:
         return {

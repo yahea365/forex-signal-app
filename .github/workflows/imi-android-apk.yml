@@ -5,6 +5,7 @@ on:
     branches:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - "imi-android-shell/**"
       - ".github/workflows/imi-android-apk.yml"

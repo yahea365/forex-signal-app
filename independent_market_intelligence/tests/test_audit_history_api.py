@@ -53,14 +53,20 @@ def test_audit_history_returns_empty_when_no_reports_exist(monkeypatch, tmp_path
     assert response.json()["items"] == []
 
 
-def test_dashboard_exposes_three_project_pages_and_colored_signal_levels():
+def test_dashboard_exposes_professional_terminal_and_preserves_legacy_research_pages():
     html = TestClient(main.app).get("/").text
-    assert 'id="page-project"' in html
-    assert 'id="page-history"' in html
-    assert 'id="page-reports"' in html
-    assert 'id="projectTimeline"' in html
-    assert 'id="nightlyReports"' in html
-    assert 'id="weeklyReports"' in html
-    assert 'class="price-box entry"' in html
-    assert 'class="price-box stop"' in html
-    assert 'class="price-box target targets"' in html
+    assert 'id="signals" class="page"' in html
+    assert 'id="charts" class="page"' in html
+    assert 'id="dxy" class="page"' in html
+    assert 'id="news" class="page"' in html
+    assert 'id="audit" class="page"' in html
+    assert 'id="paper" class="page"' in html
+    assert 'id="reports" class="page"' in html
+    assert 'class="price entry"' in html
+    assert 'class="price stop"' in html
+    assert 'class="price tp targets"' in html
+    legacy = TestClient(main.app).get("/legacy").text
+    assert 'id="page-project"' in legacy
+    assert 'id="page-history"' in legacy
+    assert 'id="projectTimeline"' in legacy
+    assert 'id="nightlyReports"' in legacy

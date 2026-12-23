@@ -33,11 +33,26 @@ if [[ ! -f "$APP_SOURCE/app/main.py" || ! -f "$APP_SOURCE/requirements-runtime.t
   exit 2
 fi
 
-mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi" "$APP_HOME/logs" "$APP_HOME/deploy"
-tar --exclude=data --exclude=.env --exclude=.venv -cf - -C "$APP_SOURCE" . | tar -xf - -C "$APP_HOME/"
+mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi" "$APP_HOME/logs" "$APP_HOME/deploy" "$APP_HOME/.runtime/lib"
+# Preserve app/data: the former tar --exclude=data removed this required Python package.
+tar --exclude=.env --exclude=.venv -cf - -C "$APP_SOURCE" . | tar -xf - -C "$APP_HOME/"
+# setup-python uses a private Python build; ship its shared runtime library with this app.
+PYTHON_PREFIX="$(python3.11 -c 'import sys; print(sys.prefix)')"
+PYTHON_LIB="$PYTHON_PREFIX/lib/libpython3.11.so.1.0"
+if [[ ! -f "$PYTHON_LIB" ]]; then
+  PYTHON_LIB="$(find "$PYTHON_PREFIX" -name 'libpython3.11.so.1.0' -type f -print -quit)"
+fi
+if [[ ! -f "$PYTHON_LIB" ]]; then
+  echo "Missing libpython3.11.so.1.0 under $PYTHON_PREFIX" >&2
+  exit 9
+fi
+install -m 755 "$PYTHON_LIB" "$APP_HOME/.runtime/lib/libpython3.11.so.1.0"
+export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 python3.11 -m venv "$APP_HOME/.venv"
+"$APP_HOME/.venv/bin/python" -c 'import sys; assert sys.version_info >= (3, 11); print(sys.version)'
 "$APP_HOME/.venv/bin/python" -m pip install --upgrade pip
 "$APP_HOME/.venv/bin/python" -m pip install -r "$APP_HOME/requirements-runtime.txt"
+"$APP_HOME/.venv/bin/python" -c 'import app.main; print("IMI application import OK")'
 chmod 600 "$ENV_SOURCE"
 
 cat > "$UNIT_FILE" <<EOF
@@ -49,6 +64,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$APP_HOME
 EnvironmentFile=$ENV_SOURCE
+Environment=LD_LIBRARY_PATH=$APP_HOME/.runtime/lib
 ExecStart=$APP_HOME/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8018
 Restart=on-failure
 RestartSec=10
@@ -99,6 +115,7 @@ mkdir -p "$APP_HOME/logs"
 set -a
 source "$ENV_SOURCE"
 set +a
+export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
   cd "$APP_HOME"
   nohup "$APP_HOME/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8018 >> "$APP_HOME/logs/service.log" 2>&1 </dev/null &
@@ -113,6 +130,7 @@ ENV_SOURCE="$ENV_SOURCE"
 set -a
 source "$ENV_SOURCE"
 set +a
+export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cd "$APP_HOME"
 "$APP_HOME/.venv/bin/python" -m app.run_market_scan >> "$APP_HOME/logs/free-context.log" 2>&1
 EOF

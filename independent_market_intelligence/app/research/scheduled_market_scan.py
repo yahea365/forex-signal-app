@@ -7,6 +7,7 @@ candidate packets only; no signals or orders are emitted.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -22,6 +23,7 @@ from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
 from app.research.signal_delivery import send_research_candidate
 from app.research.technical_signal_engine import build_technical_signal
+from app.data.biquote_live import fetch_biquote_live_quotes, LIVE_SYMBOLS
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",
@@ -157,9 +159,51 @@ def run_scheduled_market_scan(
                 if len(selected) != 1:
                     raise ValueError("discovery must return exactly one candidate diagnostic for the requested family")
                 candidate_result = candidate_registrar(verified, selected)
-                technical_signal = build_technical_signal(
-                    snapshot, selected[0], generated_at=reference_now
-                )
+                technical_signal = None
+                technical_signal_status = "NO_DIRECTIONAL_SETUP"
+                if selected[0].get("candidate_direction") in {"BUY", "SELL"}:
+                    try:
+                        if symbol not in LIVE_SYMBOLS:
+                            raise ValueError("symbol_not_covered_by_live_quote_provider")
+                        live_data = fetch_biquote_live_quotes(symbols=(symbol,))
+                        live_quote = next((q for q in live_data.get("quotes", [])
+                                           if q.get("symbol") == symbol), None)
+                        if not live_quote or live_quote.get("freshness") != "FRESH":
+                            raise ValueError("live_quote_not_fresh")
+                        technical_signal = build_technical_signal(
+                            snapshot, selected[0], generated_at=reference_now
+                        )
+                        if technical_signal is None:
+                            technical_signal_status = "TECHNICAL_RULES_NOT_CONFIRMED"
+                        else:
+                            entry = float(live_quote["ask"] if technical_signal["direction"] == "BUY"
+                                          else live_quote["bid"])
+                            spread = float(live_quote["spread"])
+                            risk = float(technical_signal["risk_distance"])
+                            if not math.isfinite(entry) or entry <= 0 or not math.isfinite(spread) or spread < 0:
+                                raise ValueError("invalid_live_quote_geometry")
+                            if risk <= 0 or spread > risk * 0.10:
+                                raise ValueError("live_spread_too_wide_for_setup")
+                            sign = 1.0 if technical_signal["direction"] == "BUY" else -1.0
+                            technical_signal["entry"] = round(entry, 8)
+                            technical_signal["stop_loss"] = round(entry - sign * risk, 8)
+                            technical_signal["take_profits"] = [
+                                round(entry + sign * risk * multiple, 8) for multiple in (1, 2, 3)
+                            ]
+                            technical_signal["entry_basis"] = "CURRENT_BIQUOTE_ASK_BID"
+                            technical_signal["live_quote"] = {
+                                "provider_id": live_data["provider_id"],
+                                "bid": live_quote["bid"], "ask": live_quote["ask"],
+                                "spread": live_quote["spread"],
+                                "timestamp": live_quote["timestamp"],
+                                "age_seconds": live_quote["quote_age_seconds"],
+                                "freshness": live_quote["freshness"],
+                                "entry_side": "ASK" if technical_signal["direction"] == "BUY" else "BID",
+                            }
+                            technical_signal_status = "LIVE_QUOTE_ANCHORED_TECHNICAL_PLAN"
+                    except Exception as quote_exc:
+                        technical_signal = None
+                        technical_signal_status = type(quote_exc).__name__
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
                     "status": "COMPLETED",
@@ -169,6 +213,7 @@ def run_scheduled_market_scan(
                     "scanner_suite": scanner_result,
                     "opportunity_discovery": selected[0],
                     "technical_signal": technical_signal,
+                    "technical_signal_status": technical_signal_status,
                     "candidate_registration": candidate_result,
                     "signal_emission": "RESEARCH_ALERT_ONLY",
                     "research_alert_delivery": alert_delivery,

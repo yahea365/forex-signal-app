@@ -136,6 +136,25 @@ def _read_scan_job():
     except (OSError,ValueError):
         return None
 
+def _recover_interrupted_scan_job():
+    """Fail closed on a persisted queued/running job after an app process restart."""
+    current=_read_scan_job()
+    if not current or current.get("status") not in {"QUEUED","RUNNING"}:
+        return False
+    current.update({
+        "status":"FAILED_CLOSED",
+        "completed_at":datetime.now(timezone.utc).isoformat(),
+        "error_type":"PROCESS_RESTART_INTERRUPTED_SCAN",
+        "signal_emission":"DISABLED",
+        "trading":"DISABLED",
+    })
+    _write_scan_job(current)
+    return True
+
+# BackgroundTasks are process-local. A service restart cannot resume their stack.
+# Recover the durable job marker so the next scan request can start a fresh run.
+_RECOVERED_INTERRUPTED_SCAN=_recover_interrupted_scan_job()
+
 def _execute_market_scan_job(job_id:str,symbols:list[str]):
     if not SCAN_JOB_LOCK.acquire(blocking=False):
         current=_read_scan_job() or {}

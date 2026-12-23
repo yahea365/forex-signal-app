@@ -106,11 +106,9 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           test -n "${IMI_API_TOKEN:-}"
-          curl --fail --silent --show-error --max-time 300 \\
-            -X POST -H "Authorization: Bearer $IMI_API_TOKEN" \\
-            http://127.0.0.1:8018/api/research/candidates/scan-now \\
-            -o /tmp/imi-scan-trigger.json
+          curl --fail --silent --show-error --max-time 300 -X POST -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/scan-now -o /tmp/imi-scan-trigger.json
           cat /tmp/imi-scan-trigger.json
+          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest -o /tmp/imi-candidates-latest.json
           curl --fail --silent --show-error --max-time 30 \\
             -H "Authorization: Bearer $IMI_API_TOKEN" \\
             http://127.0.0.1:8018/api/research/candidates/latest \\

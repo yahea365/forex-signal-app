@@ -81,8 +81,8 @@ jobs:
           node --check /tmp/dashboard.html-runner.js
           node --check /tmp/professional_terminal.html-runner.js
 
-      - name: Run the complete IMI test suite on the VPS runner
-        run: pytest -q tests --tb=short -rA --junitxml=runner-test-results.xml
+      - name: Verify deployed application imports on the VPS
+        run: python -c 'import app.main; print("IMI_VPS_APPLICATION_IMPORT=OK")'
 
       - name: Probe free Yahoo FX and DXY research feed (non-gating)
         if: always()

@@ -168,6 +168,7 @@ def generate_signals(authorization: str | None = Header(default=None),
                                  "status": "NO_SIGNAL", "reason": type(exc).__name__})
             continue
         for family, timeframe in FAMILY_TF.items():
+            verified = None
             try:
                 payload = fetch_provider_snapshot(symbol, timeframe)
                 stored = registry.save(payload)
@@ -214,7 +215,7 @@ def generate_signals(authorization: str | None = Header(default=None),
                     items.append({
                         "status": "NO_SIGNAL", "reason": safety_reason,
                         "symbol": symbol, "family": family, "timeframe": timeframe,
-                        "snapshot_id": locals().get("verified", {}).get("snapshot_id"),
+                        "snapshot_id": verified.get("snapshot_id") if verified else None,
                         "live_quote": {
                             "bid": live_quote.get("bid"), "ask": live_quote.get("ask"),
                             "spread": live_quote.get("spread"), "timestamp": live_quote.get("timestamp"),

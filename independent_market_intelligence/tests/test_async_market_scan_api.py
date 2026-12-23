@@ -143,3 +143,18 @@ def test_scan_now_rejects_symbols_outside_approved_runtime_allowlist(tmp_path, m
 
     assert error.value.status_code == 422
 
+def test_scan_now_rejects_oversized_symbols_parameter(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    monkeypatch.setattr(main, "market_scan_config", lambda: {
+        "symbols": ["EURUSD", "GBPUSD", "USDJPY"], "interval_minutes": 60,
+    })
+
+    with pytest.raises(HTTPException) as error:
+        main.scan_research_candidates_now(BackgroundTasks(), symbols="A" * 161, authorization=None)
+
+    assert error.value.status_code == 422

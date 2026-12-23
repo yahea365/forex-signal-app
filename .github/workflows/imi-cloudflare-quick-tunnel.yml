@@ -13,13 +13,258 @@ permissions:
 
 concurrency:
   group: imi-cloudflare-quick-tunnel
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   quick-tunnel:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 12
     steps:
+      - name: Checkout approved IMI runtime
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
+
+      - name: Prepare Python runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Preserve or initialize private IMI runtime configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/imi"
+          if ! test -s "$HOME/.config/imi/runtime.env"; then
+            umask 077
+            {
+              printf 'IMI_ENV=production\\n'
+              printf 'IMI_API_TOKEN=%s\\n' "$(openssl rand -hex 32)"
+              printf 'IMI_ENABLE_SCHEDULER=false\\n'
+              printf 'IMI_MARKET_SCAN_ENABLED=true\\n'
+              printf 'IMI_FREE_CONTEXT_ENABLED=true\\n'
+              printf 'IMI_RESEARCH_ALERTS_ENABLED=false\\n'
+              printf 'IMI_MARKET_DATA_PROVIDER=yahoo\\n'
+              printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\\n'
+              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\\n'
+            } > "$HOME/.config/imi/runtime.env"
+          fi
+          chmod 600 "$HOME/.config/imi/runtime.env"
+          grep -Eq '^IMI_API_TOKEN=.{32,}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          test -s "$HOME/.config/imi/runtime.env"
+          grep -Eq '^IMI_API_TOKEN=.{32,}$' "$HOME/.config/imi/runtime.env"
+          sudo -n loginctl enable-linger imi-runner || true
+          if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
+            systemctl --user restart imi-shadow.service 2>/dev/null || true
+            sleep 3
+          fi
+          if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
+            if test -x "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"; then
+              "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+            fi
+          fi
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8018/health
+
+      - name: Install official cloudflared binary without root access
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/state/imi" "$HOME/.local/share/imi-cloudflared-home" "$HOME/.config/systemd/user" "$HOME/.config/imi"
+          curl --fail --location --retry 3 --connect-timeout 15 \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            -o "$HOME/.local/bin/cloudflared"
+          chmod 755 "$HOME/.local/bin/cloudflared"
+          "$HOME/.local/bin/cloudflared" --version
+
+      - name: Install and start persistent user Quick Tunnel
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="$HOME/.local/bin/cloudflared"
+          STATE="$HOME/.local/state/imi"
+          TUNNEL_HOME="$HOME/.local/share/imi-cloudflared-home"
+          UNIT="$HOME/.config/systemd/user/imi-cloudflared-quick-tunnel.service"
+          LOG="$STATE/cloudflared.log"
+          : > "$LOG"
+          cat > "$UNIT" <<EOF
+          [Unit]
+          Description=IMI temporary Cloudflare HTTPS Quick Tunnel
+          After=network-online.target imi-shadow.service
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          Environment=HOME=$TUNNEL_HOME
+          ExecStart=$BIN tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile $LOG
+          Restart=always
+          RestartSec=5
+          UMask=0077
+          [Install]
+          WantedBy=default.target
+          EOF
+          if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-cloudflared-quick-tunnel.service 2>/dev/null && systemctl --user restart imi-cloudflared-quick-tunnel.service 2>/dev/null; then
+            echo "Tunnel started under systemd user manager."
+          else
+            pkill -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' 2>/dev/null || true
+            nohup env HOME="$TUNNEL_HOME" "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile "$LOG" >> "$LOG" 2>&1 </dev/null &
+          fi
+          URL=""
+          for attempt in $(seq 1 60); do
+            URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" 2>/dev/null | tail -n 1 || true)"
+            if test -n "$URL"; then break; fi
+            sleep 2
+          done
+          if test -z "$URL"; then
+            systemctl --user status imi-cloudflared-quick-tunnel.service --no-pager || true
+            tail -n 100 "$LOG" || true
+            exit 1
+          fi
+          API_TOKEN="$(sed -n 's/^IMI_API_TOKEN=//p' "$HOME/.config/imi/runtime.env" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
+          {
+            printf 'SERVER_URL=%s\n' "$URL"
+            printf 'API_TOKEN=%s\n' "$API_TOKEN"
+          } > "$HOME/.config/imi/connection.txt"
+          chmod 600 "$HOME/.config/imi/cloudflare-url" "$HOME/.config/imi/connection.txt"
+          echo "::add-mask::$URL"
+          echo "::add-mask::$API_TOKEN"
+          echo "IMI_TUNNEL_URL=$URL" >> "$GITHUB_ENV"
+          echo "### IMI temporary HTTPS tunnel" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tunnel created and public HTTPS health check is pending. Private connection details are stored on the VPS at ~/.config/imi/connection.txt (mode 600). Do not publish that file." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Persist Quick Tunnel across SSH logout with user cron
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.local/bin/cloudflared"
+          test -s "$HOME/.config/imi/runtime.env"
+          mkdir -p "$HOME/imi-runtime/deploy" "$HOME/.local/state/imi" "$HOME/.local/share/imi-cloudflared-home"
+          cat > "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          BIN="$HOME/.local/bin/cloudflared"
+          STATE="$HOME/.local/state/imi"
+          TUNNEL_HOME="$HOME/.local/share/imi-cloudflared-home"
+          LOG="$STATE/cloudflared.log"
+          mkdir -p "$STATE" "$TUNNEL_HOME" "$HOME/.config/imi"
+          if pgrep -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' >/dev/null 2>&1; then
+            exit 0
+          fi
+          : > "$LOG"
+          nohup env HOME="$TUNNEL_HOME" "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile "$LOG" >> "$LOG" 2>&1 </dev/null &
+          URL=""
+          for attempt in $(seq 1 60); do
+            URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" 2>/dev/null | tail -n 1 || true)"
+            if test -n "$URL"; then break; fi
+            sleep 2
+          done
+          if test -z "$URL"; then exit 1; fi
+          API_TOKEN="$(sed -n 's/^IMI_API_TOKEN=//p' "$HOME/.config/imi/runtime.env" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
+          {
+            printf 'SERVER_URL=%s\n' "$URL"
+            printf 'API_TOKEN=%s\n' "$API_TOKEN"
+          } > "$HOME/.config/imi/connection.txt"
+          chmod 600 "$HOME/.config/imi/cloudflare-url" "$HOME/.config/imi/connection.txt"
+          EOF
+          chmod 700 "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"
+          if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
+            echo "Cron daemon is required because systemd user lingering is unavailable." >&2
+            exit 1
+          fi
+          {
+            crontab -l 2>/dev/null | grep -v 'IMI_CLOUDFLARE_TUNNEL' || true
+            echo "@reboot /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
+            echo "* * * * * /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
+          } | crontab -
+          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+          if [[ "$LINGER_STATE" != "yes" ]]; then
+            systemctl --user disable --now imi-cloudflared-quick-tunnel.service 2>/dev/null || true
+            sleep 3
+            /bin/bash "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"
+            URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+            echo "::add-mask::$URL"
+            echo "IMI_TUNNEL_URL=$URL" >> "$GITHUB_ENV"
+          fi
+          echo "Cloudflare quick tunnel has a cron recovery path; its hostname may rotate after a VPS/session restart."
+      - name: Verify public HTTPS tunnel reaches IMI
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 15 "$IMI_TUNNEL_URL/health"; then
+              echo
+              echo "Public HTTPS health check passed."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Public HTTPS health check failed." >&2
+          exit 1
+ "$HOME/.config/imi/runtime.env"
+
+      - name: Configure external AI specialist only after generic endpoint contract probe
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
+            python3 - <<'PY'
+            from pathlib import Path
+            path=Path.home()/".config/imi/runtime.env"
+            existing=path.read_text(encoding="utf-8").splitlines()
+            defaults={
+              "IMI_SPECIALIST_GATEWAY_URL":"https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+              "IMI_SPECIALIST_GATEWAY_TOKEN":"anonymous",
+              "IMI_SPECIALIST_GATEWAY_PROTOCOL":"openai-compatible",
+              "IMI_SPECIALIST_GATEWAY_PROVIDER_ID":"OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+              "IMI_SPECIALIST_GATEWAY_MODEL_ID":"gpt-oss-20b",
+              "IMI_SPECIALIST_GATEWAY_MODEL_VERSION":"anonymous-free-tier-2026-12",
+              "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS":"oai.endpoints.kepler.ai.cloud.ovh.net",
+              "IMI_APPROVED_SPECIALIST_PROVIDERS":"OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+              "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS":"45",
+              "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL":"0",
+            }
+            values={}
+            for line in existing:
+              if "=" in line and not line.lstrip().startswith("#"):
+                key,value=line.split("=",1); values[key]=value
+            for key,value in defaults.items():
+              if not values.get(key): values[key]=value
+            output=[line for line in existing if not any(line.startswith(k+"=") for k in defaults)]
+            output.extend(f"{key}={value}" for key,value in values.items() if key in defaults)
+            path.write_text("\\n".join(output)+"\\n",encoding="utf-8")
+            path.chmod(0o600)
+            print("External AI reviewer configured as advisory-only; no user or market data sent during probe.")
+            PY
+          else
+            echo "External AI endpoint unavailable; IMI continues without external AI and never fabricates model output."
+          fi
+
+      - name: Deploy and restart IMI shadow runtime on VPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+          if systemctl --user is-enabled imi-shadow.service >/dev/null 2>&1; then
+            systemctl --user restart imi-shadow.service
+          fi
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8018/health
+
       - name: Confirm dedicated IMI VPS and recover local service
         shell: bash
         run: |

@@ -46,7 +46,7 @@ jobs:
             {
               printf 'IMI_ENV=production\n'
               printf 'IMI_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
-              printf 'IMI_ENABLE_SCHEDULER=false\n'
+              printf 'IMI_ENABLE_SCHEDULER=true\n'
               printf 'IMI_MARKET_SCAN_ENABLED=true\n'
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
@@ -55,6 +55,16 @@ jobs:
               printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
               printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
             } > "$HOME/.config/imi/runtime.env"
+          fi
+          if grep -q '^IMI_ENABLE_SCHEDULER=' "$HOME/.config/imi/runtime.env"; then
+            sed -i 's#^IMI_ENABLE_SCHEDULER=.*#IMI_ENABLE_SCHEDULER=true#' "$HOME/.config/imi/runtime.env"
+          else
+            printf 'IMI_ENABLE_SCHEDULER=true\\n' >> "$HOME/.config/imi/runtime.env"
+          fi
+          if grep -q '^IMI_MARKET_SCAN_ENABLED=' "$HOME/.config/imi/runtime.env"; then
+            sed -i 's#^IMI_MARKET_SCAN_ENABLED=.*#IMI_MARKET_SCAN_ENABLED=true#' "$HOME/.config/imi/runtime.env"
+          else
+            printf 'IMI_MARKET_SCAN_ENABLED=true\\n' >> "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
           if grep -qx 'IMI_MARKET_DATA_PROVIDER=yahoo' "$HOME/.config/imi/runtime.env"; then

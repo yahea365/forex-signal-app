@@ -159,6 +159,7 @@ jobs:
           LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
           if [[ "$LINGER_STATE" != "yes" ]]; then
             systemctl --user disable --now imi-cloudflared-quick-tunnel.service 2>/dev/null || true
+            sleep 3
             /bin/bash "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"
             URL="$(cat "$HOME/.config/imi/cloudflare-url")"
             echo "::add-mask::$URL"

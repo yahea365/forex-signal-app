@@ -151,35 +151,54 @@ function atr14(candles){
 }
 async function generateLocalSignals(){
  const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']];
- const symbols=['EURUSD','GBPUSD','USDJPY'];const quoteData=await biquoteQuotes();
+ const symbols=['EURUSD','GBPUSD','USDJPY'];
+ const quoteData=await biquoteQuotes();
  const quoteMap=Object.fromEntries(quoteData.quotes.map(q=>[q.symbol,q]));
- const previous=readLocalLedger();let ledger=previous.slice(),items=[],failures=[],diagnostics=[],active=0,noSignal=0;
- for(const symbol of symbols){
-  const quote=quoteMap[symbol];
-  for(const [family,timeframe] of families){
-   try{
-    if(!quote||quote.freshness!=='FRESH'||![quote.bid,quote.ask,quote.mid,quote.spread].every(Number.isFinite)||quote.bid<=0||quote.ask<quote.bid)throw Error('NO_FRESH_BID_ASK_QUOTE');
-    const data=await biquoteCandles(symbol,timeframe),candles=data.candles,closes=candles.map(x=>x.close),last=candles[candles.length-1];
-    const fast=ema(closes.slice(-100),20),slow=ema(closes.slice(-100),50),rsi=rsi14(closes),atr=atr14(candles),recent=candles.slice(-21,-1);
-    const priorHigh=Math.max(...recent.map(x=>x.high)),priorLow=Math.min(...recent.map(x=>x.low)),price=last.close;
-    const bullish=price>fast&&fast>slow&&rsi>=52&&rsi<=72&&price>priorHigh;
-    const bearish=price<fast&&fast<slow&&rsi>=28&&rsi<=48&&price<priorLow;
-    if(bullish===bearish){noSignal++;const item={status:'NO_SIGNAL',symbol,family,timeframe,reason:'SETUP_NOT_CONFIRMED_OR_CONFLICTING'};diagnostics.push(item);items.push(item);continue}
-    const direction=bullish?'BUY':'SELL',risk=atr*1.6,spread=quote.spread;
-    if(!Number.isFinite(risk)||risk<=0||spread<0||spread>risk*.10)throw Error('SPREAD_OR_ATR_RISK_GATE_BLOCKED');
-    const entry=direction==='BUY'?quote.ask:quote.bid,sign=direction==='BUY'?1:-1;
-    const signalId=[symbol,family,direction,last.timestamp].join(':');
-    const signal={signal_id:signalId,status:'ACTIVE_RULE_BASED_SIGNAL',signal_type:'REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED',symbol,family,timeframe,direction,entry:Number(entry.toFixed(8)),stop_loss:Number((entry-sign*risk).toFixed(8)),take_profits:[1.5,2.5,3.5].map(r=>Number((entry+sign*risk*r).toFixed(8))),risk_distance:Number(risk.toFixed(8)),atr14:Number(atr.toFixed(8)),rsi14:Number(rsi.toFixed(4)),ema20:Number(fast.toFixed(8)),ema50:Number(slow.toFixed(8)),market_timestamp:last.timestamp,created_at:new Date().toISOString(),snapshot_id:'biquote-'+symbol+'-'+timeframe+'-'+last.timestamp,source:'BIQUOTE_PUBLIC_MT5_FEED',source_license_ref:'BIQUOTE_PUBLIC_API_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED',provider_dataset_id:data.dataset_id,strategy_version:'imi-ema20-ema50-rsi14-20bar-breakout-atr16-v1',score_semantics:'RULE_CONDITION_COUNT_NOT_PROBABILITY',setup_checks:{ema_trend:true,rsi_filter:true,breakout_20bar:true,atr_risk_levels:true},live_quote:{provider_id:quoteData.provider_id,bid:quote.bid,ask:quote.ask,spread:quote.spread,timestamp:quote.timestamp,age_seconds:quote.quote_age_seconds,freshness:quote.freshness,entry_side:direction==='BUY'?'ASK':'BID'},entry_basis:'CURRENT_BIQUOTE_ASK_BID',validation_status:'NOT_YET_FORWARD_VALIDATED',trading:'NOT_EXECUTED',broker_execution:'DISABLED',auto_trading:'DISABLED'};
-    const oldIndex=ledger.findIndex(x=>x.symbol===symbol&&x.family===family&&x.status==='ACTIVE_RULE_BASED_SIGNAL');
-    if(oldIndex>=0&&ledger[oldIndex].signal_id!==signalId){ledger[oldIndex]={...ledger[oldIndex],status:'SUPERSEDED',superseded_at:signal.created_at,superseded_by:signalId}}
-    if(!ledger.some(x=>x.signal_id===signalId)){ledger.push(signal);active++;items.push(signal)}else{items.push(ledger.find(x=>x.signal_id===signalId))}
-   }catch(e){noSignal++;const item={symbol,family,timeframe,status:'NO_SIGNAL',reason:String(e.message||e).slice(0,160)};failures.push(item);diagnostics.push(item);items.push({...item})}
+ const ledger=readLocalLedger().slice(),items=[],failures=[],diagnostics=[];
+ const jobs=symbols.flatMap(symbol=>families.map(([family,timeframe])=>({symbol,family,timeframe})));
+ const results=await Promise.all(jobs.map(async job=>{
+  const quote=quoteMap[job.symbol];
+  if(!quote||quote.freshness!=='FRESH'||![quote.bid,quote.ask,quote.mid,quote.spread].every(Number.isFinite)||quote.bid<=0||quote.ask<quote.bid){
+   return {...job,status:'NO_SIGNAL',reason:'NO_FRESH_BID_ASK_QUOTE'};
   }
+  try{return {...job,status:'READY',quote,data:await biquoteCandles(job.symbol,job.timeframe)}}
+  catch(e){return {...job,status:'NO_SIGNAL',reason:String(e.message||e).slice(0,180)}}
+ }));
+ let noSignal=0;
+ for(const result of results){
+  if(result.status!=='READY'){
+   noSignal++;const item={symbol:result.symbol,family:result.family,timeframe:result.timeframe,status:'NO_SIGNAL',reason:result.reason};
+   diagnostics.push(item);failures.push(item);items.push(item);continue;
+  }
+  const {symbol,family,timeframe,quote,data}=result;
+  const candles=data.candles,closes=candles.map(x=>x.close),last=candles[candles.length-1];
+  const fast=ema(closes.slice(-100),20),slow=ema(closes.slice(-100),50),rsi=rsi14(closes),atr=atr14(candles);
+  const recent=candles.slice(-21,-1),priorHigh=Math.max(...recent.map(x=>x.high)),priorLow=Math.min(...recent.map(x=>x.low)),price=last.close;
+  const bullish=price>fast&&fast>slow&&rsi>=52&&rsi<=72&&price>priorHigh;
+  const bearish=price<fast&&fast<slow&&rsi>=28&&rsi<=48&&price<priorLow;
+  if(bullish===bearish){
+   noSignal++;const item={status:'NO_SIGNAL',symbol,family,timeframe,reason:'SETUP_NOT_CONFIRMED_OR_CONFLICTING'};
+   diagnostics.push(item);items.push(item);continue;
+  }
+  const direction=bullish?'BUY':'SELL',risk=atr*1.6,spread=quote.ask-quote.bid;
+  if(!Number.isFinite(risk)||risk<=0||spread<0||spread>risk*.10){
+   noSignal++;const item={status:'NO_SIGNAL',symbol,family,timeframe,reason:'SPREAD_OR_ATR_RISK_GATE_BLOCKED'};
+   diagnostics.push(item);items.push(item);continue;
+  }
+  const entry=direction==='BUY'?quote.ask:quote.bid,sign=direction==='BUY'?1:-1;
+  const signalId=[symbol,family,direction,last.timestamp].join(':');
+  const signal={signal_id:signalId,status:'ACTIVE_RULE_BASED_SIGNAL',signal_type:'REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED',symbol,family,timeframe,direction,entry:Number(entry.toFixed(8)),stop_loss:Number((entry-sign*risk).toFixed(8)),take_profits:[1.5,2.5,3.5].map(r=>Number((entry+sign*risk*r).toFixed(8))),risk_distance:Number(risk.toFixed(8)),atr14:Number(atr.toFixed(8)),rsi14:Number(rsi.toFixed(4)),ema20:Number(fast.toFixed(8)),ema50:Number(slow.toFixed(8)),market_timestamp:last.timestamp,created_at:new Date().toISOString(),snapshot_id:'biquote-'+symbol+'-'+timeframe+'-'+last.timestamp,source:'BIQUOTE_PUBLIC_MT5_FEED',source_license_ref:'BIQUOTE_PUBLIC_API_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED',provider_dataset_id:data.dataset_id,strategy_version:'imi-ema20-ema50-rsi14-20bar-breakout-atr16-v1',score_semantics:'RULE_CONDITION_COUNT_NOT_PROBABILITY',setup_checks:{ema_trend:true,rsi_filter:true,breakout_20bar:true,atr_risk_levels:true},live_quote:{provider_id:quoteData.provider_id,bid:quote.bid,ask:quote.ask,spread, timestamp:quote.timestamp,age_seconds:quote.quote_age_seconds,freshness:quote.freshness,entry_side:direction==='BUY'?'ASK':'BID'},entry_basis:'CURRENT_BIQUOTE_ASK_BID',validation_status:'NOT_YET_FORWARD_VALIDATED',trading:'NOT_EXECUTED',broker_execution:'DISABLED',auto_trading:'DISABLED'};
+  const oldIndex=ledger.findIndex(x=>x.symbol===symbol&&x.family===family&&x.status==='ACTIVE_RULE_BASED_SIGNAL');
+  if(oldIndex>=0&&ledger[oldIndex].signal_id!==signalId)ledger[oldIndex]={...ledger[oldIndex],status:'SUPERSEDED',superseded_at:signal.created_at,superseded_by:signalId};
+  let saved=ledger.find(x=>x.signal_id===signalId);
+  if(!saved){ledger.push(signal);saved=signal}
+  items.push(saved);diagnostics.push({...saved,status:'ACTIVE_RULE_BASED_SIGNAL',reason:'SETUP_CONFIRMED'});
  }
- active=ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length;
+ const active=ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length;
  writeLocalLedger(ledger);
- const summary=buildLocalAudit();
- const history=readAuditHistory();history.unshift({audit_date:new Date().toISOString().slice(0,10),created_at:new Date().toISOString(),report_type:'SIGNAL_GENERATION_CYCLE',signals_reviewed:items.length,active_signals:ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length,per_family:summary.per_family});writeAuditHistory(history);
+ const summary=buildLocalAudit(),history=readAuditHistory();
+ history.unshift({audit_date:new Date().toISOString().slice(0,10),created_at:new Date().toISOString(),report_type:'SIGNAL_GENERATION_CYCLE',signals_reviewed:items.length,active_signals:active,per_family:summary.per_family});
+ writeAuditHistory(history);
  return {generated_at:new Date().toISOString(),count:items.length,active_signals:active,no_signal:noSignal,signals:items,diagnostics,provider_failures:failures,execution:'DISABLED',performance_claim:'NONE; forward validation required'};
 }
 function buildLocalAudit(){
@@ -297,20 +316,9 @@ async function runExternalReview(snapshotId,family,snapshotSha256){
  }catch(e){output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
 }
 async function scanNow(button){
- if(button){button.disabled=true;button.textContent='در حال آماده‌سازی اسکن…'}
- try{
-  const queued=await api('/api/research/candidates/scan-now',{method:'POST'});
-  const jobId=queued.job_id;if(!jobId)throw Error('شناسه اجرای اسکن دریافت نشد');
-  let result=null;
-  for(let attempt=0;attempt<240;attempt++){
-   result=await api('/api/research/candidates/scan-status/'+encodeURIComponent(jobId));
-   if(['COMPLETED','PARTIAL','FAILED_CLOSED','REJECTED'].includes(result.status))break;
-   if(button){const progress=result.progress||{},done=progress.completed_scans??result.completed_scans??0,total=progress.requested_scans??result.requested_scans??12,last=progress.last_item||{};button.textContent='اسکن '+done+'/'+total+' · '+(last.symbol||'در حال دریافت')+' '+(last.timeframe||'')}
-   await new Promise(resolve=>setTimeout(resolve,5000));
-  }
-  if(!result||['QUEUED','RUNNING'].includes(result.status))throw Error('اسکن هنوز در حال اجراست؛ بعداً فهرست کاندیداها را تازه‌سازی کنید.');
-  await loadResearchCandidates();alert('اسکن سیگنال محلی کامل شد؛ خروجی‌ها فقط در صورت تأیید داده واقعی ثبت می‌شوند. اجرای معامله غیرفعال است.');
- }catch(e){alert('Scan failed: '+e.message)}finally{if(button){button.disabled=false;button.textContent='اسکن همه بازار'}}
+ if(button){button.disabled=true;button.textContent='اسکن هم‌زمان بازار…'}
+ try{await generateRealSignals(button)}
+ finally{if(button){button.disabled=false;button.textContent='اسکن همه بازار'}}
 }
 function drawChart(id,candles,color){
  if(!candles?.length){$(id).innerHTML='<div class="empty">داده تاریخی واقعی در دسترس نیست.</div>';return}

@@ -1,13 +1,14 @@
 """Non-sensitive smoke test for the keyless OVHcloud AI inference endpoint.
 
 Sends only a generic test prompt. It does not send market data, credentials,
-user information, or trading instructions.
+user information, or trading instructions. Uses Python stdlib only.
 """
 from __future__ import annotations
 
 import json
 import time
-import httpx
+from urllib.request import Request, urlopen
+from urllib.error import URLError, HTTPError
 
 URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
 MODEL = "gpt-oss-20b"
@@ -33,14 +34,14 @@ def main() -> int:
     }
     started = time.monotonic()
     try:
-        with httpx.Client(timeout=30.0, follow_redirects=False) as client:
-            response = client.post(
-                URL,
-                headers={"Accept": "application/json", "Content-Type": "application/json"},
-                json=payload,
-            )
-            response.raise_for_status()
-            body = response.json()
+        request = Request(
+            URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=30) as response:
+            body = json.loads(response.read().decode("utf-8"))
         content = body["choices"][0]["message"]["content"]
         result = json.loads(content)
         required = {"assessment", "findings", "dissent", "assumptions", "abstain_reason"}
@@ -60,6 +61,7 @@ def main() -> int:
         )
         return 0
     except Exception as exc:
+        # Never print request headers, tokens, prompts, or raw provider response.
         print(
             "IMI_EXTERNAL_AI_SMOKE status=UNAVAILABLE "
             f"error_type={type(exc).__name__} detail={str(exc)[:180]}"

@@ -119,46 +119,59 @@ jobs:
             echo "BIQUOTE_LIVE_UNAVAILABLE: no quote promoted, no synthetic fallback used."
           fi
 
-      - name: Verify scheduled VPS research scan and candidate feed without blocking API workers
+      - name: Trigger and verify a fresh asynchronous VPS research scan
         if: always()
         run: |
           set -euo pipefail
-          test -f "$HOME/.config/imi/runtime.env"
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
-          test -n "${IMI_API_TOKEN:-}"
-          latest=""
-          for attempt in $(seq 1 30); do
-            latest="$(curl --fail --silent --show-error --max-time 15 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest || true)"
-            if test -n "$latest" && python -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("status") not in {"NO_SCAN_YET","UNKNOWN"} else 1)' "$latest"; then
-              break
-            fi
+          test -n "$IMI_API_TOKEN"
+          curl --fail --silent --show-error --max-time 20 -X POST \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/candidates/scan-now \
+            -o /tmp/imi-scan-queued.json
+          JOB_ID="$(python -c 'import json; print(json.load(open("/tmp/imi-scan-queued.json")).get("job_id", ""))')"
+          test -n "$JOB_ID"
+          echo "IMI_SCAN_JOB_ID=$JOB_ID"
+          TERMINAL=""
+          for attempt in $(seq 1 50); do
+            curl --fail --silent --show-error --max-time 20 \
+              -H "Authorization: Bearer $IMI_API_TOKEN" \
+              "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \
+              -o /tmp/imi-scan-status.json
+            TERMINAL="$(python -c 'import json; print(json.load(open("/tmp/imi-scan-status.json")).get("status", ""))')"
+            echo "IMI_SCAN_STATUS=$TERMINAL"
+            if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
             sleep 30
           done
-          if test -z "$latest"; then
-            echo "No readable candidate feed after waiting for the scheduled timer." >&2
+          if [[ ! "$TERMINAL" =~ ^(COMPLETED|PARTIAL)$ ]]; then
+            cat /tmp/imi-scan-status.json
+            echo "Fresh research scan did not complete successfully." >&2
             exit 1
           fi
-          printf '%s' "$latest" > /tmp/imi-candidates-latest.json
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/candidates/latest \
+            -o /tmp/imi-candidates-latest.json
           python - <<'PY'
           import json
           from pathlib import Path
-          report = json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
-          items = report.get("items", [])
-          print("IMI_VPS_CANDIDATE_FEED", report.get("status"),
-                "items", len(items), "completed", report.get("completed_scans"),
-                "failed", report.get("failed_scans"), "emission", report.get("signal_emission"),
-                "trading", report.get("trading"))
+          job=json.loads(Path("/tmp/imi-scan-status.json").read_text())
+          report=json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
+          items=report.get("items",[])
+          print("IMI_VPS_SCAN",job.get("status"),"completed",job.get("completed_scans"),
+                "failed",job.get("failed_scans"),"candidate_items",len(items),
+                "emission",report.get("signal_emission"),"trading",report.get("trading"))
           for item in items:
-              candidate = item.get("candidate") or {}
-              print("IMI_RESEARCH_CANDIDATE", item.get("symbol"), item.get("family"),
-                    item.get("timeframe"), candidate.get("candidate_direction"),
-                    candidate.get("status"), item.get("source_timestamp"))
-          if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
+              candidate=item.get("candidate") or {}
+              print("IMI_RESEARCH_CANDIDATE",item.get("symbol"),item.get("family"),
+                    item.get("timeframe"),candidate.get("candidate_direction"),
+                    candidate.get("status"),item.get("source_timestamp"))
+          if report.get("signal_emission")!="DISABLED" or report.get("trading")!="DISABLED":
               raise SystemExit("Fail-closed trading boundary changed unexpectedly")
-          if int(report.get("completed_scans", 0)) < 1:
-              raise SystemExit("No completed provenance-checked research scan is available yet")
+          if int(job.get("completed_scans",0)) < 1:
+              raise SystemExit("No completed provenance-checked scan available")
           PY
       - name: Upload VPS test diagnostics
         if: always()

@@ -266,3 +266,54 @@ def test_anonymous_mode_is_not_available_for_arbitrary_hosts():
     }
     with pytest.raises(SpecialistGatewayNotConfigured, match="at least 32 characters"):
         SpecialistGatewayConfig.from_env(configured)
+
+def test_groq_api_key_auto_configures_openai_compatible_specialist_provider():
+    configured = {
+        "GROQ_API_KEY": "gsk_" + "a" * 52,
+        "IMI_GROQ_MODEL_ID": "openai/gpt-oss-120b",
+    }
+    config = SpecialistGatewayConfig.from_env(configured)
+    assert config.protocol == "openai-compatible"
+    assert config.base_url == "https://api.groq.com/openai/v1"
+    assert config.allowed_hosts == ("api.groq.com",)
+    assert config.approved_providers == frozenset({"GROQ"})
+    route = config.route_for("NEWS", "SCALP")
+    assert route.provider_id == "GROQ"
+    assert route.model_id == "openai/gpt-oss-120b"
+    assert route.model_version == "UNPINNED_GROQ_MODEL_REVISION"
+
+    manifest = {
+        "request_sha256": "f" * 64,
+        "snapshot_id": "snap-groq",
+        "snapshot_sha256": "e" * 64,
+        "family": "SCALP",
+        "horizon": "SCALP",
+        "snapshot_timestamp": "2026-12-23T00:00:00+00:00",
+        "evidence_refs": [],
+    }
+    captured = {}
+
+    def handler(request):
+        captured["url"] = str(request.url)
+        captured["headers"] = dict(request.headers)
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{
+            "message": {"content": json.dumps({
+                "assessment": "ABSTAIN",
+                "findings": ["No news evidence was supplied."],
+                "dissent": [],
+                "assumptions": [],
+                "abstain_reason": "No news evidence in manifest.",
+            })}
+        }]})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    result = request_specialist_review("NEWS", manifest, config=config, client=http)
+    assert captured["url"] == "https://api.groq.com/openai/v1/chat/completions"
+    assert captured["headers"]["authorization"] == "Bearer " + configured["GROQ_API_KEY"]
+    assert captured["payload"]["model"] == "openai/gpt-oss-120b"
+    assert "role NEWS" in captured["payload"]["messages"][0]["content"]
+    assert "SCALP" in captured["payload"]["messages"][0]["content"]
+    assert result["provider_id"] == "GROQ"
+    assert result["assessment"] == "ABSTAIN"
+

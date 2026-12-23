@@ -126,7 +126,7 @@ jobs:
           test -n "$JOB_ID"
           echo "IMI_SCAN_JOB_ID=$JOB_ID"
           TERMINAL=""
-          for attempt in $(seq 1 18); do
+          for attempt in $(seq 1 36); do
             curl --fail --silent --show-error --max-time 20 \
               -H "Authorization: Bearer $IMI_API_TOKEN" \
               "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \

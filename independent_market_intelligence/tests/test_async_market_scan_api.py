@@ -67,7 +67,7 @@ def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, mon
 
 def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
-    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols: {
+    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols, progress_callback=None: {
         "status": "PARTIAL", "completed_scans": 2, "failed_scans": 1,
         "candidate_capture_status": "PARTIAL",
     })

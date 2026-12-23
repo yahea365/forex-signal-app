@@ -199,3 +199,25 @@ def test_yahoo_daily_history_uses_exact_dxy_ticker_and_rejects_unlisted_symbols(
         fetch_yahoo_daily_history("UUP")
 
 
+
+
+def test_yahoo_adapter_supports_intraday_research_intervals_and_rejects_unknown_interval():
+    from app.data.free_public_adapters import fetch_yahoo_daily_history
+    stamps = [1797897600 + 300*i for i in range(120)]
+    payload = {"chart": {"result": [{
+        "timestamp": stamps,
+        "meta": {"symbol": "EURUSD=X"},
+        "indicators": {"quote": [{
+            "open": [1.17]*120, "high": [1.18]*120,
+            "low": [1.16]*120, "close": [1.175]*120,
+        }]},
+    }], "error": None}}
+    c = make_client(payload)
+    result = fetch_yahoo_daily_history("EURUSD", "M5", client=c)
+    assert result["interval"] == "M5"
+    assert result["dataset_id"] == "YAHOO:EURUSD=X:5m:5d"
+    assert result["count"] == 120
+    c.close()
+    with pytest.raises(ValueError):
+        fetch_yahoo_daily_history("EURUSD", "M2")
+

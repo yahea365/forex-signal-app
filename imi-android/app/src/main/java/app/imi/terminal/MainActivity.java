@@ -103,8 +103,8 @@ public final class MainActivity extends Activity {
           String full = base.replaceAll("/+$", "") + path;
           conn = (HttpsURLConnection) new URL(full).openConnection();
           conn.setRequestMethod(method);
-          conn.setConnectTimeout(10000);
-          conn.setReadTimeout(18000);
+          conn.setConnectTimeout(8000);
+          conn.setReadTimeout(15000);
           conn.setInstanceFollowRedirects(false);
           conn.setRequestProperty("Accept", "application/json");
           if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);

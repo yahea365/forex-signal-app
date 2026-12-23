@@ -40,8 +40,23 @@ def main() -> int:
             headers={"Accept": "application/json", "Content-Type": "application/json"},
             method="POST",
         )
-        with urlopen(request, timeout=30) as response:
-            body = json.loads(response.read().decode("utf-8"))
+        body = None
+        for attempt in range(3):
+            try:
+                with urlopen(request, timeout=30) as response:
+                    body = json.loads(response.read().decode("utf-8"))
+                break
+            except HTTPError as exc:
+                if exc.code != 429 or attempt == 2:
+                    raise
+                retry_after = exc.headers.get("Retry-After", "")
+                try:
+                    delay = max(5, min(30, int(retry_after)))
+                except (TypeError, ValueError):
+                    delay = 5 * (attempt + 1)
+                time.sleep(delay)
+        if body is None:
+            raise RuntimeError("anonymous AI endpoint did not return a response after rate-limit retries")
         content = body["choices"][0]["message"]["content"]
         result = json.loads(content)
         required = {"assessment", "findings", "dissent", "assumptions", "abstain_reason"}

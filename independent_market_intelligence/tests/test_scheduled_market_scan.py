@@ -330,3 +330,36 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
     assert signal["live_quote"]["provider_id"] == "BIQUOTE_PUBLIC_MT5_FEED"
     assert len(signal["take_profits"]) == 3
     assert swing["technical_signal"] is None
+
+
+def test_scheduler_registers_yahoo_research_scan_without_generic_vendor_token(monkeypatch):
+    class FakeScheduler:
+        def __init__(self, timezone):
+            self.jobs = []
+            self.running = False
+        def add_job(self, func, trigger, **kwargs):
+            self.jobs.append(kwargs["id"])
+        def start(self):
+            self.running = True
+        def shutdown(self, wait=False):
+            self.running = False
+
+    monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setattr(scheduler, "BackgroundScheduler", FakeScheduler)
+    monkeypatch.setattr(scheduler, "_scheduler_config", lambda: {
+        "hour": 22, "minute": 30, "timezone": "Europe/Berlin",
+        "weekly_hour": 20, "weekly_minute": 0,
+    })
+    monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
+    monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD,USDJPY")
+    monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "60")
+    monkeypatch.setenv("IMI_MARKET_DATA_PROVIDER", "yahoo")
+    monkeypatch.setenv("IMI_YAHOO_RESEARCH_ACK", "true")
+    monkeypatch.setattr(
+        scheduler.ProviderConfig, "from_env",
+        classmethod(lambda cls: (_ for _ in ()).throw(AssertionError("generic vendor token must not be required"))),
+    )
+
+    scheduler.start_daily_audit(object(), snapshot_store=object())
+    assert "imi-scheduled-market-scan" in scheduler._scheduler.jobs
+    scheduler.stop_scheduler()

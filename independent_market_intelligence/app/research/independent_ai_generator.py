@@ -254,7 +254,7 @@ def independent_ai_generator_status(authorization: str | None = Header(default=N
     try:
         config = _configuration()
         return {
-            "status":"CONFIGURED", "provider_id":config["provider_id"],
+            "status":"CONFIGURED_NOT_TESTED", "connection_test":"NOT_PROBED", "provider_id":config["provider_id"],
             "model_id":config["model_id"], "model_version":config["model_version"],
             "cost_model":"CONFIGURED", "signal_emission":"DISABLED",
             "decision_authority":"RESEARCH_CANDIDATE_ONLY", "trading":"DISABLED",

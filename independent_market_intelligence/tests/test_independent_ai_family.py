@@ -30,7 +30,7 @@ def valid_candidate():
         "entry_hypothesis": {"condition": "test-only"},
         "invalidation": {"condition": "test-only"},
         "target_hypotheses": [{"target": "test-only"}],
-        "costs": {"spread": 0.1, "commission": 0.0, "slippage": 0.1, "swap": 0.0, "currency": "USD"},
+        "costs": {"spread": 0.1, "commission": 0.0, "slippage": 0.1, "swap": 0.0, "currency": "USD", "status": "CONFIGURED"},
         "uncertainty": {"status": "UNCALIBRATED", "estimate": None, "calibration_receipt": None},
         "dependency_disclosure": {"shared_snapshot_status": "SHARED_WITH_EXISTING_FAMILIES",
                                   "independence_claim": "Independent model reasoning; shared input snapshot."},
@@ -95,6 +95,27 @@ def test_candidate_contract_and_uncalibrated_confidence_are_fail_closed():
     bad["uncertainty"] = {"status": "UNCALIBRATED", "estimate": 0.9, "calibration_receipt": None}
     with pytest.raises(ValueError, match="cannot claim"):
         validate_candidate(bad, approved)
+
+
+def test_candidate_contract_keeps_unknown_costs_null_not_zero():
+    payload = valid_candidate()
+    payload["costs"] = {
+        "spread": None, "commission": None, "slippage": None,
+        "swap": None, "currency": "BPS", "status": "NOT_CONFIGURED",
+    }
+    candidate = validate_candidate(payload, {"approved-ai-vendor"})
+    assert candidate["costs"]["status"] == "NOT_CONFIGURED"
+    assert all(candidate["costs"][key] is None for key in ("spread", "commission", "slippage", "swap"))
+
+
+def test_candidate_contract_rejects_incomplete_cost_status_mismatch():
+    payload = valid_candidate()
+    payload["costs"] = {
+        "spread": 0.2, "commission": None, "slippage": None,
+        "swap": None, "currency": "BPS", "status": "CONFIGURED",
+    }
+    with pytest.raises(ValueError, match="all four numeric values"):
+        validate_candidate(payload, {"approved-ai-vendor"})
 
 
 def test_candidate_rejects_unapproved_provider_and_horizon_mismatch():

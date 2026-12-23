@@ -70,37 +70,7 @@ jobs:
           fi
       - name: Configure external AI as research-only specialist reviewer
         if: steps.external_ai.outputs.ready == 'true'
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path.home() / ".config/imi/runtime.env"
-          existing = path.read_text(encoding="utf-8").splitlines()
-          defaults = {
-              "IMI_SPECIALIST_GATEWAY_URL": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
-              "IMI_SPECIALIST_GATEWAY_TOKEN": "anonymous",
-              "IMI_SPECIALIST_GATEWAY_PROTOCOL": "openai-compatible",
-              "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
-              "IMI_SPECIALIST_GATEWAY_MODEL_ID": "gpt-oss-20b",
-              "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "anonymous-free-tier-2026-12",
-              "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "oai.endpoints.kepler.ai.cloud.ovh.net",
-              "IMI_APPROVED_SPECIALIST_PROVIDERS": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
-              "IMI_SPECIALIST_GATEWAY_TIMEOUT_SECONDS": "45",
-              "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0",
-          }
-          values = {}
-          for line in existing:
-              if "=" in line and not line.lstrip().startswith("#"):
-                  key, value = line.split("=", 1)
-                  values[key] = value
-          for key, value in defaults.items():
-              if not values.get(key):
-                  values[key] = value
-          output = [line for line in existing if not any(line.startswith(k + "=") for k in defaults)]
-          output.extend(f"{key}={value}" for key, value in values.items() if key in defaults)
-          path.write_text("\n".join(output) + "\n", encoding="utf-8")
-          path.chmod(0o600)
-          print("External AI reviewer configured; credentials are not required or stored.")
-          PY
+        run: python3 independent_market_intelligence/scripts/configure_ovh_ai_env.py
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"

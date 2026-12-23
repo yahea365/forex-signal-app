@@ -9,6 +9,8 @@ from app.research.spectral import signal_processing_diagnostics
 from app.research.changepoint import bayesian_online_changepoint
 from app.research.volatility import fit_garch11, fit_local_level_kalman
 
+CHANGEPOINT_MAX_OBSERVATIONS = 5000
+
 
 def _result(scanner_id: str, operation):
     try:
@@ -38,11 +40,15 @@ def run_specialist_scanners(snapshot: Any) -> dict[str, Any]:
         "source_timestamp": snapshot.source_timestamp,
         "candles": candles,
     }
+    # Online change-point detection has a bounded run-length state. Limit its
+    # input to a documented recent window so long H1 histories cannot monopolize
+    # the single VPS worker; the parent immutable snapshot remains unchanged.
+    change_point_returns = returns[-CHANGEPOINT_MAX_OBSERVATIONS:]
     scans = [
         _result("IMI-CANDLE-IMAGING-001", lambda: scan_market_snapshot(snapshot)),
         _result("IMI-WAVE-ANATOMY-001", lambda: analyze_wave_formation(snapshot_dict)),
         _result("IMI-SPECTRAL-001", lambda: signal_processing_diagnostics(returns)),
-        _result("IMI-CHANGEPOINT-001", lambda: bayesian_online_changepoint(returns)),
+        _result("IMI-CHANGEPOINT-001", lambda: bayesian_online_changepoint(change_point_returns)),
         _result("IMI-GARCH-VOLATILITY-001", lambda: fit_garch11(returns)),
         _result("IMI-STATE-SPACE-001", lambda: fit_local_level_kalman(closes)),
     ]
@@ -56,6 +62,13 @@ def run_specialist_scanners(snapshot: Any) -> dict[str, Any]:
         "timeframe": snapshot.timeframe,
         "source_timestamp": snapshot.source_timestamp,
         "scanner_count": len(scans),
+        "analysis_windows": {
+            "change_point": {
+                "policy": "MOST_RECENT_ORDERED_RETURNS",
+                "maximum_observations": CHANGEPOINT_MAX_OBSERVATIONS,
+                "observations": len(change_point_returns),
+            },
+        },
         "completed_scanners": completed,
         "unavailable_scanners": unavailable,
         "scanners": scans,

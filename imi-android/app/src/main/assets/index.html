@@ -557,6 +557,7 @@ async function refreshAll(){
 setInterval(()=>{if(document.visibilityState==='visible')loadLiveQuotes()},30000);
 setInterval(async()=>{if(document.visibilityState==='visible'){try{await generateLocalSignals();await loadSignals()}catch(e){}}},300000);
 refreshAll();
+refreshIndependentAI();
 </script></body></html>+cost.toFixed(6);
  }
  if(breakdown)breakdown.innerHTML='<span class="support">حمایت: '+support+'</span><span class="contradict">تناقض: '+contradict+'</span><span class="neutral">خنثی: '+neutral+'</span><span class="abstain">امتناع: '+abstain+'</span>';

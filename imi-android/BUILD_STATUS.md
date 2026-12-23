@@ -3,8 +3,8 @@
 This file documents the standalone Android build target.
 
 - Application ID: `app.imi.terminal`
-- Current version: `1.2.4`
-- Primary UI: `app/src/main/assets/index.html` (14 research pages plus authenticated server connection settings)
+- Current version: `1.2.5`
+- Primary UI: `app/src/main/assets/index.html` (14 research pages, evidence-based external AI review index, and authenticated server connection settings)
 - Build workflow: `.github/workflows/imi-android-apk.yml`
 - Build type: debug APK, signed with the Android build's debug key.
 - Market data: BiQuote read-only market feeds; backend API token is configured by the operator.

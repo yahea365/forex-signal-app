@@ -61,4 +61,9 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8018/health
           echo "Protected readiness diagnostic remains separate; shadow trading stays disabled."
           pgrep -u "$(id -u)" -f "[u]vicorn app.main:app" >/dev/null
-          echo "Shadow runtime process verified (systemd or cron fallback)."
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest
+          curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "page-candidates"
+          echo "IMI research candidate API and dashboard smoke checks passed."

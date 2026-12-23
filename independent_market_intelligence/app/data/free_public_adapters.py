@@ -431,6 +431,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
     timestamps = result.get("timestamp") or []
     quote = (((result.get("indicators") or {}).get("quote") or [{}])[0])
     candles = []
+    invalid_ohlc_rows = 0
     last = None
     for i, stamp in enumerate(timestamps):
         try:
@@ -442,16 +443,22 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
         if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c)):
             continue
         if h < max(o, c, l) or l > min(o, c, h):
-            raise FreeSourceContractError("Yahoo OHLC high/low bounds invalid")
+            invalid_ohlc_rows += 1
+            continue
         if last and dt <= last:
             raise FreeSourceContractError("Yahoo chart timestamps are not strictly ascending")
         last = dt
         candles.append({"timestamp": dt.isoformat(), "open": o, "high": h, "low": l, "close": c})
     if not candles:
         raise FreeSourceUnavailable("Yahoo Finance did not return valid OHLC candles")
+    allowed_invalid = max(2, int(len(timestamps) * 0.02))
+    if invalid_ohlc_rows > allowed_invalid:
+        raise FreeSourceContractError(f"Yahoo OHLC bounds invalid in {invalid_ohlc_rows}/{len(timestamps)} rows; exceeds 2% quality threshold")
     return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:{interval}:{history_range}",
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "symbol": symbol, "ticker": ticker, "interval": timeframe, "candles": candles,
-            "count": len(candles), "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
+            "count": len(candles), "invalid_ohlc_rows_excluded": invalid_ohlc_rows,
+            "data_quality_status": "VALIDATED_WITH_EXCLUSIONS" if invalid_ohlc_rows else "VALIDATED",
+            "data_type": "HISTORICAL_OHLC_NOT_LIVE_TICK",
             "terms_note": "Yahoo Finance public chart endpoint is unofficial and personal/research-use only; no redistribution or commercial display rights are asserted.",
             "operational_eligibility": "RESEARCH_ONLY_NO_EXECUTION_OR_REDISTRIBUTION"}

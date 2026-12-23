@@ -87,3 +87,37 @@ def test_change_point_scanner_uses_documented_bounded_recent_window(monkeypatch)
     window = result["analysis_windows"]["change_point"]
     assert window["policy"] == "MOST_RECENT_ORDERED_RETURNS"
     assert window["observations"] == suite.CHANGEPOINT_MAX_OBSERVATIONS
+
+def test_specialist_scanners_bound_large_intraday_analysis_windows(monkeypatch):
+    import app.research.scanner_suite as suite
+
+    captured = {}
+
+    def record_snapshot(snapshot):
+        captured["bars"] = len(snapshot.candles)
+        return {"status": "ok"}
+
+    def record_candles(snapshot):
+        captured["wave_bars"] = len(snapshot["candles"])
+        return {"status": "ok"}
+
+    def record_values(values):
+        captured.setdefault("series_lengths", []).append(len(list(values)))
+        return {"status": "ok"}
+
+    monkeypatch.setattr(suite, "scan_market_snapshot", record_snapshot)
+    monkeypatch.setattr(suite, "analyze_wave_formation", record_candles)
+    monkeypatch.setattr(suite, "signal_processing_diagnostics", record_values)
+    monkeypatch.setattr(suite, "bayesian_online_changepoint", record_values)
+    monkeypatch.setattr(suite, "fit_garch11", record_values)
+    monkeypatch.setattr(suite, "fit_local_level_kalman", record_values)
+
+    result = run_specialist_scanners(_snapshot(count=7000))
+
+    assert captured["bars"] == suite.MAX_SCANNER_BARS
+    assert captured["wave_bars"] == suite.MAX_SCANNER_BARS
+    assert result["analysis_windows"]["source_snapshot_bars"] == 7000
+    assert result["analysis_windows"]["scanner_analysis_bars"] == suite.MAX_SCANNER_BARS
+    assert result["analysis_windows"]["scanner_window_policy"] == "MOST_RECENT_ORDERED_CANDLES"
+    assert result["signal_emission"] == "DISABLED"
+

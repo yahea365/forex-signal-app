@@ -68,31 +68,60 @@ button{min-height:40px}button:active{transform:translateY(1px)}button:focus-visi
 <section id="reports" class="page"><div class="section-head"><div><h2>دفتر گزارشات پژوهش و ارزیابی</h2><p>گزارش‌های شبانه، ارزیابی اختراع‌ها و ممیزی هفتگی کیفیت</p></div><button onclick="loadReports()">به‌روزرسانی گزارشات</button></div><div class="panel"><h3>گزارش شبانه / ممیزی اخیر</h3><div id="nightReport" class="news"></div></div><div class="panel"><h3>گزارش هفتگی کیفیت و ارزیابی اختراع</h3><div id="weekReport" class="news"></div></div></section>
 <div class="small" style="margin-top:22px">IMI • Independent Market Intelligence • Data source attribution required • Broker execution: disabled</div></main>
 <script>
-const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];let biquoteFailureCount=0,biquoteBackoffUntil=0;
+const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];
+// Circuit breakers are isolated per upstream route: a quote timeout must never poison OHLC/audit requests.
+const marketRequestState=new Map(),marketInflight=new Map(),marketResponseCache=new Map();
+let lastMarketRequest={route:'—',status:'NOT_STARTED',elapsed_ms:null,at:null,error:null};
 window.imiCallbacks=window.imiCallbacks||{};
 window.imiNativeResult=function(id,result){const cb=window.imiCallbacks[id];if(cb)cb(result)};
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function nativeMarketGet(path){
- if(Date.now()<biquoteBackoffUntil)return Promise.reject(Error('BiQuote موقتاً در وقفهٔ محافظتی است؛ تلاش مجدد پس از '+Math.ceil((biquoteBackoffUntil-Date.now())/1000)+' ثانیه.'));
+ const route=String(path||'');
+ if(!route.startsWith('/')||route.includes('..'))return Promise.reject(Error('مسیر درخواست بازار معتبر نیست.'));
  if(!window.imiNative)return Promise.reject(Error('اتصال امن بومی بازار در دسترس نیست.'));
- return new Promise((resolve,reject)=>{
-  const id=String(Date.now())+String(Math.floor(Math.random()*100000));
-  window.imiCallbacks=window.imiCallbacks||{};
-  const timer=setTimeout(()=>{
-   delete window.imiCallbacks[id];
-   biquoteFailureCount=Math.min(5,biquoteFailureCount+1);biquoteBackoffUntil=Date.now()+Math.min(180000,15000*Math.pow(2,biquoteFailureCount-1));
-   reject(Error('مهلت دریافت پاسخ از منبع بازار تمام شد؛ تلاش بعدی پس از وقفهٔ محافظتی انجام می‌شود.'));
-  },30000);
-  window.imiCallbacks[id]=result=>{
-   clearTimeout(timer);
-   delete window.imiCallbacks[id];
-   if(!result||!result.ok){biquoteFailureCount=Math.min(5,biquoteFailureCount+1);biquoteBackoffUntil=Date.now()+Math.min(180000,15000*Math.pow(2,biquoteFailureCount-1));reject(Error(result?.error||('HTTP '+(result?.status||'network error'))));return}
-   biquoteFailureCount=0;biquoteBackoffUntil=0;
-   if(result.body!==undefined){resolve(result.body);return}
-   try{resolve(JSON.parse(result.raw||'null'))}catch(e){reject(Error('پاسخ JSON معتبر نیست'))}
+ const cached=marketResponseCache.get(route);
+ if(route.startsWith('/api/latest?')&&cached&&cached.expiresAt>Date.now())return Promise.resolve(cached.body);
+ if(marketInflight.has(route))return marketInflight.get(route);
+ const state=marketRequestState.get(route)||{failures:0,backoffUntil:0,lastSuccessAt:null,lastError:null};
+ if(Date.now()<state.backoffUntil){
+  const wait=Math.ceil((state.backoffUntil-Date.now())/1000);
+  lastMarketRequest={route,status:'CIRCUIT_OPEN',elapsed_ms:null,at:new Date().toISOString(),error:state.lastError};
+  return Promise.reject(Error('وقفهٔ محافظتی همین مسیر فعال است؛ '+wait+' ثانیه دیگر تلاش می‌شود. ('+route+')'));
+ }
+ const promise=new Promise((resolve,reject)=>{
+  const started=Date.now(),id=String(started)+String(Math.floor(Math.random()*100000));
+  let settled=false;
+  const finish=(ok,value)=>{
+   if(settled)return;settled=true;clearTimeout(timer);delete window.imiCallbacks[id];
+   const elapsed=Date.now()-started;
+   if(ok){
+    state.failures=0;state.backoffUntil=0;state.lastSuccessAt=new Date().toISOString();state.lastError=null;
+    marketRequestState.set(route,state);
+    lastMarketRequest={route,status:'OK',elapsed_ms:elapsed,at:new Date().toISOString(),error:null};
+    if(route.startsWith('/api/latest?'))marketResponseCache.set(route,{body:value,expiresAt:Date.now()+5000});
+    resolve(value);
+   }else{
+    state.failures=Math.min(5,(state.failures||0)+1);
+    const delay=Math.min(120000,10000*Math.pow(2,state.failures-1));
+    state.backoffUntil=Date.now()+delay;state.lastError=String(value?.message||value||'network error').slice(0,240);
+    marketRequestState.set(route,state);
+    lastMarketRequest={route,status:'FAILED',elapsed_ms:elapsed,at:new Date().toISOString(),error:state.lastError};
+    reject(value instanceof Error?value:Error(state.lastError));
+   }
   };
-  window.imiNative.request('https://biquote.io',path,'','GET','',id);
+  const timer=setTimeout(()=>finish(false,Error('مهلت درخواست '+route+' پس از '+(Date.now()-started)+'ms تمام شد.')),25000);
+  window.imiCallbacks=window.imiCallbacks||{};
+  window.imiCallbacks[id]=result=>{
+   if(!result||!result.ok){finish(false,Error(result?.error||('HTTP '+(result?.status||'network error'))));return}
+   if(result.body!==undefined){finish(true,result.body);return}
+   try{finish(true,JSON.parse(result.raw||'null'))}catch(e){finish(false,Error('پاسخ JSON معتبر نیست: '+e.message))}
+  };
+  try{window.imiNative.request('https://biquote.io',route,'','GET','',id)}
+  catch(e){finish(false,e)}
  });
+ marketInflight.set(route,promise);
+ promise.finally(()=>{if(marketInflight.get(route)===promise)marketInflight.delete(route)}).catch(()=>{});
+ return promise;
 }
 function readLocalLedger(){
  try{const x=JSON.parse(localStorage.getItem('imi_signal_ledger')||'[]');return Array.isArray(x)?x:[]}catch(e){return localLedger}
@@ -293,7 +322,8 @@ async function loadLiveQuotes(){
     (d.failures||[]).map(x=>x.symbol+': '+x.error).join(' | ');
  }catch(e){
   status.textContent='FEED UNAVAILABLE';$('connectionState').textContent='BiQuote · قطع اتصال';$('connectionState').className='status';
-  box.innerHTML='<div class="empty error">'+esc(e.message)+'<br>در صورت خطا، دادهٔ قبلی به‌عنوان قیمت زنده نمایش داده نمی‌شود.</div>';
+  $('liveMeta').textContent='آخرین درخواست: '+esc(lastMarketRequest.route)+' · وضعیت '+esc(lastMarketRequest.status)+' · زمان '+esc(lastMarketRequest.elapsed_ms===null?'—':lastMarketRequest.elapsed_ms+'ms')+' · '+esc(lastMarketRequest.at||'—')+' · '+esc(e.message);
+  box.innerHTML='<div class="empty error">'+esc(e.message)+'<br>مسیر '+esc(lastMarketRequest.route)+' · زمان پاسخ '+esc(lastMarketRequest.elapsed_ms===null?'—':lastMarketRequest.elapsed_ms+'ms')+'<br>دادهٔ قبلی به‌عنوان قیمت زنده نمایش داده نمی‌شود؛ مسیرهای کندل و ممیزی وقفهٔ مستقل دارند.</div>';
  }
 }
 function renderScanDiagnostics(d){
@@ -395,6 +425,7 @@ async function loadPaper(){$('paperMetrics').innerHTML='<div class="card metric"
 async function loadReports(){try{await evaluateSignalOutcomes();let [latest,history,inventions]=await Promise.all([api('/api/audit/latest'),api('/api/audit/history?limit=30'),api('/api/research/inventions?limit=50')]);$('nightReport').innerHTML='<div class="report"><b>آخرین ممیزی محلی — '+esc(latest.audit_date)+'</b><div class="small">زمان اجرا '+esc(latest.scheduled_local_time)+' · '+esc(latest.timezone)+' · بررسی '+esc(latest.signals_reviewed)+' سیگنال</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(latest.per_family,null,2))+'</pre></div>'+(history.items||[]).map(x=>'<div class="report"><b>'+esc(x.report_type||'گزارش ثبت‌شده')+' · '+esc(x.audit_date||x.created_at||x.date||'—')+'</b><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x,null,2))+'</pre></div>').join('');let inv=(inventions.items||[]).slice(0,20);let evaluations=await Promise.all(inv.map(async x=>{try{return {invention:x,records:(await api('/api/research/inventions/'+encodeURIComponent(x.invention_id)+'/evaluations?limit=20')).items||[]}}catch(e){return {invention:x,records:[],error:e.message}}}));$('weekReport').innerHTML='<div class="report"><b>گزارش کیفیت هفتگی — داده ثبت‌شده</b><div class="small">مبنای گزارش: آخرین ۷ ممیزی ذخیره‌شده و ارزیابی‌های ثبت‌شده اختراعات؛ این گزارش به‌صورت خلاصه داده موجود ساخته می‌شود و به‌تنهایی اثبات بهبود عملکرد نیست.</div><div class="small">تعداد گزارش‌های موجود: '+esc((history.items||[]).length)+' · اختراعات پژوهشی: '+esc(inv.length)+'</div></div>'+(history.items||[]).slice(0,7).map(x=>'<div class="report"><b>'+esc(x.audit_date||x.created_at||x.date||'گزارش')+'</b><div class="small">سیگنال‌های بررسی‌شده: '+esc(x.signals_reviewed??'—')+' · '+esc(x.report_type||'ممیزی')+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x.per_family||x.summary||{},null,2))+'</pre></div>').join('')+evaluations.map(x=>'<div class="report"><b>اختراع: '+esc(x.invention.title||x.invention.name||x.invention.invention_id)+'</b><div class="small">شناسه '+esc(x.invention.invention_id)+' · وضعیت '+esc(x.invention.status||x.invention.readiness||'ثبت پژوهشی')+' · ارزیابی‌ها '+esc(x.records.length)+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(x.records,null,2))+'</pre></div>').join('')+(inv.length?'':'<div class="empty">هنوز اختراع/ارزیابی ثبت‌شده‌ای برای گزارش هفتگی وجود ندارد.</div>')}catch(e){$('nightReport').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'; $('weekReport').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
 async function refreshAll(){
  $('connectionState').textContent='BiQuote · در حال دریافت';$('connectionState').className='status';
+ // The quote response is briefly cached/deduplicated, so the first live panel and scan share one request.
  await loadLiveQuotes();
  await generateRealSignals(null);
  await loadSignals();

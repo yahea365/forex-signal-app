@@ -79,7 +79,7 @@ jobs:
           [Install]
           WantedBy=default.target
           EOF
-          if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-cloudflared-quick-tunnel.service 2>/dev/null; then
+          if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-cloudflared-quick-tunnel.service 2>/dev/null && systemctl --user restart imi-cloudflared-quick-tunnel.service 2>/dev/null; then
             echo "Tunnel started under systemd user manager."
           else
             pkill -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' 2>/dev/null || true

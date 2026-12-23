@@ -5,6 +5,7 @@ import os
 from fastapi import APIRouter, Header, HTTPException, Query
 import httpx
 
+from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable, BiQuoteContractError
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
@@ -31,6 +32,19 @@ def _run(fn, *args, **kwargs):
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except FreeSourceContractError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/biquote-live")
+def biquote_live(authorization: str | None = Header(default=None)):
+    """Read-only indicative live quotes from BiQuote; never authorizes signals or orders."""
+    _authorize(authorization)
+    try:
+        with httpx.Client(timeout=12.0, follow_redirects=False) as client:
+            return fetch_biquote_live_quotes(client=client)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="BiQuote response contract failed") from exc
+    except BiQuoteUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @router.get("/news")

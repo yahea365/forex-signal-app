@@ -1,0 +1,9 @@
+<resources>
+    <style name="ImiTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#09121F</item>
+        <item name="android:navigationBarColor">#09121F</item>
+        <item name="android:colorAccent">#51D6B2</item>
+    </style>
+</resources>

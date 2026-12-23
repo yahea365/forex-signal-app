@@ -221,3 +221,26 @@ def test_yahoo_adapter_supports_intraday_research_intervals_and_rejects_unknown_
     with pytest.raises(ValueError):
         fetch_yahoo_daily_history("EURUSD", "M2")
 
+
+
+def test_yahoo_adapter_excludes_isolated_bad_ohlc_row_and_reports_quality():
+    from app.data.free_public_adapters import fetch_yahoo_daily_history
+    stamps = [1797897600 + 86400*i for i in range(120)]
+    opens = [1.17]*120
+    highs = [1.18]*120
+    lows = [1.16]*120
+    closes = [1.175]*120
+    highs[20] = 1.15
+    payload = {"chart": {"result": [{
+        "timestamp": stamps,
+        "meta": {"symbol": "EURUSD=X"},
+        "indicators": {"quote": [{"open": opens, "high": highs, "low": lows, "close": closes}]},
+    }], "error": None}}
+    c = make_client(payload)
+    result = fetch_yahoo_daily_history("EURUSD", "D1", client=c)
+    assert result["count"] == 119
+    assert result["invalid_ohlc_rows_excluded"] == 1
+    assert result["data_quality_status"] == "VALIDATED_WITH_EXCLUSIONS"
+    c.close()
+
+

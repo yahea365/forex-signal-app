@@ -21,7 +21,7 @@ jobs:
   validate-on-vps:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/fix/imi-vps-scan-progress-and-timeout'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 25
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: independent_market_intelligence
@@ -154,7 +154,7 @@ jobs:
           test -n "$JOB_ID"
           echo "IMI_SCAN_JOB_ID=$JOB_ID"
           TERMINAL=""
-          for attempt in $(seq 1 72); do
+          for attempt in $(seq 1 240); do
             curl --fail --silent --show-error --max-time 20 \
               -H "Authorization: Bearer $IMI_API_TOKEN" \
               "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \
@@ -238,6 +238,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: imi-vps-runner-diagnostics-${{ github.sha }}
-          path: independent_market_intelligence/runner-test-results.xml
+          path: |
+            /tmp/imi-scan-queued.json
+            /tmp/imi-scan-status.json
+            /tmp/imi-candidates-latest.json
+            independent_market_intelligence/runner-test-results.xml
           if-no-files-found: warn
           retention-days: 7

@@ -80,8 +80,10 @@ def test_change_point_scanner_uses_documented_bounded_recent_window(monkeypatch)
 
     result = run_specialist_scanners(_snapshot(count=7000))
 
+    closes = [1.1 + i * 0.0001 + (i % 7) * 0.000003 for i in range(7000)]
+    expected_returns = [closes[i] / closes[i - 1] - 1.0 for i in range(1, len(closes))]
     assert len(captured["values"]) == suite.CHANGEPOINT_MAX_OBSERVATIONS
-    assert captured["values"] == captured["values"][-suite.CHANGEPOINT_MAX_OBSERVATIONS:]
+    assert captured["values"] == expected_returns[-suite.CHANGEPOINT_MAX_OBSERVATIONS:]
     window = result["analysis_windows"]["change_point"]
     assert window["policy"] == "MOST_RECENT_ORDERED_RETURNS"
     assert window["observations"] == suite.CHANGEPOINT_MAX_OBSERVATIONS

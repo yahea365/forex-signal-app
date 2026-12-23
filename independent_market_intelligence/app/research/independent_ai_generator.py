@@ -95,6 +95,13 @@ def _feature_bundle(snapshot: dict) -> dict:
         values = returns[-n:]
         mean = sum(values) / len(values)
         return round((sum((x-mean)**2 for x in values) / max(1, len(values)-1))**0.5, 4)
+    def ema(period: int) -> float:
+        values = closes[-max(period * 4, period):]
+        alpha = 2.0 / (period + 1)
+        value = sum(values[:period]) / period
+        for item in values[period:]:
+            value = alpha * item + (1.0 - alpha) * value
+        return value
     high20, low20 = max(highs[-20:]), min(lows[-20:])
     return {
         "schema": "imi-independent-ai-features-v1",
@@ -104,9 +111,9 @@ def _feature_bundle(snapshot: dict) -> dict:
         "realized_volatility_bps": {str(n): volatility(n) for n in (20, 60)},
         "range_position_20": round((closes[-1]-low20)/(high20-low20), 5) if high20 > low20 else 0.5,
         "ema_context": {
-            "ema20": round(sum(closes[-20:])/20, 8),
-            "ema50": round(sum(closes[-50:])/50, 8),
-            "ema200": round(sum(closes[-200:])/200, 8) if len(closes) >= 200 else None,
+            "ema20": round(ema(20), 8),
+            "ema50": round(ema(50), 8),
+            "ema200": round(ema(200), 8) if len(closes) >= 200 else None,
         },
         "raw_candles_in_prompt": False,
     }

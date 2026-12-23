@@ -288,7 +288,7 @@ jobs:
       - name: Verify independent AI generator configuration and execute only when explicitly enabled
         if: always()
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 13
         run: |
           set -euo pipefail
           set -a
@@ -359,7 +359,7 @@ jobs:
           results=[]
           for family,item in plan.items():
             proc=subprocess.run([
-              "curl","--silent","--show-error","--max-time","75",
+              "curl","--silent","--show-error","--max-time","185",
               "-H",f"Authorization: Bearer {os.environ['IMI_API_TOKEN']}",
               "-H","Content-Type: application/json","--data-binary",json.dumps(item),
               "-w","\\n__IMI_HTTP_STATUS__%{http_code}",

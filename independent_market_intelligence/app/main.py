@@ -79,6 +79,7 @@ from app.research.outcome_api import (router as outcome_router, register_discove
     register_family_manager_candidate, LEDGER as OUTCOME_LEDGER)
 from app.research.paper_trading_api import router as paper_trading_router
 from app.research.independent_ai_family import router as independent_ai_router
+from app.research.scheduled_market_scan import market_scan_config, run_scheduled_market_scan
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -422,6 +423,49 @@ def list_signals(family:str|None=Query(default=None),limit:int=Query(default=200
 def create_signal(body:SignalInput,authorization:str|None=Header(default=None)):
     authorize(authorization)
     raise HTTPException(status_code=403,detail="Signal emission is disabled in the independent research lab")
+
+
+@app.get("/api/research/candidates/latest")
+def latest_research_candidates(authorization:str|None=Header(default=None)):
+    """Return the latest verified scan report as research candidates, not trade signals."""
+    authorize(authorization)
+    path=DATA_DIR/"audits"/"market_scan_latest.json"
+    if not path.exists():
+        return {"status":"NO_SCAN_YET","items":[],"signal_emission":"DISABLED","trading":"DISABLED"}
+    try:
+        report=json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError) as exc:
+        raise HTTPException(status_code=500,detail="Latest market scan report is unreadable") from exc
+    items=[]
+    for scan in report.get("items",[]):
+        candidate=scan.get("opportunity_discovery") if isinstance(scan,dict) else None
+        if scan.get("status")=="COMPLETED" and isinstance(candidate,dict):
+            items.append({"symbol":scan.get("symbol"),"family":scan.get("family"),
+                         "timeframe":scan.get("timeframe"),"snapshot_id":scan.get("snapshot_id"),
+                         "source_timestamp":scan.get("source_timestamp"),"source_status":"VERIFIED_SNAPSHOT",
+                         "candidate":candidate,"classification":"RESEARCH_CANDIDATE_NOT_TRADING_SIGNAL"})
+    return {"status":report.get("status","UNKNOWN"),"run_id":report.get("run_id"),
+            "source_interpretation":report.get("interpretation"),"requested_scans":report.get("requested_scans",0),
+            "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
+            "items":items,"signal_emission":"DISABLED","trading":"DISABLED",
+            "scientific_approval":"NOT_GRANTED"}
+
+
+@app.post("/api/research/candidates/scan-now")
+def scan_research_candidates_now(authorization:str|None=Header(default=None)):
+    """Run a configured, provenance-checked research scan on demand; never emits trade signals."""
+    authorize(authorization)
+    config=market_scan_config()
+    if config is None:
+        raise HTTPException(status_code=409,detail="Research scan is not configured. Configure an independently approved market-data provider and enable IMI_MARKET_SCAN_ENABLED first.")
+    try:
+        report=run_scheduled_market_scan(SNAPSHOTS,symbols=config["symbols"])
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail=f"Research scan failed closed: {type(exc).__name__}") from exc
+    return {"status":report.get("status"),"run_id":report.get("run_id"),
+            "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
+            "candidate_capture_status":report.get("candidate_capture_status"),
+            "signal_emission":"DISABLED","trading":"DISABLED"}
 
 
 @app.post("/api/research/inventions/generate")

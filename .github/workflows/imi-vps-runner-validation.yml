@@ -162,7 +162,7 @@ jobs:
             TERMINAL="$(python -c 'import json; d=json.load(open("/tmp/imi-scan-status.json")); p=d.get("progress") or {}; print(d.get("status", ""), p.get("stage", "UNKNOWN"), p.get("completed_scans", 0), p.get("requested_scans", 0), (p.get("last_item") or {}).get("symbol", ""), (p.get("last_item") or {}).get("timeframe", ""))')"
             echo "IMI_SCAN_PROGRESS=$TERMINAL"
             TERMINAL="${TERMINAL%% *}"
-            if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
+            if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
             sleep 10
           done
           if [[ ! "$TERMINAL" =~ ^(COMPLETED|PARTIAL)$ ]]; then

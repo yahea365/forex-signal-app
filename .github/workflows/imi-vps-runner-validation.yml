@@ -12,6 +12,7 @@ on:
 permissions:
   contents: read
 
+# Manual cancellation marker used only to release the VPS runner for a queued deployment.
 concurrency:
   group: imi-vps-runner-validation
   cancel-in-progress: true

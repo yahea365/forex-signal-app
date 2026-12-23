@@ -156,6 +156,14 @@ jobs:
             echo "@reboot /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
             echo "* * * * * /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
           } | crontab -
+          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+          if [[ "$LINGER_STATE" != "yes" ]]; then
+            systemctl --user disable --now imi-cloudflared-quick-tunnel.service 2>/dev/null || true
+            /bin/bash "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"
+            URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+            echo "::add-mask::$URL"
+            echo "IMI_TUNNEL_URL=$URL" >> "$GITHUB_ENV"
+          fi
           echo "Cloudflare quick tunnel has a cron recovery path; its hostname may rotate after a VPS/session restart."
       - name: Verify public HTTPS tunnel reaches IMI
         shell: bash

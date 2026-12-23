@@ -94,7 +94,7 @@ jobs:
                   result = fetch_yahoo_daily_history(symbol, "D1")
                   print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} count={result['count']} last={result['candles'][-1]['timestamp']} status=OK")
               except Exception as exc:
-                  print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}; no synthetic data or fallback used")
+                  print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}:{str(exc)[:180]}; no synthetic data or fallback used")
           PY
 
       - name: Upload VPS test diagnostics

@@ -127,7 +127,7 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           if curl --fail --silent --show-error --max-time 60 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/data/free/biquote-live -o /tmp/imi-biquote-live.json; then
-            python -c 'import json; d=json.load(open("/tmp/imi-biquote-live.json")); print("IMI_BIQUOTE_LIVE",d.get("status"),"quotes",d.get("quote_count"),"fresh",d.get("fresh_count"),"trading",d.get("trading_eligibility")); [print("IMI_BIQUOTE",q.get("symbol"),q.get("freshness"),q.get("mid"),q.get("timestamp"),"signal_eligible",q.get("signal_eligible")) for q in d.get("quotes",[])]'
+            python -c 'import json; d=json.load(open("/tmp/imi-biquote-live.json")); print("IMI_BIQUOTE_LIVE",d.get("status"),"quotes",d.get("quote_count"),"fresh",d.get("fresh_count"),"trading",d.get("trading_eligibility")); [print("IMI_BIQUOTE",q.get("symbol"),q.get("freshness"),"bid",q.get("bid"),"ask",q.get("ask"),"mid",q.get("mid"),"spread",q.get("spread"),q.get("timestamp"),"signal_eligible",q.get("signal_eligible"),"reason",q.get("eligibility_reason")) for q in d.get("quotes",[])]'
           else
             echo "BIQUOTE_LIVE_UNAVAILABLE: no quote promoted, no synthetic fallback used."
           fi
@@ -284,6 +284,148 @@ jobs:
           else
             echo "IMI_EXTERNAL_AI_REVIEW unavailable; no model output promoted to signal."
           fi
+
+      - name: Verify independent AI generator configuration and execute only when explicitly enabled
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          curl --fail --silent --show-error --max-time 10 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/independent-ai/generator/status \
+            -o /tmp/imi-independent-ai-status.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path("/tmp/imi-independent-ai-status.json").read_text())
+          print("IMI_INDEPENDENT_AI_GENERATOR_STATUS",d.get("status"),"provider",d.get("provider_id"),
+                "model",d.get("model_id"),"connection_test",d.get("connection_test"),
+                "reason",d.get("reason"))
+          PY
+          if [[ "\${IMI_INDEPENDENT_AI_GENERATOR_ENABLED:-false}" != "true" ]]; then
+            echo "IMI_INDEPENDENT_AI_GENERATION skipped=operator_disabled"
+            exit 0
+          fi
+          for key in GROQ_API_KEY IMI_INDEPENDENT_AI_SPREAD_BPS IMI_INDEPENDENT_AI_COMMISSION_BPS IMI_INDEPENDENT_AI_SLIPPAGE_BPS IMI_INDEPENDENT_AI_SWAP_BPS; do
+            if [[ -z "\${!key:-}" ]]; then
+              echo "IMI_INDEPENDENT_AI_GENERATION skipped=missing_explicit_configuration variable=$key"
+              exit 0
+            fi
+          done
+          if [[ ",\${IMI_APPROVED_INDEPENDENT_AI_PROVIDERS:-}," != *",GROQ,"* ]]; then
+            echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_not_allowlisted"
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 15 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            "http://127.0.0.1:8018/api/research/snapshots?limit=100" \
+            -o /tmp/imi-independent-ai-snapshots.json
+          python - <<'PY'
+          import json
+          from datetime import datetime, timezone, timedelta
+          from pathlib import Path
+          data=json.loads(Path("/tmp/imi-independent-ai-snapshots.json").read_text())
+          scopes={
+            "SCALP":("M5",timedelta(hours=6),"AI-SCOPE-SCALP-001"),
+            "SWING":("M15",timedelta(hours=36),"AI-SCOPE-SWING-001"),
+            "MULTI_DAY":("H1",timedelta(days=3),"AI-SCOPE-MULTI-DAY-001"),
+            "FUTURE_TURNING_POINT":("D1",timedelta(days=7),"AI-SCOPE-TURNING-POINT-001"),
+          }
+          now=datetime.now(timezone.utc)
+          chosen={}
+          for family,(timeframe,max_age,scope_id) in scopes.items():
+            valid=[]
+            for item in data.get("items",[]):
+              if item.get("symbol")!="EURUSD" or item.get("timeframe")!=timeframe:
+                continue
+              try:
+                stamp=datetime.fromisoformat(item["source_timestamp"].replace("Z","+00:00"))
+                age=now-stamp.astimezone(timezone.utc)
+                if timedelta(seconds=-120)<=age<=max_age:
+                  valid.append((stamp,item))
+              except (KeyError,TypeError,ValueError):
+                continue
+            if valid:
+              chosen[family]={"scope_id":scope_id,"snapshot_id":max(valid,key=lambda x:x[0])[1]["snapshot_id"]}
+          Path("/tmp/imi-independent-ai-plan.json").write_text(json.dumps(chosen))
+          print("IMI_INDEPENDENT_AI_SNAPSHOT_FAMILIES",sorted(chosen))
+          PY
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          plan=json.loads(Path("/tmp/imi-independent-ai-plan.json").read_text())
+          results=[]
+          for family,item in plan.items():
+            proc=subprocess.run([
+              "curl","--silent","--show-error","--max-time","75","--fail",
+              "-H",f"Authorization: Bearer {os.environ['IMI_API_TOKEN']}",
+              "-H","Content-Type: application/json","--data-binary",json.dumps(item),
+              "http://127.0.0.1:8018/api/research/independent-ai/generate"
+            ],capture_output=True,text=True)
+            if proc.returncode:
+              print("IMI_INDEPENDENT_AI_ITEM",family,"FAILED",proc.stderr[-300:])
+              results.append({"family":family,"status":"FAILED"})
+              continue
+            try:
+              record=json.loads(proc.stdout)
+              valid=(record.get("decision_authority")=="RESEARCH_CANDIDATE_ONLY"
+                     and record.get("signal_emission")=="DISABLED"
+                     and record.get("trading")=="DISABLED")
+              results.append({"family":family,"status":"STORED" if valid else "INVALID_RESPONSE",
+                              "candidate_id":record.get("candidate_id")})
+              print("IMI_INDEPENDENT_AI_ITEM",family,record.get("candidate_id"),
+                    record.get("direction"),record.get("status"),"contract_valid",valid)
+            except ValueError:
+              results.append({"family":family,"status":"INVALID_JSON"})
+          Path("/tmp/imi-independent-ai-results.json").write_text(json.dumps(results))
+          if not results or any(x["status"]!="STORED" for x in results):
+            raise SystemExit("Independent AI generator did not store every eligible family candidate")
+          PY
+
+      - name: Build sanitized VPS diagnostics artifact
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          root=ET.Element("testsuite",name="IMI VPS end-to-end diagnostics",tests="1",failures="0",errors="0",skipped="0")
+          def read(name):
+            path=Path("/tmp")/name
+            try: return json.loads(path.read_text())
+            except (OSError,ValueError): return None
+          health=read("imi-health.json")
+          quotes=read("imi-biquote-live.json")
+          scan=read("imi-scan-status.json")
+          report=read("imi-candidates-latest.json")
+          signals=read("imi-signal-generation.json")
+          ai=read("imi-ai-review-result.json")
+          generator=read("imi-independent-ai-status.json")
+          generated=read("imi-independent-ai-results.json")
+          facts={
+            "service_health":health,
+            "biquote_status":None if quotes is None else {"status":quotes.get("status"),"quote_count":quotes.get("quote_count"),"fresh_count":quotes.get("fresh_count"),"trading_eligibility":quotes.get("trading_eligibility"),"quotes":[{k:q.get(k) for k in ("symbol","freshness","bid","ask","mid","spread","timestamp","signal_eligible","eligibility_reason")} for q in quotes.get("quotes",[])]},
+            "scan_status":None if scan is None else {k:scan.get(k) for k in ("status","completed_scans","failed_scans")},
+            "research_candidates":None if report is None else {"count":len(report.get("items",[])),"signal_emission":report.get("signal_emission"),"trading":report.get("trading"),"items":[{k:x.get(k) for k in ("symbol","family","timeframe","snapshot_id","snapshot_sha256","source_timestamp","status")} for x in report.get("items",[])]},
+            "signal_generation":None if signals is None else {"count":signals.get("count"),"active_signals":signals.get("active_signals"),"no_signal":signals.get("no_signal"),"provider_failures":len(signals.get("provider_failures",[])),"execution":signals.get("execution"),"signals":[{k:x.get(k) for k in ("symbol","family","timeframe","status","direction","reason")} for x in signals.get("signals",[])]},
+            "external_ai_review":None if ai is None else {"panel_status":ai.get("panel_status"),"completed":len(ai.get("items",[])),"errors":len(ai.get("errors",[])),"items":[{"role":(x.get("output") or {}).get("role"),"provider_id":(x.get("output") or {}).get("provider_id"),"model_id":(x.get("output") or {}).get("model_id"),"assessment":(x.get("output") or {}).get("assessment"),"source_trust":x.get("source_trust")} for x in ai.get("items",[])]},
+            "independent_ai_generator":generator,
+            "independent_ai_generation":generated,
+          }
+          props=ET.SubElement(root,"properties")
+          for key,value in facts.items():
+            ET.SubElement(props,"property",name=key,value=json.dumps(value,ensure_ascii=False,sort_keys=True)[:8000])
+          case=ET.SubElement(root,"testcase",classname="imi.vps",name="sanitized_runtime_diagnostics")
+          ET.SubElement(case,"system-out").text=json.dumps(facts,ensure_ascii=False,sort_keys=True,indent=2)
+          out=Path("independent_market_intelligence/runner-test-results.xml")
+          out.parent.mkdir(parents=True,exist_ok=True)
+          ET.ElementTree(root).write(out,encoding="utf-8",xml_declaration=True)
+          print("IMI_DIAGNOSTICS_ARTIFACT_READY",out)
+          PY
 
       - name: Upload VPS test diagnostics
         if: always()

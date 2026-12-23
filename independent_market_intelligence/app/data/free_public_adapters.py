@@ -81,7 +81,7 @@ def fetch_gdelt_news(query: str = "forex OR currency OR central bank OR inflatio
         })
     return {
         "provider_id": "GDELT_DOC_2", "dataset_id": f"GDELT:DOC:{timespan}",
-        "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "source_url": url, "retrieved_at": retrieved_at.isoformat(),
         "attribution": "Data: The GDELT Project — https://www.gdeltproject.org/",
         "license_note": "GDELT states its released datasets are free for commercial use; cite/link GDELT. DOC API courtesy rate limit applies.",
         "items": items, "count": len(items), "content_type": "HEADLINES_AND_LINKS_ONLY",
@@ -428,14 +428,25 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
     if not isinstance(chart, dict) or chart.get("error") or not isinstance(results, list) or not results:
         raise FreeSourceUnavailable("Yahoo Finance returned no chart series for requested ticker")
     result = results[0]
+    retrieved_at = datetime.now(timezone.utc)
+    bar_durations = {
+        "M5": timedelta(minutes=5), "M15": timedelta(minutes=15),
+        "H1": timedelta(hours=1), "D1": timedelta(days=1),
+    }
     timestamps = result.get("timestamp") or []
     quote = (((result.get("indicators") or {}).get("quote") or [{}])[0])
     candles = []
     invalid_ohlc_rows = 0
+    incomplete_bars_excluded = 0
     last = None
     for i, stamp in enumerate(timestamps):
         try:
             dt = datetime.fromtimestamp(int(stamp), timezone.utc)
+            # Yahoo timestamps identify bar opens. Exclude the still-forming
+            # candle (and any future-dated bar) so research uses closed OHLC only.
+            if dt + bar_durations[timeframe] > retrieved_at:
+                incomplete_bars_excluded += 1
+                continue
             values = [quote[k][i] for k in ("open", "high", "low", "close")]
             o, h, l, c = [float(v) for v in values]
         except (IndexError, KeyError, TypeError, ValueError, OverflowError):
@@ -458,6 +469,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "symbol": symbol, "ticker": ticker, "interval": timeframe, "candles": candles,
             "count": len(candles), "invalid_ohlc_rows_excluded": invalid_ohlc_rows,
+            "incomplete_bars_excluded": incomplete_bars_excluded,
             "data_quality_status": "VALIDATED_WITH_EXCLUSIONS" if invalid_ohlc_rows else "VALIDATED",
             "data_type": "HISTORICAL_OHLC_NOT_LIVE_TICK",
             "terms_note": "Yahoo Finance public chart endpoint is unofficial and personal/research-use only; no redistribution or commercial display rights are asserted.",

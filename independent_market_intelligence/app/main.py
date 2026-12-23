@@ -568,23 +568,32 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
 
 @app.post("/api/research/candidates/scan-now")
 def scan_research_candidates_now(background_tasks:BackgroundTasks,
+                                 symbols:str|None=Query(default=None,max_length=160),
                                  authorization:str|None=Header(default=None)):
-    """Queue a bounded background research scan; never blocks the API worker or emits trade signals."""
+    """Queue a bounded background scan; optional symbols must be a subset of the approved runtime allowlist."""
     authorize(authorization)
     config=market_scan_config()
     if config is None:
         raise HTTPException(status_code=409,detail="Research scan is not configured. Enable the approved research data provider first.")
+    requested_symbols=list(config["symbols"])
+    if symbols is not None:
+        requested_symbols=[item.strip().upper() for item in symbols.split(",") if item.strip()]
+        if (not requested_symbols or len(requested_symbols)>len(config["symbols"])
+                or len(set(requested_symbols))!=len(requested_symbols)
+                or any(item not in config["symbols"] for item in requested_symbols)):
+            raise HTTPException(status_code=422,detail="Requested scan symbols must be a unique subset of the approved runtime symbols.")
     current=_read_scan_job()
     if current and current.get("status") in {"QUEUED","RUNNING"}:
         return {"status":current.get("status"),"job_id":current.get("job_id"),
+                "symbols":current.get("symbols",[]),
                 "signal_emission":"DISABLED","trading":"DISABLED"}
     job_id=uuid.uuid4().hex
-    job={"job_id":job_id,"status":"QUEUED","symbols":config["symbols"],
+    job={"job_id":job_id,"status":"QUEUED","symbols":requested_symbols,
          "queued_at":datetime.now(timezone.utc).isoformat(),
          "signal_emission":"DISABLED","trading":"DISABLED"}
     _write_scan_job(job)
-    background_tasks.add_task(_execute_market_scan_job,job_id,config["symbols"])
-    return {"status":"QUEUED","job_id":job_id,"symbols":config["symbols"],
+    background_tasks.add_task(_execute_market_scan_job,job_id,requested_symbols)
+    return {"status":"QUEUED","job_id":job_id,"symbols":requested_symbols,
             "signal_emission":"DISABLED","trading":"DISABLED"}
 
 @app.get("/api/research/candidates/scan-status/{job_id}")

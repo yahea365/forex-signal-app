@@ -51,6 +51,34 @@ def test_scan_now_reuses_existing_running_job(tmp_path, monkeypatch):
     assert tasks.tasks == []
 
 
+
+def test_scan_now_replaces_stale_running_job_with_a_new_job(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    monkeypatch.setattr(main, "market_scan_config", lambda: {
+        "symbols": ["EURUSD"], "interval_minutes": 60,
+    })
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
+    existing = {
+        "job_id": "stuck-job", "status": "RUNNING",
+        "symbols": ["EURUSD"], "started_at": stale,
+        "progress": {"updated_at": stale},
+    }
+    (tmp_path / "market_scan_job.json").write_text(json.dumps(existing))
+    tasks = BackgroundTasks()
+
+    result = main.scan_research_candidates_now(tasks, authorization=None)
+
+    assert result["status"] == "QUEUED"
+    assert result["job_id"] != "stuck-job"
+    assert len(tasks.tasks) == 1
+    stored = json.loads((tmp_path / "market_scan_job.json").read_text())
+    assert stored["job_id"] == result["job_id"]
+    assert stored["status"] == "QUEUED"
+
 def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ENV", "development")
     monkeypatch.setattr(main, "API_TOKEN", "")

@@ -609,9 +609,7 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
             # Release ownership only for this stale job. Its worker may still
             # return later, but job-id checks prevent it from corrupting the
             # replacement job's status or heartbeat.
-            with SCAN_JOB_LOCK:
-                if ACTIVE_SCAN_JOB_ID == current.get("job_id"):
-                    ACTIVE_SCAN_JOB_ID = None
+            _release_scan_job(str(current.get("job_id", "")))
             _write_scan_job(current)
             current=None
         else:

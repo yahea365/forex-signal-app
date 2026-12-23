@@ -145,6 +145,8 @@ def test_terminal_scan_job_is_not_rewritten_by_restart_recovery(tmp_path, monkey
 
 
 def test_scan_status_keeps_job_history_after_latest_pointer_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
     monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
     first = {"job_id": "first-job", "status": "PARTIAL", "completed_scans": 2}
     second = {"job_id": "second-job", "status": "RUNNING", "completed_scans": 1}

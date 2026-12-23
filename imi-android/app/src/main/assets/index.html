@@ -88,7 +88,7 @@ async function biquoteQuotes(){
   const fresh=q.stale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
   return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:q.timestamp,quote_age_seconds:age,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',upstream_source:q.source||'BiQuote MT5 feed'};
  }).filter(q=>q.symbol);
- return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',provider_url:'https://biquote.io',retrieved_at:new Date(now).toISOString(),quote_count:quotes.length,fresh_count:quotes.filter(q=>q.freshness==='FRESH').length,quotes,failures:[]};
+ return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',provider_url:'https://biquote.io',retrieved_at:new Date(now).toISOString(),quote_count:quotes.length,fresh_count:quotes.filter(q=>q.freshness==='FRESH').length,status:quotes.some(q=>q.freshness==='FRESH')?'LIVE':'NO_FRESH_QUOTES',quotes,failures:[]};
 }
 async function biquoteCandles(symbol,timeframe){
  const spec=intervalSpec(timeframe);if(!spec)throw Error('بازه زمانی پشتیبانی نمی‌شود');
@@ -194,7 +194,7 @@ async function loadLiveQuotes(){
  box.innerHTML='<div class="empty">دریافت quoteهای زنده از BiQuote…</div>';
  try{
   const d=await api('/api/data/free/biquote-live');
-  status.textContent=d.status+' · '+d.fresh_count+'/'+d.quote_count+' قیمت تازه';
+  status.textContent=d.status+' · '+d.fresh_count+'/'+d.quote_count+' قیمت تازه';$('connectionState').textContent=d.fresh_count?'BiQuote · قیمت تازه':'BiQuote · قیمت تازه موجود نیست';$('connectionState').className=d.fresh_count?'status ok':'status';
   box.innerHTML=(d.quotes||[]).map(q=>{
    const fresh=q.freshness==='FRESH',closed=q.freshness==='CLOSED';
    const cls=fresh?'ok':closed?'':'bad';

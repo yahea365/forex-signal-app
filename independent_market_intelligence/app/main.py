@@ -1,8 +1,8 @@
-import hmac, os, json, hashlib, math, uuid, re, base64
+import hmac, os, json, hashlib, math, uuid, re, base64, threading
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse
 from app.core.request_limits import RequestSizeLimitMiddleware
 from pydantic import BaseModel, Field
@@ -118,6 +118,58 @@ DIRECTOR=ResearchDirector(specialist_evidence_registry=SPECIALIST_EVIDENCE,
                           outcome_candidate_capture=register_family_manager_candidate)
 API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
+SCAN_JOB_PATH=DATA_DIR/"audits"/"market_scan_job.json"
+SCAN_JOB_LOCK=threading.Lock()
+
+def _write_scan_job(payload:dict):
+    SCAN_JOB_PATH.parent.mkdir(parents=True,exist_ok=True)
+    temporary=SCAN_JOB_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+    os.replace(temporary,SCAN_JOB_PATH)
+
+def _read_scan_job():
+    if not SCAN_JOB_PATH.exists():
+        return None
+    try:
+        payload=json.loads(SCAN_JOB_PATH.read_text(encoding="utf-8"))
+        return payload if isinstance(payload,dict) else None
+    except (OSError,ValueError):
+        return None
+
+def _execute_market_scan_job(job_id:str,symbols:list[str]):
+    if not SCAN_JOB_LOCK.acquire(blocking=False):
+        current=_read_scan_job() or {}
+        if current.get("job_id")==job_id:
+            current.update({"status":"REJECTED","error_type":"SCAN_ALREADY_RUNNING"})
+            _write_scan_job(current)
+        return
+    try:
+        job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+        job.update({"status":"RUNNING","started_at":datetime.now(timezone.utc).isoformat()})
+        _write_scan_job(job)
+        report=run_scheduled_market_scan(SNAPSHOTS,symbols=symbols)
+        job.update({
+            "status":report.get("status","UNKNOWN"),
+            "completed_at":datetime.now(timezone.utc).isoformat(),
+            "completed_scans":report.get("completed_scans",0),
+            "failed_scans":report.get("failed_scans",0),
+            "candidate_capture_status":report.get("candidate_capture_status"),
+            "signal_emission":"DISABLED",
+            "trading":"DISABLED",
+        })
+        _write_scan_job(job)
+    except Exception as exc:
+        job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+        job.update({
+            "status":"FAILED_CLOSED",
+            "completed_at":datetime.now(timezone.utc).isoformat(),
+            "error_type":type(exc).__name__,
+            "signal_emission":"DISABLED",
+            "trading":"DISABLED",
+        })
+        _write_scan_job(job)
+    finally:
+        SCAN_JOB_LOCK.release()
 
 def authorize(authorization: str | None):
     if ENV=="development" and not API_TOKEN:return
@@ -459,20 +511,33 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
 
 
 @app.post("/api/research/candidates/scan-now")
-def scan_research_candidates_now(authorization:str|None=Header(default=None)):
-    """Run a configured, provenance-checked research scan on demand; never emits trade signals."""
+def scan_research_candidates_now(background_tasks:BackgroundTasks,
+                                 authorization:str|None=Header(default=None)):
+    """Queue a bounded background research scan; never blocks the API worker or emits trade signals."""
     authorize(authorization)
     config=market_scan_config()
     if config is None:
-        raise HTTPException(status_code=409,detail="Research scan is not configured. Configure an independently approved market-data provider and enable IMI_MARKET_SCAN_ENABLED first.")
-    try:
-        report=run_scheduled_market_scan(SNAPSHOTS,symbols=config["symbols"])
-    except Exception as exc:
-        raise HTTPException(status_code=503,detail=f"Research scan failed closed: {type(exc).__name__}") from exc
-    return {"status":report.get("status"),"run_id":report.get("run_id"),
-            "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
-            "candidate_capture_status":report.get("candidate_capture_status"),
+        raise HTTPException(status_code=409,detail="Research scan is not configured. Enable the approved research data provider first.")
+    current=_read_scan_job()
+    if current and current.get("status") in {"QUEUED","RUNNING"}:
+        return {"status":current.get("status"),"job_id":current.get("job_id"),
+                "signal_emission":"DISABLED","trading":"DISABLED"}
+    job_id=uuid.uuid4().hex
+    job={"job_id":job_id,"status":"QUEUED","symbols":config["symbols"],
+         "queued_at":datetime.now(timezone.utc).isoformat(),
+         "signal_emission":"DISABLED","trading":"DISABLED"}
+    _write_scan_job(job)
+    background_tasks.add_task(_execute_market_scan_job,job_id,config["symbols"])
+    return {"status":"QUEUED","job_id":job_id,"symbols":config["symbols"],
             "signal_emission":"DISABLED","trading":"DISABLED"}
+
+@app.get("/api/research/candidates/scan-status/{job_id}")
+def get_research_scan_status(job_id:str,authorization:str|None=Header(default=None)):
+    authorize(authorization)
+    job=_read_scan_job()
+    if not job or job.get("job_id")!=job_id:
+        raise HTTPException(status_code=404,detail="Research scan job not found")
+    return job
 
 
 @app.post("/api/research/inventions/generate")

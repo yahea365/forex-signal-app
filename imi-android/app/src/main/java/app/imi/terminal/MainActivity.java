@@ -89,7 +89,15 @@ public final class MainActivity extends Activity {
               routePath.contains("//") || !isAllowedRoute(method, routePath))
             throw new IllegalArgumentException("API route or method is not allowlisted");
           if (body != null && body.length() > 65536) throw new IllegalArgumentException("Request body exceeds size limit");
-          if (token == null || token.length() < 32) throw new IllegalArgumentException("API token is missing");
+          boolean publicMarketHost = "biquote.io".equalsIgnoreCase(host);
+          if (publicMarketHost) {
+            if (!"GET".equals(method) || !isAllowedMarketRoute(routePath))
+              throw new IllegalArgumentException("Only documented read-only BiQuote market endpoints are allowed");
+          } else {
+            if (token == null || token.length() < 32) throw new IllegalArgumentException("API token is missing");
+            if (!isAllowedRoute(method, routePath))
+              throw new IllegalArgumentException("API route or method is not allowlisted");
+          }
           String full = base.replaceAll("/+$", "") + path;
           conn = (HttpsURLConnection) new URL(full).openConnection();
           conn.setRequestMethod(method);
@@ -97,7 +105,7 @@ public final class MainActivity extends Activity {
           conn.setReadTimeout(25000);
           conn.setInstanceFollowRedirects(false);
           conn.setRequestProperty("Accept", "application/json");
-          conn.setRequestProperty("Authorization", "Bearer " + token);
+          if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
           conn.setRequestProperty("Cache-Control", "no-store");
           if ("POST".equals(method)) {
             conn.setDoOutput(true);
@@ -130,6 +138,13 @@ public final class MainActivity extends Activity {
     }
   }
 
+
+  private boolean isAllowedMarketRoute(String path) {
+    return path.equals("/api/latest") ||
+        path.equals("/api/news/market") ||
+        path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)") ||
+        path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)/ohlc");
+  }
 
   private boolean isAllowedRoute(String method, String path) {
     if ("GET".equals(method)) {

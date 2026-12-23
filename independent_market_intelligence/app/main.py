@@ -80,6 +80,7 @@ from app.research.outcome_api import (router as outcome_router, register_discove
 from app.research.paper_trading_api import router as paper_trading_router
 from app.research.independent_ai_family import router as independent_ai_router
 from app.research.scheduled_market_scan import market_scan_config, run_scheduled_market_scan
+from app.research.scan_job_state import expire_stale_scan_job
 
 BASE=Path(__file__).resolve().parents[1]
 load_dotenv(BASE/".env")
@@ -575,8 +576,12 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
         raise HTTPException(status_code=409,detail="Research scan is not configured. Enable the approved research data provider first.")
     current=_read_scan_job()
     if current and current.get("status") in {"QUEUED","RUNNING"}:
-        return {"status":current.get("status"),"job_id":current.get("job_id"),
-                "signal_emission":"DISABLED","trading":"DISABLED"}
+        if expire_stale_scan_job(current):
+            _write_scan_job(current)
+            current=None
+        else:
+            return {"status":current.get("status"),"job_id":current.get("job_id"),
+                    "signal_emission":"DISABLED","trading":"DISABLED"}
     job_id=uuid.uuid4().hex
     job={"job_id":job_id,"status":"QUEUED","symbols":config["symbols"],
          "queued_at":datetime.now(timezone.utc).isoformat(),

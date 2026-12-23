@@ -296,16 +296,34 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
     try:
         scan_config = market_scan_config()
         if scan_config is not None:
-            provider_config = ProviderConfig.from_env()
+            provider_kind = os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower()
             approved_sources = {
                 item.strip().casefold()
                 for item in os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",")
                 if item.strip()
             }
-            if provider_config.provider_id.casefold() not in approved_sources:
-                raise MarketScanConfigurationError(
-                    "configured market provider must appear in IMI_APPROVED_DATA_SOURCES"
-                )
+            if provider_kind == "yahoo":
+                if os.getenv("IMI_YAHOO_RESEARCH_ACK", "false").strip().lower() not in {"1", "true", "yes"}:
+                    raise MarketScanConfigurationError(
+                        "Yahoo public chart history requires explicit IMI_YAHOO_RESEARCH_ACK=true"
+                    )
+                # Yahoo's public chart interface is research-only, non-redistributable,
+                # and never treated as a licensed execution feed.
+            elif provider_kind == "stooq":
+                if "stooq_fx_history" not in approved_sources:
+                    raise MarketScanConfigurationError(
+                        "STOOQ_FX_HISTORY must appear in IMI_APPROVED_DATA_SOURCES"
+                    )
+                if not os.getenv("IMI_PROVIDER_LICENSE_REF", "").strip() or not os.getenv("IMI_PROVIDER_DATASET_ID", "").strip():
+                    raise MarketScanConfigurationError(
+                        "Stooq requires explicit terms reference and dataset identity"
+                    )
+            else:
+                provider_config = ProviderConfig.from_env()
+                if provider_config.provider_id.casefold() not in approved_sources:
+                    raise MarketScanConfigurationError(
+                        "configured market provider must appear in IMI_APPROVED_DATA_SOURCES"
+                    )
     except (MarketScanConfigurationError, ProviderNotConfigured) as exc:
         _atomic_json_write(output / "market_scan_configuration_error.json", {
             "status": "DISABLED_INVALID_OR_INCOMPLETE_CONFIGURATION",

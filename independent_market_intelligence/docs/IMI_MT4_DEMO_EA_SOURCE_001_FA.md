@@ -9,7 +9,7 @@
 - `EnableDemoOrders=false` به‌صورت پیش‌فرض.
 - `IsDemo()` باید true باشد.
 - `AccountCompany()` باید Alpari را نشان دهد.
-- نام سرور ترمینال باید دقیقاً با `AllowedDemoServer` غیرخالی که اپراتور وارد می‌کند برابر باشد.
+- سرور پیش‌فرض `AllowedDemoServer` برابر `Alpari-Demo` تنظیم شده است؛ EA فقط در صورت تطابق دقیق نام گزارش‌شده توسط خود MT4 آن را می‌پذیرد.
 - نماد باید در allowlist صریح باشد.
 - حجم با min/max/step ترمینال کنترل می‌شود؛ tick value/size و spread باید معتبر باشند.
 - حداقل فاصله SL/TP، margin و اجازه معامله ترمینال بررسی می‌شوند.

@@ -14,6 +14,7 @@ on:
     branches:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-android-network-queue-1.2.3"
       - "imi/fix-live-signals-premium-terminal-20261223"
       - "feat/imi-premium-quant-terminal"
       - "feat/imi-full-android-terminal-biquote-signals"

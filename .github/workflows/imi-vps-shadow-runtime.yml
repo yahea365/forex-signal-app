@@ -94,7 +94,7 @@ jobs:
                   values[key] = value
           output = [line for line in existing if not any(line.startswith(k + "=") for k in defaults)]
           output.extend(f"{key}={value}" for key, value in values.items() if key in defaults)
-          path.write_text("\\n".join(output) + "\\n", encoding="utf-8")
+          path.write_text("\n".join(output) + "\n", encoding="utf-8")
           path.chmod(0o600)
           print("External AI reviewer configured; credentials are not required or stored.")
           PY

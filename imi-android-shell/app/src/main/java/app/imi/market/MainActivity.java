@@ -2,33 +2,141 @@ package app.imi.market;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.webkit.*;
-import android.view.*;
-import android.widget.*;
-import android.graphics.Color;
-import org.json.*;
-import java.net.*;
-import java.io.*;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.*;
-import javax.net.ssl.HttpsURLConnection;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-  private WebView web;
-  private final ExecutorService pool=Executors.newFixedThreadPool(3);
-  @Override public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(Color.rgb(8,15,28)); getWindow().setNavigationBarColor(Color.rgb(8,15,28)); web=new WebView(this); web.setBackgroundColor(Color.rgb(8,15,28)); WebSettings s=web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false); s.setAllowContentAccess(false); if(android.os.Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true); web.addJavascriptInterface(new Bridge(),"IMI"); web.setWebViewClient(new WebViewClient()); setContentView(web); web.loadDataWithBaseURL("https://imi.local/",html(),"text/html","UTF-8",null); }
-  public final class Bridge {
-    @JavascriptInterface public void market(String symbols,String callback){pool.execute(()->{try{JSONArray a=new JSONArray(); for(String sym:symbols.split(",")){JSONObject item=new JSONObject(); item.put("symbol",sym); try{String stooq=sym.toLowerCase(); if(sym.equals("DXY"))stooq="dx.f"; String csv=get("https://stooq.com/q/d/l/?s="+URLEncoder.encode(stooq,"UTF-8")+"&i=d"); JSONArray bars=parse(csv); item.put("bars",bars); item.put("source","Stooq public daily OHLC"); item.put("status",bars.length()>=120?"VERIFIED_DAILY_DATA":"INSUFFICIENT_HISTORY"); item.put("signal",analyze(sym,bars));}catch(Exception e){item.put("status","SOURCE_UNAVAILABLE");item.put("error",e.getClass().getSimpleName());} a.put(item);} String js="javascript:"+callback+"("+JSONObject.quote(a.toString())+")"; runOnUiThread(()->web.evaluateJavascript(js,null));}catch(Exception ignored){}});}
-    @JavascriptInterface public void news(String callback){pool.execute(()->{String result="[]";try{JSONObject root=new JSONObject(get("https://api.gdeltproject.org/api/v2/doc/doc?query=forex%20OR%20currency%20OR%20central%20bank&mode=artlist&format=json&maxrecords=15&timespan=24h"));result=root.optJSONArray("articles")!=null?root.getJSONArray("articles").toString():"[]";}catch(Exception ignored){} final String r=result;runOnUiThread(()->web.evaluateJavascript("javascript:"+callback+"("+JSONObject.quote(r)+")",null));});}
-    @JavascriptInterface public String appVersion(){return "IMI Standalone 1.1 • local-first • no server URL required";}
-  }
-  private String get(String address)throws Exception{HttpsURLConnection c=(HttpsURLConnection)new URL(address).openConnection();c.setConnectTimeout(12000);c.setReadTimeout(18000);c.setRequestProperty("User-Agent","IMI-Independent-Market-Intelligence/1.1");int code=c.getResponseCode();if(code!=200)throw new IOException("HTTP "+code);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[]buf=new byte[8192];int n;while((n=in.read(buf))>0)out.write(buf,0,n);return out.toString("UTF-8");}finally{c.disconnect();}}
-  private JSONArray parse(String csv)throws Exception{JSONArray out=new JSONArray();String[] lines=csv.trim().split("\\r?\\n");for(int i=1;i<lines.length;i++){String[]p=lines[i].split(",");if(p.length<5)continue;JSONObject x=new JSONObject();x.put("date",p[0]);x.put("open",Double.parseDouble(p[1]));x.put("high",Double.parseDouble(p[2]));x.put("low",Double.parseDouble(p[3]));x.put("close",Double.parseDouble(p[4]));out.put(x);}return out;}
-  private JSONObject analyze(String symbol,JSONArray b)throws Exception{JSONObject n=new JSONObject();n.put("status","NO_SIGNAL");n.put("reason","No confirmed daily breakout setup");n.put("family","MULTI_DAY");if(b.length()<120){n.put("reason","At least 120 real daily candles required");return n;}double[] c=new double[b.length()],h=new double[b.length()],l=new double[b.length()];for(int i=0;i<b.length();i++){JSONObject x=b.getJSONObject(i);c[i]=x.getDouble("close");h[i]=x.getDouble("high");l[i]=x.getDouble("low");}double e20=ema(c,20),e50=ema(c,50),rsi=rsi(c),atr=atr(h,l,c),hi=-1,lo=Double.MAX_VALUE;for(int i=b.length()-21;i<b.length()-1;i++){hi=Math.max(hi,h[i]);lo=Math.min(lo,l[i]);}boolean buy=c[c.length-1]>e20&&e20>e50&&rsi>=52&&rsi<=72&&c[c.length-1]>hi;boolean sell=c[c.length-1]<e20&&e20<e50&&rsi>=28&&rsi<=48&&c[c.length-1]<lo;if(buy==sell)return n;double entry=c[c.length-1],risk=atr*1.6,sl=buy?entry-risk:entry+risk;JSONArray tp=new JSONArray();for(double rr:new double[]{1.5,2.5,3.5})tp.put(buy?entry+risk*rr:entry-risk*rr);n.put("status","ACTIVE_RULE_SIGNAL");n.put("direction",buy?"BUY":"SELL");n.put("symbol",symbol);n.put("family","MULTI_DAY");n.put("timeframe","D1");n.put("entry",entry);n.put("stop_loss",sl);n.put("take_profits",tp);n.put("atr14",atr);n.put("rsi14",rsi);n.put("ema20",e20);n.put("ema50",e50);n.put("market_date",b.getJSONObject(b.length()-1).getString("date"));n.put("source","Stooq daily OHLC");n.put("validation","REAL_DATA_RULE_BASED_NOT_FORWARD_VALIDATED");n.put("execution","NOT_EXECUTED");return n;}
-  private double ema(double[]a,int p){double v=0;for(int i=0;i<p;i++)v+=a[i];v/=p;double k=2.0/(p+1);for(int i=p;i<a.length;i++)v=a[i]*k+v*(1-k);return v;}
-  private double rsi(double[]c){double g=0,d=0;for(int i=c.length-14;i<c.length;i++){double x=c[i]-c[i-1];g+=Math.max(0,x);d+=Math.max(0,-x);}if(d==0)return 100;return 100-100/(1+g/14/(d/14));}
-  private double atr(double[]h,double[]l,double[]c){double t=0;for(int i=h.length-14;i<h.length;i++)t+=Math.max(h[i]-l[i],Math.max(Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])));return t/14;}
-  private String html(){return """
-<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><meta charset='utf-8'><style>*{box-sizing:border-box}body{margin:0;background:#08101e;color:#eaf2ff;font:15px Arial,sans-serif;padding:16px;background-image:radial-gradient(at 90% 0,#17345b 0,transparent 35%)}header{display:flex;justify-content:space-between;align-items:center;margin:8px 0 20px}.brand{font-size:23px;font-weight:800;letter-spacing:1px}.sub{color:#8ba8c9;font-size:12px;margin-top:5px}.pill{background:#102c27;color:#60e6b2;padding:8px 10px;border-radius:20px;font-size:11px}.hero{padding:18px;border:1px solid #24415f;border-radius:20px;background:linear-gradient(135deg,#102440,#101a2d);margin-bottom:16px}.hero h2{margin:0 0 8px;font-size:20px}.muted{color:#91a7c3;font-size:12px;line-height:1.6}.btn{background:linear-gradient(90deg,#2c83f6,#42b7dc);color:white;border:0;border-radius:12px;padding:13px 18px;font-weight:bold;width:100%;margin-top:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}.tile,.card{background:#111e31;border:1px solid #223751;border-radius:15px;padding:14px}.tile b{font-size:19px;display:block;margin-top:8px}.tile span{color:#8ca8c6;font-size:11px}.section{font-size:16px;font-weight:bold;margin:22px 2px 10px}.card{margin-bottom:10px}.top{display:flex;justify-content:space-between;align-items:center}.buy{color:#4ce1a7;font-weight:bold}.sell{color:#ff778e;font-weight:bold}.no{color:#ffcb6b}.levels{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:12px}.level{background:#0b1524;padding:9px;border-radius:9px;font-size:12px;color:#93a9c5}.level b{display:block;color:#e8f3ff;margin-top:5px}.nav{display:flex;gap:7px;overflow:auto;margin:15px 0}.nav button{white-space:nowrap;background:#14253b;border:1px solid #294361;color:#bdd2e8;border-radius:20px;padding:9px 13px}.footer{color:#7189a7;font-size:10px;text-align:center;padding:20px}.newsitem{border-bottom:1px solid #24364e;padding:12px 0;color:#d4e5f7}.warn{color:#ffc76d;font-size:12px;line-height:1.5}</style></head><body><header><div><div class='brand'>IMI <span style='color:#51b8ff'>QUANT</span></div><div class='sub'>INDEPENDENT MARKET INTELLIGENCE</div></div><div class='pill'>● SELF-RESEARCH</div></header><div class='hero'><h2>Autonomous Market Lab</h2><div class='muted'>Standalone Android terminal · Live-source refresh · Independent signal research & audit</div><div class='nav'><button onclick='loadMarket()'>Market scan</button><button onclick='loadNews()'>News</button><button onclick='showAudit()'>Signal audit</button><button onclick='showReport()'>Quality report</button></div><button class='btn' onclick='loadMarket()'>⟳ دریافت داده واقعی و تحلیل بازار</button></div><div class='grid'><div class='tile'><span>DATA FEED</span><b id='feed'>در انتظار</b><span>Stooq public daily OHLC</span></div><div class='tile'><span>ACTIVE SETUPS</span><b id='count'>—</b><span>Rule-based, not win probability</span></div><div class='tile'><span>RESEARCH MODE</span><b>Enabled</b><span>Trading execution disabled</span></div><div class='tile'><span>AI GATEWAY</span><b>Local rules</b><span>No external AI key configured</span></div></div><div class='section'>سیگنال‌های واقعی مبتنی بر داده بازار</div><div class='warn'>قیمت و کندل از منبع عمومی دریافت می‌شود. استراتژی هنوز آزمون آینده‌نگر و وین‌ریت تأییدشده ندارد. برای جلوگیری از جعل، در نبود setup معتبر سیگنال صادر نمی‌شود. این نسخه فقط داده روزانه دارد؛ SCALP و SWING در این منبع تأیید نمی‌شوند.</div><div id='signals'><div class='card muted'>برای دریافت داده بازار، دکمه تحلیل را بزنید.</div></div><div class='section'>بازار / نمودار داده</div><div id='market' class='card muted'>پس از واکشی، آخرین قیمت و تاریخ داده نمایش داده می‌شود.</div><div class='section'>خبرهای بازار</div><div id='news' class='card muted'>خبرها با درخواست جداگانه بارگذاری می‌شوند.</div><div class='section'>ممیزی و ارزیابی خودمختار</div><div id='audit' class='card muted'>سیگنال‌ها با منبع، تاریخ کندل، شروط استراتژی و وضعیت اعتبارسنجی ثبت می‌شوند. معامله و ادعای عملکرد سودآور فعال نیست.</div><div class='footer'>IMI Standalone 1.1 · No server address / no token prompt · Real public-source data only</div><script>let latest=[];function esc(x){return String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function callMarket(){IMI.market('EURUSD,GBPUSD,USDJPY,AUDUSD,USDCAD,USDCHF,NZDUSD,DXY','marketDone')}function loadMarket(){document.getElementById('feed').innerText='در حال واکشی…';document.getElementById('signals').innerHTML='<div class="card">در حال دریافت داده از منبع عمومی بازار…</div>';callMarket()}function marketDone(raw){let a=[];try{a=JSON.parse(raw)}catch(e){}latest=a;let ok=a.filter(x=>x.bars&&x.bars.length>=120);document.getElementById('feed').innerText=ok.length+'/'+a.length+' منابع';let signals=a.filter(x=>x.signal&&x.signal.status==='ACTIVE_RULE_SIGNAL');document.getElementById('count').innerText=signals.length;document.getElementById('signals').innerHTML=signals.length?signals.map(x=>card(x.signal)).join(''): '<div class="card"><span class="no">فعلاً setup تأییدشده‌ای وجود ندارد</span><div class="muted">داده دریافت شد اما شروط کامل breakout و هم‌جهتی EMA/RSI فراهم نیست. NO SIGNAL یک نتیجه معتبر پژوهشی است.</div></div>';document.getElementById('market').innerHTML=a.map(x=>{let b=x.bars||[],z=b[b.length-1];return '<div style="padding:7px 0;border-bottom:1px solid #24364e"><b>'+esc(x.symbol)+'</b> '+(z?esc(z.close)+' <span class="muted">'+esc(z.date)+'</span>':'<span class="no">'+esc(x.status)+'</span>')+'</div>'}).join('');document.getElementById('audit').innerHTML='<b>آخرین بررسی:</b> '+new Date().toLocaleString()+'<div class="muted">داده‌های قابل دریافت: '+ok.length+' نماد از '+a.length+' · سیگنال‌های فعلی: '+signals.length+' · منبع: Stooq روزانه · forward validation: pending</div>'}function card(s){let buy=s.direction==='BUY';return '<div class="card"><div class="top"><b>'+esc(s.symbol)+' · '+esc(s.family)+'</b><span class="'+(buy?'buy':'sell')+'">'+esc(s.direction)+'</span></div><div class="muted">'+esc(s.timeframe)+' · کندل '+esc(s.market_date)+' · '+esc(s.source)+'</div><div class="levels"><div class="level">Entry<b>'+Number(s.entry).toFixed(5)+'</b></div><div class="level">Stop Loss<b style="color:#ff788b">'+Number(s.stop_loss).toFixed(5)+'</b></div>'+s.take_profits.map((x,i)=>'<div class="level">TP'+(i+1)+'<b style="color:#55dfaa">'+Number(x).toFixed(5)+'</b></div>').join('')+'</div><div class="muted">RSI '+Number(s.rsi14).toFixed(1)+' · ATR '+Number(s.atr14).toFixed(5)+' · عملکرد اعتبارسنجی نشده · اجرا غیرفعال</div></div>'}function loadNews(){document.getElementById('news').innerText='در حال دریافت اخبار…';IMI.news('newsDone')}function newsDone(raw){let a=[];try{a=JSON.parse(raw)}catch(e){}document.getElementById('news').innerHTML=a.length?a.map(x=>'<div class="newsitem"><b>'+esc(x.title)+'</b><div class="muted">'+esc(x.domain)+' · '+esc(x.seendate)+'</div></div>').join(''):'<div class="muted">خبر در دسترس نیست؛ اتصال خبر یا سرویس عمومی موقتاً محدود است.</div>'}function showAudit(){document.getElementById('audit').innerHTML='<b>Signal audit</b><div class="muted">منبع کندل، تاریخ آخرین کندل، EMA20/50، RSI14، شکست ۲۰ کندل و ATR برای هر سیگنال نمایش داده می‌شود. NO_SIGNAL و خطای منبع نیز ثبت می‌شوند. داده تاریخی روزانه و سیگنال‌های جاری، سودآوری آینده را تضمین نمی‌کنند.</div>'}function showReport(){let n=latest.length,valid=latest.filter(x=>x.bars&&x.bars.length>=120).length,active=latest.filter(x=>x.signal&&x.signal.status==='ACTIVE_RULE_SIGNAL').length;document.getElementById('audit').innerHTML='<b>گزارش ارزیابی مخترع / Research QA</b><div class="muted">نمادهای واکشی‌شده: '+n+' · داده کافی: '+valid+' · setup فعال: '+active+'<br>آزمون forward: انجام نشده · win rate: هنوز قابل ادعا نیست · هزینه spread/commission/slippage: در مدل نیست · سفارش بروکر: خاموش · نتیجه محافظه‌کارانه: فقط تحقیق و مشاهده.</div>'}document.getElementById('feed').innerText='آماده اتصال';</script></body></html>\n""";}
-  @Override public void onDestroy(){pool.shutdownNow();if(web!=null)web.destroy();super.onDestroy();}
+    private WebView webView;
+    private final ExecutorService network = Executors.newFixedThreadPool(4);
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        webView = new WebView(this);
+        webView.setBackgroundColor(0xFF07111F);
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.addJavascriptInterface(new NativeMarketBridge(), "IMI");
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request.getUrl().toString();
+                return !url.startsWith("file:///android_asset/www/");
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return url == null || !url.startsWith("file:///android_asset/www/");
+            }
+        });
+        setContentView(webView);
+        webView.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    private boolean allowed(URL url) {
+        if (!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo() != null ||
+            (url.getPort() != -1 && url.getPort() != 443)) return false;
+        String host = url.getHost().toLowerCase();
+        String path = url.getPath();
+        if ("biquote.io".equals(host)) {
+            return path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)");
+        }
+        if ("query1.finance.yahoo.com".equals(host)) {
+            return path.matches("/v8/finance/chart/(EURUSD=X|GBPUSD=X|USDJPY=X|DX-Y\\.NYB)");
+        }
+        if ("api.gdeltproject.org".equals(host)) {
+            return "/api/v2/doc/doc".equals(path);
+        }
+        return false;
+    }
+
+    private final class NativeMarketBridge {
+        @JavascriptInterface public void get(String requestId, String address) {
+            network.execute(() -> {
+                JSONObject result = new JSONObject();
+                HttpURLConnection connection = null;
+                try {
+                    URL url = new URL(address);
+                    if (!allowed(url)) throw new IOException("این منبع در فهرست مجاز IMI نیست.");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setRequestMethod("GET");
+                    connection.setConnectTimeout(10000);
+                    connection.setReadTimeout(15000);
+                    connection.setInstanceFollowRedirects(false);
+                    connection.setRequestProperty("Accept", "application/json");
+                    connection.setRequestProperty("User-Agent", "IMI-Android/1.1 market-research");
+                    int status = connection.getResponseCode();
+                    InputStream stream = status >= 200 && status < 300
+                        ? connection.getInputStream() : connection.getErrorStream();
+                    String body = stream == null ? "" : readLimited(stream, 2 * 1024 * 1024);
+                    result.put("status", status);
+                    result.put("body", body);
+                    if (status < 200 || status >= 300) result.put("error", "HTTP " + status);
+                } catch (Exception error) {
+                    try {
+                        result.put("status", 0);
+                        result.put("body", "");
+                        result.put("error", error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+                    } catch (Exception ignored) { }
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+                final String safeId = JSONObject.quote(requestId == null ? "" : requestId);
+                final String safeResult = JSONObject.quote(result.toString());
+                if (webView != null) {
+                    webView.post(() -> webView.evaluateJavascript(
+                        "window.__imiReceive(" + safeId + "," + safeResult + ")", null));
+                }
+            });
+        }
+    }
+
+    private String readLimited(InputStream input, int maxBytes) throws IOException {
+        try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0, count;
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > maxBytes) throw new IOException("پاسخ منبع بیش از حد مجاز است.");
+                out.write(buffer, 0, count);
+            }
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) webView.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        if (webView != null) {
+            webView.stopLoading();
+            webView.removeJavascriptInterface("IMI");
+            webView.destroy();
+            webView = null;
+        }
+        network.shutdownNow();
+        super.onDestroy();
+    }
 }

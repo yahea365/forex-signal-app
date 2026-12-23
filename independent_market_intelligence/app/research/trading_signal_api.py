@@ -96,7 +96,7 @@ def build_signal(snapshot: dict, family: str) -> dict:
     if (bullish and not sl < entry < tps[0] < tps[1] < tps[2]) or (bearish and not tps[2] < tps[1] < tps[0] < entry < sl):
         return {"status": "NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
     return {
-        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot.get('snapshot_id')}:{family}:{direction}:atr-breakout-v1")),
+        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:atr-breakout-v1")),
         "status": "ACTIVE_RULE_BASED_SIGNAL",
         "signal_type": "REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
         "family": family, "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],

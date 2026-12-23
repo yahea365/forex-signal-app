@@ -61,7 +61,9 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          if python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
+          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=' "$HOME/.config/imi/runtime.env"; then
+            echo "External AI gateway already configured; skipping a redundant provider probe."
+          elif python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
             python3 - <<'PY'
             from pathlib import Path
             path=Path.home()/".config/imi/runtime.env"

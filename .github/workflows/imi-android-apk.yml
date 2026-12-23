@@ -100,11 +100,9 @@ jobs:
           test -s "$APK"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.market'"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
-            test -n "$IMI_SERVER_URL"
-            test "${#IMI_API_TOKEN}" -ge 32
-            echo "Owner-specific auto-connect values were provided to the Android build."
-          fi
+          test -n "$IMI_SERVER_URL"
+          test "${#IMI_API_TOKEN}" -ge 32
+          echo "Owner-specific auto-connect values were provided to the Android build."
           sha256sum "$APK" > "$APK.sha256"
       - name: Upload installable APK
         uses: actions/upload-artifact@v4

@@ -164,6 +164,64 @@ jobs:
           if int(job.get("completed_scans",0)) < 1:
               raise SystemExit("No completed provenance-checked scan available")
           PY
+      - name: Verify end-to-end external AI advisory review (non-gating)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
+          items=report.get("items",[])
+          if not items:
+              print("IMI_EXTERNAL_AI_REVIEW skipped=no_verified_candidate")
+              raise SystemExit(0)
+          item=items[0]
+          family=item.get("family")
+          snapshot_id=item.get("snapshot_id")
+          snapshot_sha256=item.get("snapshot_sha256")
+          if not all((family,snapshot_id,snapshot_sha256)):
+              print("IMI_EXTERNAL_AI_REVIEW skipped=missing_snapshot_provenance")
+              raise SystemExit(0)
+          request={
+              "family":family,
+              "horizon":family,
+              "roles":["ADVERSARIAL_AUDITOR"],
+              "evidence_refs":[{
+                  "kind":"MARKET_SNAPSHOT",
+                  "reference":snapshot_id,
+                  "sha256":snapshot_sha256,
+              }],
+          }
+          Path("/tmp/imi-ai-review-request.json").write_text(json.dumps(request))
+          PY
+          if ! test -s /tmp/imi-ai-review-request.json; then exit 0; fi
+          if curl --fail --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/imi-ai-review-request.json \
+            "http://127.0.0.1:8018/api/research/specialists/panel/$(python -c 'import json; d=json.load(open("/tmp/imi-ai-review-request.json")); print(d["evidence_refs"][0]["reference"])')" \
+            -o /tmp/imi-ai-review-result.json; then
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            data=json.loads(Path("/tmp/imi-ai-review-result.json").read_text())
+            print("IMI_EXTERNAL_AI_REVIEW",data.get("panel_status"),
+                  "completed",len(data.get("items",[])),"errors",len(data.get("errors",[])))
+            for record in data.get("items",[]):
+                out=record.get("output") or {}
+                print("IMI_EXTERNAL_AI_ASSESSMENT",out.get("provider_id"),
+                      out.get("model_id"),out.get("role"),out.get("assessment"),
+                      "calibration",out.get("calibration_status"))
+            PY
+          else
+            echo "IMI_EXTERNAL_AI_REVIEW unavailable; no model output promoted to signal."
+          fi
+
       - name: Upload VPS test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

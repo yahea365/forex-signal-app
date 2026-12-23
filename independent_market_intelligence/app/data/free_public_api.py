@@ -6,6 +6,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 import httpx
 
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable, BiQuoteContractError
+from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
@@ -48,6 +49,32 @@ def biquote_live(authorization: str | None = Header(default=None)):
         raise HTTPException(status_code=502, detail="BiQuote response contract failed") from exc
     except BiQuoteUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/biquote-ohlc")
+def biquote_ohlc(symbol: str = Query("EURUSD", min_length=6, max_length=6),
+                 timeframe: str = Query("H1", max_length=3),
+                 authorization: str | None = Header(default=None)):
+    """Read-only validated completed OHLC bars from the public BiQuote feed."""
+    _authorize(authorization)
+    try:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
+            snapshot = fetch_biquote_snapshot(symbol, timeframe, client=client)
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ProviderContractError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "provider_id": snapshot["source"],
+        "dataset_id": snapshot["provider_dataset_id"],
+        "symbol": snapshot["symbol"],
+        "timeframe": snapshot["timeframe"],
+        "source_timestamp": snapshot["source_timestamp"],
+        "snapshot_id": snapshot["snapshot_id"],
+        "count": len(snapshot["candles"]),
+        "candles": snapshot["candles"],
+        "data_type": "CLOSED_NON_BACKFILLED_BIQUOTE_OHLC",
+    }
 
 
 @router.get("/news")

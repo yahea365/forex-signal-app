@@ -1,0 +1,194 @@
+package app.imi.terminal;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.graphics.Color;
+import android.view.View;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.SslErrorHandler;
+import android.net.http.SslError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
+
+public final class MainActivity extends Activity {
+  private WebView web;
+  private final ExecutorService io = Executors.newSingleThreadExecutor();
+
+  @Override public void onCreate(Bundle state) {
+    super.onCreate(state);
+    getWindow().setStatusBarColor(Color.rgb(3, 9, 20));
+    getWindow().setNavigationBarColor(Color.rgb(3, 9, 20));
+    getWindow().getDecorView().setSystemUiVisibility(0);
+    web = new WebView(this);
+    web.setBackgroundColor(Color.rgb(3, 9, 20));
+    WebSettings s = web.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(true);
+    s.setAllowContentAccess(false);
+    s.setAllowFileAccessFromFileURLs(false);
+    s.setAllowUniversalAccessFromFileURLs(false);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    s.setSafeBrowsingEnabled(true);
+    web.addJavascriptInterface(new NativeApi(), "imiNative");
+    web.setWebChromeClient(new WebChromeClient());
+    web.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        Uri uri = request.getUrl();
+        if ("file".equalsIgnoreCase(uri.getScheme()) &&
+            "android_asset".equalsIgnoreCase(uri.getHost())) return false;
+        if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
+          try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+        }
+        return true;
+      }
+      @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+        handler.cancel();
+      }
+    });
+    setContentView(web);
+    web.loadUrl("file:///android_asset/index.html");
+  }
+
+  private final class NativeApi {
+    @JavascriptInterface
+    public void request(String base, String path, String token, String method, String body, String callbackId) {
+      if (callbackId == null || !callbackId.matches("[0-9]{10,20}")) return;
+      io.execute(() -> {
+        JSONObject result = new JSONObject();
+        HttpsURLConnection conn = null;
+        try {
+          URI baseUri = URI.create(base);
+          String host = baseUri.getHost();
+          if (!"https".equalsIgnoreCase(baseUri.getScheme()) || host == null ||
+              baseUri.getUserInfo() != null || baseUri.getFragment() != null || baseUri.getQuery() != null ||
+              (baseUri.getPort() != -1 && baseUri.getPort() != 443) ||
+              (baseUri.getPath() != null && !baseUri.getPath().isEmpty() && !baseUri.getPath().equals("/")) ||
+              host.toLowerCase().contains("eliaquant") || host.toLowerCase().contains("elia98") ||
+              host.equalsIgnoreCase("localhost") || host.equals("127.0.0.1") || host.equals("::1"))
+            throw new IllegalArgumentException("Only an independent public HTTPS IMI host is allowed");
+          URI route = URI.create(path);
+          String routePath = route.getPath();
+          if (!path.startsWith("/") || route.getScheme() != null || route.getAuthority() != null ||
+              route.getFragment() != null || routePath == null || routePath.contains("..") ||
+              routePath.contains("//"))
+            throw new IllegalArgumentException("Invalid API path");
+          if (body != null && body.length() > 65536) throw new IllegalArgumentException("Request body exceeds size limit");
+          boolean publicMarketHost = "biquote.io".equalsIgnoreCase(host);
+          if (publicMarketHost) {
+            if (!"GET".equals(method) || !isAllowedMarketRoute(routePath))
+              throw new IllegalArgumentException("Only documented read-only BiQuote market endpoints are allowed");
+          } else {
+            if (token == null || token.length() < 32) throw new IllegalArgumentException("API token is missing");
+            if (!isAllowedRoute(method, routePath))
+              throw new IllegalArgumentException("API route or method is not allowlisted");
+          }
+          String full = base.replaceAll("/+$", "") + path;
+          conn = (HttpsURLConnection) new URL(full).openConnection();
+          conn.setRequestMethod(method);
+          conn.setConnectTimeout(12000);
+          conn.setReadTimeout(25000);
+          conn.setInstanceFollowRedirects(false);
+          conn.setRequestProperty("Accept", "application/json");
+          if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
+          conn.setRequestProperty("Cache-Control", "no-store");
+          if ("POST".equals(method)) {
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] bytes = (body == null ? "" : body).getBytes(StandardCharsets.UTF_8);
+            try (java.io.OutputStream output = conn.getOutputStream()) { output.write(bytes); }
+          }
+          int code = conn.getResponseCode();
+          InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
+          String responseBody = in == null ? "" : readLimited(in, 1024 * 1024);
+          result.put("ok", code >= 200 && code < 300);
+          result.put("status", code);
+          if (!responseBody.isEmpty()) {
+            try { result.put("body", new JSONObject(responseBody)); }
+            catch (Exception notObject) { result.put("raw", responseBody); }
+          }
+          if (code < 200 || code >= 300) result.put("error", "HTTP " + code);
+        } catch (Exception e) {
+          try { result.put("ok", false); result.put("error", e.getClass().getSimpleName() + ": " + e.getMessage()); }
+          catch (Exception ignored) {}
+        } finally {
+          if (conn != null) conn.disconnect();
+          final String payload = result.toString();
+          runOnUiThread(() -> {
+            if (web != null) web.evaluateJavascript(
+              "window.imiNativeResult(" + JSONObject.quote(callbackId) + ",JSON.parse(" + JSONObject.quote(payload) + "))", null);
+          });
+        }
+      });
+    }
+  }
+
+
+  private boolean isAllowedMarketRoute(String path) {
+    return path.equals("/api/latest") ||
+        path.equals("/api/news/market") ||
+        path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)") ||
+        path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)/ohlc");
+  }
+
+  private boolean isAllowedRoute(String method, String path) {
+    if ("GET".equals(method)) {
+      return path.equals("/health") ||
+          path.equals("/api/operations/readiness") ||
+          path.equals("/api/signals/active") ||
+          path.equals("/api/data/free/biquote-live") ||
+          path.equals("/api/data/free/biquote-ohlc") ||
+          path.equals("/api/data/free/yahoo-history") ||
+          path.equals("/api/data/free/news") ||
+          path.equals("/api/audit/latest") ||
+          path.equals("/api/audit/history") ||
+          path.equals("/api/paper-trading/replays") ||
+          path.equals("/api/research/candidates/latest") ||
+          path.equals("/api/research/inventions") ||
+          path.matches("/api/research/candidates/scan-status/[A-Za-z0-9_-]+") ||
+          path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
+    }
+    if ("POST".equals(method)) {
+      return path.equals("/api/signals/generate") ||
+          path.equals("/api/research/candidates/scan-now") ||
+          path.matches("/api/research/specialists/panel/[A-Za-z0-9_-]+");
+    }
+    return false;
+  }
+
+  private static String readLimited(InputStream in, int max) throws Exception {
+    try (InputStream input = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      byte[] buf = new byte[8192]; int n; int total = 0;
+      while ((n = input.read(buf)) != -1) {
+        total += n; if (total > max) throw new IllegalStateException("Response exceeds size limit");
+        out.write(buf, 0, n);
+      }
+      return out.toString(StandardCharsets.UTF_8.name());
+    }
+  }
+
+  @Override protected void onDestroy() {
+    if (web != null) { web.removeJavascriptInterface("imiNative"); web.destroy(); web = null; }
+    io.shutdownNow();
+    super.onDestroy();
+  }
+
+  @Override public void onBackPressed() {
+    if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+  }
+}

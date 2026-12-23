@@ -7,10 +7,12 @@ on:
       - "independent_market_intelligence/**"
       - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
+      - ".github/workflows/imi-android-apk.yml"
       - ".github/workflows/imi-vps-runner-validation.yml"
   push:
     branches:
       - "independent-market-intelligence/**"
+      - "feat/imi-full-android-terminal-biquote-signals"
     paths:
       - "independent_market_intelligence/**"
       - "docs/AUTONOMOUS_IMI_*.md"

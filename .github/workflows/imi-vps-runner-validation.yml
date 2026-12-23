@@ -105,16 +105,7 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           if curl --fail --silent --show-error --max-time 60 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/data/free/biquote-live -o /tmp/imi-biquote-live.json; then
-            python - <<'PY'
-            import json
-            from pathlib import Path
-            data=json.loads(Path("/tmp/imi-biquote-live.json").read_text())
-            print("IMI_BIQUOTE_LIVE",data.get("status"),"quotes",data.get("quote_count"),
-                  "fresh",data.get("fresh_count"),"trading",data.get("trading_eligibility"))
-            for quote in data.get("quotes",[]):
-                print("IMI_BIQUOTE",quote.get("symbol"),quote.get("freshness"),
-                      quote.get("mid"),quote.get("timestamp"),"signal_eligible",quote.get("signal_eligible"))
-          PY
+            python -c 'import json; d=json.load(open("/tmp/imi-biquote-live.json")); print("IMI_BIQUOTE_LIVE",d.get("status"),"quotes",d.get("quote_count"),"fresh",d.get("fresh_count"),"trading",d.get("trading_eligibility")); [print("IMI_BIQUOTE",q.get("symbol"),q.get("freshness"),q.get("mid"),q.get("timestamp"),"signal_eligible",q.get("signal_eligible")) for q in d.get("quotes",[])]'
           else
             echo "BIQUOTE_LIVE_UNAVAILABLE: no quote promoted, no synthetic fallback used."
           fi

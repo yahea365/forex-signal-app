@@ -141,19 +141,11 @@ async function loadResearchCandidates(){
  }catch(e){$('researchCandidateList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
 }
 async function runExternalReview(snapshotId,family,snapshotSha256){
- const output=$('aiReviewOutput');
- output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
+ const output=$('aiReviewOutput');output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
  try{
   if(!snapshotId||!family||!snapshotSha256)throw Error('شناسه یا checksum داده معتبر نیست');
-  const body={
-   family:family,horizon:family,roles:['ADVERSARIAL_AUDITOR'],
-   evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]
-  };
-  const response=await fetch('/api/research/specialists/panel/'+encodeURIComponent(snapshotId),{
-   method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(body)
-  });
-  const data=await response.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));
-  if(!response.ok)throw Error(data.detail||'بازبینی هوش خارجی ناموفق بود');
+  const body={family:family,horizon:family,roles:['ADVERSARIAL_AUDITOR'],evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]};
+  const data=await api('/api/research/specialists/panel/'+encodeURIComponent(snapshotId),{method:'POST',body:JSON.stringify(body)});
   const records=data.items||[];
   output.innerHTML='<div class="section-head"><b>وضعیت: '+esc(data.panel_status)+'</b><span class="tag">Advisory only</span></div>'+
    (records.length?records.map(record=>{const item=record.output||{};return '<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>'}).join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
@@ -165,28 +157,17 @@ async function runExternalReview(snapshotId,family,snapshotSha256){
 async function scanNow(button){
  if(button){button.disabled=true;button.textContent='در حال آماده‌سازی اسکن…'}
  try{
-  const r=await fetch('/api/research/candidates/scan-now',{method:'POST',headers:headers()});
-  const queued=await r.json().catch(()=>({detail:'Invalid scan response'}));
-  if(!r.ok)throw Error(queued.detail||'Scan could not be queued');
-  const jobId=queued.job_id;
-  if(!jobId)throw Error('شناسه اجرای اسکن دریافت نشد');
+  const queued=await api('/api/research/candidates/scan-now',{method:'POST'});
+  const jobId=queued.job_id;if(!jobId)throw Error('شناسه اجرای اسکن دریافت نشد');
   let result=null;
   for(let attempt=0;attempt<240;attempt++){
    result=await api('/api/research/candidates/scan-status/'+encodeURIComponent(jobId));
    if(['COMPLETED','PARTIAL','FAILED_CLOSED','REJECTED'].includes(result.status))break;
-   if(button){
-    const progress=result.progress||{};
-    const done=progress.completed_scans??result.completed_scans??0;
-    const total=progress.requested_scans??result.requested_scans??12;
-    const last=progress.last_item||{};
-    button.textContent='اسکن '+done+'/'+total+' · '+(last.symbol||'در حال دریافت')+' '+(last.timeframe||'');
-   }
+   if(button){const progress=result.progress||{},done=progress.completed_scans??result.completed_scans??0,total=progress.requested_scans??result.requested_scans??12,last=progress.last_item||{};button.textContent='اسکن '+done+'/'+total+' · '+(last.symbol||'در حال دریافت')+' '+(last.timeframe||'')}
    await new Promise(resolve=>setTimeout(resolve,5000));
   }
   if(!result||['QUEUED','RUNNING'].includes(result.status))throw Error('اسکن هنوز در حال اجراست؛ بعداً فهرست کاندیداها را تازه‌سازی کنید.');
-  await loadResearchCandidates();
-  if(button)button.textContent='اجرای اسکن پژوهشی Yahoo';
-  alert('Scan '+result.status+': '+(result.completed_scans??0)+' succeeded, '+(result.failed_scans??0)+' failed. Research-only; no trading.');
+  await loadResearchCandidates();alert('Scan '+result.status+': '+(result.completed_scans??0)+' succeeded, '+(result.failed_scans??0)+' failed. Research-only; no trading.');
  }catch(e){alert('Scan failed: '+e.message)}finally{if(button){button.disabled=false;button.textContent='اجرای اسکن پژوهشی Yahoo'}}
 }
 function drawChart(id,candles,color){

@@ -285,7 +285,17 @@ def test_market_scan_reports_durable_progress_after_each_family(tmp_path):
 
 
 
-def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setup(tmp_path):
+def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setup(monkeypatch, tmp_path):
+    import app.research.scheduled_market_scan as scan_module
+
+    monkeypatch.setattr(scan_module, "fetch_biquote_live_quotes", lambda symbols: {
+        "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
+        "quotes": [{
+            "symbol": "EURUSD", "bid": 1.1012, "ask": 1.10120001,
+            "spread": 0.00000001, "timestamp": "2026-01-01T04:00:00+00:00",
+            "quote_age_seconds": 1, "freshness": "FRESH",
+        }],
+    })
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
 
     def discover(snapshot):
@@ -315,5 +325,8 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
     assert signal["source"] == "licensed-test-provider"
     assert signal["snapshot_id"] == scalp["snapshot_id"]
     assert signal["entry"] > signal["stop_loss"]
+    assert signal["entry"] == 1.10120001
+    assert signal["entry_basis"] == "CURRENT_BIQUOTE_ASK_BID"
+    assert signal["live_quote"]["provider_id"] == "BIQUOTE_PUBLIC_MT5_FEED"
     assert len(signal["take_profits"]) == 3
     assert swing["technical_signal"] is None

@@ -77,7 +77,12 @@ function nativeMarketGet(path){
  return new Promise((resolve,reject)=>{
   const id=String(Date.now())+String(Math.floor(Math.random()*100000));
   window.imiCallbacks=window.imiCallbacks||{};
+  const timer=setTimeout(()=>{
+   delete window.imiCallbacks[id];
+   reject(Error('مهلت دریافت پاسخ از منبع بازار تمام شد؛ اتصال اینترنت یا دسترسی به BiQuote را بررسی کنید.'));
+  },30000);
   window.imiCallbacks[id]=result=>{
+   clearTimeout(timer);
    delete window.imiCallbacks[id];
    if(!result||!result.ok){reject(Error(result?.error||('HTTP '+(result?.status||'network error'))));return}
    if(result.body!==undefined){resolve(result.body);return}

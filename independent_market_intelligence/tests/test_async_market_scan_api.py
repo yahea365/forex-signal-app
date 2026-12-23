@@ -81,3 +81,32 @@ def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     assert result["failed_scans"] == 1
     assert result["signal_emission"] == "DISABLED"
     assert result["trading"] == "DISABLED"
+
+def test_interrupted_running_scan_is_recovered_after_process_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    stored = {
+        "job_id": "interrupted-job", "status": "RUNNING",
+        "symbols": ["EURUSD"], "started_at": "2026-12-23T00:00:00+00:00",
+        "signal_emission": "DISABLED", "trading": "DISABLED",
+    }
+    (tmp_path / "market_scan_job.json").write_text(json.dumps(stored))
+
+    assert main._recover_interrupted_scan_job() is True
+    recovered = json.loads((tmp_path / "market_scan_job.json").read_text())
+    assert recovered["status"] == "FAILED_CLOSED"
+    assert recovered["error_type"] == "PROCESS_RESTART_INTERRUPTED_SCAN"
+    assert recovered["signal_emission"] == "DISABLED"
+    assert recovered["trading"] == "DISABLED"
+
+
+def test_terminal_scan_job_is_not_rewritten_by_restart_recovery(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    stored = {
+        "job_id": "finished-job", "status": "COMPLETED",
+        "completed_scans": 4, "failed_scans": 0,
+    }
+    path = tmp_path / "market_scan_job.json"
+    path.write_text(json.dumps(stored))
+
+    assert main._recover_interrupted_scan_job() is False
+    assert json.loads(path.read_text()) == stored

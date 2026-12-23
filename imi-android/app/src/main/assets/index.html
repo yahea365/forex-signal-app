@@ -80,7 +80,7 @@ function intervalSpec(tf){
 }
 async function biquoteQuotes(){
  const raw=await nativeMarketGet('/api/latest?symbols=EURUSD&symbols=GBPUSD&symbols=USDJPY&symbols=DXY');
- const values=Array.isArray(raw)?raw:Object.keys(raw||{}).map(k=>raw[k]);
+ const values=Array.isArray(raw)?raw:Object.keys(raw||{}).map(k=>({...raw[k],symbol:raw[k].symbol||k}));
  const now=Date.now();
  const quotes=values.filter(Boolean).map(q=>{
   const age=Number.isFinite(Number(q.quoteAgeSeconds))?Number(q.quoteAgeSeconds):Math.max(0,(now-Date.parse(q.timestamp))/1000);

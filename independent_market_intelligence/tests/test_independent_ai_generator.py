@@ -92,6 +92,14 @@ def test_groq_strict_schema_limits_evidence_to_snapshot_feature_paths():
     assert schema["properties"]["counter_evidence"]["items"]["properties"]["feature"]["enum"] == paths
 
 
+def test_system_prompt_lists_only_exact_allowed_snapshot_feature_paths():
+    paths = ["ema_context.ema20", "momentum_bps.20"]
+    prompt = _system_prompt("SCALP", paths)
+    assert '"ema_context.ema20"' in prompt
+    assert '"momentum_bps.20"' in prompt
+    assert "Never use a shorthand" in prompt
+
+
 def test_feature_bundle_uses_derived_features_not_raw_candles():
     bundle = _feature_bundle(_snapshot())
     assert bundle["schema"] == "imi-independent-ai-features-v1"

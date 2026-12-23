@@ -21,12 +21,14 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from app.data.provider_client import fetch_provider_snapshot
 from app.data.snapshot_registry import SnapshotRegistry
 from app.data.contracts import MarketSnapshot
+from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
 DB = BASE / "data" / "active_signal_ledger.sqlite3"
 FAMILY_TF = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "FUTURE_TURNING_POINT": "M15"}
-DEFAULT_SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD"]
+DEFAULT_SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY"]
+LIVE_EXECUTION_SYMBOLS = frozenset(DEFAULT_SYMBOLS)
 MIN_BARS = 120
 
 
@@ -139,12 +141,22 @@ def generate_signals(authorization: str | None = Header(default=None),
     _auth(authorization)
     requested = [x.strip().upper() for x in symbols.split(",") if x.strip()]
     if not requested or len(requested) > 20 or len(set(requested)) != len(requested) or any(
-        len(x) != 6 or not x.isalpha() for x in requested
+        x not in LIVE_EXECUTION_SYMBOLS for x in requested
     ):
-        raise HTTPException(status_code=422, detail="Provide 1-20 unique six-letter FX symbols")
+        raise HTTPException(status_code=422, detail="Signal generation currently requires live BiQuote coverage: EURUSD, GBPUSD, USDJPY")
     items, failures = [], []
     registry = SnapshotRegistry(str(BASE / "data" / "snapshots.sqlite3"))
     for symbol in requested:
+        try:
+            live_data = fetch_biquote_live_quotes(symbols=(symbol,))
+            live_quote = next((q for q in live_data.get("quotes", []) if q.get("symbol") == symbol), None)
+            if not live_quote or live_quote.get("freshness") != "FRESH":
+                raise BiQuoteUnavailable("no fresh live Bid/Ask quote; signal generation blocked")
+        except Exception as exc:
+            for family, timeframe in FAMILY_TF.items():
+                failures.append({"symbol": symbol, "family": family, "timeframe": timeframe,
+                                 "status": "NO_SIGNAL", "reason": type(exc).__name__})
+            continue
         for family, timeframe in FAMILY_TF.items():
             try:
                 payload = fetch_provider_snapshot(symbol, timeframe)
@@ -158,6 +170,30 @@ def generate_signals(authorization: str | None = Header(default=None),
                 snapshot.validate(min_bars=MIN_BARS)
                 result = build_signal(verified, family)
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
+                    # Use current provider Bid/Ask for the actual entry, never the last
+                    # historical candle close. Re-anchor all risk levels to that quote.
+                    entry = float(live_quote["ask"] if result["direction"] == "BUY" else live_quote["bid"])
+                    spread = float(live_quote["spread"])
+                    risk = float(result["risk_distance"])
+                    if not math.isfinite(entry) or entry <= 0 or not math.isfinite(spread) or spread < 0:
+                        raise ValueError("invalid live quote geometry")
+                    if risk <= 0 or spread > risk * 0.10:
+                        raise ValueError("live spread is too large relative to the setup risk")
+                    sign = 1.0 if result["direction"] == "BUY" else -1.0
+                    result["entry"] = round(entry, 8)
+                    result["stop_loss"] = round(entry - sign * risk, 8)
+                    result["take_profits"] = [round(entry + sign * risk * r, 8) for r in (1.5, 2.5, 3.5)]
+                    result["live_quote"] = {
+                        "provider_id": live_data["provider_id"],
+                        "bid": live_quote["bid"], "ask": live_quote["ask"],
+                        "spread": live_quote["spread"],
+                        "timestamp": live_quote["timestamp"],
+                        "age_seconds": live_quote["quote_age_seconds"],
+                        "freshness": live_quote["freshness"],
+                        "entry_side": "ASK" if result["direction"] == "BUY" else "BID",
+                    }
+                    result["entry_basis"] = "CURRENT_BIQUOTE_ASK_BID"
+                    result["validation_status"] = "NOT_YET_FORWARD_VALIDATED"
                     _save(result)
                 items.append(result)
             except Exception as exc:

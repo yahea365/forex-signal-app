@@ -1,0 +1,99 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.research.independent_ai_generator import (
+    OUTPUT_KEYS, _build_candidate, _feature_bundle, _system_prompt,
+)
+
+
+def _snapshot():
+    now = datetime.now(timezone.utc)
+    candles = []
+    start = now - timedelta(minutes=5 * 250)
+    price = 1.08
+    for i in range(250):
+        value = price + i * 0.00001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * i)).isoformat(),
+            "open": value, "high": value + 0.0002,
+            "low": value - 0.0002, "close": value + 0.00005,
+        })
+    return {
+        "snapshot_id": "snap-test-001", "symbol": "EURUSD",
+        "timeframe": "M5", "source": "BIQUOTE",
+        "source_timestamp": now.isoformat(),
+        "checksum_sha256": "a" * 64, "candles": candles,
+    }
+
+
+def _output():
+    return {
+        "direction": "BUY",
+        "thesis": "The supplied short and medium momentum features are positive.",
+        "evidence": [
+            {"feature": "momentum_bps.20", "observed_value": 18.0,
+             "interpretation": "Positive 20-bar momentum", "limitation": "Lagging feature"},
+            {"feature": "trend_efficiency_ratio.20", "observed_value": 0.55,
+             "interpretation": "Directional movement dominates noise", "limitation": "Not predictive proof"},
+        ],
+        "counter_evidence": [
+            {"feature": "range_position_20", "observed_value": 0.92,
+             "interpretation": "Price is near the recent range high", "limitation": "Breakout may fail"},
+        ],
+        "entry_hypothesis": {"method": "pullback", "reference_level": 1.08},
+        "invalidation": {"condition": "close below support", "reference_level": 1.07},
+        "target_hypotheses": [
+            {"method": "structure", "reference_level": 1.09, "rationale": "First structure"},
+            {"method": "range", "reference_level": 1.10, "rationale": "Range extension"},
+            {"method": "volatility", "reference_level": 1.11, "rationale": "Volatility extension"},
+        ],
+    }
+
+
+def _config():
+    return {
+        "provider_id": "GROQ", "model_id": "test-model",
+        "model_version": "test-revision",
+        "costs": {"spread": 0.8, "commission": 0.0, "slippage": 0.2, "swap": 0.0},
+    }
+
+
+def test_feature_bundle_uses_derived_features_not_raw_candles():
+    bundle = _feature_bundle(_snapshot())
+    assert bundle["schema"] == "imi-independent-ai-features-v1"
+    assert bundle["bar_count"] == 250
+    assert bundle["raw_candles_in_prompt"] is False
+    assert "momentum_bps" in bundle
+    assert "candles" not in bundle
+
+
+def test_candidate_builder_creates_valid_uncalibrated_research_candidate():
+    candidate = _build_candidate(
+        _snapshot(), "AI-SCOPE-SCALP-001", _config(), _output(),
+        _system_prompt("SCALP"),
+    )
+    assert candidate["direction"] == "BUY"
+    assert candidate["uncertainty"] == {
+        "status": "UNCALIBRATED", "estimate": None, "calibration_receipt": None,
+    }
+    assert candidate["dependency_assessment"]["shared_snapshot_status"] == "SHARED_WITH_EXISTING_FAMILIES"
+    assert candidate["dependency_assessment"]["independence_assessment"] == "LINEAGE_DECLARED_NOT_INDEPENDENTLY_AUDITED"
+
+
+def test_candidate_builder_rejects_missing_counter_evidence():
+    output = _output()
+    output["counter_evidence"] = []
+    with pytest.raises(Exception, match="counter-evidence"):
+        _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
+
+
+def test_candidate_builder_rejects_wrong_number_of_targets():
+    output = _output()
+    output["target_hypotheses"] = output["target_hypotheses"][:2]
+    with pytest.raises(Exception, match="exactly three"):
+        _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
+
+
+def test_model_response_contract_is_exact():
+    assert set(_output()) == OUTPUT_KEYS

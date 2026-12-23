@@ -84,6 +84,24 @@ jobs:
       - name: Verify deployed application imports on the VPS
         run: python -c 'import app.main; print("IMI_VPS_APPLICATION_IMPORT=OK")'
 
+      - name: Wait for the session-independent VPS service after runner cleanup
+        working-directory: .
+        run: |
+          set -euo pipefail
+          # Runner cleanup terminates unmanaged children; cron must restart the service outside the job.
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health >/tmp/imi-health.json 2>/dev/null; then
+              cat /tmp/imi-health.json
+              echo "IMI_PERSISTENT_SERVICE=READY attempt=$attempt"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "IMI persistent service did not survive runner cleanup or cron restart." >&2
+          pgrep -af 'uvicorn app.main:app' || true
+          crontab -l || true
+          exit 1
+
       - name: Probe free Yahoo FX and DXY research feed (non-gating)
         if: always()
         run: |
@@ -172,52 +190,23 @@ jobs:
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          report=json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
-          items=report.get("items",[])
-          if not items:
-              print("IMI_EXTERNAL_AI_REVIEW skipped=no_verified_candidate")
-              raise SystemExit(0)
-          item=items[0]
-          family=item.get("family")
-          snapshot_id=item.get("snapshot_id")
-          snapshot_sha256=item.get("snapshot_sha256")
-          if not all((family,snapshot_id,snapshot_sha256)):
-              print("IMI_EXTERNAL_AI_REVIEW skipped=missing_snapshot_provenance")
-              raise SystemExit(0)
-          request={
-              "family":family,
-              "horizon":family,
-              "roles":["ADVERSARIAL_AUDITOR"],
-              "evidence_refs":[{
-                  "kind":"MARKET_SNAPSHOT",
-                  "reference":snapshot_id,
-                  "sha256":snapshot_sha256,
-              }],
-          }
-          Path("/tmp/imi-ai-review-request.json").write_text(json.dumps(request))
-          PY
-          if ! test -s /tmp/imi-ai-review-request.json; then exit 0; fi
-          if curl --fail --silent --show-error --max-time 90 \
-            -H "Authorization: Bearer $IMI_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            --data-binary @/tmp/imi-ai-review-request.json \
-            "http://127.0.0.1:8018/api/research/specialists/panel/$(python -c 'import json; d=json.load(open("/tmp/imi-ai-review-request.json")); print(d["evidence_refs"][0]["reference"])')" \
+          if ! test -s /tmp/imi-candidates-latest.json; then
+            echo "IMI_EXTERNAL_AI_REVIEW skipped=no_candidate_report"
+            exit 0
+          fi
+          python -c 'import json; from pathlib import Path; r=json.loads(Path("/tmp/imi-candidates-latest.json").read_text()); items=r.get("items",[]); i=items[0] if items else {}; f=i.get("family"); sid=i.get("snapshot_id"); sha=i.get("snapshot_sha256"); p={"family":f,"horizon":f,"roles":["ADVERSARIAL_AUDITOR"],"evidence_refs":[{"kind":"MARKET_SNAPSHOT","reference":sid,"sha256":sha}]} if f and sid and sha else None; Path("/tmp/imi-ai-review-request.json").write_text(json.dumps(p)) if p else None'
+          if ! test -s /tmp/imi-ai-review-request.json; then
+            echo "IMI_EXTERNAL_AI_REVIEW skipped=missing_verified_snapshot"
+            exit 0
+          fi
+          SNAPSHOT_ID="$(python -c 'import json; print(json.load(open("/tmp/imi-ai-review-request.json"))["evidence_refs"][0]["reference"])')"
+          if curl --fail --silent --show-error --max-time 90 \\
+            -H "Authorization: Bearer $IMI_API_TOKEN" \\
+            -H "Content-Type: application/json" \\
+            --data-binary @/tmp/imi-ai-review-request.json \\
+            "http://127.0.0.1:8018/api/research/specialists/panel/$SNAPSHOT_ID" \\
             -o /tmp/imi-ai-review-result.json; then
-            python - <<'PY'
-            import json
-            from pathlib import Path
-            data=json.loads(Path("/tmp/imi-ai-review-result.json").read_text())
-            print("IMI_EXTERNAL_AI_REVIEW",data.get("panel_status"),
-                  "completed",len(data.get("items",[])),"errors",len(data.get("errors",[])))
-            for record in data.get("items",[]):
-                out=record.get("output") or {}
-                print("IMI_EXTERNAL_AI_ASSESSMENT",out.get("provider_id"),
-                      out.get("model_id"),out.get("role"),out.get("assessment"),
-                      "calibration",out.get("calibration_status"))
-            PY
+            python -c 'import json; d=json.load(open("/tmp/imi-ai-review-result.json")); print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))'
           else
             echo "IMI_EXTERNAL_AI_REVIEW unavailable; no model output promoted to signal."
           fi

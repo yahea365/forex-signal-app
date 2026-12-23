@@ -1,0 +1,47 @@
+name: IMI Android APK
+on:
+  push:
+    branches: ["imi/android-apk-delivery-20261223"]
+    paths: ["imi-android/**", ".github/workflows/imi-android-apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Validate embedded Android terminal JavaScript
+        run: |
+          node -e "const fs=require('fs'); const h=fs.readFileSync('imi-android/app/src/main/assets/index.html','utf8'); const m=h.match(/<script>([\\s\\S]*?)<\\/script>/); if(!m) throw new Error('Missing app script'); fs.writeFileSync('/tmp/imi-terminal.js',m[1]);"
+          node --check /tmp/imi-terminal.js
+      - name: Compile Android APK
+        working-directory: imi-android
+        run: gradle --no-daemon assembleDebug
+      - name: Verify APK and create SHA-256
+        run: |
+          set -eu
+          apk=imi-android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          unzip -l "$apk" | grep -q 'classes.dex'
+          sha256sum "$apk" | tee imi-android/app-debug.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imi-android-debug-apk
+          path: |
+            imi-android/app/build/outputs/apk/debug/app-debug.apk
+            imi-android/app-debug.sha256
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,135 @@
+package app.imi.market;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+public final class MainActivity extends Activity {
+    private static final String PREFS = "imi_settings";
+    private static final String API_ORIGIN = "api_origin";
+    private WebView webView;
+    private String apiOrigin;
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        apiOrigin = getPreferences(MODE_PRIVATE).getString(API_ORIGIN, "");
+        if (apiOrigin.isEmpty()) {
+            showServerDialog();
+        } else {
+            openTerminal();
+        }
+    }
+
+    private void showServerDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int)(20 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad, pad, pad);
+        TextView note = new TextView(this);
+        note.setText("آدرس HTTPS سرور مستقل IMI را وارد کنید. فقط دامنه و پورت؛ بدون مسیر یا توکن.\nنمونه: https://imi.example.com");
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://your-imi-server.example");
+        input.setText(apiOrigin);
+        layout.addView(note);
+        layout.addView(input);
+        new AlertDialog.Builder(this)
+            .setTitle("اتصال سرور IMI")
+            .setView(layout)
+            .setCancelable(false)
+            .setPositiveButton("اتصال", (dialog, which) -> {
+                String candidate = normalizeOrigin(input.getText().toString());
+                if (candidate == null) {
+                    new AlertDialog.Builder(this).setMessage("آدرس معتبر نیست. فقط HTTPS و دامنهٔ عمومی مجاز است.")
+                        .setPositiveButton("تلاش دوباره", (d, w) -> showServerDialog()).show();
+                    return;
+                }
+                apiOrigin = candidate;
+                getPreferences(MODE_PRIVATE).edit().putString(API_ORIGIN, apiOrigin).apply();
+                openTerminal();
+            })
+            .setNegativeButton("خروج", (dialog, which) -> finish())
+            .show();
+    }
+
+    private String normalizeOrigin(String value) {
+        try {
+            Uri u = Uri.parse(value == null ? "" : value.trim());
+            if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null ||
+                u.getUserInfo() != null || (u.getPath() != null && !u.getPath().isEmpty() && !"/".equals(u.getPath())) ||
+                u.getQuery() != null || u.getFragment() != null) return null;
+            int port = u.getPort();
+            if (port != -1 && (port < 1 || port > 65535)) return null;
+            String host = u.getHost().toLowerCase();
+            if ("localhost".equals(host) || host.endsWith(".local") || host.endsWith(".internal")) return null;
+            return "https://" + host + (port == -1 ? "" : ":" + port);
+        } catch (Exception e) { return null; }
+    }
+
+    private void openTerminal() {
+        webView = new WebView(this);
+        webView.setBackgroundColor(0xFF09121F);
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
+        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return !allowed(request.getUrl());
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return !allowed(Uri.parse(url == null ? "" : url));
+            }
+        });
+        setContentView(webView);
+        webView.loadUrl(apiOrigin + "/");
+    }
+
+    private boolean allowed(Uri uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme()) ||
+            !apiOrigin.equalsIgnoreCase(uri.getScheme() + "://" + uri.getAuthority())) return false;
+        return uri.getUserInfo() == null;
+    }
+
+    @Override public boolean onCreateOptionsMenu(Menu menu) {
+        menu.add(0, 1, 0, "تغییر آدرس سرور");
+        menu.add(0, 2, 1, "بارگذاری مجدد");
+        return true;
+    }
+
+    @Override public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == 1) { showServerDialog(); return true; }
+        if (item.getItemId() == 2 && webView != null) { webView.reload(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
+    @Override public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) webView.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        if (webView != null) { webView.stopLoading(); webView.destroy(); webView = null; }
+        super.onDestroy();
+    }
+}

@@ -142,3 +142,18 @@ def test_terminal_scan_job_is_not_rewritten_by_restart_recovery(tmp_path, monkey
 
     assert main._recover_interrupted_scan_job() is False
     assert json.loads(path.read_text()) == stored
+
+
+def test_scan_status_keeps_job_history_after_latest_pointer_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    first = {"job_id": "first-job", "status": "PARTIAL", "completed_scans": 2}
+    second = {"job_id": "second-job", "status": "RUNNING", "completed_scans": 1}
+
+    main._write_scan_job(first, force_latest=True)
+    main._write_scan_job(second, force_latest=True)
+
+    assert main.get_research_scan_status("first-job", authorization=None) == first
+    assert main.get_research_scan_status("second-job", authorization=None) == second
+    latest = json.loads((tmp_path / "market_scan_job.json").read_text())
+    assert latest == second
+

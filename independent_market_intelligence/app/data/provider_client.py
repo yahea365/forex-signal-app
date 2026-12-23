@@ -241,7 +241,7 @@ def fetch_biquote_snapshot(
         dataset_id = f"BIQUOTE:{symbol}:{interval}:CLOSED_NON_BACKFILLED"
         identity = json.dumps(
             {"symbol": symbol, "timeframe": timeframe, "dataset_id": dataset_id,
-             "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False
+             "source_timestamp": current.isoformat(), "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False
         )
         snapshot_id = "biquote-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
         snapshot = {

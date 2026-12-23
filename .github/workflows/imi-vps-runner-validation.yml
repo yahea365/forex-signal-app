@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - "independent_market_intelligence/**"
       - ".github/workflows/imi-vps-runner-validation.yml"
@@ -18,9 +19,9 @@ concurrency:
 
 jobs:
   validate-on-vps:
-    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/fix/imi-vps-scan-progress-and-timeout'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 25
+    timeout-minutes: 55
     defaults:
       run:
         working-directory: independent_market_intelligence
@@ -41,7 +42,7 @@ jobs:
       - name: Checkout the authorized IMI research branch
         uses: actions/checkout@v4
         with:
-          ref: independent-market-intelligence/bootstrap
+          ref: ${{ github.ref }}
           clean: true
 
       - name: Set up Python
@@ -81,8 +82,17 @@ jobs:
           node --check /tmp/dashboard.html-runner.js
           node --check /tmp/professional_terminal.html-runner.js
 
+      - name: Deploy the isolated IMI shadow runtime from this validated branch
+        run: |
+          set -euo pipefail
+          sudo -n loginctl enable-linger imi-runner || true
+          bash deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+
       - name: Verify deployed application imports on the VPS
-        run: python -c 'import app.main; print("IMI_VPS_APPLICATION_IMPORT=OK")'
+        working-directory: .
+        run: |
+          cd "$HOME/imi-runtime"
+          "$HOME/imi-runtime/.venv/bin/python" -c 'import app.main; print("IMI_VPS_DEPLOYED_APPLICATION_IMPORT=OK")'
 
       - name: Wait for the session-independent VPS service after runner cleanup
         working-directory: .
@@ -144,15 +154,15 @@ jobs:
           test -n "$JOB_ID"
           echo "IMI_SCAN_JOB_ID=$JOB_ID"
           TERMINAL=""
-          for attempt in $(seq 1 36); do
+          for attempt in $(seq 1 240); do
             curl --fail --silent --show-error --max-time 20 \
               -H "Authorization: Bearer $IMI_API_TOKEN" \
               "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \
               -o /tmp/imi-scan-status.json
-            TERMINAL="$(python -c 'import json; d=json.load(open("/tmp/imi-scan-status.json")); p=d.get("progress") or {}; print(d.get("status", ""), p.get("completed_scans", 0), p.get("requested_scans", 0), (p.get("last_item") or {}).get("symbol", ""), (p.get("last_item") or {}).get("timeframe", ""))')"
+            TERMINAL="$(python -c 'import json; d=json.load(open("/tmp/imi-scan-status.json")); p=d.get("progress") or {}; print(d.get("status", ""), p.get("stage", "UNKNOWN"), p.get("completed_scans", 0), p.get("requested_scans", 0), (p.get("last_item") or {}).get("symbol", ""), (p.get("last_item") or {}).get("timeframe", ""))')"
             echo "IMI_SCAN_PROGRESS=$TERMINAL"
             TERMINAL="${TERMINAL%% *}"
-            if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
+            if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
             sleep 10
           done
           if [[ ! "$TERMINAL" =~ ^(COMPLETED|PARTIAL)$ ]]; then
@@ -228,6 +238,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: imi-vps-runner-diagnostics-${{ github.sha }}
-          path: independent_market_intelligence/runner-test-results.xml
+          path: |
+            /tmp/imi-scan-queued.json
+            /tmp/imi-scan-status.json
+            /tmp/imi-candidates-latest.json
+            independent_market_intelligence/runner-test-results.xml
           if-no-files-found: warn
           retention-days: 7

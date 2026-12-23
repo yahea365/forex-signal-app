@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from fastapi import BackgroundTasks
 import app.main as main
@@ -37,7 +38,8 @@ def test_scan_now_reuses_existing_running_job(tmp_path, monkeypatch):
     })
     existing = {
         "job_id": "running-job-1", "status": "RUNNING",
-        "symbols": ["EURUSD"],
+        "symbols": ["EURUSD"], "started_at": datetime.now(timezone.utc).isoformat(),
+        "progress": {"updated_at": datetime.now(timezone.utc).isoformat()},
     }
     (tmp_path / "market_scan_job.json").write_text(json.dumps(existing))
     tasks = BackgroundTasks()
@@ -48,6 +50,36 @@ def test_scan_now_reuses_existing_running_job(tmp_path, monkeypatch):
     assert result["job_id"] == "running-job-1"
     assert tasks.tasks == []
 
+
+
+def test_scan_now_replaces_stale_running_job_with_a_new_job(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    monkeypatch.setattr(main, "market_scan_config", lambda: {
+        "symbols": ["EURUSD"], "interval_minutes": 60,
+    })
+    monkeypatch.setattr(main, "ACTIVE_SCAN_JOB_ID", "stuck-job")
+    stale = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
+    existing = {
+        "job_id": "stuck-job", "status": "RUNNING",
+        "symbols": ["EURUSD"], "started_at": stale,
+        "progress": {"updated_at": stale},
+    }
+    (tmp_path / "market_scan_job.json").write_text(json.dumps(existing))
+    tasks = BackgroundTasks()
+
+    result = main.scan_research_candidates_now(tasks, authorization=None)
+
+    assert result["status"] == "QUEUED"
+    assert result["job_id"] != "stuck-job"
+    assert len(tasks.tasks) == 1
+    assert main.ACTIVE_SCAN_JOB_ID is None
+    stored = json.loads((tmp_path / "market_scan_job.json").read_text())
+    assert stored["job_id"] == result["job_id"]
+    assert stored["status"] == "QUEUED"
 
 def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ENV", "development")
@@ -110,3 +142,20 @@ def test_terminal_scan_job_is_not_rewritten_by_restart_recovery(tmp_path, monkey
 
     assert main._recover_interrupted_scan_job() is False
     assert json.loads(path.read_text()) == stored
+
+
+def test_scan_status_keeps_job_history_after_latest_pointer_moves(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    first = {"job_id": "first-job", "status": "PARTIAL", "completed_scans": 2}
+    second = {"job_id": "second-job", "status": "RUNNING", "completed_scans": 1}
+
+    main._write_scan_job(first, force_latest=True)
+    main._write_scan_job(second, force_latest=True)
+
+    assert main.get_research_scan_status("first-job", authorization=None) == first
+    assert main.get_research_scan_status("second-job", authorization=None) == second
+    latest = json.loads((tmp_path / "market_scan_job.json").read_text())
+    assert latest == second
+

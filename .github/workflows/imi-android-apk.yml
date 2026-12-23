@@ -5,21 +5,76 @@ on:
     branches:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - "imi-android-shell/**"
       - ".github/workflows/imi-android-apk.yml"
+  workflow_run:
+    workflows:
+      - "IMI Cloudflare temporary HTTPS tunnel"
+    types:
+      - completed
+    branches:
+      - "fix/imi-vps-scan-progress-and-timeout"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-imi-apk:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      - name: Download owner-only VPS connection artifact from triggering tunnel run
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: IMI-Android-Private-Connection
+          path: private-connection
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Download latest successful owner-only VPS connection artifact
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow imi-cloudflare-quick-tunnel.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          test -n "$RUN_ID" && test "$RUN_ID" != "null"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name IMI-Android-Private-Connection --dir private-connection
+      - name: Load private connection without printing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          config = {}
+          for line in Path("private-connection/connection.txt").read_text(encoding="utf-8").splitlines():
+              if "=" in line:
+                  key, value = line.split("=", 1)
+                  config[key.strip()] = value.strip()
+          url = config.get("SERVER_URL", "")
+          token = config.get("API_TOKEN", "")
+          if not re.fullmatch(r"https://[a-z0-9-]+\.trycloudflare\.com", url):
+              raise SystemExit("Private connection artifact has an invalid HTTPS server URL.")
+          if len(token) < 32 or "\n" in token or "\r" in token:
+              raise SystemExit("Private connection artifact has an invalid API token.")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"IMI_SERVER_URL={url}\n")
+              env.write(f"IMI_API_TOKEN={token}\n")
+          print(f"::add-mask::{url}")
+          print(f"::add-mask::{token}")
+          print("Owner-only IMI connection loaded; credentials are masked.")
+          PY
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -38,12 +93,16 @@ jobs:
       - name: Build independent IMI APK
         working-directory: imi-android-shell
         run: gradle --no-daemon assembleDebug
-      - name: Verify package identity and APK signature
+      - name: Verify package identity, auto-connect configuration, and APK signature
         run: |
+          set -euo pipefail
           APK="imi-android-shell/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.market'"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          test -n "$IMI_SERVER_URL"
+          test "${#IMI_API_TOKEN}" -ge 32
+          echo "Owner-specific auto-connect values were provided to the Android build."
           sha256sum "$APK" > "$APK.sha256"
       - name: Upload installable APK
         uses: actions/upload-artifact@v4

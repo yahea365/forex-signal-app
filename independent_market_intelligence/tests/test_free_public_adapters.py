@@ -168,7 +168,7 @@ def test_stooq_dxy_index_rejects_bad_ohlc_and_unknown_symbols():
 
 def test_yahoo_daily_fx_and_dxy_chart_payload_is_parsed_as_research_ohlc():
     payload = {"chart": {"result": [{
-        "timestamp": [1797897600, 1797984000],
+        "timestamp": [1797811200, 1797897600],
         "meta": {"symbol": "EURUSD=X"},
         "indicators": {"quote": [{
             "open": [1.17, 1.18], "high": [1.19, 1.20],
@@ -225,7 +225,7 @@ def test_yahoo_adapter_supports_intraday_research_intervals_and_rejects_unknown_
 
 def test_yahoo_adapter_excludes_isolated_bad_ohlc_row_and_reports_quality():
     from app.data.free_public_adapters import fetch_yahoo_daily_history
-    stamps = [1797897600 + 86400*i for i in range(120)]
+    stamps = [1797897600 - 86400*(119-i) for i in range(120)]
     opens = [1.17]*120
     highs = [1.18]*120
     lows = [1.16]*120
@@ -243,4 +243,22 @@ def test_yahoo_adapter_excludes_isolated_bad_ohlc_row_and_reports_quality():
     assert result["data_quality_status"] == "VALIDATED_WITH_EXCLUSIONS"
     c.close()
 
+
+
+
+def test_yahoo_daily_history_excludes_the_current_unclosed_bar():
+    payload = {"chart": {"result": [{
+        "timestamp": [1797811200, 1797897600, 1797984000],
+        "meta": {"symbol": "EURUSD=X"},
+        "indicators": {"quote": [{
+            "open": [1.17, 1.18, 1.19], "high": [1.19, 1.20, 1.21],
+            "low": [1.16, 1.17, 1.18], "close": [1.18, 1.19, 1.20],
+        }]},
+    }], "error": None}}
+    c = make_client(payload)
+    result = fetch_yahoo_daily_history("EURUSD", "D1", client=c)
+    assert result["count"] == 2
+    assert result["incomplete_bars_excluded"] == 1
+    assert result["candles"][-1]["timestamp"].startswith("2026-12-22")
+    c.close()
 

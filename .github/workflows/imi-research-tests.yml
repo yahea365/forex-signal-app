@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/**"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - "independent_market_intelligence/**"
       - "docs/AUTONOMOUS_IMI_*.md"

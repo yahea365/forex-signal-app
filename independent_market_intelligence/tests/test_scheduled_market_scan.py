@@ -278,7 +278,11 @@ def test_market_scan_reports_durable_progress_after_each_family(tmp_path):
     )
 
     assert report["completed_scans"] == 4
-    assert len(progress) == 4
-    assert [item["completed_scans"] for item in progress] == [1, 2, 3, 4]
+    assert len(progress) == 24
+    completed_updates = [item for item in progress if item["stage"] == "COMPLETED"]
+    assert [item["completed_scans"] for item in completed_updates] == [1, 2, 3, 4]
     assert all(item["requested_scans"] == 4 for item in progress)
+    assert {"FETCHING_PROVIDER_SNAPSHOT", "VALIDATING_PROVIDER_SNAPSHOT",
+            "RUNNING_SPECIALIST_SCANNERS", "DISCOVERING_RESEARCH_CANDIDATE",
+            "REGISTERING_RESEARCH_CANDIDATE"}.issubset({item["stage"] for item in progress})
     assert progress[-1]["last_item"]["status"] == "COMPLETED"

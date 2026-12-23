@@ -6,6 +6,7 @@ on:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
       - "feat/imi-premium-quant-terminal"
+      - "feat/imi-full-android-terminal-biquote-signals"
     paths:
       - "imi-android-shell/**"
       - "imi-android/**"

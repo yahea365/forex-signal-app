@@ -100,3 +100,10 @@ def test_candidate_builder_rejects_wrong_number_of_targets():
 
 def test_model_response_contract_is_exact():
     assert set(_output()) == OUTPUT_KEYS
+
+
+def test_candidate_builder_rejects_wrong_family_timeframe():
+    snapshot = _snapshot()
+    snapshot["timeframe"] = "H1"
+    with pytest.raises(Exception, match="requires a M5"):
+        _build_candidate(snapshot, "AI-SCOPE-SCALP-001", _config(), _output(), _system_prompt("SCALP"))

@@ -123,18 +123,49 @@ SCAN_JOB_PATH=DATA_DIR/"audits"/"market_scan_job.json"
 SCAN_JOB_LOCK=threading.Lock()
 ACTIVE_SCAN_JOB_ID: str | None = None
 
-def _write_scan_job(payload:dict):
-    SCAN_JOB_PATH.parent.mkdir(parents=True,exist_ok=True)
-    temporary=SCAN_JOB_PATH.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
-    os.replace(temporary,SCAN_JOB_PATH)
+def _scan_job_archive_path(job_id: str):
+    safe_id=str(job_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", safe_id):
+        return None
+    return SCAN_JOB_PATH.parent/"market_scan_jobs"/f"{safe_id}.json"
 
-def _read_scan_job():
-    if not SCAN_JOB_PATH.exists():
+def _write_scan_job_file(path: Path, payload: dict):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temporary=path.with_suffix(path.suffix+".tmp")
+    temporary.write_text(json.dumps(payload,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+    os.replace(temporary,path)
+
+def _write_scan_job(payload:dict, *, force_latest:bool=False):
+    job_id=str(payload.get("job_id",""))
+    archive_path=_scan_job_archive_path(job_id)
+    if archive_path is not None:
+        _write_scan_job_file(archive_path,payload)
+    latest=None
+    try:
+        if SCAN_JOB_PATH.exists():
+            latest=json.loads(SCAN_JOB_PATH.read_text(encoding="utf-8"))
+    except (OSError,ValueError):
+        latest=None
+    # A late worker may update its own history, but must never replace a newer job.
+    if force_latest or not isinstance(latest,dict) or latest.get("job_id")==job_id:
+        _write_scan_job_file(SCAN_JOB_PATH,payload)
+
+def _read_scan_job(job_id: str | None=None):
+    path=SCAN_JOB_PATH if job_id is None else _scan_job_archive_path(job_id)
+    if path is None:
+        return None
+    if not path.exists() and job_id is not None:
+        # Backward compatibility for jobs created before per-job history existed.
+        path=SCAN_JOB_PATH
+    if not path.exists():
         return None
     try:
-        payload=json.loads(SCAN_JOB_PATH.read_text(encoding="utf-8"))
-        return payload if isinstance(payload,dict) else None
+        payload=json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(payload,dict):
+            return None
+        if job_id is not None and payload.get("job_id")!=job_id:
+            return None
+        return payload
     except (OSError,ValueError):
         return None
 
@@ -175,22 +206,22 @@ def _release_scan_job(job_id: str) -> None:
 
 def _execute_market_scan_job(job_id:str,symbols:list[str]):
     if not _claim_scan_job(job_id):
-        current=_read_scan_job() or {}
+        current=_read_scan_job(job_id) or {}
         if current.get("job_id")==job_id:
             current.update({"status":"REJECTED","error_type":"SCAN_ALREADY_RUNNING",
                             "signal_emission":"DISABLED","trading":"DISABLED"})
             _write_scan_job(current)
         return
     try:
-        job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+        job=_read_scan_job(job_id) or {"job_id":job_id,"symbols":symbols}
         if job.get("job_id") != job_id:
             return
         job.update({"status":"RUNNING","started_at":datetime.now(timezone.utc).isoformat()})
         _write_scan_job(job)
         def progress(update:dict):
-            current=_read_scan_job() or {}
-            # A stale task may finish after a replacement scan has been queued.
-            # It must never overwrite the newer job's durable state.
+            current=_read_scan_job(job_id) or {}
+            # Each job owns a durable status record. Late workers cannot overwrite
+            # the latest pointer when a newer scan has already been queued.
             if current.get("job_id") != job_id:
                 return
             current.update({
@@ -209,7 +240,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         report=run_scheduled_market_scan(
             SNAPSHOTS,symbols=symbols,progress_callback=progress
         )
-        job=_read_scan_job() or {}
+        job=_read_scan_job(job_id) or {}
         if job.get("job_id") != job_id:
             return
         job.update({
@@ -223,7 +254,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         })
         _write_scan_job(job)
     except Exception as exc:
-        job=_read_scan_job() or {}
+        job=_read_scan_job(job_id) or {}
         if job.get("job_id") != job_id:
             return
         job.update({
@@ -619,7 +650,7 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
     job={"job_id":job_id,"status":"QUEUED","symbols":config["symbols"],
          "queued_at":datetime.now(timezone.utc).isoformat(),
          "signal_emission":"DISABLED","trading":"DISABLED"}
-    _write_scan_job(job)
+    _write_scan_job(job,force_latest=True)
     background_tasks.add_task(_execute_market_scan_job,job_id,config["symbols"])
     return {"status":"QUEUED","job_id":job_id,"symbols":config["symbols"],
             "signal_emission":"DISABLED","trading":"DISABLED"}
@@ -627,8 +658,8 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
 @app.get("/api/research/candidates/scan-status/{job_id}")
 def get_research_scan_status(job_id:str,authorization:str|None=Header(default=None)):
     authorize(authorization)
-    job=_read_scan_job()
-    if not job or job.get("job_id")!=job_id:
+    job=_read_scan_job(job_id)
+    if not job:
         raise HTTPException(status_code=404,detail="Research scan job not found")
     return job
 

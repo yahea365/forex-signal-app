@@ -221,6 +221,22 @@ jobs:
             echo "Cloudflare tunnel recovery configured using dedicated-user cron."
           fi
 
+      - name: Stage non-secret server origin for Android setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-public-connection"
+          cp "$HOME/.config/imi/cloudflare-url" "$RUNNER_TEMP/imi-public-connection/server-url.txt"
+          chmod 644 "$RUNNER_TEMP/imi-public-connection/server-url.txt"
+
+      - name: Publish temporary server origin (no credentials)
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMI-Temporary-HTTPS-Server-URL
+          path: ${{ runner.temp }}/imi-public-connection/server-url.txt
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Verify public HTTPS reaches the authenticated IMI service
         shell: bash
         run: |

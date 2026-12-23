@@ -124,8 +124,16 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("IMI")
+            .setItems(new String[]{"تغییر آدرس سرور", "خروج"}, (dialog, which) -> {
+                if (which == 0) showServerDialog();
+                else finish();
+            }).show();
     }
 
     @Override protected void onDestroy() {

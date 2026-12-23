@@ -121,12 +121,15 @@ jobs:
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
       - name: Verify the running service loaded the approved Groq specialist configuration
-        if: env.GROQ_API_KEY != ''
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "${GROQ_API_KEY:-}" ]]; then
+            echo "Groq secret absent; external AI verification skipped."
+            exit 0
+          fi
           runtime_env="$HOME/.config/imi/runtime.env"
           set -a
           source "$runtime_env"

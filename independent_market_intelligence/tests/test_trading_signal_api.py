@@ -42,3 +42,81 @@ def test_insufficient_data_fails_closed():
     result = build_signal(snapshot, "SCALP")
     assert result["status"] == "NO_SIGNAL"
     assert result["reason"] == "INSUFFICIENT_VALIDATED_CANDLES"
+
+
+def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch):
+    import app.research.trading_signal_api as api
+
+    now = datetime.now(timezone.utc)
+    payload = _snapshot("up")
+    payload["timeframe"] = "M5"
+    payload["source_timestamp"] = now.isoformat()
+    payload["checksum_sha256"] = "a" * 64
+
+    class FakeRegistry:
+        def __init__(self, path):
+            pass
+        def save(self, snapshot):
+            return {"status": "STORED", "checksum_sha256": snapshot["checksum_sha256"]}
+        def get(self, snapshot_id):
+            return payload
+
+    class FakeMarketSnapshot:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+        def validate(self, min_bars):
+            assert min_bars == 120
+
+    monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "SnapshotRegistry", FakeRegistry)
+    monkeypatch.setattr(api, "MarketSnapshot", FakeMarketSnapshot)
+    monkeypatch.setattr(api, "fetch_provider_snapshot",
+                        lambda symbol, timeframe: {**payload, "timeframe": timeframe})
+    monkeypatch.setattr(api, "fetch_biquote_live_quotes", lambda symbols: {
+        "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
+        "quotes": [{
+            "symbol": "EURUSD", "bid": 1.0800, "ask": 1.0801,
+            "spread": 0.0001, "timestamp": now.isoformat(),
+            "quote_age_seconds": 2, "freshness": "FRESH",
+        }],
+    })
+    monkeypatch.setattr(api, "build_signal", lambda snapshot, family: {
+        "signal_id": f"signal-{family}", "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "family": family, "symbol": "EURUSD", "timeframe": snapshot.timeframe,
+        "direction": "BUY", "entry": 1.0790, "stop_loss": 1.0774,
+        "take_profits": [1.0814, 1.0830, 1.0846], "risk_distance": 0.0016,
+        "market_timestamp": now.isoformat(), "created_at": now.isoformat(),
+        "snapshot_id": "snapshot-1", "snapshot_sha256": "a" * 64,
+        "source": "YAHOO_TEST", "validation_status": "NOT_YET_FORWARD_VALIDATED",
+    })
+    saved = []
+    monkeypatch.setattr(api, "_save", saved.append)
+
+    result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
+
+    assert result["active_signals"] == 4
+    assert len(saved) == 4
+    for signal in result["signals"]:
+        assert signal["entry"] == 1.0801
+        assert signal["entry_basis"] == "CURRENT_BIQUOTE_ASK_BID"
+        assert signal["stop_loss"] == 1.0785
+        assert len(signal["take_profits"]) == 3
+        assert signal["live_quote"]["provider_id"] == "BIQUOTE_PUBLIC_MT5_FEED"
+
+
+def test_generation_blocks_stale_biquote_before_requesting_candles(monkeypatch):
+    import app.research.trading_signal_api as api
+
+    monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "fetch_biquote_live_quotes", lambda symbols: {
+        "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
+        "quotes": [{"symbol": "EURUSD", "freshness": "STALE"}],
+    })
+    calls = []
+    monkeypatch.setattr(api, "fetch_provider_snapshot", lambda *args: calls.append(args))
+    result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
+
+    assert result["active_signals"] == 0
+    assert result["no_signal"] == 0
+    assert len(result["provider_failures"]) == 4
+    assert calls == []

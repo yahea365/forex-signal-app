@@ -1,0 +1,24 @@
+from pathlib import Path
+
+
+def test_professional_terminal_has_requested_pages_and_real_data_contracts():
+    base = Path(__file__).resolve().parents[1]
+    html = (base / "app" / "professional_terminal.html").read_text(encoding="utf-8")
+    for page in ("signals", "charts", "dxy", "news", "audit", "paper", "reports"):
+        assert f'id="{page}" class="page"' in html
+        assert f'data-page="{page}"' in html
+    for field in ("نقطه / محدوده ورود", "حد ضرر SL", "اهداف رنگی", "۰٫۰۱ lot", "۱۰۰ USD"):
+        assert field in html or field.replace("۰٫۰۱", "0.01").replace("۱۰۰", "100") in html
+    assert "/api/data/free/fx-history" in html
+    assert "/api/data/free/index-history?symbol=DXY" in html
+    assert "/api/data/free/news" in html
+    assert "بدون کندل یا سیگنال ساختگی" in html
+    assert "Paper only" in html
+
+
+def test_root_route_serves_new_terminal_and_legacy_dashboard_is_preserved():
+    base = Path(__file__).resolve().parents[1]
+    main = (base / "app" / "main.py").read_text(encoding="utf-8")
+    assert 'professional_terminal.html' in main
+    assert 'def legacy_dashboard()' in main
+    assert 'dashboard.html' in main

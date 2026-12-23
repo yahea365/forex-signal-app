@@ -211,6 +211,57 @@ def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
             "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
 
 
+
+def fetch_stooq_daily_index(symbol: str = "DXY", start: date | None = None,
+                            end: date | None = None, *, client: httpx.Client | None = None):
+    """Fetch a real daily index OHLC series from Stooq; no synthetic proxy/fallback."""
+    symbol = symbol.upper().strip()
+    if symbol not in {"DXY", "DX.F", "DX"}:
+        raise ValueError("index not in explicit allowlist (DXY, DX.F, DX)")
+    end = end or datetime.now(timezone.utc).date()
+    start = start or end - timedelta(days=365)
+    if start > end:
+        raise ValueError("start must not be after end")
+    http = _http(client)
+    url = f"https://{STOOQ_HOST}/q/d/l/"
+    validate_https_provider_target(f"https://{STOOQ_HOST}", (STOOQ_HOST,), label="Stooq historical index CSV")
+    # Stooq ticker aliases differ by venue; query only the requested explicit alias.
+    stooq_symbol = {"DXY": "dxy", "DX.F": "dx.f", "DX": "dx"}[symbol]
+    try:
+        response = http.get(url, params={"s": stooq_symbol, "d1": start.strftime("%Y%m%d"),
+                                         "d2": end.strftime("%Y%m%d"), "i": "d"})
+        response.raise_for_status()
+        rows = list(csv.DictReader(io.StringIO(response.text)))
+    except (httpx.HTTPError, csv.Error) as exc:
+        raise FreeSourceUnavailable("Stooq DXY/index history request failed") from exc
+    if not rows or "Date" not in rows[0]:
+        raise FreeSourceContractError("Stooq returned no daily OHLC index history")
+    candles = []
+    last = None
+    for row in rows:
+        try:
+            dt = date.fromisoformat(row["Date"])
+            o, h, l, c = [float(row[k]) for k in ("Open", "High", "Low", "Close")]
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c)):
+            continue
+        if h < max(o, c, l) or l > min(o, c, h):
+            raise FreeSourceContractError("Index OHLC high/low bounds invalid")
+        if last and dt <= last:
+            raise FreeSourceContractError("Index dates are not strictly ascending")
+        last = dt
+        candles.append({"timestamp": datetime.combine(dt, datetime.min.time(), timezone.utc).isoformat(),
+                        "open": o, "high": h, "low": l, "close": c})
+    if not candles:
+        raise FreeSourceUnavailable("Stooq did not return valid DXY/index candles; no proxy series used")
+    return {"provider_id": "STOOQ_INDEX_HISTORY", "dataset_id": f"STOOQ:INDEX:{stooq_symbol}:D",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "symbol": "DXY", "interval": "1day", "candles": candles, "count": len(candles),
+            "data_type": "HISTORICAL_DAILY_INDEX_OHLC_NOT_LIVE_TICK",
+            "terms_note": "Research/testing only. Verify provider access and data redistribution terms before public or commercial display.",
+            "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
+
 def fetch_eurostat_dataset(dataset_id: str, *, filters: dict[str, str] | None = None,
                            lang: str = "en", client: httpx.Client | None = None):
     """Free no-key Eurostat statistics API; returns compact JSON-stat indexed observations."""

@@ -140,3 +140,27 @@ def test_free_context_bundle_keeps_partial_data_when_news_provider_is_down():
     assert bundle["sources"]["frankfurter_fx_reference"]["status"] == "AVAILABLE"
     assert bundle["available_source_count"] == 2
     c.close()
+
+def test_stooq_dxy_index_adapter_returns_only_real_daily_ohlc():
+    from app.data.free_public_adapters import fetch_stooq_daily_index
+    csv_text = "\n".join([
+        "Date,Open,High,Low,Close,Volume",
+        "2026-12-22,106.1,106.4,105.9,106.2,0",
+    ]) + "\n"
+    c = make_client(csv_text)
+    result = fetch_stooq_daily_index("DXY", client=c)
+    assert result["symbol"] == "DXY"
+    assert result["candles"][0]["close"] == 106.2
+    assert result["data_type"] == "HISTORICAL_DAILY_INDEX_OHLC_NOT_LIVE_TICK"
+    assert result["operational_eligibility"].startswith("RESEARCH_ONLY")
+    c.close()
+
+
+def test_stooq_dxy_index_rejects_bad_ohlc_and_unknown_symbols():
+    from app.data.free_public_adapters import fetch_stooq_daily_index, FreeSourceContractError
+    c = make_client("Date,Open,High,Low,Close,Volume\\n2026-12-22,106.1,105.8,105.9,106.2,0\\n")
+    with pytest.raises(FreeSourceContractError):
+        fetch_stooq_daily_index("DXY", client=c)
+    with pytest.raises(ValueError):
+        fetch_stooq_daily_index("UUP", client=c)
+    c.close()

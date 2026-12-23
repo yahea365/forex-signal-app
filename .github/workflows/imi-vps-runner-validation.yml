@@ -378,13 +378,16 @@ jobs:
                 results.append({"family":family,"status":"HTTP_"+status.strip(),"detail":str(detail)[:1200]})
                 continue
               record=json.loads(body)
+              candidate=record.get("candidate") or {}
               valid=(record.get("decision_authority")=="RESEARCH_CANDIDATE_ONLY"
                      and record.get("signal_emission")=="DISABLED"
-                     and record.get("trading")=="DISABLED")
+                     and record.get("trading")=="DISABLED"
+                     and bool(record.get("candidate_id")))
               results.append({"family":family,"status":"STORED" if valid else "INVALID_RESPONSE",
                               "candidate_id":record.get("candidate_id")})
               print("IMI_INDEPENDENT_AI_ITEM",family,record.get("candidate_id"),
-                    record.get("direction"),record.get("status"),"contract_valid",valid)
+                    candidate.get("direction"),record.get("scientific_status"),
+                    record.get("review_status"),"contract_valid",valid)
             except (ValueError,TypeError):
               results.append({"family":family,"status":"INVALID_RESPONSE"})
               print("IMI_INDEPENDENT_AI_ITEM",family,"INVALID_RESPONSE",proc.stdout[-1200:])

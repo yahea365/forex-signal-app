@@ -32,6 +32,16 @@ LIVE_EXECUTION_SYMBOLS = frozenset(DEFAULT_SYMBOLS)
 MIN_BARS = 120
 
 
+def _expected_no_signal_reason(exc: Exception) -> str | None:
+    """Map explicit execution-safety rejections to NO_SIGNAL, not provider failures."""
+    detail = str(exc).strip().lower()
+    if detail == "live spread is too large relative to the setup risk":
+        return "SPREAD_TOO_LARGE_FOR_SETUP"
+    if detail == "invalid live quote geometry":
+        return "INVALID_LIVE_QUOTE_GEOMETRY"
+    return None
+
+
 def _auth(value: str | None) -> None:
     expected = os.getenv("IMI_API_TOKEN", "").strip()
     supplied = (value or "").removeprefix("Bearer ").strip()
@@ -197,11 +207,22 @@ def generate_signals(authorization: str | None = Header(default=None),
                     _save(result)
                 items.append(result)
             except Exception as exc:
-                # Fail closed. Detailed exception text is available only in explicit test/development mode.
+                # A valid setup rejected by live spread/quote geometry is a no-signal,
+                # not a provider outage. Keep genuine snapshot/provider errors separate.
+                safety_reason = _expected_no_signal_reason(exc)
+                if safety_reason:
+                    items.append({
+                        "status": "NO_SIGNAL", "reason": safety_reason,
+                        "symbol": symbol, "family": family, "timeframe": timeframe,
+                        "snapshot_id": locals().get("verified", {}).get("snapshot_id"),
+                        "live_quote": {
+                            "bid": live_quote.get("bid"), "ask": live_quote.get("ask"),
+                            "spread": live_quote.get("spread"), "timestamp": live_quote.get("timestamp"),
+                        },
+                    })
+                    continue
                 failure = {"symbol": symbol, "family": family, "timeframe": timeframe,
                            "status": "NO_SIGNAL", "reason": type(exc).__name__}
-                # ValueError messages here are bounded local validation reasons (OHLC,
-                # checksum, quote geometry or cost checks), not credentials or provider payloads.
                 if isinstance(exc, ValueError):
                     failure["reason_detail"] = str(exc)[:160] or "local validation rejected the snapshot"
                 failures.append(failure)

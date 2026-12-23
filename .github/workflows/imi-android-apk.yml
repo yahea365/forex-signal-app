@@ -1,10 +1,12 @@
 name: Build standalone IMI Android APK
+# Rebuild after signal-engine diagnostics and terminal UI changes.
 
 on:
   push:
     branches:
       - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
+      - "imi/fix-live-signals-premium-terminal-20261223"
       - "feat/imi-premium-quant-terminal"
       - "feat/imi-full-android-terminal-biquote-signals"
       - "independent-market-intelligence/full-android-terminal-biquote-signals"

@@ -240,3 +240,19 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Stage private Android connection details for the repository owner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-private-connection"
+          cp "$HOME/.config/imi/connection.txt" "$RUNNER_TEMP/imi-private-connection/connection.txt"
+          chmod 600 "$RUNNER_TEMP/imi-private-connection/connection.txt"
+
+      - name: Upload private Android connection details
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMI-Android-Private-Connection
+          path: ${{ runner.temp }}/imi-private-connection/connection.txt
+          if-no-files-found: error
+          retention-days: 1
+

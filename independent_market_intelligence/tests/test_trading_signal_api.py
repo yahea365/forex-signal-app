@@ -94,7 +94,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
 
     result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
 
-    assert result["active_signals"] == 4
+    assert result["active_signals"] == 4, result
     assert len(saved) == 4
     for signal in result["signals"]:
         assert signal["entry"] == 1.0801

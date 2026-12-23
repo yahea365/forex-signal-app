@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from app.research.trading_signal_api import FAMILY_TF, build_signal
+from app.research.trading_signal_api import FAMILY_TF, _expected_no_signal_reason, build_signal
 from app.research.scheduled_market_scan import FAMILY_TIMEFRAMES
 
 
@@ -23,6 +23,18 @@ def _snapshot(direction: str = "up") -> dict:
         })
     return {"snapshot_id":"fixture-only", "symbol":"EURUSD", "timeframe":"M5",
             "source":"TEST_FIXTURE_NOT_MARKET_DATA", "candles":candles}
+
+
+def test_live_spread_safety_rejection_is_a_no_signal_not_a_provider_failure():
+    assert _expected_no_signal_reason(
+        ValueError("live spread is too large relative to the setup risk")
+    ) == "SPREAD_TOO_LARGE_FOR_SETUP"
+    assert _expected_no_signal_reason(
+        ValueError("invalid live quote geometry")
+    ) == "INVALID_LIVE_QUOTE_GEOMETRY"
+    assert _expected_no_signal_reason(
+        ValueError("Snapshot checksum verification failed")
+    ) is None
 
 
 def test_signal_family_timeframes_match_the_approved_horizon_contract():

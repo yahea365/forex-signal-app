@@ -128,7 +128,7 @@ def test_candidate_builder_resolves_evidence_values_from_snapshot_not_model():
 def test_candidate_builder_rejects_unknown_evidence_feature_path():
     output = _output()
     output["evidence"][0]["feature"] = "invented_model_feature"
-    with pytest.raises(Exception, match="not supplied to the model"):
+    with pytest.raises(Exception, match="unknown feature path"):
         _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
 
 def test_candidate_builder_rejects_missing_counter_evidence():

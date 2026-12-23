@@ -18,10 +18,29 @@ def test_android_terminal_does_not_fake_external_ai_or_research_validation():
     root = Path(__file__).resolve().parents[2]
     html = (root / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
     assert "DISCONNECTED" in html
-    assert "Provider: NOT CONFIGURED" in html
+    assert "backendHealth?.external_ai_reviewer==='CONFIGURED'" in html
+    assert "NOT INDEPENDENTLY CONNECTED" in html
     assert "RAW_UNCOSTED_RESEARCH" in html
     assert "NOT VALIDATED" in html
-    assert "هیچ پاسخ یا همکاری ساختگی" in html
+    assert "هیچ پاسخ ساختگی نمایش داده نمی‌شود" in html
+
+
+def test_android_terminal_can_pair_with_authenticated_backend_without_persisting_api_token():
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
+    assert 'id="connection" class="page"' in html
+    assert "function nativeApiRequest" in html
+    assert "function connectBackend" in html
+    assert "window.imiNative.request(base,path,token,method,body||'',id)" in html
+    assert "localStorage.setItem('imi_backend_url',base)" in html
+    assert "localStorage.setItem('imi_backend_token'" not in html
+    assert "if(backendConnected&&backendBase&&backendToken)" in html
+
+
+def test_android_terminal_uses_approved_family_timeframes_in_local_mode():
+    root = Path(__file__).resolve().parents[2]
+    html = (root / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
+    assert "const families=[['SCALP','M5'],['SWING','M15'],['MULTI_DAY','H1'],['FUTURE_TURNING_POINT','D1']]" in html
 
 
 def test_android_signal_families_use_distinct_strategy_branches():

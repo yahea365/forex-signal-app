@@ -121,6 +121,7 @@ API_TOKEN=os.getenv("IMI_API_TOKEN","")
 ENV=os.getenv("IMI_ENV","production")
 SCAN_JOB_PATH=DATA_DIR/"audits"/"market_scan_job.json"
 SCAN_JOB_LOCK=threading.Lock()
+ACTIVE_SCAN_JOB_ID: str | None = None
 
 def _write_scan_job(payload:dict):
     SCAN_JOB_PATH.parent.mkdir(parents=True,exist_ok=True)
@@ -156,19 +157,42 @@ def _recover_interrupted_scan_job():
 # Recover the durable job marker so the next scan request can start a fresh run.
 _RECOVERED_INTERRUPTED_SCAN=_recover_interrupted_scan_job()
 
+def _claim_scan_job(job_id: str) -> bool:
+    global ACTIVE_SCAN_JOB_ID
+    with SCAN_JOB_LOCK:
+        if ACTIVE_SCAN_JOB_ID is not None and ACTIVE_SCAN_JOB_ID != job_id:
+            return False
+        ACTIVE_SCAN_JOB_ID = job_id
+        return True
+
+
+def _release_scan_job(job_id: str) -> None:
+    global ACTIVE_SCAN_JOB_ID
+    with SCAN_JOB_LOCK:
+        if ACTIVE_SCAN_JOB_ID == job_id:
+            ACTIVE_SCAN_JOB_ID = None
+
+
 def _execute_market_scan_job(job_id:str,symbols:list[str]):
-    if not SCAN_JOB_LOCK.acquire(blocking=False):
+    if not _claim_scan_job(job_id):
         current=_read_scan_job() or {}
         if current.get("job_id")==job_id:
-            current.update({"status":"REJECTED","error_type":"SCAN_ALREADY_RUNNING"})
+            current.update({"status":"REJECTED","error_type":"SCAN_ALREADY_RUNNING",
+                            "signal_emission":"DISABLED","trading":"DISABLED"})
             _write_scan_job(current)
         return
     try:
         job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+        if job.get("job_id") != job_id:
+            return
         job.update({"status":"RUNNING","started_at":datetime.now(timezone.utc).isoformat()})
         _write_scan_job(job)
         def progress(update:dict):
-            current=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+            current=_read_scan_job() or {}
+            # A stale task may finish after a replacement scan has been queued.
+            # It must never overwrite the newer job's durable state.
+            if current.get("job_id") != job_id:
+                return
             current.update({
                 "status":"RUNNING",
                 "progress": {
@@ -185,6 +209,9 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         report=run_scheduled_market_scan(
             SNAPSHOTS,symbols=symbols,progress_callback=progress
         )
+        job=_read_scan_job() or {}
+        if job.get("job_id") != job_id:
+            return
         job.update({
             "status":report.get("status","UNKNOWN"),
             "completed_at":datetime.now(timezone.utc).isoformat(),
@@ -196,7 +223,9 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         })
         _write_scan_job(job)
     except Exception as exc:
-        job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+        job=_read_scan_job() or {}
+        if job.get("job_id") != job_id:
+            return
         job.update({
             "status":"FAILED_CLOSED",
             "completed_at":datetime.now(timezone.utc).isoformat(),
@@ -206,7 +235,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         })
         _write_scan_job(job)
     finally:
-        SCAN_JOB_LOCK.release()
+        _release_scan_job(job_id)
 
 def authorize(authorization: str | None):
     if ENV=="development" and not API_TOKEN:return
@@ -577,6 +606,12 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
     current=_read_scan_job()
     if current and current.get("status") in {"QUEUED","RUNNING"}:
         if expire_stale_scan_job(current):
+            # Release ownership only for this stale job. Its worker may still
+            # return later, but job-id checks prevent it from corrupting the
+            # replacement job's status or heartbeat.
+            with SCAN_JOB_LOCK:
+                if ACTIVE_SCAN_JOB_ID == current.get("job_id"):
+                    ACTIVE_SCAN_JOB_ID = None
             _write_scan_job(current)
             current=None
         else:

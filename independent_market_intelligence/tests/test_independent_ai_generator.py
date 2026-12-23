@@ -74,6 +74,9 @@ def test_candidate_builder_creates_valid_uncalibrated_research_candidate():
         _system_prompt("SCALP"),
     )
     assert candidate["direction"] == "BUY"
+    assert candidate["entry_hypothesis"]["reference_level"] == _feature_bundle(_snapshot())["reference_price"]
+    assert candidate["invalidation"]["reference_level"] < candidate["entry_hypothesis"]["reference_level"]
+    assert candidate["target_hypotheses"][0]["reference_level"] < candidate["target_hypotheses"][1]["reference_level"] < candidate["target_hypotheses"][2]["reference_level"]
     assert candidate["uncertainty"] == {
         "status": "UNCALIBRATED", "estimate": None, "calibration_receipt": None,
     }

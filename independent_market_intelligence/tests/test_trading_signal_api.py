@@ -67,6 +67,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
         def validate(self, min_bars):
             assert min_bars == 120
 
+    monkeypatch.setenv("IMI_ENV", "test")
     monkeypatch.setattr(api, "_auth", lambda value: None)
     monkeypatch.setattr(api, "SnapshotRegistry", FakeRegistry)
     monkeypatch.setattr(api, "MarketSnapshot", FakeMarketSnapshot)

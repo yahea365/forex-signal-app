@@ -27,9 +27,9 @@ from app.data.biquote_live import fetch_biquote_live_quotes, LIVE_SYMBOLS
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",
-    "SWING": "H1",
-    "MULTI_DAY": "D1",
-    "FUTURE_TURNING_POINT": "M15",
+    "SWING": "M15",
+    "MULTI_DAY": "H1",
+    "FUTURE_TURNING_POINT": "D1",
 }
 _SYMBOL = re.compile(r"^[A-Z]{6}$")
 

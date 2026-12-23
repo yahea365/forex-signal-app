@@ -77,9 +77,10 @@ async function runExternalReview(snapshotId,family,snapshotSha256){
   });
   const data=await response.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));
   if(!response.ok)throw Error(data.detail||'بازبینی هوش خارجی ناموفق بود');
-  const records=data.completed||[];
-  output.innerHTML='<div class="section-head"><b>وضعیت: '+esc(data.status)+'</b><span class="tag">Advisory only</span></div>'+
-   (records.length?records.map(item=>'<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>').join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
+  const records=data.items||[];
+  output.innerHTML='<div class="section-head"><b>وضعیت: '+esc(data.panel_status)+'</b><span class="tag">Advisory only</span></div>'+
+   (records.length?records.map(record=>{const item=record.output||{};return '<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>'}).join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
+   (data.errors?.length?'<div class="empty error">'+esc(data.errors.map(x=>x.role+': '+x.error).join(' · '))+'</div>':'')+
    '<details><summary>جزئیات کامل</summary><pre class="small">'+esc(JSON.stringify(data,null,2))+'</pre></details>'+
    '<div class="disclaimer">این نظر مشورتی است؛ نه پیش‌بینی قطعی، نه احتمال کالیبره، نه رأی سیگنال و نه مجوز معامله.</div>';
  }catch(e){output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}

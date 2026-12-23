@@ -107,12 +107,12 @@ public final class MainActivity extends Activity {
           }
           int code = conn.getResponseCode();
           InputStream in = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
-          String body = in == null ? "" : readLimited(in, 1024 * 1024);
+          String responseBody = in == null ? "" : readLimited(in, 1024 * 1024);
           result.put("ok", code >= 200 && code < 300);
           result.put("status", code);
-          if (!body.isEmpty()) {
-            try { result.put("body", new JSONObject(body)); }
-            catch (Exception notObject) { result.put("raw", body); }
+          if (!responseBody.isEmpty()) {
+            try { result.put("body", new JSONObject(responseBody)); }
+            catch (Exception notObject) { result.put("raw", responseBody); }
           }
           if (code < 200 || code >= 300) result.put("error", "HTTP " + code);
         } catch (Exception e) {

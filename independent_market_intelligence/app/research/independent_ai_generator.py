@@ -21,10 +21,10 @@ from app.research.independent_ai_family import (
 
 router = APIRouter(prefix="/api/research/independent-ai", tags=["independent-ai-generator"])
 FAMILIES = {
-    "AI-SCOPE-SCALP-001": ("SCALP", timedelta(hours=8), timedelta(hours=6)),
-    "AI-SCOPE-SWING-001": ("SWING", timedelta(days=2), timedelta(hours=36)),
-    "AI-SCOPE-MULTI-DAY-001": ("MULTI_DAY", timedelta(days=7), timedelta(days=3)),
-    "AI-SCOPE-TURNING-POINT-001": ("FUTURE_TURNING_POINT", timedelta(days=5), timedelta(days=7)),
+    "AI-SCOPE-SCALP-001": ("SCALP", "M5", timedelta(hours=8), timedelta(hours=6)),
+    "AI-SCOPE-SWING-001": ("SWING", "M15", timedelta(days=2), timedelta(hours=36)),
+    "AI-SCOPE-MULTI-DAY-001": ("MULTI_DAY", "H1", timedelta(days=7), timedelta(days=3)),
+    "AI-SCOPE-TURNING-POINT-001": ("FUTURE_TURNING_POINT", "D1", timedelta(days=5), timedelta(days=7)),
 }
 OUTPUT_KEYS = {
     "direction", "thesis", "evidence", "counter_evidence",
@@ -147,7 +147,9 @@ def _system_prompt(family: str) -> str:
 
 
 def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: dict, prompt: str) -> dict:
-    family, ttl, max_age = FAMILIES[scope_id]
+    family, expected_timeframe, ttl, max_age = FAMILIES[scope_id]
+    if snapshot.get("timeframe", "").upper() != expected_timeframe:
+        raise HTTPException(status_code=422, detail=f"{family} requires a {expected_timeframe} verified snapshot")
     snapshot_time = datetime.fromisoformat(snapshot["source_timestamp"].replace("Z", "+00:00"))
     now = datetime.now(timezone.utc)
     if snapshot_time.tzinfo is None or now - snapshot_time.astimezone(timezone.utc) > max_age:

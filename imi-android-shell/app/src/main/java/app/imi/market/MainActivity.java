@@ -79,7 +79,7 @@ public final class MainActivity extends Activity {
                     connection.setRequestMethod("GET");
                     connection.setConnectTimeout(10000);
                     connection.setReadTimeout(15000);
-                    connection.setInstanceFollowRedirects(true);
+                    connection.setInstanceFollowRedirects(false);
                     connection.setRequestProperty("Accept", "application/json, text/plain, */*");
                     connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
                     connection.setRequestProperty("Cache-Control", "no-cache");

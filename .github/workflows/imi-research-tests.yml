@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "independent_market_intelligence/**"
+      - "imi-android/**"
       - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
       - ".github/workflows/imi-android-apk.yml"
@@ -53,6 +54,16 @@ jobs:
           PY
           node --check /tmp/dashboard.html.js
           node --check /tmp/professional_terminal.html.js
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("../imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if len(scripts) != 1:
+              raise SystemExit("Expected one embedded Android terminal script")
+          Path("/tmp/imi-android-terminal.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/imi-android-terminal.js
       - name: Run tests and retain detailed JUnit diagnostics
         run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
       - name: Upload test diagnostics

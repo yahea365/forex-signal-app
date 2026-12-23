@@ -309,6 +309,7 @@ async function refreshAll(){
  $('connectionState').textContent='BiQuote · در حال دریافت';$('connectionState').className='status';
  await loadSignals();await loadLiveQuotes();try{await generateLocalSignals();await loadSignals()}catch(e){}loadChart('EURUSD','H1','overviewChart');loadNews();loadAudit();loadPaper();loadReports();
 }
-setInterval(async()=>{if(document.visibilityState==='visible'){await loadLiveQuotes();try{await generateLocalSignals();await loadSignals()}catch(e){}}},300000);
+setInterval(()=>{if(document.visibilityState==='visible')loadLiveQuotes()},30000);
+setInterval(async()=>{if(document.visibilityState==='visible'){try{await generateLocalSignals();await loadSignals()}catch(e){}}},300000);
 refreshAll();
 </script></body></html>

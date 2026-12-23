@@ -226,12 +226,27 @@ def validate_candidate(payload: dict, approved_providers: set[str]) -> dict:
         if not isinstance(payload[field], dict) or not payload[field]:
             raise ValueError(f"{field} must be a non-empty object")
     costs = payload["costs"]
-    if set(costs) != {"spread", "commission", "slippage", "swap", "currency"}:
-        raise ValueError("costs must disclose spread, commission, slippage, swap and currency")
+    legacy_cost_keys = {"spread", "commission", "slippage", "swap", "currency"}
+    current_cost_keys = legacy_cost_keys | {"status"}
+    if set(costs) not in (legacy_cost_keys, current_cost_keys):
+        raise ValueError("costs must disclose spread, commission, slippage, swap, currency and optional status")
+    cost_status = costs.get("status", "CONFIGURED")
+    if cost_status not in {"CONFIGURED", "PARTIAL", "NOT_CONFIGURED"}:
+        raise ValueError("costs.status must be CONFIGURED, PARTIAL or NOT_CONFIGURED")
+    configured_values = 0
     for key in ("spread", "commission", "slippage", "swap"):
         value = costs[key]
+        if value is None:
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            raise ValueError(f"costs.{key} must be a non-negative number")
+            raise ValueError(f"costs.{key} must be a non-negative number or null when unknown")
+        configured_values += 1
+    if cost_status == "CONFIGURED" and configured_values != 4:
+        raise ValueError("configured costs require all four numeric values")
+    if cost_status == "NOT_CONFIGURED" and configured_values != 0:
+        raise ValueError("not-configured costs must not imply any numeric cost values")
+    if cost_status == "PARTIAL" and configured_values in (0, 4):
+        raise ValueError("partial costs require one to three explicit numeric values")
     _nonempty_text(costs["currency"], "costs.currency", 12)
     uncertainty = payload["uncertainty"]
     if set(uncertainty) != {"status", "estimate", "calibration_receipt"}:

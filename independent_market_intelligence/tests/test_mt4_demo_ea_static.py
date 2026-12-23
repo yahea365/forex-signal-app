@@ -13,7 +13,7 @@ def test_demo_ea_is_disarmed_and_demo_identity_is_mandatory():
     assert "SignalExpiresAt = 0" in source
     assert "SignalGeneratedAt = 0" in source
     assert "now - SignalGeneratedAt > MaxSignalAgeSeconds" in source
-    assert "AllowedDemoServer = \"\"" in source
+    assert 'AllowedDemoServer = "Alpari-Demo"' in source
 
 
 def test_demo_ea_has_only_one_single_shot_order_send_and_idempotency_lock():

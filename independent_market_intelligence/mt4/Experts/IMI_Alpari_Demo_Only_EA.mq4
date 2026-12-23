@@ -8,7 +8,7 @@
 // This is a single-shot manual-input adapter, not an external signal receiver.
 
 input bool   EnableDemoOrders = false;
-input string AllowedDemoServer = "";
+input string AllowedDemoServer = "Alpari-Demo";
 input string AllowedSymbolsCsv = "EURUSD,GBPUSD";
 input string SignalId = "";
 // Both timestamps must use the broker server clock returned by TimeCurrent(), not local PC or UTC time.

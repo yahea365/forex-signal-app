@@ -35,7 +35,7 @@ STOOQ_HOST = "stooq.com"
 
 
 def _http(client: httpx.Client | None):
-    return client or httpx.Client(timeout=30.0, follow_redirects=False)
+    return client or httpx.Client(timeout=12.0, follow_redirects=False)
 
 
 def _json(client: httpx.Client, url: str, host: str, params: dict[str, Any]):

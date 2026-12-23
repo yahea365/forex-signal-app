@@ -200,8 +200,10 @@ def generate_signals(authorization: str | None = Header(default=None),
                 # Fail closed. Detailed exception text is available only in explicit test/development mode.
                 failure = {"symbol": symbol, "family": family, "timeframe": timeframe,
                            "status": "NO_SIGNAL", "reason": type(exc).__name__}
-                if os.getenv("IMI_ENV", "production").strip().lower() in {"test", "development"}:
-                    failure["reason_detail"] = str(exc)[:160]
+                # ValueError messages here are bounded local validation reasons (OHLC,
+                # checksum, quote geometry or cost checks), not credentials or provider payloads.
+                if isinstance(exc, ValueError):
+                    failure["reason_detail"] = str(exc)[:160] or "local validation rejected the snapshot"
                 failures.append(failure)
     return {"generated_at": datetime.now(timezone.utc).isoformat(), "count": len(items),
             "active_signals": sum(x.get("status") == "ACTIVE_RULE_BASED_SIGNAL" for x in items),

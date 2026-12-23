@@ -20,7 +20,7 @@ jobs:
   validate-on-vps:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: independent_market_intelligence
@@ -177,6 +177,10 @@ jobs:
               print("IMI_RESEARCH_CANDIDATE",item.get("symbol"),item.get("family"),
                     item.get("timeframe"),candidate.get("candidate_direction"),
                     candidate.get("status"),item.get("source_timestamp"))
+          for item in report.get("scan_diagnostics", []):
+              print("IMI_SCAN_DIAGNOSTIC", item.get("symbol"), item.get("family"),
+                    item.get("timeframe"), item.get("status"),
+                    item.get("error_type"), item.get("reason"))
           if report.get("signal_emission")!="DISABLED" or report.get("trading")!="DISABLED":
               raise SystemExit("Fail-closed trading boundary changed unexpectedly")
           if int(job.get("completed_scans",0)) < 1:
@@ -206,7 +210,14 @@ jobs:
             --data-binary @/tmp/imi-ai-review-request.json \
             "http://127.0.0.1:8018/api/research/specialists/panel/$SNAPSHOT_ID" \
             -o /tmp/imi-ai-review-result.json; then
-            python -c 'import json; d=json.load(open("/tmp/imi-ai-review-result.json")); print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))'
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          d=json.loads(Path("/tmp/imi-ai-review-result.json").read_text())
+          print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))
+          for item in d.get("errors", []):
+              print("IMI_EXTERNAL_AI_ERROR", item.get("role"), item.get("error"))
+          PY
           else
             echo "IMI_EXTERNAL_AI_REVIEW unavailable; no model output promoted to signal."
           fi

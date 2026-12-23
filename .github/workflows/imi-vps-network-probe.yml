@@ -1,0 +1,50 @@
+name: IMI VPS network and TLS capability probe
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/imi-vps-network-probe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-vps:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect dedicated runner network privileges and listeners
+        run: |
+          set +e
+          echo "RUNNER=$RUNNER_NAME USER=$(whoami) HOST=$(hostname)"
+          id
+          if sudo -n id; then echo "SUDO_NONINTERACTIVE=AVAILABLE"; else echo "SUDO_NONINTERACTIVE=UNAVAILABLE"; fi
+          echo "LISTENERS:"
+          ss -ltn 2>/dev/null || true
+          echo "FIREWALL:"
+          if command -v ufw >/dev/null 2>&1; then sudo -n ufw status verbose 2>&1 || ufw status 2>&1; else echo "ufw not installed"; fi
+          echo "PUBLIC_EGRESS_IP:"
+          curl --fail --silent --show-error --max-time 8 -4 https://api.ipify.org || true
+
+  probe-public-ports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe public VPS ingress without sending application credentials
+        run: |
+          python - <<'PY'
+          import socket
+          host = "87.119.220.51"
+          for port in (80, 443, 8018):
+              sock = socket.socket()
+              sock.settimeout(4)
+              try:
+                  sock.connect((host, port))
+                  print(f"PUBLIC_INGRESS {host}:{port} OPEN")
+              except OSError as exc:
+                  print(f"PUBLIC_INGRESS {host}:{port} CLOSED_OR_FILTERED ({type(exc).__name__})")
+              finally:
+                  sock.close()
+          PY

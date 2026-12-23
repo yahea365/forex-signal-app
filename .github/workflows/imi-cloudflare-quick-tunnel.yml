@@ -25,10 +25,93 @@ jobs:
         run: |
           set -euo pipefail
           test "$(whoami)" = "imi-runner"
-          curl --fail --silent --show-error http://127.0.0.1:8018/health
           test -s "$HOME/.config/imi/runtime.env"
-          grep -Eq '^IMI_API_TOKEN=.{32,}$' "$HOME/.config/imi/runtime.env"
+          grep -Eq '^IMI_API_TOKEN=.{32,}
+
+      - name: Install official cloudflared binary without root access
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/state/imi" "$HOME/.local/share/imi-cloudflared-home" "$HOME/.config/systemd/user" "$HOME/.config/imi"
+          curl --fail --location --retry 3 --connect-timeout 15 \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+            -o "$HOME/.local/bin/cloudflared"
+          chmod 755 "$HOME/.local/bin/cloudflared"
+          "$HOME/.local/bin/cloudflared" --version
+
+      - name: Install and start persistent user Quick Tunnel
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="$HOME/.local/bin/cloudflared"
+          STATE="$HOME/.local/state/imi"
+          TUNNEL_HOME="$HOME/.local/share/imi-cloudflared-home"
+          UNIT="$HOME/.config/systemd/user/imi-cloudflared-quick-tunnel.service"
+          cat > "$UNIT" <<EOF
+          [Unit]
+          Description=IMI temporary Cloudflare HTTPS Quick Tunnel
+          After=network-online.target imi-shadow.service
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          Environment=HOME=$TUNNEL_HOME
+          ExecStart=$BIN tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile $STATE/cloudflared.log
+          Restart=always
+          RestartSec=5
+          UMask=0077
+          [Install]
+          WantedBy=default.target
+          EOF
+          systemctl --user daemon-reload
+          systemctl --user enable --now imi-cloudflared-quick-tunnel.service
+          URL=""
+          for attempt in $(seq 1 60); do
+            URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$STATE/cloudflared.log" 2>/dev/null | tail -n 1 || true)"
+            if test -n "$URL"; then break; fi
+            sleep 2
+          done
+          if test -z "$URL"; then
+            systemctl --user status imi-cloudflared-quick-tunnel.service --no-pager || true
+            tail -n 100 "$STATE/cloudflared.log" || true
+            exit 1
+          fi
+          printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
+          chmod 600 "$HOME/.config/imi/cloudflare-url"
+          echo "IMI_TUNNEL_URL=$URL" >> "$GITHUB_ENV"
+          echo "### IMI temporary HTTPS endpoint" >> "$GITHUB_STEP_SUMMARY"
+          echo "$URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Quick Tunnel only; temporary URL, random hostname, no uptime guarantee." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify public HTTPS tunnel reaches IMI
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 15 "$IMI_TUNNEL_URL/health"; then
+              echo
+              echo "Public HTTPS health check passed."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Public HTTPS health check failed." >&2
+          exit 1
+ "$HOME/.config/imi/runtime.env"
           sudo -n loginctl enable-linger imi-runner || true
+          if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
+            systemctl --user restart imi-shadow.service 2>/dev/null || true
+            sleep 3
+            if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
+              if test -x "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"; then
+                "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+              fi
+            fi
+          fi
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --show-error http://127.0.0.1:8018/health
 
       - name: Install official cloudflared binary without root access
         shell: bash

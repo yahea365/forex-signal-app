@@ -1,0 +1,184 @@
+"""Evidence-bound rule-based trading signal generation from real validated provider candles.
+
+Signals are executable trade plans, not claimed probabilities or validated profitability.
+Provider absence/staleness, inadequate bars, invalid costs or weak setup => NO_SIGNAL.
+Broker automation remains a separate demo-only integration.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import math
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Header, HTTPException, Query
+
+from app.data.provider_client import fetch_provider_snapshot
+from app.data.snapshot_registry import SnapshotRegistry
+from app.data.contracts import MarketSnapshot
+
+router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
+BASE = Path(__file__).resolve().parents[2]
+DB = BASE / "data" / "active_signal_ledger.sqlite3"
+FAMILY_TF = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "FUTURE_TURNING_POINT": "M15"}
+DEFAULT_SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD"]
+MIN_BARS = 120
+
+
+def _auth(value: str | None) -> None:
+    expected = os.getenv("IMI_API_TOKEN", "").strip()
+    supplied = (value or "").removeprefix("Bearer ").strip()
+    if not expected or len(expected) < 32 or not supplied or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=401, detail="Valid IMI API token required")
+
+
+def _ema(values: list[float], period: int) -> float:
+    alpha = 2.0 / (period + 1)
+    result = sum(values[:period]) / period
+    for value in values[period:]:
+        result = alpha * value + (1 - alpha) * result
+    return result
+
+
+def _atr(candles: list[dict], period: int = 14) -> float:
+    trs = []
+    for i in range(1, len(candles)):
+        c, p = candles[i], candles[i - 1]
+        trs.append(max(float(c["high"]) - float(c["low"]),
+                      abs(float(c["high"]) - float(p["close"])),
+                      abs(float(c["low"]) - float(p["close"]))))
+    return sum(trs[-period:]) / period
+
+
+def _rsi(closes: list[float], period: int = 14) -> float:
+    changes = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+    gains = [max(0.0, x) for x in changes[-period:]]
+    losses = [max(0.0, -x) for x in changes[-period:]]
+    avg_gain, avg_loss = sum(gains) / period, sum(losses) / period
+    if avg_loss == 0:
+        return 100.0 if avg_gain else 50.0
+    return 100 - 100 / (1 + avg_gain / avg_loss)
+
+
+def build_signal(snapshot: dict, family: str) -> dict:
+    candles = snapshot.get("candles")
+    if not isinstance(candles, list) or len(candles) < MIN_BARS:
+        return {"status": "NO_SIGNAL", "reason": "INSUFFICIENT_VALIDATED_CANDLES", "family": family}
+    closes = [float(c["close"]) for c in candles]
+    if any(not math.isfinite(x) or x <= 0 for x in closes):
+        return {"status": "NO_SIGNAL", "reason": "INVALID_PRICE_SERIES", "family": family}
+    last = candles[-1]
+    entry = closes[-1]
+    atr = _atr(candles)
+    if not math.isfinite(atr) or atr <= 0:
+        return {"status": "NO_SIGNAL", "reason": "ATR_UNAVAILABLE", "family": family}
+    fast, slow = _ema(closes[-100:], 20), _ema(closes[-100:], 50)
+    rsi = _rsi(closes)
+    recent = candles[-21:-1]
+    prior_high = max(float(x["high"]) for x in recent)
+    prior_low = min(float(x["low"]) for x in recent)
+    bullish = entry > fast > slow and 52 <= rsi <= 72 and entry > prior_high
+    bearish = entry < fast < slow and 28 <= rsi <= 48 and entry < prior_low
+    if bullish == bearish:
+        return {"status": "NO_SIGNAL", "reason": "SETUP_NOT_CONFIRMED_OR_CONFLICTING", "family": family,
+                "snapshot_id": snapshot.get("snapshot_id"), "market_timestamp": last.get("timestamp")}
+    direction = "BUY" if bullish else "SELL"
+    risk = atr * 1.6
+    sl = entry - risk if bullish else entry + risk
+    tps = [entry + risk * r if bullish else entry - risk * r for r in (1.5, 2.5, 3.5)]
+    if (bullish and not sl < entry < tps[0] < tps[1] < tps[2]) or (bearish and not tps[2] < tps[1] < tps[0] < entry < sl):
+        return {"status": "NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
+    return {
+        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot.get('snapshot_id')}:{family}:{direction}:atr-breakout-v1")),
+        "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "signal_type": "REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
+        "family": family, "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],
+        "direction": direction, "entry": round(entry, 8), "stop_loss": round(sl, 8),
+        "take_profits": [round(x, 8) for x in tps],
+        "risk_distance": round(risk, 8), "atr14": round(atr, 8), "rsi14": round(rsi, 4),
+        "ema20": round(fast, 8), "ema50": round(slow, 8),
+        "market_timestamp": last["timestamp"], "created_at": datetime.now(timezone.utc).isoformat(),
+        "snapshot_id": snapshot["snapshot_id"], "snapshot_sha256": snapshot.get("checksum_sha256"),
+        "source": snapshot.get("source"), "source_license_ref": snapshot.get("source_license_ref"),
+        "provider_dataset_id": snapshot.get("provider_dataset_id"),
+        "strategy_version": "imi-ema20-ema50-rsi14-20bar-breakout-atr16-v1",
+        "score_semantics": "RULE_CONDITION_COUNT_NOT_PROBABILITY",
+        "setup_checks": {"ema_trend": True, "rsi_filter": True, "20_bar_breakout": True, "atr_risk_levels": True},
+        "validation_status": "NOT_YET_FORWARD_VALIDATED",
+        "trading": "NOT_EXECUTED",
+    }
+
+
+def _init() -> None:
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(DB) as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS signals(
+          signal_id TEXT PRIMARY KEY, symbol TEXT NOT NULL, family TEXT NOT NULL,
+          market_timestamp TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL)""")
+        con.commit()
+
+
+def _save(signal: dict) -> None:
+    _init()
+    with sqlite3.connect(DB) as con:
+        con.execute("INSERT OR IGNORE INTO signals VALUES(?,?,?,?,?,?)",
+                    (signal["signal_id"], signal["symbol"], signal["family"],
+                     signal["market_timestamp"], signal["created_at"],
+                     json.dumps(signal, ensure_ascii=False, allow_nan=False)))
+        con.commit()
+
+
+@router.post("/generate")
+def generate_signals(authorization: str | None = Header(default=None),
+                     symbols: str = Query(default=",".join(DEFAULT_SYMBOLS), max_length=160)):
+    _auth(authorization)
+    requested = [x.strip().upper() for x in symbols.split(",") if x.strip()]
+    if not requested or len(requested) > 20 or len(set(requested)) != len(requested) or any(
+        len(x) != 6 or not x.isalpha() for x in requested
+    ):
+        raise HTTPException(status_code=422, detail="Provide 1-20 unique six-letter FX symbols")
+    items, failures = [], []
+    registry = SnapshotRegistry(str(BASE / "data" / "snapshots.sqlite3"))
+    for symbol in requested:
+        for family, timeframe in FAMILY_TF.items():
+            try:
+                payload = fetch_provider_snapshot(symbol, timeframe)
+                stored = registry.save(payload)
+                verified = registry.get(payload["snapshot_id"])
+                if not verified or verified.get("checksum_sha256") != stored.get("checksum_sha256"):
+                    raise ValueError("Snapshot checksum verification failed")
+                snapshot = MarketSnapshot(symbol=verified["symbol"], timeframe=verified["timeframe"],
+                    candles=tuple(verified["candles"]), source=verified["source"],
+                    source_timestamp=verified["source_timestamp"], snapshot_id=verified["snapshot_id"], status="VALID")
+                snapshot.validate(min_bars=MIN_BARS)
+                result = build_signal(verified, family)
+                if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
+                    _save(result)
+                items.append(result)
+            except Exception as exc:
+                # Fail closed and avoid exposing provider credentials, URLs or response bodies.
+                failures.append({"symbol": symbol, "family": family, "timeframe": timeframe,
+                                 "status": "NO_SIGNAL", "reason": type(exc).__name__})
+    return {"generated_at": datetime.now(timezone.utc).isoformat(), "count": len(items),
+            "active_signals": sum(x.get("status") == "ACTIVE_RULE_BASED_SIGNAL" for x in items),
+            "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),
+            "signals": items, "provider_failures": failures,
+            "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
+            "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
+
+
+@router.get("/active")
+def active_signals(limit: int = Query(default=100, ge=1, le=500),
+                   authorization: str | None = Header(default=None)):
+    _auth(authorization)
+    _init()
+    with sqlite3.connect(DB) as con:
+        rows = con.execute("SELECT payload FROM signals ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return {"items": [json.loads(row[0]) for row in rows], "count": len(rows),
+            "ledger": "LOCAL_SQLITE_APPEND_ONLY_BY_SIGNAL_ID",
+            "performance_claim": "NOT_FORWARD_VALIDATED"}

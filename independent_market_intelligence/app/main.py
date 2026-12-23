@@ -568,7 +568,7 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
 
 @app.post("/api/research/candidates/scan-now")
 def scan_research_candidates_now(background_tasks:BackgroundTasks,
-                                 symbols:str|None=Query(default=None,max_length=160),
+                                 symbols:str|None=None,
                                  authorization:str|None=Header(default=None)):
     """Queue a bounded background scan; optional symbols must be a subset of the approved runtime allowlist."""
     authorize(authorization)

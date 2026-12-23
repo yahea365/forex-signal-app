@@ -103,7 +103,9 @@ def fetch_provider_snapshot(
     client: httpx.Client | None = None,
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
-    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower()
+    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", "biquote").strip().lower()
+    if selected_provider == "biquote":
+        return fetch_biquote_snapshot(symbol, timeframe, client=client)
     if selected_provider == "yahoo":
         return fetch_yahoo_snapshot(symbol, timeframe, client=client)
     if selected_provider == "stooq":
@@ -149,6 +151,119 @@ def fetch_provider_snapshot(
         raise ProviderContractError("Market-data provider request failed; no fallback or synthetic candles used") from exc
     finally:
         if owned_client:
+            http.close()
+
+
+def fetch_biquote_snapshot(
+    symbol: str,
+    timeframe: str,
+    *,
+    client: httpx.Client | None = None,
+    now=None,
+) -> dict:
+    """Build an immutable snapshot from BiQuote's documented OHLC endpoint.
+
+    Only completed, non-backfilled bars are admitted. The endpoint is public and
+    keyless; this adapter records attribution and does not imply a redistribution
+    licence or validated trading edge.
+    """
+    import hashlib
+    import json
+    from datetime import datetime, timezone, timedelta
+    from app.data.egress_policy import validate_https_provider_target
+
+    intervals = {
+        "M5": ("5m", 288, 5 * 60),
+        "M15": ("15m", 192, 15 * 60),
+        "H1": ("1h", 168, 60 * 60),
+        "D1": ("1d", 500, 24 * 60 * 60),
+    }
+    symbol = str(symbol).strip().upper()
+    timeframe = str(timeframe).strip().upper()
+    if symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
+        raise ProviderNotConfigured("BiQuote signal candles are allowlisted only for EURUSD, GBPUSD and USDJPY")
+    if timeframe not in intervals:
+        raise ProviderNotConfigured("BiQuote signal timeframe must be M5, M15, H1 or D1")
+    interval, limit, seconds = intervals[timeframe]
+    base = "https://biquote.io"
+    validate_https_provider_target(base, ("biquote.io",), label="BiQuote OHLC market data")
+    owned = client is None
+    http = client or httpx.Client(timeout=15.0, follow_redirects=False)
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    try:
+        response = http.get(
+            f"{base}/api/{symbol}/ohlc",
+            params={"interval": interval, "limit": limit},
+            headers={"Accept": "application/json", "Cache-Control": "no-cache"},
+        )
+        if response.status_code == 429:
+            raise ProviderNotConfigured("BiQuote OHLC rate limit reached; retry after provider cooldown")
+        response.raise_for_status()
+        try:
+            raw = response.json()
+        except ValueError as exc:
+            raise ProviderContractError("BiQuote OHLC response is not valid JSON") from exc
+        if not isinstance(raw, dict) or str(raw.get("symbol", "")).upper() != symbol:
+            raise ProviderContractError("BiQuote OHLC symbol/response contract mismatch")
+        if str(raw.get("interval", "")).lower() != interval:
+            raise ProviderContractError("BiQuote OHLC interval/response contract mismatch")
+        bars = raw.get("bars")
+        if not isinstance(bars, list):
+            raise ProviderContractError("BiQuote OHLC bars array is missing")
+        candles = []
+        for bar in bars:
+            if not isinstance(bar, dict) or bar.get("isOpen") is True or bar.get("backfilled") is True:
+                continue
+            stamp = bar.get("openTime")
+            if not isinstance(stamp, str) or not stamp.strip():
+                continue
+            try:
+                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    continue
+                stamp = parsed.astimezone(timezone.utc).isoformat()
+                values = {key: float(bar[key]) for key in ("open", "high", "low", "close")}
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            candles.append({"timestamp": stamp, **values})
+        candles.sort(key=lambda row: row["timestamp"])
+        if len(candles) < 120:
+            raise ProviderNotConfigured(
+                f"BiQuote supplied only {len(candles)} eligible closed bars for {symbol} {timeframe}; 120 required"
+            )
+        # The source timestamp is retrieval time; candle freshness is independently
+        # checked against the most recent completed bar's close time.
+        latest_open = datetime.fromisoformat(candles[-1]["timestamp"].replace("Z", "+00:00"))
+        age = (current - (latest_open + timedelta(seconds=seconds))).total_seconds()
+        if age < -seconds or age > max(seconds * 3, 900):
+            raise ProviderNotConfigured("BiQuote latest completed candle is stale or has an invalid future timestamp")
+        dataset_id = f"BIQUOTE:{symbol}:{interval}:CLOSED_NON_BACKFILLED"
+        identity = json.dumps(
+            {"symbol": symbol, "timeframe": timeframe, "dataset_id": dataset_id,
+             "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        snapshot_id = "biquote-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+        snapshot = {
+            "snapshot_id": snapshot_id,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "source": "BIQUOTE_PUBLIC_MT5_FEED",
+            "source_timestamp": current.isoformat(),
+            "source_license_ref": "BIQUOTE_PUBLIC_API_DOCUMENTATION_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED",
+            "provider_dataset_id": dataset_id,
+            "candles": candles,
+        }
+        try:
+            SnapshotRegistry.normalize_and_validate(snapshot)
+        except (ValueError, TypeError) as exc:
+            raise ProviderContractError(f"BiQuote OHLC snapshot validation failed: {exc}") from exc
+        return snapshot
+    except httpx.HTTPStatusError as exc:
+        raise ProviderContractError(f"BiQuote OHLC returned HTTP {exc.response.status_code}") from exc
+    except httpx.RequestError as exc:
+        raise ProviderContractError("BiQuote OHLC request failed; no fallback or synthetic candles used") from exc
+    finally:
+        if owned:
             http.close()
 
 

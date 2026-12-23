@@ -200,11 +200,11 @@ jobs:
             exit 0
           fi
           SNAPSHOT_ID="$(python -c 'import json; print(json.load(open("/tmp/imi-ai-review-request.json"))["evidence_refs"][0]["reference"])')"
-          if curl --fail --silent --show-error --max-time 90 \\
-            -H "Authorization: Bearer $IMI_API_TOKEN" \\
-            -H "Content-Type: application/json" \\
-            --data-binary @/tmp/imi-ai-review-request.json \\
-            "http://127.0.0.1:8018/api/research/specialists/panel/$SNAPSHOT_ID" \\
+          if curl --fail --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data-binary @/tmp/imi-ai-review-request.json \
+            "http://127.0.0.1:8018/api/research/specialists/panel/$SNAPSHOT_ID" \
             -o /tmp/imi-ai-review-result.json; then
             python -c 'import json; d=json.load(open("/tmp/imi-ai-review-result.json")); print("IMI_EXTERNAL_AI_REVIEW",d.get("panel_status"),"completed",len(d.get("items",[])),"errors",len(d.get("errors",[])))'
           else

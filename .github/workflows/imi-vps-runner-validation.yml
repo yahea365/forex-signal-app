@@ -421,10 +421,10 @@ jobs:
             ET.SubElement(props,"property",name=key,value=json.dumps(value,ensure_ascii=False,sort_keys=True)[:8000])
           case=ET.SubElement(root,"testcase",classname="imi.vps",name="sanitized_runtime_diagnostics")
           ET.SubElement(case,"system-out").text=json.dumps(facts,ensure_ascii=False,sort_keys=True,indent=2)
-          out=Path("independent_market_intelligence/runner-test-results.xml")
+          out=Path("runner-test-results.xml")
           out.parent.mkdir(parents=True,exist_ok=True)
           ET.ElementTree(root).write(out,encoding="utf-8",xml_declaration=True)
-          print("IMI_DIAGNOSTICS_ARTIFACT_READY",out)
+          print("IMI_DIAGNOSTICS_ARTIFACT_READY",Path.cwd()/out)
           PY
 
       - name: Upload VPS test diagnostics

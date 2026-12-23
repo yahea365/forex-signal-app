@@ -236,6 +236,21 @@ jobs:
           echo "::add-mask::$URL"
           echo "::add-mask::$API_TOKEN"
 
+      - name: Verify public HTTPS reaches the authenticated IMI service
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 15 "$URL/health" >/dev/null; then
+              echo "Public HTTPS health check passed."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Public HTTPS health check failed." >&2
+          exit 1
+
       - name: Stage non-secret server origin for Android setup
         shell: bash
         run: |
@@ -252,17 +267,3 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: Verify public HTTPS reaches the authenticated IMI service
-        shell: bash
-        run: |
-          set -euo pipefail
-          URL="$(cat "$HOME/.config/imi/cloudflare-url")"
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error --max-time 15 "$URL/health" >/dev/null; then
-              echo "Public HTTPS health check passed."
-              exit 0
-            fi
-            sleep 3
-          done
-          echo "Public HTTPS health check failed." >&2
-          exit 1

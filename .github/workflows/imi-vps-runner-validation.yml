@@ -97,6 +97,44 @@ jobs:
                   print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}:{str(exc)[:180]}; no synthetic data or fallback used")
           PY
 
+      - name: Execute real VPS research scan and verify candidate feed
+        if: always()
+        run: |
+          set -euo pipefail
+          test -f "$HOME/.config/imi/runtime.env"
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          test -n "${IMI_API_TOKEN:-}"
+          curl --fail --silent --show-error --max-time 300 \\
+            -X POST -H "Authorization: Bearer $IMI_API_TOKEN" \\
+            http://127.0.0.1:8018/api/research/candidates/scan-now \\
+            -o /tmp/imi-scan-trigger.json
+          cat /tmp/imi-scan-trigger.json
+          curl --fail --silent --show-error --max-time 30 \\
+            -H "Authorization: Bearer $IMI_API_TOKEN" \\
+            http://127.0.0.1:8018/api/research/candidates/latest \\
+            -o /tmp/imi-candidates-latest.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          trigger = json.loads(Path("/tmp/imi-scan-trigger.json").read_text())
+          report = json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
+          items = report.get("items", [])
+          print("IMI_VPS_SCAN_TRIGGER", trigger.get("status"),
+                "completed", trigger.get("completed_scans"),
+                "failed", trigger.get("failed_scans"))
+          print("IMI_VPS_CANDIDATE_FEED", report.get("status"),
+                "items", len(items), "emission", report.get("signal_emission"),
+                "trading", report.get("trading"))
+          for item in items:
+              candidate = item.get("candidate") or {}
+              print("IMI_CANDIDATE", item.get("symbol"), item.get("family"),
+                    item.get("timeframe"), candidate.get("candidate_direction"),
+                    candidate.get("status"), item.get("source_timestamp"))
+          if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
+              raise SystemExit("Fail-closed trading boundary changed unexpectedly")
+          PY
       - name: Upload VPS test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

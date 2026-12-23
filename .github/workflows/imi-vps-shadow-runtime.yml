@@ -60,7 +60,10 @@ jobs:
         id: external_ai
         continue-on-error: true
         run: |
-          if python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
+          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=' "$HOME/.config/imi/runtime.env"; then
+            echo "External AI gateway already configured; skipping a redundant provider probe."
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"

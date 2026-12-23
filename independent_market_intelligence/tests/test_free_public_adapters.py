@@ -143,10 +143,10 @@ def test_free_context_bundle_keeps_partial_data_when_news_provider_is_down():
 
 def test_stooq_dxy_index_adapter_returns_only_real_daily_ohlc():
     from app.data.free_public_adapters import fetch_stooq_daily_index
-    csv_text = "\\n".join([
+    csv_text = "\n".join([
         "Date,Open,High,Low,Close,Volume",
         "2026-12-22,106.1,106.4,105.9,106.2,0",
-    ]) + "\\n"
+    ]) + "\n"
     c = make_client(csv_text)
     result = fetch_stooq_daily_index("DXY", client=c)
     assert result["symbol"] == "DXY"

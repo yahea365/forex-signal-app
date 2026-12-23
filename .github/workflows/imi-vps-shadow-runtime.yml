@@ -120,6 +120,31 @@ jobs:
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+      - name: Verify the running service loaded the approved Groq specialist configuration
+        if: env.GROQ_API_KEY != ''
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime_env="$HOME/.config/imi/runtime.env"
+          set -a
+          source "$runtime_env"
+          set +a
+          cd "$HOME/imi-runtime"
+          "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          import json
+          import urllib.request
+          from app.research.specialist_provider_client import SpecialistGatewayConfig
+          config = SpecialistGatewayConfig.from_env()
+          route = config.route_for("ADVERSARIAL_AUDITOR", "SCALP")
+          print("IMI_GROQ_CONFIG", route.provider_id, route.model_id, config.protocol, config.base_url)
+          with urllib.request.urlopen("http://127.0.0.1:8018/health", timeout=10) as response:
+              health = json.loads(response.read())
+          print("IMI_SERVICE_EXTERNAL_AI", health.get("external_ai_reviewer"))
+          if health.get("external_ai_reviewer") != "CONFIGURED":
+              raise SystemExit("Running service has not loaded the configured Groq specialist environment.")
+          PY
       - name: Keep the dedicated GitHub runner available after SSH logout
         shell: bash
         run: |

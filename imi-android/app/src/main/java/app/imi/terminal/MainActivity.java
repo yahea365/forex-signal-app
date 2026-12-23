@@ -27,7 +27,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends Activity {
   private WebView web;
-  private final ExecutorService io = Executors.newSingleThreadExecutor();
+  // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
+  // the old single-thread queue from serializing every HTTPS request.
+  private final ExecutorService io = Executors.newFixedThreadPool(6);
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -101,8 +103,8 @@ public final class MainActivity extends Activity {
           String full = base.replaceAll("/+$", "") + path;
           conn = (HttpsURLConnection) new URL(full).openConnection();
           conn.setRequestMethod(method);
-          conn.setConnectTimeout(12000);
-          conn.setReadTimeout(25000);
+          conn.setConnectTimeout(10000);
+          conn.setReadTimeout(18000);
           conn.setInstanceFollowRedirects(false);
           conn.setRequestProperty("Accept", "application/json");
           if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);

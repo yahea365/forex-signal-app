@@ -52,7 +52,7 @@ python3.11 -m venv "$APP_HOME/.venv"
 "$APP_HOME/.venv/bin/python" -c 'import sys; assert sys.version_info >= (3, 11); print(sys.version)'
 "$APP_HOME/.venv/bin/python" -m pip install --upgrade pip
 "$APP_HOME/.venv/bin/python" -m pip install -r "$APP_HOME/requirements-runtime.txt"
-"$APP_HOME/.venv/bin/python" -c 'import app.main; print("IMI application import OK")'
+(cd "$APP_HOME" && "$APP_HOME/.venv/bin/python" -c 'import app.main; print("IMI application import OK")')
 chmod 600 "$ENV_SOURCE"
 
 cat > "$UNIT_FILE" <<EOF

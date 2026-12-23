@@ -144,7 +144,8 @@ jobs:
           [Install]
           WantedBy=timers.target
           EOF
-          if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-actions-runner-watchdog.timer 2>/dev/null; then
+          LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+          if [[ "$LINGER_STATE" == "yes" ]] && systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-actions-runner-watchdog.timer 2>/dev/null; then
             echo "Runner watchdog enabled with the user systemd timer."
           elif command -v crontab >/dev/null 2>&1 && pgrep -x cron >/dev/null 2>&1; then
             {

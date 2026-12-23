@@ -61,6 +61,7 @@ def test_scan_now_replaces_stale_running_job_with_a_new_job(tmp_path, monkeypatc
     monkeypatch.setattr(main, "market_scan_config", lambda: {
         "symbols": ["EURUSD"], "interval_minutes": 60,
     })
+    monkeypatch.setattr(main, "ACTIVE_SCAN_JOB_ID", "stuck-job")
     stale = (datetime.now(timezone.utc) - timedelta(minutes=11)).isoformat()
     existing = {
         "job_id": "stuck-job", "status": "RUNNING",
@@ -75,6 +76,7 @@ def test_scan_now_replaces_stale_running_job_with_a_new_job(tmp_path, monkeypatc
     assert result["status"] == "QUEUED"
     assert result["job_id"] != "stuck-job"
     assert len(tasks.tasks) == 1
+    assert main.ACTIVE_SCAN_JOB_ID is None
     stored = json.loads((tmp_path / "market_scan_job.json").read_text())
     assert stored["job_id"] == result["job_id"]
     assert stored["status"] == "QUEUED"

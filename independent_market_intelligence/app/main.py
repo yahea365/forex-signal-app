@@ -448,6 +448,7 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
         if scan.get("status")=="COMPLETED" and isinstance(candidate,dict):
             items.append({"symbol":scan.get("symbol"),"family":scan.get("family"),
                          "timeframe":scan.get("timeframe"),"snapshot_id":scan.get("snapshot_id"),
+                         "snapshot_sha256":scan.get("snapshot_sha256"),
                          "source_timestamp":scan.get("source_timestamp"),"source_status":"VERIFIED_SNAPSHOT",
                          "candidate":candidate,"classification":"RESEARCH_CANDIDATE_NOT_TRADING_SIGNAL"})
     return {"status":report.get("status","UNKNOWN"),"run_id":report.get("run_id"),

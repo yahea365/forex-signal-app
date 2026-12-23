@@ -110,6 +110,53 @@ jobs:
           echo "### IMI temporary HTTPS tunnel" >> "$GITHUB_STEP_SUMMARY"
           echo "Tunnel created and public HTTPS health check is pending. Private connection details are stored on the VPS at ~/.config/imi/connection.txt (mode 600). Do not publish that file." >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Persist Quick Tunnel across SSH logout with user cron
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.local/bin/cloudflared"
+          test -s "$HOME/.config/imi/runtime.env"
+          mkdir -p "$HOME/imi-runtime/deploy" "$HOME/.local/state/imi" "$HOME/.local/share/imi-cloudflared-home"
+          cat > "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          BIN="$HOME/.local/bin/cloudflared"
+          STATE="$HOME/.local/state/imi"
+          TUNNEL_HOME="$HOME/.local/share/imi-cloudflared-home"
+          LOG="$STATE/cloudflared.log"
+          mkdir -p "$STATE" "$TUNNEL_HOME" "$HOME/.config/imi"
+          if pgrep -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' >/dev/null 2>&1; then
+            exit 0
+          fi
+          : > "$LOG"
+          nohup env HOME="$TUNNEL_HOME" "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:8018 --loglevel info --logfile "$LOG" >> "$LOG" 2>&1 </dev/null &
+          URL=""
+          for attempt in $(seq 1 60); do
+            URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" 2>/dev/null | tail -n 1 || true)"
+            if test -n "$URL"; then break; fi
+            sleep 2
+          done
+          if test -z "$URL"; then exit 1; fi
+          API_TOKEN="$(sed -n 's/^IMI_API_TOKEN=//p' "$HOME/.config/imi/runtime.env" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
+          {
+            printf 'SERVER_URL=%s\n' "$URL"
+            printf 'API_TOKEN=%s\n' "$API_TOKEN"
+          } > "$HOME/.config/imi/connection.txt"
+          chmod 600 "$HOME/.config/imi/cloudflare-url" "$HOME/.config/imi/connection.txt"
+          EOF
+          chmod 700 "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"
+          if ! command -v crontab >/dev/null 2>&1 || ! pgrep -x cron >/dev/null 2>&1; then
+            echo "Cron daemon is required because systemd user lingering is unavailable." >&2
+            exit 1
+          fi
+          {
+            crontab -l 2>/dev/null | grep -v 'IMI_CLOUDFLARE_TUNNEL' || true
+            echo "@reboot /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
+            echo "* * * * * /bin/bash $HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh # IMI_CLOUDFLARE_TUNNEL"
+          } | crontab -
+          echo "Cloudflare quick tunnel has a cron recovery path; its hostname may rotate after a VPS/session restart."
       - name: Verify public HTTPS tunnel reaches IMI
         shell: bash
         run: |

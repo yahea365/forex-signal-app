@@ -26,7 +26,7 @@ from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
 DB = BASE / "data" / "active_signal_ledger.sqlite3"
-FAMILY_TF = {"SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "FUTURE_TURNING_POINT": "M15"}
+FAMILY_TF = {"SCALP": "M5", "SWING": "M15", "MULTI_DAY": "H1", "FUTURE_TURNING_POINT": "D1"}
 DEFAULT_SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY"]
 LIVE_EXECUTION_SYMBOLS = frozenset(DEFAULT_SYMBOLS)
 MIN_BARS = 120

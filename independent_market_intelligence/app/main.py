@@ -166,7 +166,23 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
         job=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
         job.update({"status":"RUNNING","started_at":datetime.now(timezone.utc).isoformat()})
         _write_scan_job(job)
-        report=run_scheduled_market_scan(SNAPSHOTS,symbols=symbols)
+        def progress(update:dict):
+            current=_read_scan_job() or {"job_id":job_id,"symbols":symbols}
+            current.update({
+                "status":"RUNNING",
+                "progress": {
+                    "completed_scans": int(update.get("completed_scans",0)),
+                    "requested_scans": int(update.get("requested_scans",0)),
+                    "last_item": update.get("last_item"),
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                "signal_emission":"DISABLED",
+                "trading":"DISABLED",
+            })
+            _write_scan_job(current)
+        report=run_scheduled_market_scan(
+            SNAPSHOTS,symbols=symbols,progress_callback=progress
+        )
         job.update({
             "status":report.get("status","UNKNOWN"),
             "completed_at":datetime.now(timezone.utc).isoformat(),

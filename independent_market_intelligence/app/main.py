@@ -435,8 +435,19 @@ class EvaluationInput(BaseModel):
 
 @app.get("/health")
 def health():
+    provider=os.getenv("IMI_MARKET_DATA_PROVIDER","NOT_CONFIGURED").strip().upper()
+    configured=market_scan_config() is not None
+    if not configured:
+        provider="NOT_CONFIGURED"
+    try:
+        SpecialistGatewayConfig.from_env()
+        external_ai="CONFIGURED"
+    except Exception:
+        external_ai="NOT_CONFIGURED"
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
-            "market_data_provider":"NOT_CONFIGURED","walk_forward_evaluator":"AVAILABLE"}
+            "signal_emission":"DISABLED","market_data_provider":provider,
+            "live_quote_provider":"BIQUOTE_READ_ONLY","external_ai_reviewer":external_ai,
+            "walk_forward_evaluator":"AVAILABLE"}
 
 @app.get("/api/operations/readiness")
 def operations_readiness(authorization: str | None = Header(default=None)):

@@ -26,7 +26,8 @@ button,input,select,textarea{font:inherit;color:var(--text);background:#0b1929;b
 <script>
 const $=id=>document.getElementById(id);let signals=[],auditData=null;
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function token(){return sessionStorage.getItem('imi_token')||$('token')?.value||''}\nfunction saveToken(){sessionStorage.setItem('imi_token',$('token').value.trim());refreshAll()}
+function token(){return sessionStorage.getItem('imi_token')||$('token')?.value||''}
+function saveToken(){sessionStorage.setItem('imi_token',$('token').value.trim());refreshAll()}
 function headers(){let t=token();return t?{'Authorization':'Bearer '+t}:{}}
 async function api(url){const r=await fetch(url,{headers:headers()});const d=await r.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));if(!r.ok)throw Error(d.detail||'خطای API '+r.status);return d}
 function page(id){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===id));if(id==='signals')loadSignals();if(id==='charts')loadChart($('chartPair').value);if(id==='dxy')loadDxy();if(id==='news')loadNews();if(id==='audit')loadAudit();if(id==='paper')loadPaper();if(id==='reports')loadReports()}

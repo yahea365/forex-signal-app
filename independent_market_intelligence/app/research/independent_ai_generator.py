@@ -221,7 +221,8 @@ def _response_schema(allowed_feature_paths: list[str]) -> dict:
     return {"name": "imi_independent_candidate", "strict": True, "schema": schema}
 
 
-def _system_prompt(family: str) -> str:
+def _system_prompt(family: str, allowed_feature_paths: list[str] | None = None) -> str:
+    paths = allowed_feature_paths or []
     return (
         "You are the independent quantitative hypothesis generator for IMI. "
         "You are not the existing technical signal engine and must not copy its output. "
@@ -230,11 +231,11 @@ def _system_prompt(family: str) -> str:
         "(string), evidence (array), counter_evidence (array), entry_hypothesis (object), "
         "invalidation (object). Evidence and counter_evidence items must contain only "
         "feature (exact feature path from the supplied bundle), interpretation and limitation. "
-        "The user payload contains an allowed_feature_paths list; choose evidence feature "
-        "values only from that exact list. Do not invent aliases or paths and do not "
-        "reference a null-valued feature. Do not include observed_value; the server resolves "
-        "the exact observed value from the "
-        "immutable snapshot. Include at least two evidence items and at least one counter-evidence "
+        "The exact permitted feature paths for this request are: " + json.dumps(paths, ensure_ascii=False) + ". "
+        "Use these paths verbatim in evidence and counter_evidence. Never use a shorthand, "
+        "synonym, alias, inferred field, or path absent from this list. Do not reference null values. "
+        "Do not include observed_value; the server resolves it from the immutable snapshot. "
+        "Include at least two evidence items and at least one counter-evidence "
         "item. Entry hypothesis must include method and rationale; invalidation must include "
         "condition and rationale. Do not output target_hypotheses or numeric price levels: "
         "the server derives the entry reference, invalidation and exactly three ATR-based targets. "
@@ -393,7 +394,7 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
     if not allowed_feature_paths:
         raise HTTPException(status_code=503, detail="Verified snapshot has no scalar research features")
     family = FAMILIES[body.scope_id][0]
-    prompt = _system_prompt(family)
+    prompt = _system_prompt(family, allowed_feature_paths)
     request_payload = {
         "model":config["model_id"],"temperature":0,"max_tokens":1600,"reasoning_effort":"low",
         "response_format":{"type":"json_schema","json_schema":_response_schema(allowed_feature_paths)},

@@ -303,7 +303,7 @@ jobs:
           from pathlib import Path
           d=json.loads(Path("/tmp/imi-independent-ai-status.json").read_text())
           print("IMI_INDEPENDENT_AI_GENERATOR_STATUS",d.get("status"),"provider",d.get("provider_id"),
-                "model",d.get("model_id"),"connection_test",d.get("connection_test"),
+                "model",d.get("model_id"),"cost_model",d.get("cost_model"),"connection_test",d.get("connection_test"),
                 "reason",d.get("reason"))
           PY
           if [[ "${IMI_INDEPENDENT_AI_GENERATOR_ENABLED:-false}" != "true" ]]; then
@@ -359,17 +359,25 @@ jobs:
           results=[]
           for family,item in plan.items():
             proc=subprocess.run([
-              "curl","--silent","--show-error","--max-time","75","--fail",
+              "curl","--silent","--show-error","--max-time","75",
               "-H",f"Authorization: Bearer {os.environ['IMI_API_TOKEN']}",
               "-H","Content-Type: application/json","--data-binary",json.dumps(item),
+              "-w","\\n__IMI_HTTP_STATUS__%{http_code}",
               "http://127.0.0.1:8018/api/research/independent-ai/generate"
             ],capture_output=True,text=True)
             if proc.returncode:
-              print("IMI_INDEPENDENT_AI_ITEM",family,"FAILED",proc.stderr[-300:])
-              results.append({"family":family,"status":"FAILED"})
+              print("IMI_INDEPENDENT_AI_ITEM",family,"TRANSPORT_FAILED",proc.stderr[-500:])
+              results.append({"family":family,"status":"TRANSPORT_FAILED"})
               continue
             try:
-              record=json.loads(proc.stdout)
+              body,status=proc.stdout.rsplit("\\n__IMI_HTTP_STATUS__",1)
+              if status.strip()!="200":
+                try: detail=json.loads(body).get("detail",body)
+                except ValueError: detail=body
+                print("IMI_INDEPENDENT_AI_ITEM",family,"HTTP",status.strip(),"DETAIL",str(detail)[:1200])
+                results.append({"family":family,"status":"HTTP_"+status.strip(),"detail":str(detail)[:1200]})
+                continue
+              record=json.loads(body)
               valid=(record.get("decision_authority")=="RESEARCH_CANDIDATE_ONLY"
                      and record.get("signal_emission")=="DISABLED"
                      and record.get("trading")=="DISABLED")
@@ -377,8 +385,9 @@ jobs:
                               "candidate_id":record.get("candidate_id")})
               print("IMI_INDEPENDENT_AI_ITEM",family,record.get("candidate_id"),
                     record.get("direction"),record.get("status"),"contract_valid",valid)
-            except ValueError:
-              results.append({"family":family,"status":"INVALID_JSON"})
+            except (ValueError,TypeError):
+              results.append({"family":family,"status":"INVALID_RESPONSE"})
+              print("IMI_INDEPENDENT_AI_ITEM",family,"INVALID_RESPONSE",proc.stdout[-1200:])
           Path("/tmp/imi-independent-ai-results.json").write_text(json.dumps(results))
           if not results or any(x["status"]!="STORED" for x in results):
             raise SystemExit("Independent AI generator did not store every eligible family candidate")

@@ -92,7 +92,7 @@ jobs:
             exit 1
           fi
           temporary_env="$(mktemp)"
-          grep -vE '^(GROQ_API_KEY|IMI_ENABLE_EXTERNAL_AI|IMI_GROQ_MODEL_ID|IMI_GROQ_MODEL_VERSION|IMI_SPECIALIST_GATEWAY_PROTOCOL|IMI_SPECIALIST_GATEWAY_PROVIDER_ID|IMI_SPECIALIST_GATEWAY_MODEL_ID|IMI_SPECIALIST_GATEWAY_MODEL_VERSION|IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS|IMI_APPROVED_SPECIALIST_PROVIDERS)=' "$runtime_env" > "$temporary_env" || true
+          grep -vE '^(GROQ_API_KEY|IMI_ENABLE_EXTERNAL_AI|IMI_GROQ_MODEL_ID|IMI_GROQ_MODEL_VERSION|IMI_SPECIALIST_GATEWAY_PROTOCOL|IMI_SPECIALIST_GATEWAY_PROVIDER_ID|IMI_SPECIALIST_GATEWAY_MODEL_ID|IMI_SPECIALIST_GATEWAY_MODEL_VERSION|IMI_SPECIALIST_ROLE_ROUTES|IMI_SPECIALIST_ROLE_ROUTES_JSON|IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS|IMI_APPROVED_SPECIALIST_PROVIDERS)=' "$runtime_env" > "$temporary_env" || true
           cat "$temporary_env" > "$runtime_env"
           rm -f "$temporary_env"
           {
@@ -127,14 +127,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            echo "Groq secret absent; external AI verification skipped."
-            exit 0
-          fi
           runtime_env="$HOME/.config/imi/runtime.env"
           set -a
           source "$runtime_env"
           set +a
+          if [[ -z "${GROQ_API_KEY:-}" ]]; then
+            echo "Groq secret absent; external AI verification skipped."
+            exit 0
+          fi
           cd "$HOME/imi-runtime"
           "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
           import json

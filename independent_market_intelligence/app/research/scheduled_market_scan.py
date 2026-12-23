@@ -157,6 +157,9 @@ def run_scheduled_market_scan(
                 if len(selected) != 1:
                     raise ValueError("discovery must return exactly one candidate diagnostic for the requested family")
                 candidate_result = candidate_registrar(verified, selected)
+                technical_signal = build_technical_signal(
+                    snapshot, selected[0], generated_at=reference_now
+                )
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
                     "status": "COMPLETED",
@@ -165,6 +168,7 @@ def run_scheduled_market_scan(
                     "source_timestamp": verified["source_timestamp"],
                     "scanner_suite": scanner_result,
                     "opportunity_discovery": selected[0],
+                    "technical_signal": technical_signal,
                     "candidate_registration": candidate_result,
                     "signal_emission": "RESEARCH_ALERT_ONLY",
                     "research_alert_delivery": alert_delivery,

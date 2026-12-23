@@ -144,10 +144,19 @@ def _validate_feature_evidence(items: list, features: dict, label: str) -> list[
         path = item.get("feature")
         if not isinstance(path, str) or not path or len(path) > 160:
             raise HTTPException(status_code=502, detail=f"{label} feature path is invalid")
+        aliases = {
+            "momentum_5": "momentum_bps.5", "momentum_20": "momentum_bps.20",
+            "momentum_60": "momentum_bps.60", "volatility_20": "realized_volatility_bps.20",
+            "volatility_60": "realized_volatility_bps.60", "ema20": "ema_context.ema20",
+            "ema50": "ema_context.ema50", "ema200": "ema_context.ema200",
+            "high20": "recent_high20", "low20": "recent_low20",
+            "range_position": "range_position_20", "atr": "atr14", "close": "reference_price",
+        }
+        path = aliases.get(path, path)
         actual = features
         for part in path.split("."):
             if not isinstance(actual, dict) or part not in actual:
-                raise HTTPException(status_code=502, detail=f"{label} references a feature not supplied to the model")
+                raise HTTPException(status_code=502, detail=f"{label} references unknown feature path {path!r}; use only supplied feature paths")
             actual = actual[part]
         if isinstance(actual, (dict, list, bool)) or actual is None:
             raise HTTPException(status_code=502, detail=f"{label} feature is not a verifiable scalar")
@@ -172,7 +181,13 @@ def _system_prompt(family: str) -> str:
         "(string), evidence (array), counter_evidence (array), entry_hypothesis (object), "
         "invalidation (object). Evidence and counter_evidence items must contain only "
         "feature (exact feature path from the supplied bundle), interpretation and limitation. "
-        "Do not include observed_value; the server resolves the exact observed value from the "
+        "Valid feature paths are: reference_price, atr14, recent_high20, recent_low20, "
+        "momentum_bps.5, momentum_bps.20, momentum_bps.60, "
+        "realized_volatility_bps.20, realized_volatility_bps.60, range_position_20, "
+        "ema_context.ema20, ema_context.ema50, ema_context.ema200, bar_count, "
+        "last_closed_bar, symbol and timeframe. Do not invent aliases or paths and do not "
+        "reference a null-valued feature. Do not include observed_value; the server resolves "
+        "the exact observed value from the "
         "immutable snapshot. Include at least two evidence items and at least one counter-evidence "
         "item. Entry hypothesis must include method and rationale; invalidation must include "
         "condition and rationale. Do not output target_hypotheses or numeric price levels: "

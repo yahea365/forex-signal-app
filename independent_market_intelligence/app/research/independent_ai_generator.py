@@ -162,6 +162,18 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
         raise HTTPException(status_code=502, detail="AI output must disclose counter-evidence")
     if not isinstance(model_output.get("target_hypotheses"), list) or len(model_output["target_hypotheses"]) != 3:
         raise HTTPException(status_code=502, detail="AI output must contain exactly three target hypotheses")
+    if not isinstance(model_output.get("thesis"), str) or not model_output["thesis"].strip():
+        raise HTTPException(status_code=502, detail="AI output thesis must be non-empty text")
+    if not isinstance(model_output.get("entry_hypothesis"), dict) or set(model_output["entry_hypothesis"]) != {"method", "rationale"}:
+        raise HTTPException(status_code=502, detail="AI entry hypothesis must contain only method and rationale")
+    if not isinstance(model_output.get("invalidation"), dict) or set(model_output["invalidation"]) != {"condition", "rationale"}:
+        raise HTTPException(status_code=502, detail="AI invalidation must contain only condition and rationale")
+    if any(not isinstance(item, dict) or set(item) != {"method", "rationale"} for item in model_output["target_hypotheses"]):
+        raise HTTPException(status_code=502, detail="AI target hypotheses must contain only method and rationale")
+    if any(not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"} for item in model_output["evidence"]):
+        raise HTTPException(status_code=502, detail="AI evidence item schema is invalid")
+    if any(not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"} for item in model_output["counter_evidence"]):
+        raise HTTPException(status_code=502, detail="AI counter-evidence item schema is invalid")
     features = _feature_bundle(snapshot)
     reference = float(features["reference_price"])
     atr = float(features["atr14"])

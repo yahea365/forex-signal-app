@@ -20,7 +20,8 @@ from app.data.snapshot_registry import SnapshotRegistry
 from app.research.opportunity_intelligence import discover_opportunities
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
-from app.research.signal_delivery import send_research_candidate\nfrom app.research.technical_signal_engine import build_technical_signal
+from app.research.signal_delivery import send_research_candidate
+from app.research.technical_signal_engine import build_technical_signal
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",

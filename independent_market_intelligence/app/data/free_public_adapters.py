@@ -397,7 +397,7 @@ YAHOO_FX_SYMBOLS = {
 
 
 def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, client: httpx.Client | None = None):
-    """Fetch actual Yahoo Finance daily OHLC for approved FX pairs or ICE DXY ticker.
+    """Fetch actual Yahoo Finance intraday/daily OHLC for approved FX pairs or ICE DXY ticker.
 
     Yahoo's chart endpoint is an unofficial public research interface; this result
     is explicitly non-executable and must not be redistributed/commercialized
@@ -422,7 +422,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
         response.raise_for_status()
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
-        raise FreeSourceUnavailable("Yahoo Finance daily history request failed") from exc
+        raise FreeSourceUnavailable("Yahoo Finance history request failed") from exc
     chart = body.get("chart") if isinstance(body, dict) else None
     results = chart.get("result") if isinstance(chart, dict) else None
     if not isinstance(chart, dict) or chart.get("error") or not isinstance(results, list) or not results:

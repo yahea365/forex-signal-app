@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
           URI baseUri = URI.create(base);
           String host = baseUri.getHost();
           if (!"https".equalsIgnoreCase(baseUri.getScheme()) || host == null ||
-              baseUri.getUserInfo() != null || baseUri.getFragment() != null ||
+              baseUri.getUserInfo() != null || baseUri.getFragment() != null || baseUri.getQuery() != null ||\n              (baseUri.getPath() != null && !baseUri.getPath().isEmpty() && !baseUri.getPath().equals("/")) ||
               host.toLowerCase().contains("eliaquant") || host.toLowerCase().contains("elia98"))
             throw new IllegalArgumentException("Only an independent HTTPS IMI host is allowed");
           if (!(path.equals("/health") || path.equals("/api/operations/readiness") ||
@@ -102,7 +102,7 @@ public final class MainActivity extends Activity {
           final String payload = result.toString();
           runOnUiThread(() -> {
             if (web != null) web.evaluateJavascript(
-              "window.imiNativeResult(" + JSONObject.quote(callbackId) + "," + payload + ")", null);
+              "window.imiNativeResult(" + JSONObject.quote(callbackId) + ",JSON.parse(" + JSONObject.quote(payload) + "))", null);
           });
         }
       });

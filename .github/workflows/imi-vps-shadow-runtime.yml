@@ -65,5 +65,6 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest
-          curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "page-candidates"
-          echo "IMI research candidate API and dashboard smoke checks passed."
+          curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "MARKET INTELLIGENCE"
+          curl --fail --silent --show-error http://127.0.0.1:8018/legacy | grep -q "page-candidates"
+          echo "IMI professional terminal, preserved research dashboard, and candidate API smoke checks passed."

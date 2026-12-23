@@ -13,6 +13,7 @@ permissions:
   contents: read
 
 # Manual cancellation marker used only to release the VPS runner for a queued deployment.
+# One-time skip marker lets a pending deployment or verification run acquire the VPS runner.
 concurrency:
   group: imi-vps-runner-validation
   cancel-in-progress: true

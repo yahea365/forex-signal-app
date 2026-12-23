@@ -175,3 +175,78 @@ def test_yahoo_personal_research_provider_builds_immutable_verified_snapshot(mon
     assert result["provider_dataset_id"] == "YAHOO:EURUSD=X:5m:5d"
     assert result["snapshot_id"].startswith("yahoo-")
     assert len(result["candles"]) == 120
+
+
+def test_biquote_ohlc_builds_sorted_snapshot_from_closed_non_backfilled_bars():
+    from datetime import datetime, timezone, timedelta
+    from app.data.provider_client import fetch_biquote_snapshot
+
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    bars = []
+    for i in reversed(range(125)):
+        stamp = now - timedelta(minutes=5 * (i + 1))
+        price = 1.08 + (124 - i) * 0.00001
+        bars.append({
+            "openTime": stamp.isoformat().replace("+00:00", "Z"),
+            "open": price, "high": price + 0.0002,
+            "low": price - 0.0002, "close": price + 0.00005,
+            "isOpen": False, "backfilled": False,
+        })
+    # The provider prepends the current forming bar; it must never enter a signal snapshot.
+    bars.insert(0, {
+        "openTime": now.isoformat().replace("+00:00", "Z"),
+        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
+        "isOpen": True,
+    })
+    bars.insert(3, {
+        "openTime": (now - timedelta(minutes=5 * 4)).isoformat().replace("+00:00", "Z"),
+        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
+        "isOpen": False, "backfilled": True,
+    })
+    seen = {}
+    def handler(request):
+        seen["url"] = str(request.url)
+        return httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = fetch_biquote_snapshot("eurusd", "m5", client=client, now=now)
+    client.close()
+
+    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
+    assert result["timeframe"] == "M5"
+    assert len(result["candles"]) == 125
+    assert result["candles"][0]["timestamp"] < result["candles"][-1]["timestamp"]
+    assert "interval=5m" in seen["url"]
+    assert "isOpen" not in result["candles"][-1]
+    assert "backfilled" not in result["candles"][-1]
+
+
+def test_biquote_ohlc_fails_closed_for_insufficient_or_wrong_interval():
+    from datetime import datetime, timezone
+    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
+
+    now = datetime.now(timezone.utc)
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": []})
+    ))
+    with pytest.raises(ProviderNotConfigured, match="120"):
+        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
+    client.close()
+
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "1h", "bars": []})
+    ))
+    with pytest.raises(ProviderContractError, match="interval"):
+        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
+    client.close()
+
+
+def test_biquote_is_the_default_signal_candle_provider(monkeypatch):
+    from app.data.provider_client import fetch_provider_snapshot
+
+    monkeypatch.delenv("IMI_MARKET_DATA_PROVIDER", raising=False)
+    monkeypatch.setattr("app.data.provider_client.fetch_biquote_snapshot",
+                        lambda symbol, timeframe, client=None: {
+                            "symbol": symbol, "timeframe": timeframe, "source": "BIQUOTE_PUBLIC_MT5_FEED"
+                        })
+    result = fetch_provider_snapshot("EURUSD", "M5")
+    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"

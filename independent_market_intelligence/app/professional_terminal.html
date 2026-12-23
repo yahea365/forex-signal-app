@@ -100,7 +100,13 @@ async function scanNow(button){
   for(let attempt=0;attempt<240;attempt++){
    result=await api('/api/research/candidates/scan-status/'+encodeURIComponent(jobId));
    if(['COMPLETED','PARTIAL','FAILED_CLOSED','REJECTED'].includes(result.status))break;
-   if(button)button.textContent='اسکن در حال اجرا… '+(result.completed_scans??0)+' تکمیل';
+   if(button){
+    const progress=result.progress||{};
+    const done=progress.completed_scans??result.completed_scans??0;
+    const total=progress.requested_scans??result.requested_scans??12;
+    const last=progress.last_item||{};
+    button.textContent='اسکن '+done+'/'+total+' · '+(last.symbol||'در حال دریافت')+' '+(last.timeframe||'');
+   }
    await new Promise(resolve=>setTimeout(resolve,5000));
   }
   if(!result||['QUEUED','RUNNING'].includes(result.status))throw Error('اسکن هنوز در حال اجراست؛ بعداً فهرست کاندیداها را تازه‌سازی کنید.');

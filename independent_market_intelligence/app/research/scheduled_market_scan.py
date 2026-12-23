@@ -111,7 +111,21 @@ def run_scheduled_market_scan(
                     progress_callback({"completed_scans": sum(x["status"] in {"COMPLETED", "FAILED_CLOSED", "SKIPPED_UNSUPPORTED_TIMEFRAME"} for x in items), "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES), "last_item": dict(item)})
                 continue
             try:
+                if progress_callback is not None:
+                    progress_callback({
+                        "stage": "FETCHING_PROVIDER_SNAPSHOT",
+                        "completed_scans": len(items),
+                        "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES),
+                        "last_item": dict(item),
+                    })
                 payload = provider_fetcher(symbol, timeframe)
+                if progress_callback is not None:
+                    progress_callback({
+                        "stage": "VALIDATING_PROVIDER_SNAPSHOT",
+                        "completed_scans": len(items),
+                        "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES),
+                        "last_item": dict(item),
+                    })
                 if not isinstance(payload, dict):
                     raise ValueError("provider fetcher did not return a snapshot object")
                 if str(payload.get("symbol", "")).upper() != symbol:
@@ -146,7 +160,21 @@ def run_scheduled_market_scan(
                     snapshot_id=verified["snapshot_id"], status="VALID",
                 )
                 snapshot.validate(min_bars=120)
+                if progress_callback is not None:
+                    progress_callback({
+                        "stage": "RUNNING_SPECIALIST_SCANNERS",
+                        "completed_scans": len(items),
+                        "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES),
+                        "last_item": dict(item),
+                    })
                 scanner_result = scanner(snapshot)
+                if progress_callback is not None:
+                    progress_callback({
+                        "stage": "DISCOVERING_RESEARCH_CANDIDATE",
+                        "completed_scans": len(items),
+                        "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES),
+                        "last_item": dict(item),
+                    })
                 discovery = discoverer(snapshot)
                 opportunities = discovery.get("opportunities") if isinstance(discovery, dict) else None
                 if not isinstance(opportunities, list):
@@ -155,6 +183,13 @@ def run_scheduled_market_scan(
                             if isinstance(op, dict) and op.get("family") == family]
                 if len(selected) != 1:
                     raise ValueError("discovery must return exactly one candidate diagnostic for the requested family")
+                if progress_callback is not None:
+                    progress_callback({
+                        "stage": "REGISTERING_RESEARCH_CANDIDATE",
+                        "completed_scans": len(items),
+                        "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES),
+                        "last_item": dict(item),
+                    })
                 candidate_result = candidate_registrar(verified, selected)
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
@@ -180,7 +215,7 @@ def run_scheduled_market_scan(
                 })
             items.append(item)
             if progress_callback is not None:
-                progress_callback({"completed_scans": len(items), "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES), "last_item": dict(item)})
+                progress_callback({"stage": item["status"], "completed_scans": len(items), "requested_scans": len(normalized) * len(FAMILY_TIMEFRAMES), "last_item": dict(item)})
 
     completed_items = [item for item in items if item["status"] == "COMPLETED"]
     completed = len(completed_items)

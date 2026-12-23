@@ -1,4 +1,5 @@
 name: IMI Cloudflare temporary HTTPS tunnel
+# Exposes only the public HTTPS origin as a short-lived artifact; never publishes API credentials.
 
 on:
   push:

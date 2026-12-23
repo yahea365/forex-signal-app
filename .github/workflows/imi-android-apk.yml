@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "imi/biquote-live-market-terminal"
+      - "independent-market-intelligence/bootstrap"
     paths:
       - "imi-android-shell/**"
       - ".github/workflows/imi-android-apk.yml"

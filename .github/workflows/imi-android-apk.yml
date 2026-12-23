@@ -1,0 +1,53 @@
+name: Build standalone IMI Android APK
+
+on:
+  push:
+    branches:
+      - "imi/biquote-live-market-terminal"
+    paths:
+      - "imi-android-shell/**"
+      - ".github/workflows/imi-android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-imi-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build independent IMI APK
+        working-directory: imi-android-shell
+        run: gradle --no-daemon assembleDebug
+      - name: Verify package identity and APK signature
+        run: |
+          APK="imi-android-shell/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.market'"
+          "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMI-Android-APK
+          path: |
+            imi-android-shell/app/build/outputs/apk/debug/app-debug.apk
+            imi-android-shell/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30

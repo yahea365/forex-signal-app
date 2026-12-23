@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Menu;
@@ -11,6 +12,9 @@ import android.view.MenuItem;
 import android.view.View;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceResponse;
+import android.webkit.SslErrorHandler;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -23,6 +27,7 @@ public final class MainActivity extends Activity {
     private static final String API_ORIGIN = "api_origin";
     private WebView webView;
     private String apiOrigin;
+    private boolean showingConnectionError = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -81,6 +86,11 @@ public final class MainActivity extends Activity {
     }
 
     private void openTerminal() {
+        if (webView != null) {
+            webView.stopLoading();
+            webView.destroy();
+        }
+        showingConnectionError = false;
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF09121F);
         WebSettings settings = webView.getSettings();
@@ -100,9 +110,60 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return !allowed(Uri.parse(url == null ? "" : url));
             }
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame()) {
+                    showConnectionError("اتصال به سرور IMI برقرار نشد. اینترنت، آدرس سرور و وضعیت VPS را بررسی کنید.");
+                }
+            }
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame() && response.getStatusCode() >= 500) {
+                    showConnectionError("سرور IMI موقتاً خطا برگرداند (HTTP " + response.getStatusCode() + ").");
+                }
+            }
+            @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                handler.cancel();
+                showConnectionError("گواهی امنیتی HTTPS معتبر نیست؛ اتصال برای محافظت از اطلاعات مسدود شد.");
+            }
         });
         setContentView(webView);
         webView.loadUrl(apiOrigin + "/");
+    }
+
+    private void showConnectionError(String message) {
+        if (showingConnectionError || isFinishing()) return;
+        showingConnectionError = true;
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(android.view.Gravity.CENTER);
+        int pad = (int)(28 * getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad, pad, pad);
+        layout.setBackgroundColor(0xFF09121F);
+        TextView title = new TextView(this);
+        title.setText("IMI — اتصال برقرار نیست");
+        title.setTextColor(0xFFE7F0FB);
+        title.setTextSize(20);
+        title.setGravity(android.view.Gravity.CENTER);
+        TextView detail = new TextView(this);
+        detail.setText(message);
+        detail.setTextColor(0xFF91A7BF);
+        detail.setTextSize(14);
+        detail.setGravity(android.view.Gravity.CENTER);
+        detail.setPadding(0, pad / 2, 0, pad);
+        android.widget.Button retry = new android.widget.Button(this);
+        retry.setText("تلاش دوباره");
+        retry.setOnClickListener(v -> {
+            showingConnectionError = false;
+            setContentView(webView);
+            webView.reload();
+        });
+        android.widget.Button change = new android.widget.Button(this);
+        change.setText("تغییر آدرس سرور");
+        change.setOnClickListener(v -> showServerDialog());
+        layout.addView(title);
+        layout.addView(detail);
+        layout.addView(retry);
+        layout.addView(change);
+        setContentView(layout);
     }
 
     private boolean allowed(Uri uri) {

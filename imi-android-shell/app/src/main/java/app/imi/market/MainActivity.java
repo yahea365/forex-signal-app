@@ -59,10 +59,7 @@ public final class MainActivity extends Activity {
         String host = url.getHost().toLowerCase();
         String path = url.getPath();
         if ("biquote.io".equals(host)) {
-            return path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)");
-        }
-        if (("query1.finance.yahoo.com".equals(host) || "query2.finance.yahoo.com".equals(host))) {
-            return path.matches("/v8/finance/chart/(EURUSD=X|GBPUSD=X|USDJPY=X|DX-Y\\.NYB)");
+            return path.matches("/api/(EURUSD|GBPUSD|USDJPY|DXY)(/ohlc)?");
         }
         if ("api.gdeltproject.org".equals(host)) {
             return "/api/v2/doc/doc".equals(path);
@@ -82,7 +79,7 @@ public final class MainActivity extends Activity {
                     connection.setRequestMethod("GET");
                     connection.setConnectTimeout(10000);
                     connection.setReadTimeout(15000);
-                    connection.setInstanceFollowRedirects(false);
+                    connection.setInstanceFollowRedirects(true);
                     connection.setRequestProperty("Accept", "application/json, text/plain, */*");
                     connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
                     connection.setRequestProperty("Cache-Control", "no-cache");

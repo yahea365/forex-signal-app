@@ -126,6 +126,35 @@ def _feature_bundle(snapshot: dict) -> dict:
     }
 
 
+def _validate_feature_evidence(items: list, features: dict, label: str) -> None:
+    """Reject model-claimed observations absent from or different to the verified snapshot."""
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"}:
+            raise HTTPException(status_code=502, detail=f"{label} item schema is invalid")
+        path = item.get("feature")
+        if not isinstance(path, str) or not path or len(path) > 160:
+            raise HTTPException(status_code=502, detail=f"{label} feature path is invalid")
+        actual = features
+        for part in path.split("."):
+            if not isinstance(actual, dict) or part not in actual:
+                raise HTTPException(status_code=502, detail=f"{label} references a feature not supplied to the model")
+            actual = actual[part]
+        claimed = item.get("observed_value")
+        if isinstance(actual, bool) or actual is None or isinstance(claimed, bool) or claimed is None:
+            raise HTTPException(status_code=502, detail=f"{label} observation is not verifiable")
+        if isinstance(actual, (int, float)):
+            if not isinstance(claimed, (int, float)):
+                raise HTTPException(status_code=502, detail=f"{label} observation type does not match snapshot feature")
+            tolerance = max(1e-8, abs(float(actual)) * 1e-6)
+            if not __import__("math").isfinite(float(claimed)) or abs(float(claimed) - float(actual)) > tolerance:
+                raise HTTPException(status_code=502, detail=f"{label} observed value does not match verified snapshot")
+        elif claimed != actual:
+            raise HTTPException(status_code=502, detail=f"{label} observed value does not match verified snapshot")
+        for field in ("interpretation", "limitation"):
+            value = item.get(field)
+            if not isinstance(value, str) or not value.strip() or len(value) > 1000:
+                raise HTTPException(status_code=502, detail=f"{label} {field} must be non-empty bounded text")
+
 def _system_prompt(family: str) -> str:
     return (
         "You are the independent quantitative hypothesis generator for IMI. "
@@ -172,11 +201,9 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
         raise HTTPException(status_code=502, detail="AI invalidation must contain only condition and rationale")
     if any(not isinstance(item, dict) or set(item) != {"method", "rationale"} for item in model_output["target_hypotheses"]):
         raise HTTPException(status_code=502, detail="AI target hypotheses must contain only method and rationale")
-    if any(not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"} for item in model_output["evidence"]):
-        raise HTTPException(status_code=502, detail="AI evidence item schema is invalid")
-    if any(not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"} for item in model_output["counter_evidence"]):
-        raise HTTPException(status_code=502, detail="AI counter-evidence item schema is invalid")
     features = _feature_bundle(snapshot)
+    _validate_feature_evidence(model_output["evidence"], features, "AI evidence")
+    _validate_feature_evidence(model_output["counter_evidence"], features, "AI counter-evidence")
     reference = float(features["reference_price"])
     atr = float(features["atr14"])
     if not __import__("math").isfinite(reference) or not __import__("math").isfinite(atr) or reference <= 0 or atr <= 0:

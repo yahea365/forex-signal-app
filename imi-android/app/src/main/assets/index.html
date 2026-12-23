@@ -367,10 +367,10 @@ async function loadLiveQuotes(){
 }
 function renderScanDiagnostics(d){
  const box=$('scanDiagnostics');if(!box)return;
- const rows=d.diagnostics||d.provider_failures||[];
+ const rows=[...(d.diagnostics||[]),...(d.provider_failures||[]),...(d.signals||[]).filter(x=>x.status==='NO_SIGNAL')];
  const counts={};rows.forEach(x=>{const key=x.reason||x.status||'UNKNOWN';counts[key]=(counts[key]||0)+1});
  const summary='<div class="grid"><div class="card metric"><div class="label">درخواست‌های بررسی‌شده</div><div class="value">'+esc(d.count||0)+'</div></div><div class="card metric"><div class="label">سیگنال فعال</div><div class="value">'+esc(d.active_signals||0)+'</div></div><div class="card metric"><div class="label">بدون ستاپ تأییدشده</div><div class="value">'+esc(d.no_signal||0)+'</div></div><div class="card metric"><div class="label">خطای داده / اتصال</div><div class="value">'+esc((d.provider_failures||[]).length)+'</div></div></div>';
- const labels={NO_FRESH_BID_ASK_QUOTE:'قیمت Bid/Ask تازه موجود نیست',SETUP_NOT_CONFIRMED_OR_CONFLICTING:'شروط استراتژی هم‌زمان تأیید نشد',SPREAD_OR_ATR_RISK_GATE_BLOCKED:'فاصله Spread نسبت به ATR زیاد است',CANDLE_DATA_UNAVAILABLE:'کندل معتبر دریافت نشد'};
+ const labels={NO_FRESH_BID_ASK_QUOTE:'قیمت Bid/Ask تازه موجود نیست',SETUP_NOT_CONFIRMED_OR_CONFLICTING:'شروط استراتژی هم‌زمان تأیید نشد',SPREAD_OR_ATR_RISK_GATE_BLOCKED:'فاصله Spread نسبت به ATR زیاد است',CANDLE_DATA_UNAVAILABLE:'کندل معتبر دریافت نشد',INSUFFICIENT_VALIDATED_CANDLES:'تعداد کندل معتبر کافی نیست',INVALID_PRICE_SERIES:'سری قیمت نامعتبر است',ATR_UNAVAILABLE:'ATR معتبر محاسبه نشد',PRICE_LEVEL_VALIDATION_FAILED:'اعتبارسنجی سطوح ورود و خروج ناموفق بود'};
  const detail=rows.length?rows.map(x=>'<div class="diag-row"><b>'+esc(x.symbol||'—')+'</b><span>'+esc(x.family||'—')+' · '+esc(x.timeframe||'—')+'</span><span class="diag-reason">'+esc(labels[x.reason]||x.reason||x.message||'بدون جزئیات')+'</span><span class="diag-state '+(x.status==='ACTIVE_RULE_BASED_SIGNAL'?'good':'wait')+'">'+esc(x.status||'NO_SIGNAL')+'</span></div>').join(''):'<div class="empty">جزئیات تشخیصی در این چرخه ثبت نشده است.</div>';
  box.innerHTML=summary+'<div class="small" style="margin:8px 0 12px">آخرین چرخه: '+esc(d.generated_at?new Date(d.generated_at).toLocaleString('fa-IR'):'—')+' · منبع: BiQuote · بدون معامله بروکر</div>'+detail;
 }

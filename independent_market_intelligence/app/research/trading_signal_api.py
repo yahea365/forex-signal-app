@@ -197,9 +197,12 @@ def generate_signals(authorization: str | None = Header(default=None),
                     _save(result)
                 items.append(result)
             except Exception as exc:
-                # Fail closed and avoid exposing provider credentials, URLs or response bodies.
-                failures.append({"symbol": symbol, "family": family, "timeframe": timeframe,
-                                 "status": "NO_SIGNAL", "reason": type(exc).__name__})
+                # Fail closed. Detailed exception text is available only in explicit test/development mode.
+                failure = {"symbol": symbol, "family": family, "timeframe": timeframe,
+                           "status": "NO_SIGNAL", "reason": type(exc).__name__}
+                if os.getenv("IMI_ENV", "production").strip().lower() in {"test", "development"}:
+                    failure["reason_detail"] = str(exc)[:160]
+                failures.append(failure)
     return {"generated_at": datetime.now(timezone.utc).isoformat(), "count": len(items),
             "active_signals": sum(x.get("status") == "ACTIVE_RULE_BASED_SIGNAL" for x in items),
             "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),

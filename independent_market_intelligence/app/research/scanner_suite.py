@@ -9,7 +9,7 @@ from app.research.spectral import signal_processing_diagnostics
 from app.research.changepoint import bayesian_online_changepoint
 from app.research.volatility import fit_garch11, fit_local_level_kalman
 
-CHANGEPOINT_MAX_OBSERVATIONS = 5000
+CHANGEPOINT_MAX_OBSERVATIONS = 1000
 
 
 def _result(scanner_id: str, operation):

@@ -386,3 +386,67 @@ def fetch_free_context_bundle(*, env: dict[str, str] | None = None,
     finally:
         if owned:
             http.close()
+
+
+YAHOO_HOST = "query1.finance.yahoo.com"
+YAHOO_FX_SYMBOLS = {
+    "EURUSD": "EURUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "USDJPY=X",
+    "AUDUSD": "AUDUSD=X", "USDCAD": "USDCAD=X", "USDCHF": "USDCHF=X",
+    "NZDUSD": "NZDUSD=X",
+}
+
+
+def fetch_yahoo_daily_history(symbol: str = "EURUSD", *, client: httpx.Client | None = None):
+    """Fetch actual Yahoo Finance daily OHLC for approved FX pairs or ICE DXY ticker.
+
+    Yahoo's chart endpoint is an unofficial public research interface; this result
+    is explicitly non-executable and must not be redistributed/commercialized
+    without independently verified data rights.
+    """
+    symbol = symbol.upper().strip()
+    ticker = YAHOO_FX_SYMBOLS.get(symbol) if symbol in YAHOO_FX_SYMBOLS else ("DX-Y.NYB" if symbol == "DXY" else None)
+    if not ticker:
+        raise ValueError("symbol not in explicit Yahoo FX/DXY allowlist")
+    http = _http(client)
+    origin = f"https://{YAHOO_HOST}"
+    validate_https_provider_target(origin, (YAHOO_HOST,), label="Yahoo Finance daily history")
+    url = f"{origin}/v8/finance/chart/{ticker}"
+    try:
+        response = http.get(url, params={"range": "1y", "interval": "1d", "events": "history"},
+                            headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0 IMI research client"})
+        response.raise_for_status()
+        body = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise FreeSourceUnavailable("Yahoo Finance daily history request failed") from exc
+    chart = body.get("chart") if isinstance(body, dict) else None
+    results = chart.get("result") if isinstance(chart, dict) else None
+    if chart.get("error") or not isinstance(results, list) or not results:
+        raise FreeSourceUnavailable("Yahoo Finance returned no chart series for requested ticker")
+    result = results[0]
+    timestamps = result.get("timestamp") or []
+    quote = (((result.get("indicators") or {}).get("quote") or [{}])[0])
+    candles = []
+    last = None
+    for i, stamp in enumerate(timestamps):
+        try:
+            dt = datetime.fromtimestamp(int(stamp), timezone.utc)
+            values = [quote[k][i] for k in ("open", "high", "low", "close")]
+            o, h, l, c = [float(v) for v in values]
+        except (IndexError, KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(x) and x > 0 for x in (o, h, l, c)):
+            continue
+        if h < max(o, c, l) or l > min(o, c, h):
+            raise FreeSourceContractError("Yahoo OHLC high/low bounds invalid")
+        if last and dt <= last:
+            raise FreeSourceContractError("Yahoo chart timestamps are not strictly ascending")
+        last = dt
+        candles.append({"timestamp": dt.isoformat(), "open": o, "high": h, "low": l, "close": c})
+    if not candles:
+        raise FreeSourceUnavailable("Yahoo Finance did not return valid OHLC candles")
+    return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:1d:1y",
+            "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "symbol": symbol, "ticker": ticker, "interval": "1day", "candles": candles,
+            "count": len(candles), "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
+            "terms_note": "Yahoo Finance public chart interface is unofficial and intended for research/personal use; verify data rights before redistribution or commercial app use.",
+            "operational_eligibility": "RESEARCH_ONLY_NO_EXECUTION_OR_REDISTRIBUTION"}

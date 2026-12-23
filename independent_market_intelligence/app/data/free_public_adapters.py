@@ -205,7 +205,7 @@ def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
                         "open": o, "high": h, "low": l, "close": c})
     return {"provider_id": "STOOQ_FX_HISTORY", "dataset_id": f"STOOQ:{symbol}:D",
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "symbol": symbol, "interval": timeframe, "candles": candles, "count": len(candles),
+            "symbol": symbol, "interval": "1day", "candles": candles, "count": len(candles),
             "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
             "terms_note": "Free public CSV access; verify Stooq terms before storing, redistributing or commercial use. Source warns of possible errors and access continuity limits.",
             "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
@@ -451,7 +451,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, 
         raise FreeSourceUnavailable("Yahoo Finance did not return valid OHLC candles")
     return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:{interval}:{history_range}",
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "symbol": symbol, "ticker": ticker, "interval": "1day", "candles": candles,
+            "symbol": symbol, "ticker": ticker, "interval": timeframe, "candles": candles,
             "count": len(candles), "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
             "terms_note": "Yahoo Finance public chart endpoint is unofficial and personal/research-use only; no redistribution or commercial display rights are asserted.",
             "operational_eligibility": "RESEARCH_ONLY_NO_EXECUTION_OR_REDISTRIBUTION"}

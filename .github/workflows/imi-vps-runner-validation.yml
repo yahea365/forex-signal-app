@@ -97,6 +97,28 @@ jobs:
                   print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}:{str(exc)[:180]}; no synthetic data or fallback used")
           PY
 
+      - name: Probe actual free BiQuote live quote feed (non-gating)
+        if: always()
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          if curl --fail --silent --show-error --max-time 60 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/data/free/biquote-live -o /tmp/imi-biquote-live.json; then
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            data=json.loads(Path("/tmp/imi-biquote-live.json").read_text())
+            print("IMI_BIQUOTE_LIVE",data.get("status"),"quotes",data.get("quote_count"),
+                  "fresh",data.get("fresh_count"),"trading",data.get("trading_eligibility"))
+            for quote in data.get("quotes",[]):
+                print("IMI_BIQUOTE",quote.get("symbol"),quote.get("freshness"),
+                      quote.get("mid"),quote.get("timestamp"),"signal_eligible",quote.get("signal_eligible"))
+            PY
+          else
+            echo "BIQUOTE_LIVE_UNAVAILABLE: no quote promoted, no synthetic fallback used."
+          fi
+
       - name: Verify scheduled VPS research scan and candidate feed without blocking API workers
         if: always()
         run: |

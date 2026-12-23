@@ -209,8 +209,15 @@ def test_biquote_ohlc_builds_sorted_snapshot_from_closed_non_backfilled_bars():
         return httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
     client = httpx.Client(transport=httpx.MockTransport(handler))
     result = fetch_biquote_snapshot("eurusd", "m5", client=client, now=now)
+    result_again = fetch_biquote_snapshot(
+        "eurusd", "m5", client=client, now=now + timedelta(seconds=30)
+    )
     client.close()
 
+    # Retrieval time is part of the immutable snapshot identity. The same
+    # closed candles fetched later must not collide with a different payload.
+    assert result_again["snapshot_id"] != result["snapshot_id"]
+    assert result_again["source_timestamp"] != result["source_timestamp"]
     assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
     assert result["timeframe"] == "M5"
     assert len(result["candles"]) == 125

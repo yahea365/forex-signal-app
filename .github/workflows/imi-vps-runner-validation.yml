@@ -69,15 +69,17 @@ jobs:
           from pathlib import Path
           import re
 
-          html = Path("app/dashboard.html").read_text(encoding="utf-8")
-          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-          if not scripts:
-              raise SystemExit("Dashboard script block is missing")
-          Path("/tmp/imi-dashboard-runner.js").write_text(
-              "\n".join(scripts), encoding="utf-8"
-          )
+          for name in ("dashboard.html", "professional_terminal.html"):
+              html = Path("app/" + name).read_text(encoding="utf-8")
+              scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+              if not scripts:
+                  raise SystemExit(f"Dashboard script block is missing: {name}")
+              Path("/tmp/" + name + "-runner.js").write_text(
+                  "\n".join(scripts), encoding="utf-8"
+              )
           PY
-          node --check /tmp/imi-dashboard-runner.js
+          node --check /tmp/dashboard.html-runner.js
+          node --check /tmp/professional_terminal.html-runner.js
 
       - name: Run the complete IMI test suite on the VPS runner
         run: pytest -q tests --tb=short -rA --junitxml=runner-test-results.xml

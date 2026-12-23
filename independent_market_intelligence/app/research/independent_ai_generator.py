@@ -163,6 +163,26 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
     if not isinstance(model_output.get("target_hypotheses"), list) or len(model_output["target_hypotheses"]) != 3:
         raise HTTPException(status_code=502, detail="AI output must contain exactly three target hypotheses")
     features = _feature_bundle(snapshot)
+    reference = float(features["reference_price"])
+    atr = float(features["atr14"])
+    if not __import__("math").isfinite(reference) or not __import__("math").isfinite(atr) or reference <= 0 or atr <= 0:
+        raise HTTPException(status_code=422, detail="Verified snapshot does not support finite ATR-based price levels")
+    direction_sign = 1.0 if model_output["direction"] == "BUY" else -1.0
+    if model_output["direction"] == "NEUTRAL":
+        invalidation_level = None
+        target_levels = [None, None, None]
+    else:
+        invalidation_level = round(reference - direction_sign * 1.5 * atr, 8)
+        target_levels = [round(reference + direction_sign * atr * multiple, 8) for multiple in (1.0, 2.0, 3.0)]
+    entry_hypothesis = dict(model_output["entry_hypothesis"])
+    entry_hypothesis["reference_level"] = round(reference, 8)
+    invalidation = dict(model_output["invalidation"])
+    invalidation["reference_level"] = invalidation_level
+    targets = []
+    for item, level in zip(model_output["target_hypotheses"], target_levels):
+        target = dict(item)
+        target["reference_level"] = level
+        targets.append(target)
     model = {
         "provider_id": config["provider_id"], "model_id": config["model_id"],
         "model_version": config["model_version"],
@@ -197,8 +217,8 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
         "data_lineage":[{"snapshot_id":snapshot_id,"source":source,"source_timestamp":snapshot["source_timestamp"],"checksum_sha256":snapshot_sha}],
         "model":model,"thesis":model_output["thesis"],"evidence":model_output["evidence"],
         "counter_evidence":model_output["counter_evidence"],
-        "entry_hypothesis":model_output["entry_hypothesis"],"invalidation":model_output["invalidation"],
-        "target_hypotheses":model_output["target_hypotheses"],
+        "entry_hypothesis":entry_hypothesis,"invalidation":invalidation,
+        "target_hypotheses":targets,
         "costs":{**config["costs"],"currency":"BPS"},
         "uncertainty":{"status":"UNCALIBRATED","estimate":None,"calibration_receipt":None},
         "dependency_disclosure":{

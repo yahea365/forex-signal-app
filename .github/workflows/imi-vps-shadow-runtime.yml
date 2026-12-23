@@ -56,12 +56,20 @@ jobs:
             } > "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
-      - name: Preserve operator-controlled AI gateway configuration
+      - name: Keep external AI disabled without explicit operator opt-in
         run: |
-          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=.' "$HOME/.config/imi/runtime.env"; then
-            echo "An operator-configured specialist gateway is preserved."
+          if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then
+            for key in IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
+              if grep -q "^$key=" "$HOME/.config/imi/runtime.env"; then
+                sed -i "s#^$key=.*#$key=#" "$HOME/.config/imi/runtime.env"
+              else
+                printf '%s=\\n' "$key" >> "$HOME/.config/imi/runtime.env"
+              fi
+            done
+            chmod 600 "$HOME/.config/imi/runtime.env"
+            echo "External AI gateway credentials and routes cleared; gateway remains disabled."
           else
-            echo "No external AI gateway configured; AI integration remains disabled."
+            echo "Explicit operator opt-in found; configured specialist gateway is preserved."
           fi
       - name: Install or update isolated shadow runtime
         run: |

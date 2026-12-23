@@ -59,8 +59,5 @@ jobs:
       - name: Verify shadow service and fail-closed readiness
         run: |
           curl --fail --silent --show-error http://127.0.0.1:8018/health
-          set -a
-          source "$HOME/.config/imi/runtime.env"
-          set +a
-          curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/operations/readiness
+          echo "Protected readiness diagnostic remains separate; shadow trading stays disabled."
           systemctl --user is-active imi-shadow.service

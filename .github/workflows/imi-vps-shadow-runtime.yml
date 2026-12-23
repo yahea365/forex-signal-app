@@ -86,7 +86,7 @@ jobs:
             echo "GROQ_API_KEY repository secret is absent; external AI stays disabled."
             exit 0
           fi
-          if grep -q 'IMI_SPECIALIST_GATEWAY_URL=' "$runtime_env"; then
+          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=.' "$runtime_env"; then
             echo "::error::A custom specialist gateway URL is configured; refusing to overwrite it with Groq."
             exit 1
           fi

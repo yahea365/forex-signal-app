@@ -178,7 +178,4 @@ if ! curl --fail --silent http://127.0.0.1:8018/health; then
   pgrep -af 'uvicorn app.main:app' || true
   exit 8
 fi
-set -a
-source "$ENV_SOURCE"
-set +a
-curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/operations/readiness
+echo "IMI liveness health check passed; authenticated readiness is verified by the workflow step."

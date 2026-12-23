@@ -282,3 +282,38 @@ def test_market_scan_reports_durable_progress_after_each_family(tmp_path):
     assert [item["completed_scans"] for item in progress] == [1, 2, 3, 4]
     assert all(item["requested_scans"] == 4 for item in progress)
     assert progress[-1]["last_item"]["status"] == "COMPLETED"
+
+
+
+def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setup(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+
+    def discover(snapshot):
+        return {"opportunities": [
+            {"family": family, "candidate_direction": "BUY" if family == "SCALP" else "WAIT",
+             "diagnostic_priority_score": 0.7,
+             "score_semantics": "HEURISTIC_PRIORITY_NOT_PROBABILITY"}
+            for family in FAMILY_TIMEFRAMES
+        ]}
+
+    report = run_scheduled_market_scan(
+        registry, symbols=["EURUSD"],
+        provider_fetcher=lambda symbol, timeframe: snapshot_payload(symbol, timeframe),
+        scanner=lambda snapshot: {"status": "COMPLETED"},
+        discoverer=discover,
+        candidate_registrar=lambda snapshot, items: {"status": "SKIPPED_COST_MODEL_NOT_CONFIGURED"},
+        output_dir=tmp_path / "audits",
+        now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
+    )
+
+    assert report["status"] == "COMPLETED"
+    scalp = next(item for item in report["items"] if item["family"] == "SCALP")
+    swing = next(item for item in report["items"] if item["family"] == "SWING")
+    signal = scalp["technical_signal"]
+    assert signal["status"] == "TECHNICAL_SIGNAL_CANDIDATE"
+    assert signal["direction"] == "BUY"
+    assert signal["source"] == "licensed-test-provider"
+    assert signal["snapshot_id"] == scalp["snapshot_id"]
+    assert signal["entry"] > signal["stop_loss"]
+    assert len(signal["take_profits"]) == 3
+    assert swing["technical_signal"] is None

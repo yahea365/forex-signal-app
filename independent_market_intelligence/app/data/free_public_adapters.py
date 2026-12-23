@@ -205,7 +205,7 @@ def fetch_stooq_daily_fx(symbol: str = "EURUSD", start: date | None = None,
                         "open": o, "high": h, "low": l, "close": c})
     return {"provider_id": "STOOQ_FX_HISTORY", "dataset_id": f"STOOQ:{symbol}:D",
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
-            "symbol": symbol, "interval": "1day", "candles": candles, "count": len(candles),
+            "symbol": symbol, "interval": timeframe, "candles": candles, "count": len(candles),
             "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
             "terms_note": "Free public CSV access; verify Stooq terms before storing, redistributing or commercial use. Source warns of possible errors and access continuity limits.",
             "operational_eligibility": "RESEARCH_ONLY_PENDING_TERMS_AND_DATA_QUALITY_REVIEW"}
@@ -396,7 +396,7 @@ YAHOO_FX_SYMBOLS = {
 }
 
 
-def fetch_yahoo_daily_history(symbol: str = "EURUSD", *, client: httpx.Client | None = None):
+def fetch_yahoo_daily_history(symbol: str = "EURUSD", timeframe: str = "D1", *, client: httpx.Client | None = None):
     """Fetch actual Yahoo Finance daily OHLC for approved FX pairs or ICE DXY ticker.
 
     Yahoo's chart endpoint is an unofficial public research interface; this result
@@ -407,12 +407,17 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", *, client: httpx.Client | 
     ticker = YAHOO_FX_SYMBOLS.get(symbol) if symbol in YAHOO_FX_SYMBOLS else ("DX-Y.NYB" if symbol == "DXY" else None)
     if not ticker:
         raise ValueError("symbol not in explicit Yahoo FX/DXY allowlist")
+    timeframe = timeframe.upper().strip()
+    intervals = {"M5": ("5d", "5m"), "M15": ("60d", "15m"), "H1": ("730d", "1h"), "D1": ("1y", "1d")}
+    if timeframe not in intervals:
+        raise ValueError("timeframe must be one of M5, M15, H1, D1")
+    history_range, interval = intervals[timeframe]
     http = _http(client)
     origin = f"https://{YAHOO_HOST}"
-    validate_https_provider_target(origin, (YAHOO_HOST,), label="Yahoo Finance daily history")
+    validate_https_provider_target(origin, (YAHOO_HOST,), label="Yahoo Finance public research history")
     url = f"{origin}/v8/finance/chart/{ticker}"
     try:
-        response = http.get(url, params={"range": "1y", "interval": "1d", "events": "history"},
+        response = http.get(url, params={"range": history_range, "interval": interval, "events": "history"},
                             headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0 IMI research client"})
         response.raise_for_status()
         body = response.json()
@@ -444,9 +449,9 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", *, client: httpx.Client | 
         candles.append({"timestamp": dt.isoformat(), "open": o, "high": h, "low": l, "close": c})
     if not candles:
         raise FreeSourceUnavailable("Yahoo Finance did not return valid OHLC candles")
-    return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:1d:1y",
+    return {"provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH", "dataset_id": f"YAHOO:{ticker}:{interval}:{history_range}",
             "source_url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
             "symbol": symbol, "ticker": ticker, "interval": "1day", "candles": candles,
             "count": len(candles), "data_type": "HISTORICAL_DAILY_OHLC_NOT_LIVE_TICK",
-            "terms_note": "Yahoo Finance public chart interface is unofficial and intended for research/personal use; verify data rights before redistribution or commercial app use.",
+            "terms_note": "Yahoo Finance public chart endpoint is unofficial and personal/research-use only; no redistribution or commercial display rights are asserted.",
             "operational_eligibility": "RESEARCH_ONLY_NO_EXECUTION_OR_REDISTRIBUTION"}

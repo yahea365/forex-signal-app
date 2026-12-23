@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-      - name: Download owner-only VPS connection artifact
+      - name: Download owner-only VPS connection artifact from triggering tunnel run
         if: github.event_name == 'workflow_run'
         uses: actions/download-artifact@v4
         with:
@@ -40,8 +40,17 @@ jobs:
           path: private-connection
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
+      - name: Download latest successful owner-only VPS connection artifact
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow imi-cloudflare-quick-tunnel.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          test -n "$RUN_ID" && test "$RUN_ID" != "null"
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name IMI-Android-Private-Connection --dir private-connection
       - name: Load private connection without printing credentials
-        if: github.event_name == 'workflow_run'
         shell: bash
         run: |
           set -euo pipefail

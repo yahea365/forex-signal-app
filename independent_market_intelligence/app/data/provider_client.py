@@ -103,7 +103,10 @@ def fetch_provider_snapshot(
     client: httpx.Client | None = None,
 ) -> dict:
     """Fetch only from configured licensed HTTPS provider and validate its payload."""
-    if os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower() == "stooq":
+    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower()
+    if selected_provider == "yahoo":
+        return fetch_yahoo_snapshot(symbol, timeframe, client=client)
+    if selected_provider == "stooq":
         from app.data.free_public_adapters import fetch_stooq_snapshot, FreeSourceUnavailable
         try:
             payload = fetch_stooq_snapshot(symbol, timeframe, env=os.environ, client=client)
@@ -147,3 +150,30 @@ def fetch_provider_snapshot(
     finally:
         if owned_client:
             http.close()
+
+
+def fetch_yahoo_snapshot(symbol: str, timeframe: str, *, client: httpx.Client | None = None) -> dict:
+    """Adapt Yahoo personal/research chart history into the IMI immutable snapshot contract."""
+    from app.data.free_public_adapters import fetch_yahoo_daily_history
+    import hashlib
+    import json
+
+    payload = fetch_yahoo_daily_history(symbol, timeframe, client=client)
+    provider_id = payload["provider_id"]
+    license_reference = "YAHOO_FINANCE_PERSONAL_RESEARCH_ONLY_NO_REDISTRIBUTION"
+    dataset_id = payload["dataset_id"]
+    candles = payload["candles"]
+    source_timestamp = candles[-1]["timestamp"]
+    identity = json.dumps({"symbol": symbol.upper(), "timeframe": timeframe.upper(),
+                            "dataset_id": dataset_id, "source_timestamp": source_timestamp,
+                            "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    snapshot_id = "yahoo-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+    standard = {"provider_id": provider_id, "dataset_id": dataset_id,
+                "license_reference": license_reference, "snapshot_id": snapshot_id,
+                "source_timestamp": source_timestamp, "symbol": symbol.upper(),
+                "timeframe": timeframe.upper(), "candles": candles}
+    config = ProviderConfig(base_url="https://query1.finance.yahoo.com", token="public-research",
+                            provider_id=provider_id, license_reference=license_reference,
+                            dataset_id=dataset_id, allowed_hosts=("query1.finance.yahoo.com",))
+    return validate_provider_payload(standard, config=config, symbol=symbol, timeframe=timeframe)
+

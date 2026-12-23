@@ -7,8 +7,8 @@ android {
         applicationId 'app.imi.terminal'
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName '1.2.2' // signal-only BiQuote standalone release
+        versionCode 6
+        versionName '1.2.3' // signal-only BiQuote standalone release
     }
     buildTypes { release { minifyEnabled false } }
 }

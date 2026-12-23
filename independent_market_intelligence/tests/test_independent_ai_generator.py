@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.research.independent_ai_generator import (
-    OUTPUT_KEYS, _build_candidate, _feature_bundle, _system_prompt,
+    OUTPUT_KEYS, _build_candidate, _configuration, _feature_bundle, _system_prompt,
 )
 
 
@@ -58,6 +58,25 @@ def _config():
         "provider_id": "GROQ", "model_id": "test-model",
         "model_version": "test-revision",
         "costs": {"spread": 0.8, "commission": 0.0, "slippage": 0.2, "swap": 0.0, "status": "CONFIGURED"},
+    }
+
+
+def test_generator_configuration_keeps_unknown_costs_null(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    for name in (
+        "IMI_INDEPENDENT_AI_SPREAD_BPS",
+        "IMI_INDEPENDENT_AI_COMMISSION_BPS",
+        "IMI_INDEPENDENT_AI_SLIPPAGE_BPS",
+        "IMI_INDEPENDENT_AI_SWAP_BPS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    config = _configuration()
+    assert config["cost_model_status"] == "NOT_CONFIGURED"
+    assert config["costs"] == {
+        "spread": None, "commission": None, "slippage": None,
+        "swap": None, "status": "NOT_CONFIGURED",
     }
 
 

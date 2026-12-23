@@ -97,7 +97,7 @@ jobs:
                   print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}:{str(exc)[:180]}; no synthetic data or fallback used")
           PY
 
-      - name: Execute real VPS research scan and verify candidate feed
+      - name: Verify scheduled VPS research scan and candidate feed without blocking API workers
         if: always()
         run: |
           set -euo pipefail
@@ -106,28 +106,37 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           test -n "${IMI_API_TOKEN:-}"
-          curl --fail --silent --show-error --max-time 300 -X POST -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/scan-now -o /tmp/imi-scan-trigger.json
-          cat /tmp/imi-scan-trigger.json
-          curl --fail --silent --show-error --max-time 30 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest -o /tmp/imi-candidates-latest.json
+          latest=""
+          for attempt in $(seq 1 30); do
+            latest="$(curl --fail --silent --show-error --max-time 15 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest || true)"
+            if test -n "$latest" && python -c 'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("status") not in {"NO_SCAN_YET","UNKNOWN"} else 1)' "$latest"; then
+              break
+            fi
+            sleep 30
+          done
+          if test -z "$latest"; then
+            echo "No readable candidate feed after waiting for the scheduled timer." >&2
+            exit 1
+          fi
+          printf '%s' "$latest" > /tmp/imi-candidates-latest.json
           python - <<'PY'
           import json
           from pathlib import Path
-          trigger = json.loads(Path("/tmp/imi-scan-trigger.json").read_text())
           report = json.loads(Path("/tmp/imi-candidates-latest.json").read_text())
           items = report.get("items", [])
-          print("IMI_VPS_SCAN_TRIGGER", trigger.get("status"),
-                "completed", trigger.get("completed_scans"),
-                "failed", trigger.get("failed_scans"))
           print("IMI_VPS_CANDIDATE_FEED", report.get("status"),
-                "items", len(items), "emission", report.get("signal_emission"),
+                "items", len(items), "completed", report.get("completed_scans"),
+                "failed", report.get("failed_scans"), "emission", report.get("signal_emission"),
                 "trading", report.get("trading"))
           for item in items:
               candidate = item.get("candidate") or {}
-              print("IMI_CANDIDATE", item.get("symbol"), item.get("family"),
+              print("IMI_RESEARCH_CANDIDATE", item.get("symbol"), item.get("family"),
                     item.get("timeframe"), candidate.get("candidate_direction"),
                     candidate.get("status"), item.get("source_timestamp"))
           if report.get("signal_emission") != "DISABLED" or report.get("trading") != "DISABLED":
               raise SystemExit("Fail-closed trading boundary changed unexpectedly")
+          if int(report.get("completed_scans", 0)) < 1:
+              raise SystemExit("No completed provenance-checked research scan is available yet")
           PY
       - name: Upload VPS test diagnostics
         if: always()

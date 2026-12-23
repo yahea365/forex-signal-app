@@ -28,7 +28,7 @@ FAMILIES = {
 }
 OUTPUT_KEYS = {
     "direction", "thesis", "evidence", "counter_evidence",
-    "entry_hypothesis", "invalidation", "target_hypotheses",
+    "entry_hypothesis", "invalidation",
 }
 
 
@@ -132,10 +132,14 @@ def _feature_bundle(snapshot: dict) -> dict:
     }
 
 
-def _validate_feature_evidence(items: list, features: dict, label: str) -> None:
-    """Reject model-claimed observations absent from or different to the verified snapshot."""
+def _validate_feature_evidence(items: list, features: dict, label: str) -> list[dict]:
+    """Resolve evidence values server-side from the immutable snapshot; ignore model-supplied numbers."""
+    if not isinstance(items, list) or not items or len(items) > 8:
+        raise HTTPException(status_code=502, detail=f"{label} must contain one to eight evidence items")
+    canonical = []
+    allowed_keys = {"feature", "interpretation", "limitation"}
     for item in items:
-        if not isinstance(item, dict) or set(item) != {"feature", "observed_value", "interpretation", "limitation"}:
+        if not isinstance(item, dict) or set(item) not in (allowed_keys, allowed_keys | {"observed_value"}):
             raise HTTPException(status_code=502, detail=f"{label} item schema is invalid")
         path = item.get("feature")
         if not isinstance(path, str) or not path or len(path) > 160:
@@ -145,36 +149,35 @@ def _validate_feature_evidence(items: list, features: dict, label: str) -> None:
             if not isinstance(actual, dict) or part not in actual:
                 raise HTTPException(status_code=502, detail=f"{label} references a feature not supplied to the model")
             actual = actual[part]
-        claimed = item.get("observed_value")
-        if isinstance(actual, bool) or actual is None or isinstance(claimed, bool) or claimed is None:
-            raise HTTPException(status_code=502, detail=f"{label} observation is not verifiable")
-        if isinstance(actual, (int, float)):
-            if not isinstance(claimed, (int, float)):
-                raise HTTPException(status_code=502, detail=f"{label} observation type does not match snapshot feature")
-            tolerance = max(1e-8, abs(float(actual)) * 1e-6)
-            if not __import__("math").isfinite(float(claimed)) or abs(float(claimed) - float(actual)) > tolerance:
-                raise HTTPException(status_code=502, detail=f"{label} observed value does not match verified snapshot")
-        elif claimed != actual:
-            raise HTTPException(status_code=502, detail=f"{label} observed value does not match verified snapshot")
+        if isinstance(actual, (dict, list, bool)) or actual is None:
+            raise HTTPException(status_code=502, detail=f"{label} feature is not a verifiable scalar")
+        if isinstance(actual, (int, float)) and not __import__("math").isfinite(float(actual)):
+            raise HTTPException(status_code=502, detail=f"{label} feature is not finite")
+        normalized = {"feature": path, "observed_value": actual}
         for field in ("interpretation", "limitation"):
             value = item.get(field)
             if not isinstance(value, str) or not value.strip() or len(value) > 1000:
                 raise HTTPException(status_code=502, detail=f"{label} {field} must be non-empty bounded text")
+            normalized[field] = value.strip()
+        canonical.append(normalized)
+    return canonical
+
 
 def _system_prompt(family: str) -> str:
     return (
         "You are the independent quantitative hypothesis generator for IMI. "
         "You are not the existing technical signal engine and must not copy its output. "
         f"Research horizon: {family}. Analyze only the supplied derived feature bundle. "
-        "Return exactly one JSON object with keys: direction (BUY|SELL|NEUTRAL), thesis "
-        "(string), evidence (array of objects), counter_evidence (array of objects), "
-        "entry_hypothesis (object), invalidation (object), target_hypotheses (array of exactly "
-        "three objects). Each evidence object must identify feature, observed_value, "
-        "interpretation and limitation. Include at least two evidence items and one "
-        "counter_evidence item. Entry hypothesis must include method and rationale; "
-        "invalidation must include condition and rationale; each target object must "
-        "include method and rationale. Do not output numeric price levels: the server derives entry, invalidation and three ATR-based targets from the verified snapshot. Copy every observed_value exactly from the supplied feature bundle without rounding; use only supplied feature values; "
-        "never invent prices, news, spreads, probabilities, win rates or calibration. "
+        "Return one JSON object with required keys: direction (BUY|SELL|NEUTRAL), thesis "
+        "(string), evidence (array), counter_evidence (array), entry_hypothesis (object), "
+        "invalidation (object). Evidence and counter_evidence items must contain only "
+        "feature (exact feature path from the supplied bundle), interpretation and limitation. "
+        "Do not include observed_value; the server resolves the exact observed value from the "
+        "immutable snapshot. Include at least two evidence items and at least one counter-evidence "
+        "item. Entry hypothesis must include method and rationale; invalidation must include "
+        "condition and rationale. Do not output target_hypotheses or numeric price levels: "
+        "the server derives the entry reference, invalidation and exactly three ATR-based targets. "
+        "Never invent prices, news, spreads, probabilities, win rates or calibration. "
         "If evidence is insufficient or contradictory, return NEUTRAL and explain why. "
         "Do not output confidence or a numeric probability. Do not claim independence from "
         "shared market data. This is a research candidate only, not a live trading signal."
@@ -189,27 +192,28 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
     now = datetime.now(timezone.utc)
     if snapshot_time.tzinfo is None or now - snapshot_time.astimezone(timezone.utc) > max_age:
         raise HTTPException(status_code=422, detail="Snapshot is too old for this independent-AI horizon")
-    if set(model_output) != OUTPUT_KEYS:
-        raise HTTPException(status_code=502, detail="AI output did not match the strict candidate response schema")
+    if not isinstance(model_output, dict) or not OUTPUT_KEYS.issubset(model_output):
+        raise HTTPException(status_code=502, detail="AI output is missing required candidate fields")
+    model_output = {key: model_output[key] for key in OUTPUT_KEYS}
     if model_output.get("direction") not in {"BUY", "SELL", "NEUTRAL"}:
         raise HTTPException(status_code=502, detail="AI output direction is invalid")
-    if not isinstance(model_output.get("evidence"), list) or len(model_output["evidence"]) < 2:
-        raise HTTPException(status_code=502, detail="AI output lacks sufficient structured evidence")
-    if not isinstance(model_output.get("counter_evidence"), list) or not model_output["counter_evidence"]:
-        raise HTTPException(status_code=502, detail="AI output must disclose counter-evidence")
-    if not isinstance(model_output.get("target_hypotheses"), list) or len(model_output["target_hypotheses"]) != 3:
-        raise HTTPException(status_code=502, detail="AI output must contain exactly three target hypotheses")
-    if not isinstance(model_output.get("thesis"), str) or not model_output["thesis"].strip():
-        raise HTTPException(status_code=502, detail="AI output thesis must be non-empty text")
-    if not isinstance(model_output.get("entry_hypothesis"), dict) or set(model_output["entry_hypothesis"]) != {"method", "rationale"}:
-        raise HTTPException(status_code=502, detail="AI entry hypothesis must contain only method and rationale")
-    if not isinstance(model_output.get("invalidation"), dict) or set(model_output["invalidation"]) != {"condition", "rationale"}:
-        raise HTTPException(status_code=502, detail="AI invalidation must contain only condition and rationale")
-    if any(not isinstance(item, dict) or set(item) != {"method", "rationale"} for item in model_output["target_hypotheses"]):
-        raise HTTPException(status_code=502, detail="AI target hypotheses must contain only method and rationale")
+    if not isinstance(model_output.get("thesis"), str) or not model_output["thesis"].strip() or len(model_output["thesis"]) > 4000:
+        raise HTTPException(status_code=502, detail="AI output thesis must be non-empty bounded text")
+    if not isinstance(model_output.get("entry_hypothesis"), dict) or not {"method", "rationale"}.issubset(model_output["entry_hypothesis"]):
+        raise HTTPException(status_code=502, detail="AI entry hypothesis must include method and rationale")
+    if not isinstance(model_output.get("invalidation"), dict) or not {"condition", "rationale"}.issubset(model_output["invalidation"]):
+        raise HTTPException(status_code=502, detail="AI invalidation must include condition and rationale")
+    for field in ("method", "rationale"):
+        if not isinstance(model_output["entry_hypothesis"].get(field), str) or not model_output["entry_hypothesis"][field].strip():
+            raise HTTPException(status_code=502, detail=f"AI entry hypothesis {field} must be non-empty text")
+    for field in ("condition", "rationale"):
+        if not isinstance(model_output["invalidation"].get(field), str) or not model_output["invalidation"][field].strip():
+            raise HTTPException(status_code=502, detail=f"AI invalidation {field} must be non-empty text")
     features = _feature_bundle(snapshot)
-    _validate_feature_evidence(model_output["evidence"], features, "AI evidence")
-    _validate_feature_evidence(model_output["counter_evidence"], features, "AI counter-evidence")
+    evidence = _validate_feature_evidence(model_output["evidence"], features, "AI evidence")
+    counter_evidence = _validate_feature_evidence(model_output["counter_evidence"], features, "AI counter-evidence")
+    if len(evidence) < 2 or not counter_evidence:
+        raise HTTPException(status_code=502, detail="AI output requires at least two evidence items and one counter-evidence item")
     reference = float(features["reference_price"])
     atr = float(features["atr14"])
     if not __import__("math").isfinite(reference) or not __import__("math").isfinite(atr) or reference <= 0 or atr <= 0:
@@ -221,15 +225,19 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
     else:
         invalidation_level = round(reference - direction_sign * 1.5 * atr, 8)
         target_levels = [round(reference + direction_sign * atr * multiple, 8) for multiple in (1.0, 2.0, 3.0)]
-    entry_hypothesis = dict(model_output["entry_hypothesis"])
+    entry_hypothesis = {key: model_output["entry_hypothesis"][key] for key in ("method", "rationale")}
     entry_hypothesis["reference_level"] = round(reference, 8)
-    invalidation = dict(model_output["invalidation"])
+    invalidation = {key: model_output["invalidation"][key] for key in ("condition", "rationale")}
     invalidation["reference_level"] = invalidation_level
-    targets = []
-    for item, level in zip(model_output["target_hypotheses"], target_levels):
-        target = dict(item)
-        target["reference_level"] = level
-        targets.append(target)
+    target_multiples = (1.0, 2.0, 3.0)
+    targets = [
+        {
+            "method": f"{multiple:.1f}x ATR14 from verified close",
+            "rationale": "Server-derived volatility target; not a model-invented price level.",
+            "reference_level": level,
+        }
+        for multiple, level in zip(target_multiples, target_levels)
+    ]
     model = {
         "provider_id": config["provider_id"], "model_id": config["model_id"],
         "model_version": config["model_version"],

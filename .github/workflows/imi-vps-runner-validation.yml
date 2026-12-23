@@ -105,8 +105,10 @@ jobs:
 
       - name: Probe free Yahoo FX and DXY research feed (non-gating)
         if: always()
+        continue-on-error: true
+        timeout-minutes: 2
         run: |
-          python - <<'PY'
+          timeout 90s python - <<'PY'
           from app.data.free_public_adapters import fetch_yahoo_daily_history
           for symbol in ("EURUSD", "DXY"):
               try:

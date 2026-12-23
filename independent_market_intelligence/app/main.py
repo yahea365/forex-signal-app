@@ -238,7 +238,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             })
             _write_scan_job(current)
         report=run_scheduled_market_scan(
-            SNAPSHOTS,symbols=symbols,progress_callback=progress
+            SNAPSHOTS,symbols=symbols,progress_callback=progress,signal_store=STORE
         )
         job=_read_scan_job(job_id) or {}
         if job.get("job_id") != job_id:
@@ -542,7 +542,7 @@ def health():
     except Exception:
         external_ai="NOT_CONFIGURED"
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
-            "signal_emission":"DISABLED","market_data_provider":provider,
+            "signal_emission":"PAPER_ONLY_UNVALIDATED","market_data_provider":provider,
             "live_quote_provider":"BIQUOTE_READ_ONLY","external_ai_reviewer":external_ai,
             "walk_forward_evaluator":"AVAILABLE"}
 
@@ -622,7 +622,7 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
             "source_interpretation":report.get("interpretation"),"requested_scans":report.get("requested_scans",0),
             "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
             "items":items,"scan_diagnostics":diagnostics,
-            "signal_emission":"DISABLED","trading":"DISABLED",
+            "signal_emission":"PAPER_ONLY_UNVALIDATED","trading":"DISABLED",
             "scientific_approval":"NOT_GRANTED"}
 
 
@@ -653,7 +653,7 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
     _write_scan_job(job,force_latest=True)
     background_tasks.add_task(_execute_market_scan_job,job_id,config["symbols"])
     return {"status":"QUEUED","job_id":job_id,"symbols":config["symbols"],
-            "signal_emission":"DISABLED","trading":"DISABLED"}
+            "signal_emission":"PAPER_ONLY_UNVALIDATED","trading":"DISABLED"}
 
 @app.get("/api/research/candidates/scan-status/{job_id}")
 def get_research_scan_status(job_id:str,authorization:str|None=Header(default=None)):

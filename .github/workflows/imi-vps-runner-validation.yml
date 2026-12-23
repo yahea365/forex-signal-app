@@ -230,7 +230,7 @@ jobs:
                   print("IMI_NO_SIGNAL", item.get("family"), item.get("reason"))
           for failure in failures:
               print("IMI_SIGNAL_PROVIDER_FAILURE", failure.get("symbol"),
-                    failure.get("family"), failure.get("reason"))
+                    failure.get("family"), failure.get("reason"), failure.get("reason_detail"))
           if data.get("execution") != "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED":
               raise SystemExit("Unexpected execution policy in signal generation response")
           if failures or data.get("count") != 4:

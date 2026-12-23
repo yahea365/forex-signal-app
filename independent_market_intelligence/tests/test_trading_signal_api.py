@@ -44,6 +44,16 @@ def test_signal_plan_contains_ordered_levels_and_real_provenance_fields():
         assert result["score_semantics"] == "RULE_CONDITION_COUNT_NOT_PROBABILITY"
 
 
+def test_signal_id_is_stable_for_the_same_closed_candle_across_snapshot_reads():
+    first = _snapshot("up")
+    second = {**first, "snapshot_id": "different-retrieval-snapshot"}
+    a = build_signal(first, "SCALP")
+    b = build_signal(second, "SCALP")
+    assert a["status"] == b["status"]
+    if a["status"] == "ACTIVE_RULE_BASED_SIGNAL":
+        assert a["signal_id"] == b["signal_id"]
+
+
 def test_insufficient_data_fails_closed():
     snapshot = _snapshot()
     snapshot["candles"] = snapshot["candles"][:30]

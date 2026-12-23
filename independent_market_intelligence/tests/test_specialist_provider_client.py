@@ -229,7 +229,11 @@ def test_ovhcloud_anonymous_openai_compatible_gateway_omits_auth_header():
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
     }
     config = SpecialistGatewayConfig.from_env(configured)
-    manifest = {\n        "request_sha256": "d" * 64, "snapshot_id": "snap",\n        "snapshot_sha256": "e" * 64, "family": "SCALP", "horizon": "SCALP",\n        "snapshot_timestamp": "2026-12-23T00:00:00+00:00", "evidence_refs": [],\n    }
+    manifest = {
+        "request_sha256": "d" * 64, "snapshot_id": "snap",
+        "snapshot_sha256": "e" * 64, "family": "SCALP", "horizon": "SCALP",
+        "snapshot_timestamp": "2026-12-23T00:00:00+00:00", "evidence_refs": [],
+    }
     captured = {}
 
     def handler(request):

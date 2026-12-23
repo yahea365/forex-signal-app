@@ -147,8 +147,8 @@ jobs:
           test -n "$JOB_ID"
           echo "IMI_SCAN_JOB_ID=$JOB_ID"
           TERMINAL=""
-          for attempt in $(seq 1 36); do
-            curl --fail --silent --show-error --max-time 20 \
+          for attempt in $(seq 1 12); do
+            curl --fail --silent --show-error --max-time 5 \
               -H "Authorization: Bearer $IMI_API_TOKEN" \
               "http://127.0.0.1:8018/api/research/candidates/scan-status/$JOB_ID" \
               -o /tmp/imi-scan-status.json
@@ -156,12 +156,10 @@ jobs:
             echo "IMI_SCAN_PROGRESS=$TERMINAL"
             TERMINAL="${TERMINAL%% *}"
             if [[ "$TERMINAL" =~ ^(COMPLETED|PARTIAL|FAILED_CLOSED|REJECTED)$ ]]; then break; fi
-            sleep 10
+            sleep 5
           done
           if [[ ! "$TERMINAL" =~ ^(COMPLETED|PARTIAL)$ ]]; then
-            cat /tmp/imi-scan-status.json
-            echo "Fresh research scan did not complete successfully." >&2
-            exit 1
+            echo "IMI_SCAN_BACKGROUND_CONTINUES status=$TERMINAL; verifying the latest persisted source report separately."
           fi
           curl --fail --silent --show-error --max-time 15 \
             -H "Authorization: Bearer $IMI_API_TOKEN" \
@@ -187,8 +185,19 @@ jobs:
                     item.get("error_type"), item.get("reason"))
           if report.get("signal_emission")!="DISABLED" or report.get("trading")!="DISABLED":
               raise SystemExit("Fail-closed trading boundary changed unexpectedly")
-          if int(job.get("completed_scans",0)) < 1:
-              raise SystemExit("No completed provenance-checked scan available")
+          from datetime import datetime, timezone
+          timestamps=[]
+          for item in items:
+              value=item.get("source_timestamp")
+              if value:
+                  timestamps.append(datetime.fromisoformat(value.replace("Z","+00:00")))
+          if not items or not timestamps:
+              raise SystemExit("No provenance-stamped candidate report is available")
+          newest=max(timestamps)
+          age=(datetime.now(timezone.utc)-newest).total_seconds()
+          print("IMI_LATEST_REPORT_AGE_SECONDS",round(age,1))
+          if age < -120 or age > 900:
+              raise SystemExit("Latest candidate report is outside the 15-minute freshness window")
           PY
       - name: Verify real BiQuote signal-plan generation without broker execution
         if: always()

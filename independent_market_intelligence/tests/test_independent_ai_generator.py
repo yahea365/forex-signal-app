@@ -57,7 +57,7 @@ def _config():
     return {
         "provider_id": "GROQ", "model_id": "test-model",
         "model_version": "test-revision",
-        "costs": {"spread": 0.8, "commission": 0.0, "slippage": 0.2, "swap": 0.0},
+        "costs": {"spread": 0.8, "commission": 0.0, "slippage": 0.2, "swap": 0.0, "status": "CONFIGURED"},
     }
 
 
@@ -84,6 +84,22 @@ def test_candidate_builder_creates_valid_uncalibrated_research_candidate():
     }
     assert candidate["dependency_assessment"]["shared_snapshot_status"] == "SHARED_WITH_EXISTING_FAMILIES"
     assert candidate["dependency_assessment"]["independence_assessment"] == "LINEAGE_DECLARED_NOT_INDEPENDENTLY_AUDITED"
+
+
+def test_candidate_builder_preserves_unknown_costs_without_inventing_zeroes():
+    config = _config()
+    config["costs"] = {
+        "spread": None, "commission": None, "slippage": None,
+        "swap": None, "status": "NOT_CONFIGURED",
+    }
+    candidate = _build_candidate(
+        _snapshot(), "AI-SCOPE-SCALP-001", config, _output(),
+        _system_prompt("SCALP"),
+    )
+    assert candidate["costs"] == {
+        "spread": None, "commission": None, "slippage": None,
+        "swap": None, "status": "NOT_CONFIGURED", "currency": "BPS",
+    }
 
 
 def test_candidate_builder_rejects_fabricated_feature_observation():

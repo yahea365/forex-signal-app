@@ -20,7 +20,7 @@ def test_scan_now_queues_background_job_and_returns_without_running_it(tmp_path,
 
     assert result["status"] == "QUEUED"
     assert result["job_id"]
-    assert result["signal_emission"] == "DISABLED"
+    assert result["signal_emission"] == "PAPER_ONLY_UNVALIDATED"
     assert result["trading"] == "DISABLED"
     assert len(tasks.tasks) == 1
     assert tasks.tasks[0].func == main._execute_market_scan_job
@@ -99,9 +99,9 @@ def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, mon
 
 def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
-    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols, progress_callback=None: {
+    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols, progress_callback=None, signal_store=None: {
         "status": "PARTIAL", "completed_scans": 2, "failed_scans": 1,
-        "candidate_capture_status": "PARTIAL",
+        "candidate_capture_status": "PARTIAL", "paper_signal_count": 0,
     })
 
     main._execute_market_scan_job("job-partial", ["EURUSD"])
@@ -111,7 +111,7 @@ def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     assert result["status"] == "PARTIAL"
     assert result["completed_scans"] == 2
     assert result["failed_scans"] == 1
-    assert result["signal_emission"] == "DISABLED"
+    assert result["signal_emission"] == "PAPER_ONLY_NO_QUALIFIED_SETUP"
     assert result["trading"] == "DISABLED"
 
 def test_interrupted_running_scan_is_recovered_after_process_restart(tmp_path, monkeypatch):

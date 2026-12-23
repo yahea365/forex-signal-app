@@ -8,7 +8,7 @@ import httpx
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
-    fetch_stooq_daily_fx, fetch_eurostat_dataset,
+    fetch_stooq_daily_fx, fetch_stooq_daily_index, fetch_eurostat_dataset,
 )
 
 router = APIRouter(prefix="/api/data/free", tags=["free public data"])
@@ -65,6 +65,15 @@ def fx_history(symbol: str = Query("EURUSD", min_length=6, max_length=6),
     _authorize(authorization)
     return _run(fetch_stooq_daily_fx, symbol, start, end)
 
+
+
+@router.get("/index-history")
+def index_history(symbol: str = Query("DXY", min_length=2, max_length=4),
+                  start: date | None = None, end: date | None = None,
+                  authorization: str | None = Header(default=None)):
+    """Real daily DXY/index history; returns no proxy if the source is unavailable."""
+    _authorize(authorization)
+    return _run(fetch_stooq_daily_index, symbol, start, end)
 
 @router.get("/eurostat")
 def eurostat(dataset_id: str = Query(..., min_length=1, max_length=100),

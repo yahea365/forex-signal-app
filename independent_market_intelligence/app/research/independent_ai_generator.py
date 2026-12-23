@@ -265,7 +265,7 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
     family = FAMILIES[body.scope_id][0]
     prompt = _system_prompt(family)
     request_payload = {
-        "model":config["model_id"],"temperature":0,
+        "model":config["model_id"],"temperature":0,"max_tokens":1600,
         "response_format":{"type":"json_object"},
         "messages":[
             {"role":"system","content":prompt},

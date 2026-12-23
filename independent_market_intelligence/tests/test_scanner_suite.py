@@ -60,3 +60,28 @@ def test_scanner_runtime_failure_does_not_abort_other_independent_scanners(monke
     assert failed["error_type"] == "RuntimeError"
     assert "IMI-WAVE-ANATOMY-001" in result["completed_scanners"]
     assert result["suite_status"] == "PARTIAL"
+
+
+def test_change_point_scanner_uses_documented_bounded_recent_window(monkeypatch):
+    import app.research.scanner_suite as suite
+
+    captured = {}
+
+    def record(values):
+        captured["values"] = list(values)
+        return {"status": "RESEARCH_ONLY"}
+
+    monkeypatch.setattr(suite, "scan_market_snapshot", lambda snapshot: {"status": "ok"})
+    monkeypatch.setattr(suite, "analyze_wave_formation", lambda snapshot: {"status": "ok"})
+    monkeypatch.setattr(suite, "signal_processing_diagnostics", lambda values: {"status": "ok"})
+    monkeypatch.setattr(suite, "bayesian_online_changepoint", record)
+    monkeypatch.setattr(suite, "fit_garch11", lambda values: {"status": "ok"})
+    monkeypatch.setattr(suite, "fit_local_level_kalman", lambda values: {"status": "ok"})
+
+    result = run_specialist_scanners(_snapshot(count=7000))
+
+    assert len(captured["values"]) == suite.CHANGEPOINT_MAX_OBSERVATIONS
+    assert captured["values"] == captured["values"][-suite.CHANGEPOINT_MAX_OBSERVATIONS:]
+    window = result["analysis_windows"]["change_point"]
+    assert window["policy"] == "MOST_RECENT_ORDERED_RETURNS"
+    assert window["observations"] == suite.CHANGEPOINT_MAX_OBSERVATIONS

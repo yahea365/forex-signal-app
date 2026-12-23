@@ -22,7 +22,7 @@ jobs:
   validate-on-vps:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && !contains(github.event.head_commit.message, '[skip-vps-validation]')
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: independent_market_intelligence

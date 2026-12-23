@@ -23,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
     private static final String PREFS = "imi_settings";
@@ -33,8 +34,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        apiOrigin = getPreferences(MODE_PRIVATE).getString(API_ORIGIN, "");
-        if (apiOrigin.isEmpty()) {
+        apiOrigin = getPreferences(MODE_PRIVATE).getString(API_ORIGIN, BuildConfig.IMI_SERVER_URL);
+        if (apiOrigin == null || apiOrigin.isEmpty()) {
             showServerDialog();
         } else {
             openTerminal();
@@ -108,6 +109,15 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.setSafeBrowsingEnabled(true);
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (allowed(Uri.parse(url)) && BuildConfig.IMI_API_TOKEN.length() >= 32) {
+                    String tokenJson = JSONObject.quote(BuildConfig.IMI_API_TOKEN);
+                    String script = "sessionStorage.setItem('imi_token'," + tokenJson + ");" +
+                        "if(typeof refreshAll==='function'){refreshAll();}";
+                    view.evaluateJavascript(script, null);
+                }
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 return !allowed(request.getUrl());
             }

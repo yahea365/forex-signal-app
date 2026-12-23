@@ -110,3 +110,36 @@ def test_terminal_scan_job_is_not_rewritten_by_restart_recovery(tmp_path, monkey
 
     assert main._recover_interrupted_scan_job() is False
     assert json.loads(path.read_text()) == stored
+
+def test_scan_now_accepts_only_a_subset_of_approved_runtime_symbols(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    monkeypatch.setattr(main, "market_scan_config", lambda: {
+        "symbols": ["EURUSD", "GBPUSD", "USDJPY"], "interval_minutes": 60,
+    })
+    tasks = BackgroundTasks()
+
+    result = main.scan_research_candidates_now(tasks, symbols="EURUSD", authorization=None)
+
+    assert result["status"] == "QUEUED"
+    assert result["symbols"] == ["EURUSD"]
+    assert tasks.tasks[0].args == (result["job_id"], ["EURUSD"])
+
+
+def test_scan_now_rejects_symbols_outside_approved_runtime_allowlist(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
+    monkeypatch.setattr(main, "market_scan_config", lambda: {
+        "symbols": ["EURUSD", "GBPUSD", "USDJPY"], "interval_minutes": 60,
+    })
+
+    with pytest.raises(HTTPException) as error:
+        main.scan_research_candidates_now(BackgroundTasks(), symbols="AUDUSD", authorization=None)
+
+    assert error.value.status_code == 422
+

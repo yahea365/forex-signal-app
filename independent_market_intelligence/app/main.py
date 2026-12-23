@@ -576,6 +576,8 @@ def scan_research_candidates_now(background_tasks:BackgroundTasks,
     if config is None:
         raise HTTPException(status_code=409,detail="Research scan is not configured. Enable the approved research data provider first.")
     requested_symbols=list(config["symbols"])
+    if symbols is not None and len(symbols)>160:
+        raise HTTPException(status_code=422,detail="Requested scan symbols parameter exceeds 160 characters.")
     if symbols is not None:
         requested_symbols=[item.strip().upper() for item in symbols.split(",") if item.strip()]
         if (not requested_symbols or len(requested_symbols)>len(config["symbols"])

@@ -34,22 +34,17 @@ def _output(snapshot=None):
         "direction": "BUY",
         "thesis": "The supplied short and medium momentum features are positive.",
         "evidence": [
-            {"feature": "momentum_bps.20", "observed_value": features["momentum_bps"]["20"],
+            {"feature": "momentum_bps.20",
              "interpretation": "Positive 20-bar momentum", "limitation": "Lagging feature"},
-            {"feature": "ema_context.ema20", "observed_value": features["ema_context"]["ema20"],
+            {"feature": "ema_context.ema20",
              "interpretation": "Directional movement dominates noise", "limitation": "Not predictive proof"},
         ],
         "counter_evidence": [
-            {"feature": "range_position_20", "observed_value": features["range_position_20"],
+            {"feature": "range_position_20",
              "interpretation": "Price is near the recent range high", "limitation": "Breakout may fail"},
         ],
         "entry_hypothesis": {"method": "pullback", "rationale": "Wait for retracement"},
         "invalidation": {"condition": "close below support", "rationale": "Trend thesis invalidated"},
-        "target_hypotheses": [
-            {"method": "structure", "rationale": "First structure"},
-            {"method": "range", "rationale": "Range extension"},
-            {"method": "volatility", "rationale": "Volatility extension"},
-        ],
     }
 
 
@@ -121,10 +116,19 @@ def test_candidate_builder_preserves_unknown_costs_without_inventing_zeroes():
     }
 
 
-def test_candidate_builder_rejects_fabricated_feature_observation():
+def test_candidate_builder_resolves_evidence_values_from_snapshot_not_model():
+    snapshot = _snapshot()
     output = _output()
-    output["evidence"][0]["observed_value"] += 10
-    with pytest.raises(Exception, match="does not match verified snapshot"):
+    output["evidence"][0]["observed_value"] = 999999
+    candidate = _build_candidate(snapshot, "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
+    expected = _feature_bundle(snapshot)["momentum_bps"]["20"]
+    assert candidate["evidence"][0]["observed_value"] == expected
+
+
+def test_candidate_builder_rejects_unknown_evidence_feature_path():
+    output = _output()
+    output["evidence"][0]["feature"] = "invented_model_feature"
+    with pytest.raises(Exception, match="not supplied to the model"):
         _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
 
 def test_candidate_builder_rejects_missing_counter_evidence():
@@ -134,11 +138,17 @@ def test_candidate_builder_rejects_missing_counter_evidence():
         _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
 
 
-def test_candidate_builder_rejects_wrong_number_of_targets():
-    output = _output()
-    output["target_hypotheses"] = output["target_hypotheses"][:2]
-    with pytest.raises(Exception, match="exactly three"):
-        _build_candidate(_snapshot(), "AI-SCOPE-SCALP-001", _config(), output, _system_prompt("SCALP"))
+def test_candidate_builder_derives_exactly_three_targets_server_side():
+    candidate = _build_candidate(
+        _snapshot(), "AI-SCOPE-SCALP-001", _config(), _output(),
+        _system_prompt("SCALP"),
+    )
+    assert len(candidate["target_hypotheses"]) == 3
+    assert [item["method"] for item in candidate["target_hypotheses"]] == [
+        "1.0x ATR14 from verified close",
+        "2.0x ATR14 from verified close",
+        "3.0x ATR14 from verified close",
+    ]
 
 
 def test_model_response_contract_is_exact():

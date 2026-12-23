@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.research.independent_ai_generator import (
-    OUTPUT_KEYS, _build_candidate, _configuration, _feature_bundle, _system_prompt,
+    OUTPUT_KEYS, _build_candidate, _configuration, _feature_bundle, _flatten_feature_paths, _response_schema, _system_prompt,
 )
 
 
@@ -73,6 +73,23 @@ def test_generator_configuration_keeps_unknown_costs_null(monkeypatch):
         "spread": None, "commission": None, "slippage": None,
         "swap": None, "status": "NOT_CONFIGURED",
     }
+
+
+def test_groq_strict_schema_limits_evidence_to_snapshot_feature_paths():
+    paths = _flatten_feature_paths({
+        "momentum_bps": {"20": 2.5},
+        "ema_context": {"ema20": 1.1, "ema200": None},
+        "symbol": "EURUSD",
+        "is_valid": True,
+    })
+    assert paths == ["ema_context.ema20", "momentum_bps.20", "symbol"]
+    response = _response_schema(paths)
+    assert response["strict"] is True
+    schema = response["schema"]
+    assert set(schema["required"]) == OUTPUT_KEYS
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["evidence"]["items"]["properties"]["feature"]["enum"] == paths
+    assert schema["properties"]["counter_evidence"]["items"]["properties"]["feature"]["enum"] == paths
 
 
 def test_feature_bundle_uses_derived_features_not_raw_candles():

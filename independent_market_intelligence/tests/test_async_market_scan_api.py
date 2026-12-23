@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from fastapi import BackgroundTasks
 import app.main as main
@@ -37,7 +38,8 @@ def test_scan_now_reuses_existing_running_job(tmp_path, monkeypatch):
     })
     existing = {
         "job_id": "running-job-1", "status": "RUNNING",
-        "symbols": ["EURUSD"],
+        "symbols": ["EURUSD"], "started_at": datetime.now(timezone.utc).isoformat(),
+        "progress": {"updated_at": datetime.now(timezone.utc).isoformat()},
     }
     (tmp_path / "market_scan_job.json").write_text(json.dumps(existing))
     tasks = BackgroundTasks()

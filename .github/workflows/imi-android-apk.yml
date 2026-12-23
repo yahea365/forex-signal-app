@@ -1,4 +1,4 @@
-name: Build standalone IMI Android APK — premium terminal
+name: Build standalone IMI Android APK
 
 on:
   push:

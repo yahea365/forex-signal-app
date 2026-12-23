@@ -214,3 +214,51 @@ def test_gateway_role_route_enforces_declared_family_scope():
 def test_gateway_rejects_weak_gateway_token():
     with pytest.raises(SpecialistGatewayNotConfigured, match="at least 32 characters"):
         SpecialistGatewayConfig.from_env(dict(ENV, IMI_SPECIALIST_GATEWAY_TOKEN="short"))
+
+
+
+def test_ovhcloud_anonymous_openai_compatible_gateway_omits_auth_header():
+    configured = {
+        "IMI_SPECIALIST_GATEWAY_URL": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "anonymous",
+        "IMI_SPECIALIST_GATEWAY_PROTOCOL": "openai-compatible",
+        "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+        "IMI_SPECIALIST_GATEWAY_MODEL_ID": "gpt-oss-20b",
+        "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "anonymous-tier-2026-12",
+        "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "oai.endpoints.kepler.ai.cloud.ovh.net",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+    }
+    config = SpecialistGatewayConfig.from_env(configured)
+    manifest = {"request_sha256": "d" * 64, "snapshot_id": "snap"}
+    captured = {}
+
+    def handler(request):
+        captured["headers"] = dict(request.headers)
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"choices": [{
+            "message": {"content": json.dumps({
+                "assessment": "ABSTAIN", "findings": ["test"], "dissent": [],
+                "assumptions": [], "abstain_reason": "smoke test only"
+            })}
+        }]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    result = request_specialist_review("NEWS", manifest, config=config, client=client)
+    assert result["provider_id"] == "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS"
+    assert "authorization" not in {key.lower() for key in captured["headers"]}
+    assert captured["payload"]["model"] == "gpt-oss-20b"
+
+
+def test_anonymous_mode_is_not_available_for_arbitrary_hosts():
+    configured = {
+        "IMI_SPECIALIST_GATEWAY_URL": "https://attacker.example.net/v1",
+        "IMI_SPECIALIST_GATEWAY_TOKEN": "anonymous",
+        "IMI_SPECIALIST_GATEWAY_PROTOCOL": "openai-compatible",
+        "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "untrusted",
+        "IMI_SPECIALIST_GATEWAY_MODEL_ID": "model",
+        "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
+        "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "attacker.example.net",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "untrusted",
+    }
+    with pytest.raises(SpecialistGatewayNotConfigured, match="at least 32 characters"):
+        SpecialistGatewayConfig.from_env(configured)

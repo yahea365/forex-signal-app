@@ -256,3 +256,29 @@ def test_scan_checks_each_provider_response_against_current_clock_not_scan_start
     assert report["status"] == "COMPLETED"
     assert report["completed_scans"] == 4
     assert AdvancingDatetime.calls >= 5
+
+
+def test_market_scan_reports_durable_progress_after_each_family(tmp_path):
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    progress = []
+
+    report = run_scheduled_market_scan(
+        registry,
+        symbols=["EURUSD"],
+        provider_fetcher=lambda symbol, timeframe: snapshot_payload(symbol, timeframe),
+        scanner=lambda snapshot: {"status": "OK"},
+        discoverer=lambda snapshot: {"opportunities": [
+            {"family": family, "candidate_direction": "WAIT"}
+            for family in FAMILY_TIMEFRAMES
+        ]},
+        candidate_registrar=lambda snapshot, items: {"status": "SKIPPED"},
+        output_dir=tmp_path / "audits",
+        now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
+        progress_callback=progress.append,
+    )
+
+    assert report["completed_scans"] == 4
+    assert len(progress) == 4
+    assert [item["completed_scans"] for item in progress] == [1, 2, 3, 4]
+    assert all(item["requested_scans"] == 4 for item in progress)
+    assert progress[-1]["last_item"]["status"] == "COMPLETED"

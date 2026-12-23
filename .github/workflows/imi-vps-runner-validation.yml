@@ -370,7 +370,7 @@ jobs:
               results.append({"family":family,"status":"TRANSPORT_FAILED"})
               continue
             try:
-              body,status=proc.stdout.rsplit("\\n__IMI_HTTP_STATUS__",1)
+              body,status=proc.stdout.rsplit("\n__IMI_HTTP_STATUS__",1)
               if status.strip()!="200":
                 try: detail=json.loads(body).get("detail",body)
                 except ValueError: detail=body

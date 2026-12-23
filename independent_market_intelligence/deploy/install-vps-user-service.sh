@@ -163,6 +163,9 @@ else
       echo "$CRON_SCAN /bin/bash $APP_HOME/deploy/run_free_context.sh # IMI_FREE_CONTEXT_SCAN"
     fi
   } | crontab -
+  # Files were updated in place; restart the already-running process so it imports the new release.
+  pkill -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
+  sleep 2
   /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
   echo "IMI cron supervisor configured for dedicated user."
 fi

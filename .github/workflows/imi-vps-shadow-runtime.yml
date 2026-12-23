@@ -50,7 +50,7 @@ jobs:
               printf 'IMI_MARKET_SCAN_ENABLED=true\n'
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
-              printf 'IMI_MARKET_DATA_PROVIDER=yahoo\n'
+              printf 'IMI_MARKET_DATA_PROVIDER=biquote\n'
               printf 'IMI_YAHOO_RESEARCH_ACK=true\n'
               printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
               printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
@@ -68,12 +68,13 @@ jobs:
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
           if grep -qx 'IMI_MARKET_DATA_PROVIDER=yahoo' "$HOME/.config/imi/runtime.env"; then
-            if grep -q '^IMI_YAHOO_RESEARCH_ACK=' "$HOME/.config/imi/runtime.env"; then
-              sed -i 's#^IMI_YAHOO_RESEARCH_ACK=.*#IMI_YAHOO_RESEARCH_ACK=true#' "$HOME/.config/imi/runtime.env"
-            else
-              printf 'IMI_YAHOO_RESEARCH_ACK=true\\n' >> "$HOME/.config/imi/runtime.env"
-            fi
+            # The prior Yahoo default produced repeated invalid daily OHLC rows.
+            # Use the smoke-tested public BiQuote OHLC feed for the supported FX
+            # pairs and all four research timeframes.
+            sed -i 's#^IMI_MARKET_DATA_PROVIDER=yahoo$#IMI_MARKET_DATA_PROVIDER=biquote#' "$HOME/.config/imi/runtime.env"
+            sed -i '/^IMI_YAHOO_RESEARCH_ACK=/d' "$HOME/.config/imi/runtime.env"
             chmod 600 "$HOME/.config/imi/runtime.env"
+            echo "Migrated default IMI scan history provider to public BiQuote OHLC."
           fi
       - name: Configure Groq specialist access from the repository secret
         env:

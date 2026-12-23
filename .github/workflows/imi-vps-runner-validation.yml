@@ -20,7 +20,7 @@ jobs:
   validate-on-vps:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 45
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: independent_market_intelligence

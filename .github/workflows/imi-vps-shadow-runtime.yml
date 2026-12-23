@@ -56,21 +56,13 @@ jobs:
             } > "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
-      - name: Probe keyless external AI endpoint using generic test data
-        id: external_ai
-        continue-on-error: true
+      - name: Preserve operator-controlled AI gateway configuration
         run: |
-          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=' "$HOME/.config/imi/runtime.env"; then
-            echo "External AI gateway already configured; skipping a redundant provider probe."
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          elif python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=.' "$HOME/.config/imi/runtime.env"; then
+            echo "An operator-configured specialist gateway is preserved."
           else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "No external AI gateway configured; AI integration remains disabled."
           fi
-      - name: Configure external AI as research-only specialist reviewer
-        if: steps.external_ai.outputs.ready == 'true'
-        run: python3 independent_market_intelligence/scripts/configure_ovh_ai_env.py
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"

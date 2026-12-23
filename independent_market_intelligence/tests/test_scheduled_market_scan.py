@@ -216,3 +216,43 @@ def test_market_scan_rejects_stale_or_future_dated_snapshots(tmp_path):
     assert report["completed_scans"] == 0
     assert report["failed_scans"] == 4
     assert all("stale" in item["reason"] for item in report["items"])
+
+
+def test_scan_checks_each_provider_response_against_current_clock_not_scan_start(monkeypatch, tmp_path):
+    import app.research.scheduled_market_scan as scan_module
+
+    base = datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc)
+
+    class AdvancingDatetime(datetime):
+        calls = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            cls.calls += 1
+            value = base if cls.calls == 1 else base + timedelta(seconds=120)
+            return value if tz is None else value.astimezone(tz)
+
+    monkeypatch.setattr(scan_module, "datetime", AdvancingDatetime)
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+
+    def fetch(symbol, timeframe):
+        payload = snapshot_payload(symbol, timeframe)
+        payload["source_timestamp"] = (base + timedelta(seconds=120)).isoformat()
+        return payload
+
+    report = run_scheduled_market_scan(
+        registry,
+        symbols=["EURUSD"],
+        provider_fetcher=fetch,
+        scanner=lambda snapshot: {"status": "OK"},
+        discoverer=lambda snapshot: {"opportunities": [
+            {"family": family, "candidate_direction": "WAIT"}
+            for family in FAMILY_TIMEFRAMES
+        ]},
+        candidate_registrar=lambda snapshot, items: {"status": "SKIPPED"},
+        output_dir=tmp_path / "audits",
+    )
+
+    assert report["status"] == "COMPLETED"
+    assert report["completed_scans"] == 4
+    assert AdvancingDatetime.calls >= 5

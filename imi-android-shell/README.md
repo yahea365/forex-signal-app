@@ -11,3 +11,13 @@ Independent Android package: `app.imi.market`.
 
 Build with Java 17, Android SDK 35, and Gradle 8.9:
 `gradle --no-daemon assembleDebug`.
+
+## First connection from the VPS
+
+After the Cloudflare Quick Tunnel workflow succeeds, the VPS stores the private connection details in:
+
+`~/.config/imi/connection.txt`
+
+On the VPS account `imi-runner`, run `cat ~/.config/imi/connection.txt` in Termius. Copy `SERVER_URL` into the app's server-origin prompt and `API_TOKEN` into the terminal sign-in field. This file is mode 600 and is not published in GitHub Actions logs or artifacts.
+
+Cloudflare Quick Tunnel uses a temporary hostname. If the VPS/session is restarted, the hostname may rotate; read the connection file again and update the app's server origin.

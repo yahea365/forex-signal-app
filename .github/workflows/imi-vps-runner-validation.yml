@@ -114,7 +114,7 @@ jobs:
             for quote in data.get("quotes",[]):
                 print("IMI_BIQUOTE",quote.get("symbol"),quote.get("freshness"),
                       quote.get("mid"),quote.get("timestamp"),"signal_eligible",quote.get("signal_eligible"))
-            PY
+          PY
           else
             echo "BIQUOTE_LIVE_UNAVAILABLE: no quote promoted, no synthetic fallback used."
           fi

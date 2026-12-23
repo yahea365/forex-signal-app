@@ -550,7 +550,7 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
                          "timeframe":scan.get("timeframe"),"snapshot_id":scan.get("snapshot_id"),
                          "snapshot_sha256":scan.get("snapshot_sha256"),
                          "source_timestamp":scan.get("source_timestamp"),"source_status":"VERIFIED_SNAPSHOT",
-                         "candidate":candidate,"classification":"RESEARCH_CANDIDATE_NOT_TRADING_SIGNAL"})
+                         "candidate":candidate,"technical_signal":scan.get("technical_signal"),"classification":"TECHNICAL_SIGNAL_CANDIDATE" if scan.get("technical_signal") else "RESEARCH_CANDIDATE_NO_SETUP"})
     diagnostics=[
         {"symbol":scan.get("symbol"),"family":scan.get("family"),
          "timeframe":scan.get("timeframe"),"status":scan.get("status"),

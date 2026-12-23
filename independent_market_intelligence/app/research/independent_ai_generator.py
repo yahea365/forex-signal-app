@@ -60,6 +60,7 @@ def _configuration() -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"Independent-AI egress policy rejected endpoint: {exc}") from exc
     costs = {}
+    configured = 0
     for key_name, env_name in (
         ("spread", "IMI_INDEPENDENT_AI_SPREAD_BPS"),
         ("commission", "IMI_INDEPENDENT_AI_COMMISSION_BPS"),
@@ -67,17 +68,22 @@ def _configuration() -> dict:
         ("swap", "IMI_INDEPENDENT_AI_SWAP_BPS"),
     ):
         raw = os.getenv(env_name, "").strip()
+        if not raw:
+            costs[key_name] = None
+            continue
         try:
             value = float(raw)
         except (TypeError, ValueError):
-            raise HTTPException(status_code=503, detail=f"{env_name} must be explicitly configured")
+            raise HTTPException(status_code=503, detail=f"{env_name} must be a finite number or left blank")
         if value < 0 or value > 100 or not __import__("math").isfinite(value):
             raise HTTPException(status_code=503, detail=f"{env_name} must be between 0 and 100 bps")
         costs[key_name] = value
+        configured += 1
+    cost_status = "NOT_CONFIGURED" if configured == 0 else ("CONFIGURED" if configured == 4 else "PARTIAL")
     return {
         "key": key, "provider_id": provider, "model_id": model,
         "model_version": version, "base_url": base_url, "hosts": hosts,
-        "costs": costs,
+        "costs": {**costs, "status": cost_status}, "cost_model_status": cost_status,
     }
 
 
@@ -167,7 +173,7 @@ def _system_prompt(family: str) -> str:
         "interpretation and limitation. Include at least two evidence items and one "
         "counter_evidence item. Entry hypothesis must include method and rationale; "
         "invalidation must include condition and rationale; each target object must "
-        "include method and rationale. Do not output numeric price levels: the server derives entry, invalidation and three ATR-based targets from the verified snapshot. Use only supplied feature values; "
+        "include method and rationale. Do not output numeric price levels: the server derives entry, invalidation and three ATR-based targets from the verified snapshot. Copy every observed_value exactly from the supplied feature bundle without rounding; use only supplied feature values; "
         "never invent prices, news, spreads, probabilities, win rates or calibration. "
         "If evidence is insufficient or contradictory, return NEUTRAL and explain why. "
         "Do not output confidence or a numeric probability. Do not claim independence from "
@@ -283,7 +289,7 @@ def independent_ai_generator_status(authorization: str | None = Header(default=N
         return {
             "status":"CONFIGURED_NOT_TESTED", "connection_test":"NOT_PROBED", "provider_id":config["provider_id"],
             "model_id":config["model_id"], "model_version":config["model_version"],
-            "cost_model":"CONFIGURED", "signal_emission":"DISABLED",
+            "cost_model":config["cost_model_status"], "signal_emission":"DISABLED",
             "decision_authority":"RESEARCH_CANDIDATE_ONLY", "trading":"DISABLED",
         }
     except HTTPException as exc:

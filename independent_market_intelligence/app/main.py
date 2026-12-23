@@ -503,10 +503,18 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
                          "snapshot_sha256":scan.get("snapshot_sha256"),
                          "source_timestamp":scan.get("source_timestamp"),"source_status":"VERIFIED_SNAPSHOT",
                          "candidate":candidate,"classification":"RESEARCH_CANDIDATE_NOT_TRADING_SIGNAL"})
+    diagnostics=[
+        {"symbol":scan.get("symbol"),"family":scan.get("family"),
+         "timeframe":scan.get("timeframe"),"status":scan.get("status"),
+         "error_type":scan.get("error_type"),"reason":scan.get("reason")}
+        for scan in report.get("items",[])
+        if isinstance(scan,dict) and scan.get("status")!="COMPLETED"
+    ]
     return {"status":report.get("status","UNKNOWN"),"run_id":report.get("run_id"),
             "source_interpretation":report.get("interpretation"),"requested_scans":report.get("requested_scans",0),
             "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
-            "items":items,"signal_emission":"DISABLED","trading":"DISABLED",
+            "items":items,"scan_diagnostics":diagnostics,
+            "signal_emission":"DISABLED","trading":"DISABLED",
             "scientific_approval":"NOT_GRANTED"}
 
 

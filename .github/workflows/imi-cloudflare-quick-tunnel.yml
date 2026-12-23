@@ -203,9 +203,15 @@ jobs:
           fi
           URL=""
           for attempt in $(seq 1 90); do
-            if test -s "$HOME/.config/imi/cloudflare-url" && pgrep -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' >/dev/null 2>&1; then
-              URL="$(cat "$HOME/.config/imi/cloudflare-url")"
-              if [[ "$URL" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]; then break; fi
+            if pgrep -u "$(id -u)" -f '[c]loudflared tunnel --no-autoupdate --url http://127.0.0.1:8018' >/dev/null 2>&1; then
+              URL="$(cat "$HOME/.config/imi/cloudflare-url" 2>/dev/null || true)"
+              if [[ ! "$URL" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]; then
+                URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$LOG" 2>/dev/null | tail -n 1 || true)"
+              fi
+              if [[ "$URL" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]; then
+                printf '%s\n' "$URL" > "$HOME/.config/imi/cloudflare-url"
+                break
+              fi
             fi
             sleep 2
           done

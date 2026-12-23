@@ -163,7 +163,7 @@ configure_cron_supervisor() {
   } | crontab -
 }
 
-if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable --now imi-shadow.service 2>/dev/null; then
+if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-shadow.service 2>/dev/null && systemctl --user restart imi-shadow.service 2>/dev/null; then
   LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
   if [[ "$LINGER_STATE" == "yes" ]]; then
     if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then

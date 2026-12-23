@@ -45,6 +45,8 @@ button,input,select,textarea{font:inherit;color:var(--text);background:#0b1929;b
 <div class="small" style="margin-top:22px">IMI • Independent Market Intelligence • Data source attribution required • Broker execution: disabled</div></main>
 <script>
 const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];
+window.imiCallbacks=window.imiCallbacks||{};
+window.imiNativeResult=function(id,result){const cb=window.imiCallbacks[id];if(cb)cb(result)};
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function nativeMarketGet(path){
  if(!window.imiNative)return Promise.reject(Error('اتصال امن بومی بازار در دسترس نیست.'));

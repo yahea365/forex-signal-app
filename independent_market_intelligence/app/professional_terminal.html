@@ -86,14 +86,25 @@ async function runExternalReview(snapshotId,family,snapshotSha256){
  }catch(e){output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
 }
 async function scanNow(button){
- if(button)button.disabled=true;
+ if(button){button.disabled=true;button.textContent='در حال آماده‌سازی اسکن…'}
  try{
   const r=await fetch('/api/research/candidates/scan-now',{method:'POST',headers:headers()});
-  const d=await r.json().catch(()=>({detail:'Invalid scan response'}));
-  if(!r.ok)throw Error(d.detail||'Scan failed');
-  alert('Scan complete: '+d.completed_scans+' succeeded, '+d.failed_scans+' failed. Research-only output.');
+  const queued=await r.json().catch(()=>({detail:'Invalid scan response'}));
+  if(!r.ok)throw Error(queued.detail||'Scan could not be queued');
+  const jobId=queued.job_id;
+  if(!jobId)throw Error('شناسه اجرای اسکن دریافت نشد');
+  let result=null;
+  for(let attempt=0;attempt<240;attempt++){
+   result=await api('/api/research/candidates/scan-status/'+encodeURIComponent(jobId));
+   if(['COMPLETED','PARTIAL','FAILED_CLOSED','REJECTED'].includes(result.status))break;
+   if(button)button.textContent='اسکن در حال اجرا… '+(result.completed_scans??0)+' تکمیل';
+   await new Promise(resolve=>setTimeout(resolve,5000));
+  }
+  if(!result||['QUEUED','RUNNING'].includes(result.status))throw Error('اسکن هنوز در حال اجراست؛ بعداً فهرست کاندیداها را تازه‌سازی کنید.');
   await loadResearchCandidates();
- }catch(e){alert('Scan failed: '+e.message)}finally{if(button)button.disabled=false}
+  if(button)button.textContent='اجرای اسکن پژوهشی Yahoo';
+  alert('Scan '+result.status+': '+(result.completed_scans??0)+' succeeded, '+(result.failed_scans??0)+' failed. Research-only; no trading.');
+ }catch(e){alert('Scan failed: '+e.message)}finally{if(button){button.disabled=false;button.textContent='اجرای اسکن پژوهشی Yahoo'}}
 }
 function drawChart(id,candles,color='#5bd7f5'){if(!candles?.length){$(id).innerHTML='<div class="empty">داده تاریخی واقعی در دسترس نیست.</div>';return}let rows=candles.slice(-180),vals=rows.map(x=>Number(x.close)).filter(Number.isFinite);if(vals.length<2){$(id).innerHTML='<div class="empty">داده برای نمودار کافی نیست.</div>';return}let min=Math.min(...vals),max=Math.max(...vals),range=max-min||1,w=900,h=300,p=25;let pts=vals.map((v,i)=>(p+i*(w-2*p)/(vals.length-1))+','+(h-p-(v-min)*(h-2*p)/range)).join(' ');let area='M '+pts.replace(/ /g,' L ')+' L '+(w-p)+','+(h-p)+' L '+p+','+(h-p)+' Z';$(id).innerHTML='<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none"><defs><linearGradient id="fill'+id+'" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="'+color+'" stop-opacity=".24"/><stop offset="1" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs>'+[0,1,2,3,4].map(i=>'<line x1="'+p+'" y1="'+(p+i*(h-2*p)/4)+'" x2="'+(w-p)+'" y2="'+(p+i*(h-2*p)/4)+'" stroke="#203851" stroke-width="1"/>').join('')+'<path d="'+area+'" fill="url(#fill'+id+')"/><polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
 async function loadChart(pair){let target=$('mainChart');if(pair==='EURUSD')target=$('overviewChart');target.innerHTML='<div class="empty">دریافت تاریخچه واقعی…</div>';try{let d=await api('/api/data/free/yahoo-history?symbol='+encodeURIComponent(pair));drawChart(target.id,d.candles);if(target.id==='mainChart'){$('chartLast').textContent=d.candles.at(-1)?.close??'—';$('chartMeta').textContent=d.provider_id+' · '+d.dataset_id+' · '+d.data_type+' · '+d.count+' کندل · کیفیت '+(d.data_quality_status||'VALIDATED')+' · حذف OHLC نامعتبر '+(d.invalid_ohlc_rows_excluded||0)}}catch(e){target.innerHTML='<div class="empty error">'+esc(e.message)+'<br>در صورت محدودیت منبع، از داده جایگزین استفاده نمی‌شود.</div>'}}

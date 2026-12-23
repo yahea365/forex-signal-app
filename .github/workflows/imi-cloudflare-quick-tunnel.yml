@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/bootstrap"
+      - "fix/imi-vps-scan-progress-and-timeout"
     paths:
       - ".github/workflows/imi-cloudflare-quick-tunnel.yml"
   workflow_dispatch:
@@ -23,7 +24,7 @@ jobs:
       - name: Checkout approved IMI runtime
         uses: actions/checkout@v4
         with:
-          ref: independent-market-intelligence/bootstrap
+          ref: ${{ github.ref }}
           clean: true
 
       - name: Prepare Python runtime

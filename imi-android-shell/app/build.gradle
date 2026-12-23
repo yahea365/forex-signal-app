@@ -10,6 +10,10 @@ android {
         versionCode 1
         versionName '1.0.0'
         buildConfigField 'String', 'APP_NAME', '"IMI Market Intelligence"'
+        def imiServerUrl = System.getenv('IMI_SERVER_URL') ?: ''
+        def imiApiToken = System.getenv('IMI_API_TOKEN') ?: ''
+        buildConfigField 'String', 'IMI_SERVER_URL', '"' + imiServerUrl.replace('\\', '\\\\').replace('"', '\\\"') + '"'
+        buildConfigField 'String', 'IMI_API_TOKEN', '"' + imiApiToken.replace('\\', '\\\\').replace('"', '\\\"') + '"'
     }
     buildFeatures { buildConfig true }
     compileOptions {

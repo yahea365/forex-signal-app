@@ -84,6 +84,19 @@ jobs:
       - name: Run the complete IMI test suite on the VPS runner
         run: pytest -q tests --tb=short -rA --junitxml=runner-test-results.xml
 
+      - name: Probe free Yahoo FX and DXY research feed (non-gating)
+        if: always()
+        run: |
+          python - <<'PY'
+          from app.data.free_public_adapters import fetch_yahoo_daily_history
+          for symbol in ("EURUSD", "DXY"):
+              try:
+                  result = fetch_yahoo_daily_history(symbol, "D1")
+                  print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} count={result['count']} last={result['candles'][-1]['timestamp']} status=OK")
+              except Exception as exc:
+                  print(f"YAHOO_LIVE_RESEARCH_SMOKE symbol={symbol} status=UNAVAILABLE error={type(exc).__name__}; no synthetic data or fallback used")
+          PY
+
       - name: Upload VPS test diagnostics
         if: always()
         uses: actions/upload-artifact@v4

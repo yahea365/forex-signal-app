@@ -149,3 +149,29 @@ def test_provider_egress_requires_exact_public_host_and_origin_only():
     with pytest.raises(ValueError, match="path prefix"):
         validate_https_provider_target("https://feed.example.test/api", ("feed.example.test",),
                                        label="Market-data provider")
+
+
+def test_yahoo_personal_research_provider_builds_immutable_verified_snapshot(monkeypatch):
+    from app.data.provider_client import fetch_yahoo_snapshot
+    from app.data import free_public_adapters
+
+    candles = []
+    from datetime import datetime, timezone, timedelta
+    start = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    for i in range(120):
+        price = 1.10 + i * 0.00001
+        candles.append({"timestamp": (start + timedelta(minutes=5*i)).isoformat(),
+                        "open": price, "high": price + 0.0001,
+                        "low": price - 0.0001, "close": price + 0.00002})
+    monkeypatch.setattr(free_public_adapters, "fetch_yahoo_daily_history",
+        lambda symbol, timeframe, client=None: {
+            "provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH",
+            "dataset_id": "YAHOO:EURUSD=X:5m:5d",
+            "symbol": symbol, "interval": timeframe, "candles": candles,
+        })
+    result = fetch_yahoo_snapshot("EURUSD", "M5")
+    assert result["source"] == "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH"
+    assert result["source_license_ref"] == "YAHOO_FINANCE_PERSONAL_RESEARCH_ONLY_NO_REDISTRIBUTION"
+    assert result["provider_dataset_id"] == "YAHOO:EURUSD=X:5m:5d"
+    assert result["snapshot_id"].startswith("yahoo-")
+    assert len(result["candles"]) == 120

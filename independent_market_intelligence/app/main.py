@@ -171,6 +171,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             current.update({
                 "status":"RUNNING",
                 "progress": {
+                    "stage": str(update.get("stage", "RUNNING")),
                     "completed_scans": int(update.get("completed_scans",0)),
                     "requested_scans": int(update.get("requested_scans",0)),
                     "last_item": update.get("last_item"),

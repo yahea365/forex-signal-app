@@ -128,11 +128,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.local/bin" "$HOME/.local/state/imi" "$HOME/.local/share/imi-cloudflared-home" "$HOME/.config/systemd/user"
-          curl --fail --location --retry 3 --connect-timeout 15 \
-            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
-            -o "$HOME/.local/bin/cloudflared"
-          chmod 755 "$HOME/.local/bin/cloudflared"
-          "$HOME/.local/bin/cloudflared" --version
+          if test -x "$HOME/.local/bin/cloudflared"; then
+            "$HOME/.local/bin/cloudflared" --version
+          else
+            curl --fail --location --retry 3 --connect-timeout 15 \
+              https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+              -o "$HOME/.local/bin/cloudflared"
+            chmod 755 "$HOME/.local/bin/cloudflared"
+            "$HOME/.local/bin/cloudflared" --version
+          fi
 
       - name: Ensure persistent Cloudflare Quick Tunnel and store private connection details
         shell: bash

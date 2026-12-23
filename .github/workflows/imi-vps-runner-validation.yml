@@ -82,8 +82,17 @@ jobs:
           node --check /tmp/dashboard.html-runner.js
           node --check /tmp/professional_terminal.html-runner.js
 
+      - name: Deploy the isolated IMI shadow runtime from this validated branch
+        run: |
+          set -euo pipefail
+          sudo -n loginctl enable-linger imi-runner || true
+          bash deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
+
       - name: Verify deployed application imports on the VPS
-        run: python -c 'import app.main; print("IMI_VPS_APPLICATION_IMPORT=OK")'
+        working-directory: .
+        run: |
+          cd "$HOME/imi-runtime"
+          "$HOME/imi-runtime/.venv/bin/python" -c 'import app.main; print("IMI_VPS_DEPLOYED_APPLICATION_IMPORT=OK")'
 
       - name: Wait for the session-independent VPS service after runner cleanup
         working-directory: .

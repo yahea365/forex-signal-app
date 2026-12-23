@@ -420,7 +420,7 @@ def fetch_yahoo_daily_history(symbol: str = "EURUSD", *, client: httpx.Client | 
         raise FreeSourceUnavailable("Yahoo Finance daily history request failed") from exc
     chart = body.get("chart") if isinstance(body, dict) else None
     results = chart.get("result") if isinstance(chart, dict) else None
-    if chart.get("error") or not isinstance(results, list) or not results:
+    if not isinstance(chart, dict) or chart.get("error") or not isinstance(results, list) or not results:
         raise FreeSourceUnavailable("Yahoo Finance returned no chart series for requested ticker")
     result = results[0]
     timestamps = result.get("timestamp") or []

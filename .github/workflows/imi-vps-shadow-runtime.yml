@@ -11,7 +11,7 @@ permissions:
   contents: read
 concurrency:
   group: imi-vps-shadow-runtime
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   deploy-shadow-runtime:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'

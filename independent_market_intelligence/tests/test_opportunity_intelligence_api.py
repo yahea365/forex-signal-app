@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 def test_discovery_and_invention_api_uses_registered_snapshot_only(monkeypatch, tmp_path):
     import app.main as main
+    monkeypatch.setattr(main, "inventor_status", lambda: {"inventor_enabled": True, "reason": "TEST_NON_HOLIDAY", "local_date": "2026-12-23", "timezone": "Europe/Berlin"})
     from app.data.snapshot_registry import SnapshotRegistry
     from app.research.invention_registry import InventionRegistry
 

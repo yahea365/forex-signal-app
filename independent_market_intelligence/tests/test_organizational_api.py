@@ -250,3 +250,57 @@ def test_chief_inbox_requires_authentication(monkeypatch):
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     response = TestClient(app).get("/api/research/organization/chief/inbox")
     assert response.status_code == 401
+
+
+def test_tool_specialization_registry_api_is_contextual_and_requires_chief_promotion(monkeypatch, tmp_path):
+    from app.research import organizational_api
+    from app.research.tool_specialization import ToolSpecializationRegistry
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr(
+        organizational_api, "TOOL_SPECIALIZATION_REGISTRY",
+        ToolSpecializationRegistry(str(tmp_path / "tool-specialization.sqlite3")),
+    )
+    client = TestClient(app)
+    profile = {
+        "tool_id": "TOOL-MOMENTUM-001",
+        "symbol": "EURUSD",
+        "pair_families": ["MAJORS"],
+        "family": "SCALP",
+        "horizon": "SCALP",
+        "session": "LONDON",
+        "regime": "TRENDING",
+        "event_context": "NO_EVENT",
+        "event_type": "NONE",
+        "profile_label": "EURUSD London trend momentum",
+        "profile_version": "1.0.0",
+    }
+    created = client.post("/api/research/organization/tools/profiles", json=profile)
+    assert created.status_code == 200
+    created_payload = created.json()
+    assert created_payload["tool_id"] == "TOOL-MOMENTUM-001"
+    assert created_payload["activation"] == "NOT_AUTHORIZED"
+    assert created_payload["chief_approval_required"] is True
+
+    listed = client.get("/api/research/organization/tools/profiles?tool_id=TOOL-MOMENTUM-001")
+    assert listed.status_code == 200
+    assert listed.json()["count"] == 1
+
+    context = {
+        "symbol": "EURUSD", "pair_families": ["MAJORS"],
+        "family": "SCALP", "horizon": "SCALP", "session": "LONDON",
+        "regime": "TRENDING", "event_context": "NO_EVENT", "event_type": "NONE",
+    }
+    selected = client.post("/api/research/organization/tools/select", json={"context": context})
+    assert selected.status_code == 200
+    assert selected.json()["selection_status"] == "BASELINE_ONLY_NO_QUALIFIED_SPECIALIST"
+    assert selected.json()["automatic_tool_promotion"] == "DISABLED"
+    assert selected.json()["chief_approval_required_before_family_adoption"] is True
+
+
+def test_tool_specialization_api_requires_authentication(monkeypatch):
+    monkeypatch.setenv("IMI_ENV", "production")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    response = TestClient(app).get("/api/research/organization/tools/profiles")
+    assert response.status_code == 401

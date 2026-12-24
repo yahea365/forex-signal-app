@@ -24,6 +24,7 @@ on:
     paths:
       - "imi-android-shell/**"
       - "imi-android/**"
+      - "independent_market_intelligence/app/professional_terminal.html"
       - ".github/workflows/imi-android-apk.yml"
   workflow_dispatch:
 

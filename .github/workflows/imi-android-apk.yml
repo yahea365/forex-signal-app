@@ -130,7 +130,7 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK" > "$APK.sha256"
       - name: Launch IMI on Android emulator and capture startup diagnostics
-        timeout-minutes: 10
+        timeout-minutes: 15
         uses: reactivecircus/android-emulator-runner@v2
         # Hosted runners may not expose KVM; explicitly allow the emulator's TCG software mode.
         env:

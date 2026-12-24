@@ -16,6 +16,7 @@ on:
       - "feat/imi-full-android-terminal-biquote-signals"
     paths:
       - "independent_market_intelligence/**"
+      - "imi-android/**"
       - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
 

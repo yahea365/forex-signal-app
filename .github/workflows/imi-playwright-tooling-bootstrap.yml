@@ -75,7 +75,7 @@ jobs:
           npm --version
           echo "NODE_HOME=$NODE_HOME"
 
-      - name: Install Playwright in an isolated user-level tool directory
+      - name: Pin Playwright 1.62.0 for the existing Ubuntu 20.04 runner
         shell: bash
         run: |
           set -euo pipefail
@@ -89,7 +89,7 @@ jobs:
           fi
 
           cd "$TOOL_HOME"
-          npm install --save-dev --no-audit --no-fund @playwright/test
+          npm install --save-dev --no-audit --no-fund @playwright/test@1.62.0
           mkdir -p tests
 
           cat > playwright.config.cjs <<'EOF'
@@ -116,6 +116,7 @@ jobs:
           EOF
 
           echo "PLAYWRIGHT_VERSION=$(node -p "require('@playwright/test/package.json').version")"
+          echo "PLAYWRIGHT_PIN=1.62.0 (selected to retain Ubuntu 20.04 Chromium compatibility)"
           echo "PLAYWRIGHT_TOOL_HOME=$TOOL_HOME"
 
       - name: Install Chromium browser without changing operating-system packages
@@ -142,6 +143,7 @@ jobs:
             echo "Node: $(node --version)"
             echo "npm: $(npm --version)"
             echo "Playwright: $(npx playwright --version)"
+            echo "Compatibility pin: 1.62.0 for current Ubuntu 20.04 host"
             echo "Installed for user: $(whoami)"
             echo "Tool directory: $HOME/.local/share/imi-playwright"
             echo "Browser cache: $HOME/.cache/ms-playwright"

@@ -84,7 +84,31 @@ jobs:
           set -euo pipefail
           runtime_env="$HOME/.config/imi/runtime.env"
           if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            echo "GROQ_API_KEY repository secret is absent; external AI stays disabled."
+            legacy_env="/opt/imi/repo/independent_market_intelligence/.env"
+            if [[ -r "$legacy_env" ]]; then
+              GROQ_API_KEY="$(python3 - "$legacy_env" <<'PY'
+          import sys
+          from pathlib import Path
+          for line in Path(sys.argv[1]).read_text().splitlines():
+              if line.startswith("GROQ_API_KEY="):
+                  print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+                  break
+          PY
+              )"
+            elif sudo -n test -r "$legacy_env" 2>/dev/null; then
+              GROQ_API_KEY="$(sudo -n python3 - "$legacy_env" <<'PY'
+          import sys
+          from pathlib import Path
+          for line in Path(sys.argv[1]).read_text().splitlines():
+              if line.startswith("GROQ_API_KEY="):
+                  print(line.split("=", 1)[1].strip().strip('"').strip("'"))
+                  break
+          PY
+              )"
+            fi
+          fi
+          if [[ -z "${GROQ_API_KEY:-}" ]]; then
+            echo "No Groq key found in the repository secret or protected VPS .env; external AI stays disabled."
             exit 0
           fi
           if grep -q '^IMI_SPECIALIST_GATEWAY_URL=.' "$runtime_env"; then
@@ -110,6 +134,9 @@ jobs:
         run: |
           set -euo pipefail
           runtime_env="$HOME/.config/imi/runtime.env"
+          set -a
+          source "$runtime_env"
+          set +a
           set_runtime_var() {
             local name="$1" value="$2"
             if grep -q "^$name=" "$runtime_env"; then

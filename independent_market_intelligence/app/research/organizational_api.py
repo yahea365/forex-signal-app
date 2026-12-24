@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from app.research.chief_decision_registry import ChiefDecisionRegistry
 
 from app.core.readiness import operational_readiness
 
@@ -33,6 +35,7 @@ REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlit
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
 QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
 NIGHTLY_EXECUTIVE_REGISTRY = NightlyExecutiveReportRegistry(str(DATA_DIR / "nightly_executive_reports.sqlite3"))
+CHIEF_DECISION_REGISTRY = ChiefDecisionRegistry(str(DATA_DIR / "chief_decisions.sqlite3"))
 TOOL_SPECIALIZATION_REGISTRY = ToolSpecializationRegistry(str(DATA_DIR / "tool_specialization.sqlite3"))
 FINAL_CHAIN_REGISTRY = FinalChainEvaluationRegistry(str(DATA_DIR / "final_chain_evaluations.sqlite3"))
 OUTCOME_LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
@@ -474,6 +477,18 @@ def chief_decision_inbox(
                 "source_ref": outcome.get("candidate_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for decision in CHIEF_DECISION_REGISTRY.list(limit=registry_limit):
+            events.append({
+                "event_type": "CHIEF_DECISION_RECORDED",
+                "event_id": decision.get("decision_id"),
+                "recorded_at": decision.get("recorded_at"),
+                "recipient": "PROJECT_OWNER",
+                "family": None,
+                "priority": "NORMAL",
+                "summary": decision,
+                "source_ref": decision.get("event_id"),
+                "delivery": "APPEND_ONLY_CHIEF_DECISION_LEDGER",
+            })
         events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
         return {
             "inbox_id": "IMI-CHIEF-INBOX-001",
@@ -500,3 +515,48 @@ def chief_decision_inbox(
         }
     except (ValueError, RuntimeError, OSError, TypeError, KeyError, AttributeError) as exc:
         raise HTTPException(status_code=500, detail="Chief decision inbox failed closed") from exc
+    
+class ChiefDecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: str = Field(min_length=1, max_length=160)
+    decision: str
+    rationale: str = Field(min_length=10, max_length=4000)
+    corrective_action: str | None = Field(default=None, max_length=4000)
+
+
+@router.get("/chief/decisions")
+def list_chief_decisions(
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        return {"chief_id": "CHIEF-DECISION-ENGINEER-001",
+                "items": CHIEF_DECISION_REGISTRY.list(limit),
+                "authority": "SINGLE_FINAL_ORGANIZATIONAL_AUTHORITY"}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Chief decision ledger integrity error") from exc
+
+
+@router.post("/chief/decisions")
+def record_chief_decision(
+    payload: ChiefDecisionInput,
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        inbox = chief_decision_inbox(limit=2000, authorization=authorization)
+        known_ids = {str(item.get("event_id")) for item in inbox.get("items", [])}
+        if payload.event_id not in known_ids:
+            raise HTTPException(status_code=404, detail="Source event is not present in the Chief inbox")
+        return CHIEF_DECISION_REGISTRY.append(
+            event_id=payload.event_id, decision=payload.decision,
+            rationale=payload.rationale, corrective_action=payload.corrective_action,
+        )
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Chief decision could not be recorded") from exc
+

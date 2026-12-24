@@ -1,5 +1,17 @@
 # Independent Market Intelligence — Autonomous Quantitative Research Lab
 
+## Single-Chief organization command structure
+
+- One executive authority: `CHIEF-DECISION-ENGINEER-001`. The former supervisor role is now coordination-only and has no competing executive authority.
+- Four independent horizon families: SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT. Each has a family manager, specialist roster, isolated evidence, timeframe profile and family-locked risk/exit policy.
+- The fifth `INDEPENDENT_AI` family is an external-model advisory and four-horizon candidate lane. It advises the Chief and all four family managers; it has no automatic vote, veto, signal publication or broker authority. Provider connection remains disabled until the operator explicitly configures and allowlists it.
+- Mandatory decision path: specialists and tools → family manager report → single Chief review → organization output only if all data, risk, cost and scientific gates pass.
+- Mandatory invention path: need detection → inventor proposal → independent invention evaluator → independent OOS/scientific review → Chief approval → versioned family addition. No automatic tool/model promotion is allowed.
+- Nightly organization evaluation is scheduled for 22:30 in `IMI_TIMEZONE` (default `Europe/Berlin`). Weekly process-quality evaluation is scheduled Sunday at 20:00. Both reports are persisted and escalated to the Chief inbox.
+- Chief decisions are stored through an authenticated append-only SQLite ledger at `/api/research/organization/chief/decisions`; they cannot bypass scientific gates or enable trading.
+
+**Important current boundary:** the organization chart, manager reports, advisory AI integration boundary, nightly/weekly ledgers and Chief decision ledger are research governance. This does not mean that the four families currently have validated profitable signal models or that the fifth external AI family is connected. Real-data rule-based signal plans remain unvalidated and broker execution remains disabled.
+
 Standalone research application code under `independent_market_intelligence/`. **Repository isolation is not yet complete:** this folder and its branch still live inside `yahea365/forex-signal-app`, rather than a separate GitHub repository. The code changes are scoped to this folder and its dedicated CI workflow; no ELIA QUANT or ELIA98 application files or Railway services are changed. Do not merge or deploy this branch.
 
 ## Operational readiness check

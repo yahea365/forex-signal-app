@@ -73,6 +73,15 @@ def test_manifest_contains_five_organizational_families_and_central_governance()
     assert len(CENTRAL_ROLES) >= 12
     assert manifest["governance"]["signal_emission"] == "DISABLED"
     assert manifest["governance"]["broker_and_order_routing"] == "DISABLED"
+    assert manifest["executive"]["chief_id"] == "CHIEF-DECISION-ENGINEER-001"
+    assert manifest["executive"]["is_single_executive_authority"] is True
+    assert manifest["organization_chart"]["single_final_authority"] is True
+    assert manifest["organization_chart"]["peer_family_voting"] is False
+    assert manifest["organization_chart"]["family_reporting_path"] == "SPECIALISTS_TO_FAMILY_MANAGER_TO_CHIEF_TO_ORGANIZATION_OUTPUT"
+    assert len(manifest["signal_decision_flow"]) == 4
+    assert len(manifest["innovation_flow"]) == 6
+    assert manifest["external_ai_role"]["role"] == "FIFTH_ADVISORY_AND_FOUR_HORIZON_CANDIDATE_FAMILY"
+    assert manifest["operating_cadence"]["nightly_audit"]["default_local_time"] == "22:30"
     for family in FAMILIES:
         spec = manifest["families"][family]
         assert spec["manager"]["authority"] == "FAMILY_REVIEW_AND_REPORT_ONLY"

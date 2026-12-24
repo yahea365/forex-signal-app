@@ -167,7 +167,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
 
 
 CENTRAL_ROLES = (
-    {"role_id": "ORG-SUPERVISOR-001", "title": "سرپرست کل سازمان", "scope": "ORGANIZATION", "authority": "COORDINATION_ONLY"},
+    {"role_id": "ORG-COORDINATOR-001", "title": "هماهنگ‌کننده اجرایی سازمان", "scope": "ORGANIZATION", "authority": "COORDINATION_ONLY_NO_EXECUTIVE_OR_SIGNAL_AUTHORITY"},
     {"role_id": "CHIEF-DECISION-ENGINEER-001", "title": "ابرمهندس / مدیر عالی تصمیم‌گیری", "scope": "ORGANIZATION", "authority": "FINAL_SHADOW_RESEARCH_ARBITRATION"},
     {"role_id": "SUPER-TRADER-SYNTHESIZER-001", "title": "ابر‌تریدر تصمیم‌یار و ترکیب‌کننده فرصت", "scope": "CROSS_FAMILY", "authority": "SCENARIO_SYNTHESIS_ONLY"},
     {"role_id": "DATA-STEWARD-001", "title": "مدیر کیفیت و منشأ داده", "scope": "CENTRAL", "authority": "DATA_QUALITY_ADVISORY"},
@@ -178,6 +178,7 @@ CENTRAL_ROLES = (
     {"role_id": "PORTFOLIO-RISK-GOVERNANCE-001", "title": "مدیریت ریسک کل و سبد", "scope": "CENTRAL", "authority": "RISK_ADVISORY"},
     {"role_id": "ADVERSARIAL-AUDITOR-001", "title": "بازبین خصمانه و منتقد فرضیه", "scope": "CENTRAL", "authority": "INDEPENDENT_CHALLENGE"},
     {"role_id": "QUALITY-ASSURANCE-001", "title": "کنترل کیفیت و آزمون", "scope": "CENTRAL", "authority": "VALIDATION_ONLY"},
+    {"role_id": "RESEARCH-NEED-DETECTOR-001", "title": "سامانه تشخیص نیاز و شکاف ابزار", "scope": "ALL_FAMILIES", "authority": "GAP_DETECTION_AND_ROUTING_ONLY"},
     {"role_id": "RESEARCH-INVENTION-LAB-001", "title": "آزمایشگاه ابداع و طراحی فرضیه", "scope": "SANDBOX", "authority": "HYPOTHESIS_PROPOSAL_ONLY"},
     {"role_id": "SELF-EVALUATION-LEARNING-001", "title": "خودارزیابی و یادگیری کنترل‌شده", "scope": "CENTRAL", "authority": "IMPROVEMENT_PROPOSAL_ONLY"},
     {"role_id": "KNOWLEDGE-AUDIT-OFFICE-001", "title": "دفتر دانش، شواهد و ممیزی", "scope": "CENTRAL", "authority": "APPEND_ONLY_AUDIT"},
@@ -352,6 +353,59 @@ def build_organization_manifest() -> dict[str, Any]:
                 "max_instances": 1,
             },
         },
+        "executive": {
+            "chief_id": "CHIEF-DECISION-ENGINEER-001",
+            "title": "رئیس کل سازمان IMI",
+            "is_single_executive_authority": True,
+            "final_decision_authority": "ALL_ORGANIZATIONAL_DECISIONS",
+            "receives": [
+                "FAMILY_MANAGER_RECOMMENDATIONS", "INDEPENDENT_AI_ADVISORY",
+                "NIGHTLY_EVALUATION_REPORTS", "WEEKLY_QUALITY_REPORTS",
+                "INVENTION_EVALUATIONS", "RISK_AND_DATA_QUALITY_ESCALATIONS",
+            ],
+            "decision_recording": "APPEND_ONLY_CHIEF_DECISION_LEDGER_IMPLEMENTED",
+            "cannot_bypass": [
+                "VERIFIED_MARKET_DATA", "RISK_AND_COST_GATES",
+                "OUT_OF_SAMPLE_SCIENTIFIC_GATES", "INDEPENDENT_REVIEW",
+                "HUMAN_APPROVAL_FOR_PRODUCTION_PROMOTION",
+            ],
+        },
+        "organization_chart": {
+            "chief": "CHIEF-DECISION-ENGINEER-001",
+            "direct_reports": [
+                "FAMILY-MANAGER-SCALP-001", "FAMILY-MANAGER-SWING-001",
+                "FAMILY-MANAGER-MULTI-DAY-001", "FAMILY-MANAGER-TURNING-POINT-001",
+                "INDEPENDENT-AI-FAMILY-LEAD-001", "NIGHTLY-EVALUATOR-001",
+                "WEEKLY-QUALITY-OFFICE-001", "RESEARCH-NEED-DETECTOR-001",
+                "RESEARCH-INVENTION-LAB-001", "INVENTION-EVALUATOR-001",
+            ],
+            "family_reporting_path": "SPECIALISTS_TO_FAMILY_MANAGER_TO_CHIEF_TO_ORGANIZATION_OUTPUT",
+            "single_final_authority": True,
+            "peer_family_voting": False,
+        },
+        "signal_decision_flow": [
+            {"stage": 1, "owner": "FAMILY_SPECIALISTS", "action": "ANALYZE_TECHNICAL_FUNDAMENTAL_NEWS_INDEX_AND_RISK_EVIDENCE"},
+            {"stage": 2, "owner": "FAMILY_MANAGER", "action": "REVIEW_EVIDENCE_AND_FAMILY_SPECIFIC_ENTRY_SL_TP"},
+            {"stage": 3, "owner": "CHIEF-DECISION-ENGINEER-001", "action": "FINAL_ORGANIZATIONAL_ACCEPT_REJECT_OR_DEFER"},
+            {"stage": 4, "owner": "ORGANIZATION", "action": "PUBLISH_ONLY_IF_ALL_DATA_RISK_AND_SCIENTIFIC_GATES_PASS"},
+        ],
+        "innovation_flow": [
+            "NEED_DETECTION_BY_FAMILY_OR_CHIEF",
+            "INVENTION_LAB_PROPOSES_TOOL_MODEL_OR_METHOD",
+            "INDEPENDENT_INVENTION_EVALUATOR_TESTS_IT",
+            "INDEPENDENT_OOS_AND_SCIENTIFIC_REVIEW",
+            "CHIEF_APPROVES_OR_REJECTS_FAMILY_ADDITION",
+            "VERSIONED_FAMILY_TOOL_REGISTRY_UPDATE",
+        ],
+        "external_ai_role": {
+            "family_id": INDEPENDENT_AI_FAMILY_ID,
+            "role": "FIFTH_ADVISORY_AND_FOUR_HORIZON_CANDIDATE_FAMILY",
+            "horizons": list(FAMILIES),
+            "advises": ["CHIEF-DECISION-ENGINEER-001", *[FAMILY_SPECS[x]["manager_id"] for x in FAMILIES]],
+            "signal_horizons": list(FAMILIES),
+            "provider_status": "DISABLED_UNLESS_OPERATOR_CONFIGURES_AND_ALLOWLISTS_PROVIDER",
+            "authority": "ADVISORY_AND_SEPARATE_CANDIDATE_EVIDENCE_NOT_AUTOMATIC_APPROVAL",
+        },
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
         "governance": {
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
@@ -365,6 +419,9 @@ def build_organization_manifest() -> dict[str, Any]:
             "scientific_acceptance_gates_are_not_bypassable": True,
         },
         "implementation_status": {
+            "single_chief_hierarchy": "IMPLEMENTED",
+            "chief_decision_ledger": "APPEND_ONLY_AUTHENTICATED_API_IMPLEMENTED",
+            "android_organization_command_center": "IMPLEMENTED_PENDING_BUILD_AND_DEVICE_VALIDATION",
             "role_manifest": "IMPLEMENTED",
             "family_exit_adapters": "IMPLEMENTED_RESEARCH_ONLY",
             "family_manager_reporting": "IMPLEMENTED_SHADOW_ONLY",

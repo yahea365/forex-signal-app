@@ -328,21 +328,82 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
 
 
+def _resolve_chief_candidate(signal_id: str, origin_family: str) -> dict:
+    """Resolve the actual immutable candidate before Chief review; reject invented IDs."""
+    import json
+    import sqlite3
+
+    family = origin_family.strip().upper()
+    if family == "AI":
+        candidate = INDEPENDENT_AI_REGISTRY.get_candidate(signal_id)
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="AI candidate does not exist in the independent-AI ledger")
+        packet = candidate.get("candidate") or {}
+        return {
+            "signal_id": signal_id, "origin_family": "AI",
+            "snapshot_id": packet.get("snapshot_id"),
+            "snapshot_sha256": packet.get("snapshot_sha256"),
+            "candidate_sha256": candidate.get("candidate_sha256"),
+            "symbol": packet.get("symbol"), "direction": packet.get("direction"),
+            "horizon": packet.get("horizon"), "status": candidate.get("review_status"),
+        }
+    if family not in FAMILIES:
+        raise HTTPException(status_code=422, detail="Unknown Chief review origin family")
+    signal_db = DATA_DIR / "active_signal_ledger.sqlite3"
+    if not signal_db.exists():
+        raise HTTPException(status_code=404, detail="Rule-based candidate ledger is not available")
+    try:
+        with sqlite3.connect(signal_db) as db:
+            row = db.execute("SELECT family,payload FROM signals WHERE signal_id=?", (signal_id,)).fetchone()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Candidate ledger could not be read") from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Signal candidate does not exist in the candidate ledger")
+    if row[0].strip().upper() != family:
+        raise HTTPException(status_code=409, detail="Chief review origin family does not match stored candidate")
+    try:
+        packet = json.loads(row[1])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="Candidate payload failed integrity parsing") from exc
+    if packet.get("signal_id") != signal_id or packet.get("family", "").upper() != family:
+        raise HTTPException(status_code=503, detail="Candidate identity binding failed")
+    return {
+        "signal_id": signal_id, "origin_family": family,
+        "snapshot_id": packet.get("snapshot_id"),
+        "snapshot_sha256": packet.get("snapshot_sha256"),
+        "symbol": packet.get("symbol"), "direction": packet.get("direction"),
+        "horizon": packet.get("timeframe"), "status": packet.get("status"),
+    }
+
+
 @router.post("/chief/decisions")
 def append_chief_signal_decision(body: dict, authorization: str | None = Header(default=None)):
-    """Record the Chief's evidence-backed review; approval is not signal emission."""
+    """Record Chief review only after resolving a real candidate and its source evidence."""
     _authorize(authorization)
+    signal_id = body.get("signal_id", "")
+    origin_family = body.get("origin_family", "")
+    resolved = _resolve_chief_candidate(signal_id, origin_family)
+    evidence_refs = body.get("evidence_refs", [])
+    if not isinstance(evidence_refs, list):
+        raise HTTPException(status_code=422, detail="evidence_refs must be a list of immutable evidence IDs")
+    required_refs = {resolved.get("snapshot_id"), resolved.get("snapshot_sha256")}
+    if resolved.get("candidate_sha256"):
+        required_refs.add(resolved["candidate_sha256"])
+    required_refs.discard(None)
+    supplied_refs = {item.strip() for item in evidence_refs if isinstance(item, str) and item.strip()}
+    if not required_refs or not required_refs.issubset(supplied_refs):
+        raise HTTPException(status_code=422, detail="Chief evidence must include the candidate's verified snapshot ID and checksum; AI review must also include candidate checksum")
     try:
         decision = CHIEF_DECISION_REGISTRY.append(
-            signal_id=body.get("signal_id", ""),
-            origin_family=body.get("origin_family", ""),
-            decision=body.get("decision", ""),
-            rationale=body.get("rationale", ""),
-            evidence_refs=body.get("evidence_refs", []),
+            signal_id=signal_id, origin_family=origin_family,
+            decision=body.get("decision", ""), rationale=body.get("rationale", ""),
+            evidence_refs=evidence_refs,
         )
-        return decision
+        return {**decision, "candidate": resolved, "candidate_verified": True,
+                "organization_output": "DISABLED_RESEARCH_ONLY",
+                "signal_emission": "DISABLED", "broker_execution": "DISABLED"}
     except (ValueError, RuntimeError, OSError, TypeError) as exc:
-        raise HTTPException(status_code=422, detail="Chief decision requires valid signal identity, evidence and rationale") from exc
+        raise HTTPException(status_code=422, detail="Chief decision requires valid signal identity, candidate-bound evidence and rationale") from exc
 
 
 @router.get("/chief/decisions")

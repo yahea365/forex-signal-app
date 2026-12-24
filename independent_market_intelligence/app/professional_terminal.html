@@ -303,6 +303,6 @@ async function loadOrganizationManifest(button){
 function loadOrganizationReports(){return renderOffice('organizationReports','/api/research/organization/reports?limit=100','گزارش‌های مدیران خانواده')}
 function loadNightlyOffice(){return renderOffice('nightlyOffice','/api/research/organization/nightly-reports?limit=100','دفتر ممیزی شبانه')}
 function loadWeeklyOffice(){return renderOffice('weeklyOffice','/api/research/organization/quality-office/weekly?limit=100','دفتر کیفیت هفتگی')}
-function refreshAll(){await loadSignals();loadLiveQuotes();loadChart('EURUSD');loadNews();loadAudit();loadPaper();loadReports()}
+async function refreshAll(){await loadSignals();loadLiveQuotes();loadChart('EURUSD');loadNews();loadAudit();loadPaper();loadReports()}
 refreshAll();setInterval(()=>{if(document.visibilityState==='visible'){loadLiveQuotes();if($('paper')?.classList.contains('active'))loadPaper()}},30000);
 </script></body></html>

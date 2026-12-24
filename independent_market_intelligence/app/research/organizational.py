@@ -19,7 +19,7 @@ from app.research.risk_exit_engine import build_risk_exit_plan
 from app.research.scanner_suite import run_specialist_scanners
 
 ORGANIZATION_ID = "IMI-FIVE-FAMILY-ORGANIZATION-001"
-ORGANIZATION_VERSION = "0.1.0"
+ORGANIZATION_VERSION = "0.2.0"
 FAMILIES = ("SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT")
 INDEPENDENT_AI_FAMILY_ID = "INDEPENDENT_AI"
 ORGANIZATIONAL_FAMILY_IDS = (*FAMILIES, INDEPENDENT_AI_FAMILY_ID)
@@ -363,6 +363,77 @@ def build_organization_manifest() -> dict[str, Any]:
             "human_approval_required_for_promotion": True,
             "family_evidence_must_remain_separate": True,
             "scientific_acceptance_gates_are_not_bypassable": True,
+        },
+        "operating_model": {
+            "chief_executive": {
+                "role_id": "CHIEF-DECISION-ENGINEER-001",
+                "display_title": "رئیس کل سازمان IMI",
+                "final_authority": ["ORGANIZATION_SIGNAL_RESEARCH_APPROVAL", "NEW_TOOL_MODEL_PROMOTION", "CORRECTIVE_ACTION_DIRECTIVE"],
+                "signature_required_for_official_output": True,
+                "can_bypass_evidence_and_scientific_gates": False,
+            },
+            "family_workflow": [
+                "SPECIALISTS_SCAN_AND_ANALYZE_SHARED_VERIFIED_MARKET_SNAPSHOT",
+                "SPECIALISTS_SUBMIT_EVIDENCE_AND_COUNTER_EVIDENCE_TO_FAMILY_MANAGER",
+                "FAMILY_MANAGER_REVIEWS_RISK_EXIT_COST_NEWS_MACRO_AND_CONTEXT",
+                "FAMILY_MANAGER_ESCALATES_SIGNED_RESEARCH_PACKET_TO_CHIEF",
+                "CHIEF_APPROVES_REJECTS_OR_REQUESTS_MORE_EVIDENCE",
+                "ONLY_CHIEF_APPROVED_PACKET_MAY_ENTER_ORGANIZATION_APPROVED_OUTPUT_LEDGER",
+            ],
+            "ai_workflow": [
+                "EXTERNAL_AI_PROVIDER_MUST_BE_OPERATOR_CONFIGURED_ALLOWLISTED_AND_SMOKE_TESTED",
+                "AI_GENERATES_FOUR_HORIZON_CANDIDATE_TYPES_WITH_AI_ORIGIN_LABEL",
+                "AI_CANDIDATES_ROUTE_DIRECTLY_TO_CHIEF_WITH_MODEL_PROMPT_DATA_AND_COST_LINEAGE",
+                "AI_ADVISES_ALL_FAMILY_MANAGERS_NEED_DETECTOR_INVENTOR_AND_EVALUATOR",
+                "AI_PROVIDER_UNAVAILABLE_OR_UNVERIFIED_MEANS_NO_CONNECTED_STATUS_AND_NO_AI_CANDIDATE",
+            ],
+            "market_scan_domains": [
+                "MULTI_TIMEFRAME_CANDLES_AND_PRICE_STRUCTURE",
+                "WAVE_PATTERN_AND_CYCLE_DIAGNOSTICS",
+                "LIQUIDITY_SWEEP_AND_FALSE_BREAKOUT_HEURISTICS",
+                "VOLATILITY_REGIME_AND_CHANGE_POINT",
+                "SESSION_AND_SYMBOL_SPECIFIC_BEHAVIOR",
+                "NEWS_EVENT_ID_SOURCE_AND_RECEIVED_AT",
+                "MACRO_RATES_CENTRAL_BANKS_INFLATION_EMPLOYMENT",
+                "DXY_AND_CROSS_ASSET_CONTEXT",
+                "SPREAD_COMMISSION_SLIPPAGE_AND_SWAP_COSTS",
+            ],
+            "market_maker_behavior_limit": "PUBLIC_PRICE_AND_AVAILABLE_VOLUME_DATA_ONLY; HIDDEN_DEALER_BOOK_OR_INTENT_IS_NOT_CLAIMED",
+            "scanner_operation": {
+                "scanner_suite_id": "IMI-SPECIALIST-SCANNER-SUITE-001",
+                "scan_each_verified_snapshot": True,
+                "parallel_evidence_paths": True,
+                "scanner_failure_isolated": True,
+                "missing_or_stale_evidence_action": "ABSTAIN_AND_LOG_GAP",
+                "scanner_vote_or_signature_authority": "NONE",
+                "current_scanner_count": 6,
+                "current_scanners": ["CANDLE_IMAGING", "WAVE_ANATOMY", "SPECTRAL_DIAGNOSTICS", "CHANGE_POINT", "GARCH_VOLATILITY", "STATE_SPACE_KALMAN"],
+            },
+            "tool_contextual_scheduling": {
+                "tool_identity_and_version_required": True,
+                "scope_dimensions": ["SYMBOL", "FAMILY", "HORIZON", "SESSION_ID", "REGIME", "NEWS_EVENT_ID", "EVENT_CONTEXT"],
+                "selection_uses_verified_evidence_profiles": True,
+                "context_mismatch_forbids_performance_borrowing": True,
+                "family_manager_owns_schedule_and_scope": True,
+                "automatic_tool_promotion": "FORBIDDEN",
+            },
+            "signal_card_contract": {
+                "direction": ["BUY", "SELL"],
+                "required_fields": ["signal_id", "origin_family_or_AI", "issued_at", "symbol", "timeframe", "entry_or_entry_zone", "stop_loss", "take_profit_1", "take_profit_2", "take_profit_3", "snapshot_id", "news_event_ids", "evidence_refs", "chief_decision_id"],
+                "official_output_requires_chief_approval": True,
+                "unverified_confidence_or_win_rate": "FORBIDDEN",
+            },
+            "evaluation_offices": {
+                "nightly_audit_local_time": "22:30",
+                "nightly_audit_timezone": "Europe/Berlin",
+                "nightly_report_to_chief": True,
+                "weekly_quality_office": "SUNDAY_20:00_EUROPE_BERLIN",
+                "weekly_report_to_chief": True,
+                "corrective_decision_ledger": "APPEND_ONLY",
+                "metrics_must_disclose_sample_size_costs_and_OOS_status": True,
+            },
+            "organization_output_policy": "SHADOW_RESEARCH_AND_CHIEF_APPROVED_RESEARCH_LEDGER_ONLY",
+            "broker_execution": "DISABLED",
         },
         "implementation_status": {
             "role_manifest": "IMPLEMENTED",

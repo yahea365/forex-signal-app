@@ -105,13 +105,36 @@ jobs:
           cat > tests/runner-smoke.spec.cjs <<'EOF'
           const { test, expect } = require('@playwright/test');
 
-          test('headless Chromium starts and renders a page', async ({ page }) => {
+          test('headless Chromium starts, lays out DOM, and captures a screenshot', async ({ page }) => {
+            await page.setViewportSize({ width: 1280, height: 720 });
             await page.setContent(
               '<!doctype html><html><head><title>IMI QA</title></head>' +
               '<body><main><h1>IMI browser QA ready</h1></main></body></html>'
             );
             await expect(page).toHaveTitle('IMI QA');
-            await expect(page.getByRole('heading', { name: 'IMI browser QA ready' })).toBeVisible();
+            const heading = page.locator('h1');
+            await expect(heading).toHaveText('IMI browser QA ready');
+            const metrics = await heading.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return {
+                text: el.textContent,
+                width: rect.width,
+                height: rect.height,
+                display: style.display,
+                visibility: style.visibility,
+                viewportWidth: window.innerWidth,
+                viewportHeight: window.innerHeight
+              };
+            });
+            console.log('IMI_CHROMIUM_RENDER_METRICS=' + JSON.stringify(metrics));
+            expect(metrics.width).toBeGreaterThan(0);
+            expect(metrics.height).toBeGreaterThan(0);
+            expect(metrics.display).not.toBe('none');
+            expect(metrics.visibility).toBe('visible');
+            const screenshot = await page.screenshot({ fullPage: true });
+            expect(screenshot.length).toBeGreaterThan(1000);
+            console.log('IMI_CHROMIUM_SCREENSHOT_BYTES=' + screenshot.length);
           });
           EOF
 

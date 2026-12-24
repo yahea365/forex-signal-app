@@ -51,7 +51,7 @@ jobs:
 
           test('IMI dashboard renders the real research UI and four family options', async ({ page }) => {
             await page.setViewportSize({ width: 1365, height: 900 });
-            await page.goto('http://127.0.0.1:4173/');
+            await page.goto('http://127.0.0.1:4173/dashboard.html');
             await expect(page).toHaveTitle('Independent Market Intelligence');
             await expect(page.getByRole('heading', { name: 'Independent Market Intelligence' })).toBeVisible();
             await expect(page.getByText('مستقل از ELIA QUANT')).toBeVisible();
@@ -65,7 +65,7 @@ jobs:
           });
 
           test('dashboard navigation opens candidate, history and report panels', async ({ page }) => {
-            await page.goto('http://127.0.0.1:4173/');
+            await page.goto('http://127.0.0.1:4173/dashboard.html');
             await page.getByRole('button', { name: 'خروجی‌های فرصت پژوهشی' }).click();
             await expect(page.locator('#page-candidates')).toHaveClass(/active/);
             await expect(page.locator('#candidateFeed')).toBeVisible();
@@ -80,7 +80,7 @@ jobs:
 
           test('mobile viewport remains usable and page controls are visible', async ({ page }) => {
             await page.setViewportSize({ width: 390, height: 844 });
-            await page.goto('http://127.0.0.1:4173/');
+            await page.goto('http://127.0.0.1:4173/dashboard.html');
             await expect(page.locator('.page-nav')).toBeVisible();
             await expect(page.locator('#page-project')).toBeVisible();
             const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -105,12 +105,12 @@ jobs:
           python3 -m http.server 4173 --directory independent_market_intelligence/app > "$RUNNER_TEMP/imi-ui-server.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/imi-ui-server.pid"
           for attempt in $(seq 1 30); do
-            if curl --silent --fail http://127.0.0.1:4173/dashboard.html > /dev/null; then
+            if curl --silent --fail http://127.0.0.1:4173/dashboard.htmldashboard.html > /dev/null; then
               break
             fi
             sleep 1
           done
-          curl --silent --fail http://127.0.0.1:4173/dashboard.html > /dev/null
+          curl --silent --fail http://127.0.0.1:4173/dashboard.htmldashboard.html > /dev/null
 
       - name: Run real IMI dashboard Playwright checks
         shell: bash

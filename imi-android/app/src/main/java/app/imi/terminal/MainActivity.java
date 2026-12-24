@@ -212,6 +212,11 @@ public final class MainActivity extends Activity {
           path.equals("/api/research/independent-ai/generator/status") ||
           path.equals("/api/research/independent-ai/candidates") ||
           path.equals("/api/research/inventions") ||
+          path.equals("/api/research/organization/manifest") ||
+          path.equals("/api/research/organization/chief/inbox") ||
+          path.equals("/api/research/organization/nightly-reports") ||
+          path.equals("/api/research/organization/quality-office/weekly") ||
+          path.equals("/api/research/organization/reports") ||
           path.matches("/api/research/candidates/scan-status/[A-Za-z0-9_-]+") ||
           path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
     }
@@ -219,6 +224,7 @@ public final class MainActivity extends Activity {
       return path.equals("/api/signals/generate") ||
           path.equals("/api/research/candidates/scan-now") ||
           path.equals("/api/research/independent-ai/generate") ||
+          path.equals("/api/research/organization/chief/decisions") ||
           path.matches("/api/research/specialists/panel/[A-Za-z0-9_-]+");
     }
     return false;

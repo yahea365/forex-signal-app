@@ -623,6 +623,32 @@ def chief_decision_inbox(
                 "source_ref": outcome.get("candidate_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for ai_candidate in INDEPENDENT_AI_REGISTRY.list_candidates(limit=registry_limit):
+            packet = ai_candidate.get("candidate") or {}
+            events.append({
+                "event_type": "INDEPENDENT_AI_SIGNAL_CANDIDATE",
+                "event_id": ai_candidate.get("candidate_id"),
+                "recorded_at": ai_candidate.get("created_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": packet.get("horizon"),
+                "signal_index": "AI",
+                "priority": "HIGH",
+                "summary": {
+                    "candidate_id": ai_candidate.get("candidate_id"),
+                    "symbol": packet.get("symbol"),
+                    "direction": packet.get("direction"),
+                    "horizon": packet.get("horizon"),
+                    "thesis": packet.get("thesis"),
+                    "snapshot_id": packet.get("snapshot_id"),
+                    "snapshot_sha256": packet.get("snapshot_sha256"),
+                    "candidate_sha256": ai_candidate.get("candidate_sha256"),
+                    "review_status": ai_candidate.get("review_status"),
+                    "origin_index": "AI",
+                    "direct_to_chief": True,
+                },
+                "source_ref": ai_candidate.get("candidate_id"),
+                "delivery": "DIRECT_TO_CHIEF_AUTHENTICATED_INBOX_PENDING_REVIEW",
+            })
         events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
         return {
             "inbox_id": "IMI-CHIEF-INBOX-001",

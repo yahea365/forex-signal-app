@@ -88,9 +88,11 @@ def test_invention_registry_detects_out_of_band_content_tampering(tmp_path):
         registry.list("SWING")
 
 
-def test_invention_api_generates_and_lists_only_research_specs():
+def test_invention_api_generates_and_lists_only_research_specs(monkeypatch):
     from fastapi.testclient import TestClient
+    import app.main as main
     from app.main import app
+    monkeypatch.setattr(main, "inventor_status", lambda: {"inventor_enabled": True, "reason": "TEST_NON_HOLIDAY", "local_date": "2026-12-23", "timezone": "Europe/Berlin"})
 
     client = TestClient(app)
     created = client.post("/api/research/inventions/generate", json={

@@ -1,0 +1,151 @@
+name: IMI Playwright tooling bootstrap
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/imi-playwright-tooling-bootstrap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-playwright-tooling-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  install-playwright:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
+    steps:
+      - name: Confirm the dedicated IMI VPS runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test "$(uname -m)" = "x86_64"
+          grep -q 'VERSION_ID="20.04"' /etc/os-release
+          test -x "$HOME/actions-runner/run.sh"
+          echo "IMI_PLAYWRIGHT_TARGET=CONFIRMED"
+          echo "HOST=$(hostname) USER=$(whoami) ARCH=$(uname -m)"
+          . /etc/os-release
+          echo "OS=$PRETTY_NAME"
+          df -h "$HOME"
+
+      - name: Install verified Node.js 24 LTS in the runner user's home
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_VERSION="24.24.0"
+          NODE_ARCHIVE="node-v${NODE_VERSION}-linux-x64.tar.xz"
+          NODE_HOME="$HOME/.local/opt/node-v${NODE_VERSION}-linux-x64"
+          TEMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TEMP_DIR"' EXIT
+          mkdir -p "$HOME/.local/opt" "$HOME/.local/bin"
+
+          if ! test -x "$NODE_HOME/bin/node"; then
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://nodejs.org/dist/v${NODE_VERSION}/$NODE_ARCHIVE" \
+              -o "$TEMP_DIR/$NODE_ARCHIVE"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt" \
+              -o "$TEMP_DIR/SHASUMS256.txt"
+            (cd "$TEMP_DIR" && grep " $NODE_ARCHIVE$" SHASUMS256.txt | sha256sum --check --status)
+            tar -xJf "$TEMP_DIR/$NODE_ARCHIVE" -C "$HOME/.local/opt"
+          fi
+
+          for executable in node npm npx corepack; do
+            if test -x "$NODE_HOME/bin/$executable"; then
+              ln -sfn "$NODE_HOME/bin/$executable" "$HOME/.local/bin/$executable"
+            fi
+          done
+
+          for shell_file in "$HOME/.profile" "$HOME/.bashrc"; do
+            touch "$shell_file"
+            if ! grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$shell_file"; then
+              printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$shell_file"
+            fi
+          done
+
+          export PATH="$HOME/.local/bin:$PATH"
+          node --version
+          npm --version
+          echo "NODE_HOME=$NODE_HOME"
+
+      - name: Install Playwright in an isolated user-level tool directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          TOOL_HOME="$HOME/.local/share/imi-playwright"
+          mkdir -p "$TOOL_HOME"
+
+          if ! test -f "$TOOL_HOME/package.json"; then
+            cd "$TOOL_HOME"
+            npm init -y
+          fi
+
+          cd "$TOOL_HOME"
+          npm install --save-dev --no-audit --no-fund @playwright/test
+          mkdir -p tests
+
+          cat > playwright.config.cjs <<'EOF'
+          module.exports = {
+            testDir: './tests',
+            reporter: 'list',
+            workers: 1,
+            timeout: 30000,
+            use: { headless: true }
+          };
+          EOF
+
+          cat > tests/runner-smoke.spec.cjs <<'EOF'
+          const { test, expect } = require('@playwright/test');
+
+          test('headless Chromium starts and renders a page', async ({ page }) => {
+            await page.setContent(
+              '<!doctype html><html><head><title>IMI QA</title></head>' +
+              '<body><main><h1>IMI browser QA ready</h1></main></body></html>'
+            );
+            await expect(page).toHaveTitle('IMI QA');
+            await expect(page.getByRole('heading', { name: 'IMI browser QA ready' })).toBeVisible();
+          });
+          EOF
+
+          echo "PLAYWRIGHT_VERSION=$(node -p "require('@playwright/test/package.json').version")"
+          echo "PLAYWRIGHT_TOOL_HOME=$TOOL_HOME"
+
+      - name: Install Chromium browser without changing operating-system packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+          cd "$HOME/.local/share/imi-playwright"
+          npx playwright install chromium
+
+      - name: Verify the browser and Playwright test runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+          cd "$HOME/.local/share/imi-playwright"
+          npx playwright --version
+          npx playwright test
+
+          {
+            echo "IMI Playwright tooling installation: VERIFIED"
+            echo "Node: $(node --version)"
+            echo "npm: $(npm --version)"
+            echo "Playwright: $(npx playwright --version)"
+            echo "Installed for user: $(whoami)"
+            echo "Tool directory: $HOME/.local/share/imi-playwright"
+            echo "Browser cache: $HOME/.cache/ms-playwright"
+            echo "Scope: isolated tooling only; no IMI service, broker, trading, or system packages changed."
+          } > "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"
+          chmod 600 "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"
+          cat "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"

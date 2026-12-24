@@ -1,42 +1,25 @@
 # IMI organization governance contract
 
-The IMI research organization is headed by the Chief Decision Engineer / Organization Director. The Chief has final authority over organizational signal approval, new tool adoption, corrective actions, and published research output. Family managers and AI advisers may recommend; they do not override the Chief.
+## Chief and five signal families
+The organization is headed by the Chief Decision Engineer. Four specialist families (SCALP, SWING, MULTI_DAY, FUTURE_TURNING_POINT) have their own managers and analysis stacks. The fifth family is independent External AI, with its own AI output index.
 
-## Four research departments
+## AI signal route and AI index
+External AI independently produces four horizon-specific signal candidates with an explicit **AI** family/index tag, provider/model identity, as-of timestamp, evidence references, assumptions, dissent/abstention, entry zone, stop-loss, three targets and risk/reward. AI candidate reports route **directly to the Chief** and do not require a four-family manager approval stage. The Chief can approve, reject or request revision. Only a Chief-approved AI candidate may be marked `CHIEF_APPROVED` / organization-approved with `AI` origin. External AI itself cannot approve its own candidate, approve inventions, or bypass evidence/readiness gates. Current signal emission and broker execution remain disabled until separately validated and authorized.
 
-Each family owns its manager, scanner, analysis roles, indicator/model collection, setup logic, and family-specific risk plan:
-- SCALP — short-horizon intraday research.
-- SWING — multi-session setups.
-- MULTI_DAY — several-day directional opportunities.
-- FUTURE_TURNING_POINT — prospective structural reversal candidates; requires trigger and invalidation conditions.
+## AI advisory duties
+AI is also an advisory consultant to every family manager, Chief, tool-need detector, inventor, and invention evaluator. Advisory feedback includes chart/wave analysis, technical indicators, macro/fundamentals, news, DXY/cross-asset context, risk critique, research-tool gaps, invention hypotheses, assumptions, and dissent. Advice is evidence-labeled, not treated as guaranteed truth.
 
-Each family combines verified price structure and OHLC, multi-timeframe chart analysis, candlestick and wave analysis, technical-indicator confluence, macro/fundamental calendar, high-impact news, DXY/cross-asset context, data provenance, counterargument, and uncertainty. Unavailable sources are shown as unavailable, never fabricated.
+## Four family analysis stacks
+Each family maintains a manager, scanner, technical and wave analyst, fundamental/macro/news analyst, cross-asset/DXY review, data provenance check, indicator/tool library, setup logic and risk engine. The family manager approves its own candidate before sending it to the Chief. Candidate completeness requires entry/trigger, invalidation/SL, up to three targets, timeframe, rationale, evidence and risk/reward.
 
-## Approval chain
+## Inventor and evaluation pipeline
+Any manager or Chief can report a weakness. The need-detection office records a measurable gap; the inventor lab proposes a tool/model/indicator/scientific method in an isolated sandbox; a separate evaluator checks correctness, data provenance, leakage, robustness, reproducibility, cost-aware OOS evidence and failure modes. External AI advises these offices. The Chief makes the final adoption decision; no automatic self-promotion.
 
-1. Analysts/scanners produce a research candidate with source snapshot and evidence references.
-2. Family Manager checks setup logic, family mandate, risk/reward, stop/invalidation and up to three targets; approve, reject, or request evidence.
-3. Manager-approved candidate goes to the Chief, who approves, rejects, or returns it for revision.
-4. Only Chief-approved candidates can be labeled organization-approved. Research approval is not live-trading authorization; signal emission and broker execution remain disabled under current policy.
+## Nightly and weekly quality offices
+Nightly evaluation at 22:30 local Europe/Berlin reviews each family, evidence/data integrity, matured candidate outcomes, risk plans, errors, abstentions, tool health and blockers. It records a durable report and Chief-facing summary. Weekly quality review (Sunday 20:00 Europe/Berlin) audits the full organization, families, invention pipeline, AI governance, data quality, false positives/missed opportunities, risk and operational blockers; findings and proposed corrections are recorded for the Chief. Chief decisions require an auditable log.
 
-## Fifth AI department
+## Advanced building-like UI
+The premium command-center should use a sophisticated dark architectural shell, clear Chief headquarters, four color-coded department wings, distinct AI wing with AI index, invention/evaluation laboratory, approval pipeline, nightly/weekly report offices, decision ledger, chart/news/DXY workspaces, signal cards, themes and responsive mobile navigation. Pages and controls must call real data/API functionality; unavailable integrations must be labeled honestly rather than shown as simulated live data.
 
-External AI is a separate advisory research lane and consultation service to every family manager and the Chief. It may review charts, wave structure, news/macro, cross-asset context, candidate plans, assumptions, and dissent; it may propose four horizon-specific candidate types. It must return evidence, provider/model identity, as-of time, assumptions, and abstention/dissent. It is not independently calibrated merely because it is AI, and cannot issue the organization-approved signal, approve inventions, or hard-veto a family. Gateway remains disabled until operator-approved URL, secret token, provider allowlist, and outbound-host controls are configured.
-
-## Detect → Invent → Evaluate → Approve → Adopt
-
-Any family manager or the Chief can report a weakness. The need-detection office records it and a measurable requirement. The inventor lab proposes a tool/model/indicator or science method in an isolated sandbox. A separate invention evaluator tests correctness, provenance, leakage, robustness, cost-aware out-of-sample performance, reproducibility, and failure modes. The Chief decides whether to add a fully evidenced candidate to the family registry. No automatic promotion or unreviewed self-modification.
-
-## Quality offices and records
-
-- Nightly evaluator: 22:30 Europe/Berlin; reviews every family, evidence/data integrity, matured candidate outcomes, risk plans, errors, abstentions, tool health, and blockers. Writes a durable report and Chief-facing summary. No outcome is scored before its evaluation horizon completes.
-- Weekly quality-improvement office: Sunday 20:00 Europe/Berlin; audits the whole organization, family comparison, invention/evaluation pipeline, AI governance, data quality, false positives, missed opportunities, risk and operational blockers. Writes a durable report and recommendations for Chief decisions.
-- Chief decision log: corrections, acceptance/rejection, owner, rationale, evidence, and follow-up date are append-only and auditable.
-
-## UI design
-
-Premium command-center/building metaphor: Chief office and organization status; four department cards with managers and research health; AI advisory wing; signal approval pipeline; invention/evaluation lab; nightly and weekly report offices; immutable decision and signal audit ledgers. Every tile opens a real data/API view, labels research/shadow state, and never presents demo data as live market facts.
-
-## Current implementation boundary
-
-The typed governance contract and state-transition helper do not claim that external AI, licensed news, fully validated real-time market feeds, or production signal emission are connected. Existing readiness checks remain authoritative and fail closed.
+## Safety and implementation status
+The governance module expresses approval logic; it does not by itself connect an external AI, license news feeds, validate live trading signals, or enable output/execution. Existing operational readiness gates remain authoritative and fail closed. AI provider gateway must stay disabled until approved URL, secret token, allowlisted provider and outbound-host controls are configured.

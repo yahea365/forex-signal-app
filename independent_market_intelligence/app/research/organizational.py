@@ -418,6 +418,9 @@ def build_organization_manifest() -> dict[str, Any]:
             "scientific_acceptance_gates_are_not_bypassable": True,
         },
         "implementation_status": {
+            "single_chief_hierarchy": "IMPLEMENTED",
+            "chief_decision_ledger": "APPEND_ONLY_AUTHENTICATED_API_IMPLEMENTED",
+            "android_organization_command_center": "IMPLEMENTED_PENDING_BUILD_AND_DEVICE_VALIDATION",
             "role_manifest": "IMPLEMENTED",
             "family_exit_adapters": "IMPLEMENTED_RESEARCH_ONLY",
             "family_manager_reporting": "IMPLEMENTED_SHADOW_ONLY",

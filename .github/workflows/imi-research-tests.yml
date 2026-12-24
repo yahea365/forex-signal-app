@@ -1,4 +1,5 @@
 name: Independent Market Intelligence tests and package
+# Validate Android paper-account terminal changes as part of the same suite.
 
 on:
   workflow_dispatch:

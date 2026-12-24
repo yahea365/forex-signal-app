@@ -128,7 +128,7 @@ jobs:
           cd "$HOME/.local/share/imi-playwright"
           npx playwright install chromium
 
-      - name: Stage NSPR runtime library in the runner user's home without root
+      - name: Stage Chromium runtime libraries in user space without root
         shell: bash
         run: |
           set -euo pipefail
@@ -139,14 +139,15 @@ jobs:
           test -x "$BROWSER"
           mkdir -p "$LIB_ROOT" "$DEB_DIR"
 
-          if ldd "$BROWSER" | grep -q 'libnspr4.so => not found'; then
-            (cd "$DEB_DIR" && apt-get download libnspr4)
-            NSPR_DEB="$(find "$DEB_DIR" -maxdepth 1 -type f -name 'libnspr4*.deb' -print -quit)"
-            test -n "$NSPR_DEB"
-            dpkg-deb -x "$NSPR_DEB" "$LIB_ROOT"
-          fi
+          # Extract only libraries needed by Chromium; do not modify system directories.
+          PACKAGES="libnspr4 libnss3 libatk1.0-0 libatk-bridge2.0-0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libxkbcommon0 libatspi2.0-0 libdrm2 libwayland-client0 libwayland-server0 libxcb-dri3-0 libxcb-present0 libxcb-sync1 libxshmfence1 libxcb-xfixes0 libxcb-shape0 libxi6 libxtst6 libxcursor1 libxrender1 libxss1 libgtk-3-0 libpango-1.0-0 libcairo2 libfontconfig1 libfreetype6"
+          (cd "$DEB_DIR" && apt-get download $PACKAGES)
+          find "$DEB_DIR" -maxdepth 1 -type f -name '*.deb' -print0 |
+            while IFS= read -r -d '' package; do
+              dpkg-deb -x "$package" "$LIB_ROOT"
+            done
 
-          export LD_LIBRARY_PATH="$LIB_ROOT/usr/lib/x86_64-linux-gnu:$LIB_ROOT/usr/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="$LIB_ROOT/usr/lib/x86_64-linux-gnu:$LIB_ROOT/lib/x86_64-linux-gnu:$LIB_ROOT/usr/lib:$LIB_ROOT/lib:${LD_LIBRARY_PATH:-}"
           ldd "$BROWSER" | tee "$RUNNER_TEMP/imi-chromium-ldd.txt"
           if grep -q 'not found' "$RUNNER_TEMP/imi-chromium-ldd.txt"; then
             echo "CHROMIUM_MISSING_SHARED_LIBRARIES"
@@ -160,7 +161,7 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
           export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
-          export LD_LIBRARY_PATH="$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib:$HOME/.local/opt/imi-playwright-runtime-libs/lib:${LD_LIBRARY_PATH:-}"
           cd "$HOME/.local/share/imi-playwright"
           npx playwright --version
           npx playwright test

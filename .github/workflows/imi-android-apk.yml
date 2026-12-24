@@ -1,5 +1,6 @@
 name: Build standalone IMI Android APK
 # Rebuild after signal-engine diagnostics and terminal UI changes.
+# Android launch smoke test requires a hosted runner with usable KVM acceleration.
 # Signal-only release: never enables broker execution.
 
 on:
@@ -33,7 +34,7 @@ permissions:
 
 jobs:
   build-imi-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -146,7 +147,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -accel on
           disable-animations: true
           cores: 2
           ram-size: 2048

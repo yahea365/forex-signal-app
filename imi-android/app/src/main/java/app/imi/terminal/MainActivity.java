@@ -5,7 +5,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
 import android.view.View;
+import android.view.Gravity;
 import android.os.Bundle;
+import android.widget.TextView;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.net.http.SslError;
@@ -36,35 +38,79 @@ public final class MainActivity extends Activity {
     getWindow().setStatusBarColor(Color.rgb(3, 9, 20));
     getWindow().setNavigationBarColor(Color.rgb(3, 9, 20));
     getWindow().getDecorView().setSystemUiVisibility(0);
-    web = new WebView(this);
-    web.setBackgroundColor(Color.rgb(3, 9, 20));
-    WebSettings s = web.getSettings();
-    s.setJavaScriptEnabled(true);
-    s.setDomStorageEnabled(true);
-    s.setAllowFileAccess(true);
-    s.setAllowContentAccess(false);
-    s.setAllowFileAccessFromFileURLs(false);
-    s.setAllowUniversalAccessFromFileURLs(false);
-    s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-    s.setSafeBrowsingEnabled(true);
-    web.addJavascriptInterface(new NativeApi(), "imiNative");
-    web.setWebChromeClient(new WebChromeClient());
-    web.setWebViewClient(new WebViewClient() {
-      @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        Uri uri = request.getUrl();
-        if ("file".equalsIgnoreCase(uri.getScheme()) &&
-            "android_asset".equalsIgnoreCase(uri.getHost())) return false;
-        if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
-          try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+    initializeTerminal();
+  }
+
+  private void initializeTerminal() {
+    try {
+      web = new WebView(this);
+      web.setBackgroundColor(Color.rgb(3, 9, 20));
+      WebSettings s = web.getSettings();
+      s.setJavaScriptEnabled(true);
+      s.setDomStorageEnabled(true);
+      s.setAllowFileAccess(true);
+      s.setAllowContentAccess(false);
+      s.setAllowFileAccessFromFileURLs(false);
+      s.setAllowUniversalAccessFromFileURLs(false);
+      s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        s.setSafeBrowsingEnabled(true);
+      }
+      web.addJavascriptInterface(new NativeApi(), "imiNative");
+      web.setWebChromeClient(new WebChromeClient());
+      web.setWebViewClient(new WebViewClient() {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+          Uri uri = request.getUrl();
+          if ("file".equalsIgnoreCase(uri.getScheme()) &&
+              uri.getPath() != null && uri.getPath().startsWith("/android_asset/")) return false;
+          if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
+          }
+          return true;
         }
-        return true;
+        @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+          handler.cancel();
+        }
+        @Override public void onReceivedError(WebView view, WebResourceRequest request,
+            android.webkit.WebResourceError error) {
+          if (request.isForMainFrame()) {
+            showStartupError("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
+          }
+        }
+        @Override public boolean onRenderProcessGone(WebView view,
+            android.webkit.RenderProcessGoneDetail detail) {
+          if (web == view) {
+            web.removeJavascriptInterface("imiNative");
+            web.destroy();
+            web = null;
+          }
+          showStartupError("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
+          return true;
+        }
+      });
+      setContentView(web);
+      web.loadUrl("file:///android_asset/index.html");
+    } catch (Throwable failure) {
+      if (web != null) {
+        try { web.removeJavascriptInterface("imiNative"); web.destroy(); } catch (Exception ignored) {}
+        web = null;
       }
-      @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-        handler.cancel();
-      }
-    });
-    setContentView(web);
-    web.loadUrl("file:///android_asset/index.html");
+      showStartupError("راه‌اندازی IMI با خطا روبه‌رو شد: " +
+          failure.getClass().getSimpleName() + " · " + String.valueOf(failure.getMessage()));
+    }
+  }
+
+  private void showStartupError(String detail) {
+    TextView diagnostic = new TextView(this);
+    diagnostic.setText("IMI · Market Intelligence\\n\\nصفحه شروع برنامه بارگذاری نشد.\\n" +
+        detail + "\\n\\nبرای تلاش مجدد لمس کنید.");
+    diagnostic.setTextColor(Color.rgb(225, 238, 250));
+    diagnostic.setBackgroundColor(Color.rgb(3, 9, 20));
+    diagnostic.setTextSize(16);
+    diagnostic.setGravity(Gravity.CENTER);
+    diagnostic.setPadding(36, 36, 36, 36);
+    diagnostic.setOnClickListener(v -> initializeTerminal());
+    setContentView(diagnostic);
   }
 
   private final class NativeApi {

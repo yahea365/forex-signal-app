@@ -153,6 +153,7 @@ public final class MainActivity extends Activity {
       return path.equals("/health") ||
           path.equals("/api/operations/readiness") ||
           path.equals("/api/signals/active") ||
+          path.equals("/api/signals") ||
           path.equals("/api/data/free/biquote-live") ||
           path.equals("/api/data/free/biquote-ohlc") ||
           path.equals("/api/data/free/yahoo-history") ||
@@ -161,6 +162,9 @@ public final class MainActivity extends Activity {
           path.equals("/api/audit/history") ||
           path.equals("/api/paper-trading/replays") ||
           path.equals("/api/research/candidates/latest") ||
+          path.equals("/api/research/snapshots") ||
+          path.equals("/api/research/independent-ai/generator/status") ||
+          path.equals("/api/research/independent-ai/candidates") ||
           path.equals("/api/research/inventions") ||
           path.matches("/api/research/candidates/scan-status/[A-Za-z0-9_-]+") ||
           path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
@@ -168,6 +172,7 @@ public final class MainActivity extends Activity {
     if ("POST".equals(method)) {
       return path.equals("/api/signals/generate") ||
           path.equals("/api/research/candidates/scan-now") ||
+          path.equals("/api/research/independent-ai/generate") ||
           path.matches("/api/research/specialists/panel/[A-Za-z0-9_-]+");
     }
     return false;

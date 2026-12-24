@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.data import free_public_api as api
+import inspect
 
 
 def test_yahoo_history_endpoint_forwards_selected_interval(monkeypatch):
@@ -18,4 +19,6 @@ def test_yahoo_history_endpoint_forwards_selected_interval(monkeypatch):
 def test_yahoo_history_endpoint_defaults_to_daily_interval(monkeypatch):
     monkeypatch.setattr(api, "_authorize", lambda token: None)
     monkeypatch.setattr(api, "_run", lambda fn, *args, **kwargs: {"interval": args[1]})
-    assert api.yahoo_history(symbol="DXY", authorization="token")["interval"] == "D1"
+    default = inspect.signature(api.yahoo_history).parameters["timeframe"].default
+    assert default.default == "D1"
+    assert api.yahoo_history(symbol="DXY", timeframe="D1", authorization="token")["interval"] == "D1"

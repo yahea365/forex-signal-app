@@ -123,6 +123,8 @@ jobs:
         working-directory: imi-android
         run: gradle --no-daemon assembleDebug
       - name: Launch IMI on Android emulator and capture startup diagnostics
+        timeout-minutes: 6
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

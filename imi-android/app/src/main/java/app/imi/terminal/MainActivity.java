@@ -166,6 +166,16 @@ public final class MainActivity extends Activity {
           path.equals("/api/research/independent-ai/generator/status") ||
           path.equals("/api/research/independent-ai/candidates") ||
           path.equals("/api/research/inventions") ||
+          path.equals("/api/research/organization/manifest") ||
+          path.equals("/api/research/organization/status") ||
+          path.equals("/api/research/organization/families") ||
+          path.equals("/api/research/organization/reports") ||
+          path.equals("/api/research/organization/chief/inbox") ||
+          path.equals("/api/research/organization/nightly-reports") ||
+          path.equals("/api/research/organization/quality-office/weekly") ||
+          path.matches("/api/research/organization/families/[A-Za-z0-9_-]+/team") ||
+          path.matches("/api/research/organization/families/[A-Za-z0-9_-]+/exit-policy") ||
+          path.matches("/api/research/organization/families/[A-Za-z0-9_-]+/exit-plans") ||
           path.matches("/api/research/candidates/scan-status/[A-Za-z0-9_-]+") ||
           path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
     }

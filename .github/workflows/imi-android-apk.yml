@@ -122,6 +122,29 @@ jobs:
       - name: Build independent IMI APK
         working-directory: imi-android
         run: gradle --no-daemon assembleDebug
+      - name: Launch IMI on Android emulator and capture startup diagnostics
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"
+            adb install -r "$APK"
+            adb shell am force-stop app.imi.terminal || true
+            adb shell am start -W -n app.imi.terminal/.MainActivity
+            sleep 12
+            adb logcat -d -t 6000 > /tmp/imi-startup-logcat.txt
+            if ! adb shell pidof app.imi.terminal; then
+              cat /tmp/imi-startup-logcat.txt
+              exit 1
+            fi
+            if grep -E "FATAL EXCEPTION|AndroidRuntime.*Process: app.imi.terminal" /tmp/imi-startup-logcat.txt; then
+              cat /tmp/imi-startup-logcat.txt
+              exit 1
+            fi
+            echo "IMI launch smoke test passed"
       - name: Verify package identity and APK signature
         run: |
           APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"

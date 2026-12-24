@@ -368,20 +368,31 @@ async function loadOrganizationCommand(){
  if(!backendConnected){families.innerHTML='<div class="empty">برای دریافت چارت رسمی، گزارش مدیران و دفتر رئیس کل، ابتدا در صفحه «اتصال امن سرور» به API سازمان وصل شو.</div>';if(inbox)inbox.innerHTML='<div class="empty">سرور سازمان متصل نیست؛ هیچ گزارش محلی به‌جای دفتر رسمی نمایش داده نمی‌شود.</div>';return}
  families.innerHTML='<div class="empty">در حال دریافت ساختار سازمان از سرور…</div>';
  try{
-  const [m,box,nights,weeks,status]=await Promise.all([
+  const [m,box,nights,weeks,status,decisions]=await Promise.all([
    api('/api/research/organization/manifest'),
    api('/api/research/organization/chief/inbox?limit=20'),
    api('/api/research/organization/nightly-reports?limit=5'),
    api('/api/research/organization/quality-office/weekly?limit=5'),
-   api('/api/research/organization/status')
+   api('/api/research/organization/status'),
+   api('/api/research/organization/chief/decisions?limit=20')
   ]);
   const f=m.families||{},order=['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'];
   families.innerHTML=order.map(k=>{const x=f[k]||{},risk=x.risk_exit_unit||{};return '<article class="card org-family"><div class="org-tf">'+esc(x.primary_timeframe||'—')+' · '+esc(k)+'</div><h3>'+esc(x.manager?.role_id||'مدیر خانواده')+'</h3><div class="org-bullet">حالت تحلیل: '+esc(x.analysis_mode||'—')+'</div><div class="org-bullet">متخصصان: '+esc((x.specialists||[]).join(' · '))+'</div><div class="org-bullet">موتور ریسک: '+esc(risk.unit_id||'—')+'</div><div class="org-bullet">SL/TP: '+esc(risk.validation_status||'نیازمند اعتبارسنجی')+'</div></article>'}).join('');
   const aiFamily=f.INDEPENDENT_AI||{};if(ai)ai.innerHTML='<b>مدیر خانواده:</b> '+esc(aiFamily.manager?.role_id||'INDEPENDENT-AI-FAMILY-LEAD-001')+'<p>افق‌ها: '+esc((aiFamily.scopes||[]).map(x=>x.horizon).join(' · '))+'</p><p>نقش‌ها: '+esc((aiFamily.specialists||[]).join(' · '))+'</p><p>وضعیت اتصال: '+esc(aiFamily.provider_status||'DISABLED_UNLESS_CONFIGURED')+'</p><span class="tag">مشاور مدیران · بدون حق وتو یا تأیید خودکار</span>';
   const items=box.items||[];inbox.innerHTML=items.length?items.slice(0,12).map(x=>'<div class="org-event"><b>'+esc(x.event_type)+' · '+esc(x.family||'سازمان')+'</b><span>'+esc(x.recorded_at||'—')+' · اولویت '+esc(x.priority||'—')+'</span></div>').join(''):'<div class="empty">هنوز گزارشی در صندوق رئیس کل ثبت نشده است.</div>';
   const nr=nights.items||[],wr=weeks.items||[];audits.innerHTML=[...nr.map(x=>({kind:'ارزیابی شبانه',at:x.finished_at||x.started_at,status:x.status||x.overall_status})),...wr.map(x=>({kind:'دفتر کیفیت هفتگی',at:x.generated_at,status:x.status||x.management_summary?.overall_status}))].map(x=>'<div class="org-event"><b>'+esc(x.kind)+'</b><span>'+esc(x.at||'—')+' · '+esc(x.status||'ثبت‌شده')+'</span></div>').join('')||'<div class="empty">هنوز گزارش ارزیابی ثبت نشده است.</div>';
+  const ditems=decisions.items||[];const decisionBox=$('orgDecisions');if(decisionBox)decisionBox.innerHTML=ditems.length?ditems.map(x=>'<div class="org-event"><b>'+esc(x.decision)+' · '+esc(x.event_id)+'</b><span>'+esc(x.recorded_at)+' · '+esc(x.rationale)+'</span></div>').join(''):'<div class="empty">هنوز تصمیمی ثبت نشده است.</div>';
   if(metrics)metrics.innerHTML=[['وضعیت API',esc(status.status||'متصل')],['رئیس کل','یک مرجع نهایی'],['خانواده‌ها','۴ + هوش مستقل'],['چرخه شبانه','۲۲:۳۰ · Berlin']].map(x=>'<div class="card metric"><div class="label">'+x[0]+'</div><div class="value">'+x[1]+'</div></div>').join('');
  }catch(e){families.innerHTML='<div class="empty error">دریافت ساختار سازمان ناموفق بود: '+esc(e.message)+'</div>'}
+}
+async function submitChiefDecision(button){
+ const status=$('orgDecisionStatus');if(!backendConnected){if(status)status.textContent='ابتدا به سرور امن سازمان متصل شو.';return}
+ const payload={event_id:$('orgDecisionEvent').value.trim(),decision:$('orgDecisionType').value,rationale:$('orgDecisionRationale').value.trim(),corrective_action:$('orgCorrectiveAction').value.trim()||null};
+ if(!payload.event_id||payload.rationale.length<10){if(status)status.textContent='شناسه رویداد و دلیل تصمیم حداقل ۱۰ نویسه لازم است.';return}
+ if(button){button.disabled=true;button.textContent='در حال ثبت…'}
+ try{const result=await api('/api/research/organization/chief/decisions',{method:'POST',body:payload});if(status)status.textContent='تصمیم با شناسه '+result.decision_id+' در دفتر تغییرناپذیر ثبت شد.';$('orgDecisionRationale').value='';$('orgCorrectiveAction').value='';await loadOrganizationCommand()}
+ catch(e){if(status)status.textContent='ثبت تصمیم انجام نشد: '+e.message}
+ finally{if(button){button.disabled=false;button.textContent='ثبت تصمیم در دفتر رئیس کل'}}
 }
 function page(id){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===id));if(id==='independentai')loadIndependentAI();if(id==='live')loadLiveQuotes();if(id==='signals')loadSignals();if(id==='charts')loadChart($('chartPair').value,$('chartTimeframe').value,'mainChart');if(id==='dxy')loadDxy();if(id==='news')loadNews();if(id==='audit')loadAudit();if(id==='paper')loadPaper();if(id==='reports')loadReports();if(id==='dataLab'||id==='modelLab')runDataLab(null,id==='modelLab'?'model':undefined);if(id==='aiCouncil')renderAICouncil();if(id==='families')renderFamilyEngines();if(id==='inventor')renderInventorLedger();if(id==='connection')renderConnection();if(id==='organization')loadOrganizationCommand()}
 function familyClass(f){return f==='SCALP'?'scalp':f==='SWING'?'swing':f==='MULTI_DAY'?'multi':'turn'}

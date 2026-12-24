@@ -16,7 +16,7 @@ def test_professional_terminal_has_requested_pages_and_real_data_contracts():
     assert "Entry / SL / TP تا زمانی" in html
     assert "/api/data/free/news" in html
     assert "بدون کندل یا سیگنال ساختگی" in html
-    assert "Paper only" in html
+    assert "PAPER ACCOUNT ACTIVE" in html
 
 
 def test_root_route_serves_new_terminal_and_legacy_dashboard_is_preserved():

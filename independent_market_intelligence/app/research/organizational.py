@@ -362,7 +362,7 @@ def build_organization_manifest() -> dict[str, Any]:
                 "NIGHTLY_EVALUATION_REPORTS", "WEEKLY_QUALITY_REPORTS",
                 "INVENTION_EVALUATIONS", "RISK_AND_DATA_QUALITY_ESCALATIONS",
             ],
-            "decision_recording": "APPEND_ONLY_CHIEF_DECISION_LEDGER",
+            "decision_recording": "APPEND_ONLY_CHIEF_DECISION_LEDGER_IMPLEMENTED",
             "cannot_bypass": [
                 "VERIFIED_MARKET_DATA", "RISK_AND_COST_GATES",
                 "OUT_OF_SAMPLE_SCIENTIFIC_GATES", "INDEPENDENT_REVIEW",

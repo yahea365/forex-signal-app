@@ -40,13 +40,18 @@ class GenerateInput(BaseModel):
 
 
 def _configuration() -> dict:
-    if os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "false").strip().lower() != "true":
-        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
     key = os.getenv("GROQ_API_KEY", "").strip()
+    enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
+    # A server-side Groq key is the operator's opt-in when no explicit flag is set.
+    # An explicit "false" remains a hard disable; no key is ever accepted from the APK.
+    enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(key)
+    if not enabled:
+        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
     if len(key) < 32:
         raise HTTPException(status_code=503, detail="GROQ_API_KEY is not configured on the IMI server")
     provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ").strip()
-    approved = {x.strip() for x in os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",") if x.strip()}
+    approved_raw = os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").strip()
+    approved = {x.strip() for x in approved_raw.split(",") if x.strip()} if approved_raw else ({"GROQ"} if provider == "GROQ" else set())
     if not provider or provider not in approved:
         raise HTTPException(status_code=503, detail="Independent-AI provider is not explicitly allowlisted")
     model = os.getenv("IMI_INDEPENDENT_AI_MODEL_ID", os.getenv("IMI_GROQ_MODEL_ID", "openai/gpt-oss-120b")).strip()

@@ -2,7 +2,7 @@ from app.research.session_tool_routing import build_tool_performance_index,recom
 
 def test_tool_index_keys_pair_family_session_and_news_context():
     rows=[{"tool_id":"tool-a","family":"SCALP","symbol":"EURUSD","session_id":"EUROPE",
-           "news_id":"ECB-01","outcome":"WIN" if i<25 else "LOSS","net_r":0.5 if i<25 else -1,
+           "news_id":"ECB-01","outcome":"WIN" if i<20 else "LOSS","net_r":0.5 if i<20 else -1,
            "data_validated":True,"costs_validated":True} for i in range(30)]
     index=build_tool_performance_index(rows)
     item=index["records"][0]

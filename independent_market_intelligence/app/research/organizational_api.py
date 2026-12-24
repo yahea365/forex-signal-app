@@ -20,6 +20,7 @@ from app.research.outcome_ledger import OutcomeLedger
 from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.tool_evidence_registry import ToolEvidenceRegistry
+from app.research.chief_decision_registry import ChiefDecisionRegistry
 from app.research.independent_ai_family import REGISTRY as INDEPENDENT_AI_REGISTRY
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
@@ -39,6 +40,7 @@ OUTCOME_LEDGER = OutcomeLedger(str(DATA_DIR / "outcome_ledger.sqlite3"))
 INVENTION_REGISTRY = InventionRegistry(str(DATA_DIR / "inventions.sqlite3"))
 INVENTION_EVALUATION_REGISTRY = InventionEvaluationRegistry(str(DATA_DIR / "invention_assessments.sqlite3"))
 TOOL_EVIDENCE_REGISTRY = ToolEvidenceRegistry(str(DATA_DIR / "tool_evidence.sqlite3"))
+CHIEF_DECISION_REGISTRY = ChiefDecisionRegistry(str(DATA_DIR / "chief_signal_decisions.sqlite3"))
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -324,6 +326,35 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
         return {"items": QUALITY_OFFICE_REGISTRY.list(limit)}
     except (ValueError, RuntimeError, OSError) as exc:
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
+
+
+@router.post("/chief/decisions")
+def append_chief_signal_decision(body: dict, authorization: str | None = Header(default=None)):
+    """Record the Chief's evidence-backed review; approval is not signal emission."""
+    _authorize(authorization)
+    try:
+        decision = CHIEF_DECISION_REGISTRY.append(
+            signal_id=body.get("signal_id", ""),
+            origin_family=body.get("origin_family", ""),
+            decision=body.get("decision", ""),
+            rationale=body.get("rationale", ""),
+            evidence_refs=body.get("evidence_refs", []),
+        )
+        return decision
+    except (ValueError, RuntimeError, OSError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail="Chief decision requires valid signal identity, evidence and rationale") from exc
+
+
+@router.get("/chief/decisions")
+def list_chief_signal_decisions(
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        return {"items": CHIEF_DECISION_REGISTRY.list(limit)}
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Chief decision ledger integrity error") from exc
 
 
 @router.get("/chief/inbox")

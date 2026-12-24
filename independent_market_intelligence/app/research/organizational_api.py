@@ -477,6 +477,18 @@ def chief_decision_inbox(
                 "source_ref": outcome.get("candidate_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for decision in CHIEF_DECISION_REGISTRY.list(limit=registry_limit):
+            events.append({
+                "event_type": "CHIEF_DECISION_RECORDED",
+                "event_id": decision.get("decision_id"),
+                "recorded_at": decision.get("recorded_at"),
+                "recipient": "PROJECT_OWNER",
+                "family": None,
+                "priority": "NORMAL",
+                "summary": decision,
+                "source_ref": decision.get("event_id"),
+                "delivery": "APPEND_ONLY_CHIEF_DECISION_LEDGER",
+            })
         events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
         return {
             "inbox_id": "IMI-CHIEF-INBOX-001",

@@ -128,13 +128,31 @@ jobs:
           cd "$HOME/.local/share/imi-playwright"
           npx playwright install chromium
 
-      - name: Install Chromium shared libraries with Playwright dependency resolver
+      - name: Stage NSPR runtime library in the runner user's home without root
         shell: bash
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
-          cd "$HOME/.local/share/imi-playwright"
-          npx playwright install-deps chromium
+          BROWSER="$HOME/.cache/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell"
+          LIB_ROOT="$HOME/.local/opt/imi-playwright-runtime-libs"
+          DEB_DIR="$RUNNER_TEMP/imi-playwright-debs"
+          test -x "$BROWSER"
+          mkdir -p "$LIB_ROOT" "$DEB_DIR"
+
+          if ldd "$BROWSER" | grep -q 'libnspr4.so => not found'; then
+            (cd "$DEB_DIR" && apt-get download libnspr4)
+            NSPR_DEB="$(find "$DEB_DIR" -maxdepth 1 -type f -name 'libnspr4*.deb' -print -quit)"
+            test -n "$NSPR_DEB"
+            dpkg-deb -x "$NSPR_DEB" "$LIB_ROOT"
+          fi
+
+          export LD_LIBRARY_PATH="$LIB_ROOT/usr/lib/x86_64-linux-gnu:$LIB_ROOT/usr/lib:${LD_LIBRARY_PATH:-}"
+          ldd "$BROWSER" | tee "$RUNNER_TEMP/imi-chromium-ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/imi-chromium-ldd.txt"; then
+            echo "CHROMIUM_MISSING_SHARED_LIBRARIES"
+            exit 1
+          fi
+          echo "CHROMIUM_SHARED_LIBRARY_RESOLUTION=OK"
 
       - name: Verify the browser and Playwright test runner
         shell: bash
@@ -142,6 +160,7 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.local/bin:$PATH"
           export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+          export LD_LIBRARY_PATH="$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib:${LD_LIBRARY_PATH:-}"
           cd "$HOME/.local/share/imi-playwright"
           npx playwright --version
           npx playwright test

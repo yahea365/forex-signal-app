@@ -192,12 +192,11 @@ jobs:
           for shell_file in "$HOME/.profile" "$HOME/.bashrc"; do
             touch "$shell_file"
             if ! grep -Fq '# IMI_PLAYWRIGHT_ENV_BEGIN' "$shell_file"; then
-              cat >> "$shell_file" <<'EOF'
-# IMI_PLAYWRIGHT_ENV_BEGIN
-export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
-export LD_LIBRARY_PATH="$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib:$HOME/.local/opt/imi-playwright-runtime-libs/lib:${LD_LIBRARY_PATH:-}"
-# IMI_PLAYWRIGHT_ENV_END
-EOF
+              printf '%s\n' \
+                '# IMI_PLAYWRIGHT_ENV_BEGIN' \
+                'export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"' \
+                'export LD_LIBRARY_PATH="$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/lib/x86_64-linux-gnu:$HOME/.local/opt/imi-playwright-runtime-libs/usr/lib:$HOME/.local/opt/imi-playwright-runtime-libs/lib:${LD_LIBRARY_PATH:-}"' \
+                '# IMI_PLAYWRIGHT_ENV_END' >> "$shell_file"
             fi
           done
           cd "$HOME/.local/share/imi-playwright"

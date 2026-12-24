@@ -21,12 +21,14 @@ def _candidate(candidate_id, family="SCALP", win_rate=0.73, **overrides):
 
 def test_daily_targets_and_event_driven_turning_point_policy():
     policy = daily_signal_targets()
-    assert policy["daily_targets"]["SCALP"] == {"minimum": 20, "maximum": 25, "unit": "per_day"}
-    assert policy["daily_targets"]["SWING"]["minimum"] == 3
-    assert policy["daily_targets"]["SWING"]["maximum"] == 5
+    assert policy["daily_targets"]["SCALP"] == {"minimum": 15, "maximum": 20, "unit": "per_day"}
+    assert policy["daily_targets"]["SWING"]["minimum"] == 1
+    assert policy["daily_targets"]["SWING"]["maximum"] == 3
     assert policy["daily_targets"]["MULTI_DAY"]["minimum"] == 1
-    assert policy["daily_targets"]["MULTI_DAY"]["maximum"] == 2
+    assert policy["daily_targets"]["MULTI_DAY"]["maximum"] == 1
     assert policy["turning_point"]["mode"] == "EVENT_DRIVEN_NO_DAILY_QUOTA"
+    assert policy["two_week_sprint"]["sprint_days"] == 14
+    assert policy["two_week_sprint"]["quality_target"]["calibrated_win_rate_strictly_above"] == 0.70
     assert policy["signal_emission"] == "DISABLED"
 
 

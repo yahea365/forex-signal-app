@@ -109,6 +109,9 @@ input::placeholder{color:#7089a2}
 <div class="card"><h3>آزمایشگاه اختراع و ارزیابی مستقل</h3><div class="grid"><div class="card"><b>① تشخیص نیاز</b><p>ثبت ضعف توسط مدیر خانواده یا رئیس و تعریف معیار قابل سنجش.</p></div><div class="card"><b>② مخترع</b><p>ساخت ابزار، اندیکاتور، مدل یا روش جدید در محیط پژوهشی و نسخه‌بندی.</p></div><div class="card"><b>③ ارزیاب اختراع</b><p>بررسی منبع داده، نشت، OOS، هزینه، پایداری، تکرارپذیری و شکست‌ها.</p></div></div><p>ابزار فقط با تصویب رئیس به خانواده اضافه می‌شود؛ ارتقای خودکار ممنوع است.</p></div>
 <div class="card"><h3>دفتر ارزیابی سازمان</h3><div class="grid"><div class="card"><b>ممیزی شبانه · 22:30</b><p>بررسی کیفیت خانواده‌ها، داده، سیگنال‌های به‌بلوغ‌رسیده، ریسک، خطا و عدم صدور؛ گزارش به رئیس و ثبت در دفتر.</p></div><div class="card"><b>بهبود کیفی هفتگی · یکشنبه 20:00</b><p>ممیزی کامل سازمان، خانواده‌ها، AI، ابزارها، آزمایشگاه و اصلاحات؛ ثبت و اعلام نتیجه به رئیس.</p></div></div><p style="color:#f5c46b">زمان‌بندی در این صفحه سیاست سازمان است؛ اجرای خودکار باید با scheduler سرور تأیید شود. این رابط ادعای اجرای موفق آن را نمی‌کند.</p></div>
 <div class="card"><h3>گردش تأیید سیگنال</h3><div class="grid"><div class="card">اسکن و تحلیل چندمنبعی</div><div class="card">پیشنهاد → مدیر خانواده</div><div class="card">تأیید مدیر و ریسک</div><div class="card">رئیس: قبول / رد + ثبت دلیل</div><div class="card">خروجی سازمان فقط پس از تصویب</div></div><p>کاندید AI مسیر مستقیم به رئیس دارد و از تأیید مدیر خانواده عبور نمی‌کند.</p></div>
+
+<div class="card" style="border:1px solid #4b9dff"><h3>📚 دفتر زنده مدیران خانواده</h3><p>گزارش‌های واقعی ثبت‌شده خانواده‌ها از API سازمان؛ این پنل محتوای ذخیره‌شده را می‌خواند و داده نمونه نمی‌سازد.</p><button onclick="loadOrganizationReports()">دریافت گزارش‌های مدیران</button><div id="organizationReports" class="news"></div></div>
+<div class="grid"><div class="card" style="border:1px solid #ffd071"><h3>🌙 دفتر ممیزی شبانه</h3><p>گزارش آخرین اجرای ثبت‌شده، وضعیت هر مرحله و شکست/ردشدن مراحل.</p><button onclick="loadNightlyOffice()">خواندن گزارش شبانه</button><div id="nightlyOffice" class="news"></div></div><div class="card" style="border:1px solid #b99cff"><h3>📈 دفتر بهبود کیفی هفتگی</h3><p>گزارش کیفیت سازمان، خانواده‌ها، شواهد، اقدامات اصلاحی و محدودیت نمونه.</p><button onclick="loadWeeklyOffice()">خواندن گزارش هفتگی</button><div id="weeklyOffice" class="news"></div></div></div>
 </section></main>
 <script>
 const $=id=>document.getElementById(id);let signals=[],auditData=null;
@@ -279,6 +282,11 @@ async function generateAllIndependentAI(button){
  }catch(e){box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
  finally{if(button){button.disabled=false;button.textContent='تولید چهار Candidate'}}
 }
-async function refreshAll(){await loadSignals();loadLiveQuotes();loadChart('EURUSD');loadNews();loadAudit();loadPaper();loadReports()}
+async 
+async function renderOffice(target,url,label){const box=$(target);box.innerHTML='<div class="loading">در حال دریافت داده ثبت‌شده…</div>';try{const d=await api(url);box.innerHTML='<div class="newsitem"><b>'+esc(label)+'</b><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;color:#b9d2e8">'+esc(JSON.stringify(d,null,2))+'</pre></div>'}catch(e){box.innerHTML='<div class="newsitem error">'+esc(e.message)+'<p class="small">این وضعیت به معنی نبود داده یا نیاز به توکن معتبر است؛ گزارش ساختگی نمایش داده نمی‌شود.</p></div>'}}
+function loadOrganizationReports(){return renderOffice('organizationReports','/api/research/organization/reports?limit=100','گزارش‌های مدیران خانواده')}
+function loadNightlyOffice(){return renderOffice('nightlyOffice','/api/research/organization/nightly-reports?limit=100','دفتر ممیزی شبانه')}
+function loadWeeklyOffice(){return renderOffice('weeklyOffice','/api/research/organization/quality-office/weekly?limit=100','دفتر کیفیت هفتگی')}
+function refreshAll(){await loadSignals();loadLiveQuotes();loadChart('EURUSD');loadNews();loadAudit();loadPaper();loadReports()}
 refreshAll();setInterval(()=>{if(document.visibilityState==='visible'){loadLiveQuotes();if($('paper')?.classList.contains('active'))loadPaper()}},30000);
 </script></body></html>

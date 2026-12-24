@@ -1,6 +1,8 @@
-def test_autonomy_cycle_api_persists_inventions_and_reports_blocked_evaluation():
+def test_autonomy_cycle_api_persists_inventions_and_reports_blocked_evaluation(monkeypatch):
     from fastapi.testclient import TestClient
+    import app.research.autonomy as autonomy
     from app.main import app
+    monkeypatch.setattr(autonomy, "inventor_status", lambda now=None: {"inventor_enabled": True, "reason": "TEST_NON_HOLIDAY", "local_date": "2026-12-23", "timezone": "Europe/Berlin"})
 
     client = TestClient(app)
     response = client.post("/api/research/autonomy/cycle", json={
@@ -53,9 +55,11 @@ def test_chief_decision_api_reads_immutable_snapshot_and_fails_closed():
 
 
 
-def test_invention_evaluation_api_persists_append_only_assessment():
+def test_invention_evaluation_api_persists_append_only_assessment(monkeypatch):
     from fastapi.testclient import TestClient
+    import app.main as main
     from app.main import app
+    monkeypatch.setattr(main, "inventor_status", lambda: {"inventor_enabled": True, "reason": "TEST_NON_HOLIDAY", "local_date": "2026-12-23", "timezone": "Europe/Berlin"})
 
     client = TestClient(app)
     created = client.post("/api/research/inventions/generate", json={

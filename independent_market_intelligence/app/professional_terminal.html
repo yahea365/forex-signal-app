@@ -260,5 +260,5 @@ async function generateAllIndependentAI(button){
  finally{if(button){button.disabled=false;button.textContent='تولید چهار Candidate'}}
 }
 async function refreshAll(){await loadSignals();loadLiveQuotes();loadChart('EURUSD');loadNews();loadAudit();loadPaper();loadReports()}
-refreshAll();setInterval(()=>{if(document.visibilityState==='visible')loadLiveQuotes()},30000);
+refreshAll();setInterval(()=>{if(document.visibilityState==='visible'){loadLiveQuotes();if($('paper')?.classList.contains('active'))loadPaper()}},30000);
 </script></body></html>

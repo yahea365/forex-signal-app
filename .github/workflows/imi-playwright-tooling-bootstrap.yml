@@ -128,6 +128,14 @@ jobs:
           cd "$HOME/.local/share/imi-playwright"
           npx playwright install chromium
 
+      - name: Install Chromium shared libraries with Playwright dependency resolver
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          cd "$HOME/.local/share/imi-playwright"
+          npx playwright install-deps chromium
+
       - name: Verify the browser and Playwright test runner
         shell: bash
         run: |
@@ -147,7 +155,7 @@ jobs:
             echo "Installed for user: $(whoami)"
             echo "Tool directory: $HOME/.local/share/imi-playwright"
             echo "Browser cache: $HOME/.cache/ms-playwright"
-            echo "Scope: isolated tooling only; no IMI service, broker, trading, or system packages changed."
+            echo "Scope: isolated tooling plus Chromium runtime libraries only; no IMI service, broker, or trading settings changed."
           } > "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"
           chmod 600 "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"
           cat "$HOME/.local/share/imi-playwright/INSTALLATION-STATUS.txt"

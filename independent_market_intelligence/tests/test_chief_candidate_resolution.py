@@ -42,6 +42,8 @@ def test_chief_resolver_requires_candidate_to_exist_and_match_family(tmp_path, m
 def test_chief_decision_endpoint_requires_snapshot_and_checksum_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DATA_DIR", tmp_path)
     monkeypatch.setattr(api, "_authorize", lambda authorization: None)
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+    monkeypatch.setattr(api, "CHIEF_DECISION_REGISTRY", ChiefDecisionRegistry(str(tmp_path / "chief.sqlite3")))
     _candidate_db(tmp_path / "active_signal_ledger.sqlite3")
     with pytest.raises(HTTPException) as missing_evidence:
         api.append_chief_signal_decision({

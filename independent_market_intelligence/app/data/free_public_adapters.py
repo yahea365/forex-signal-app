@@ -71,10 +71,16 @@ def fetch_gdelt_news(query: str = "forex OR currency OR central bank OR inflatio
     for row in body.get("articles", []):
         if not isinstance(row, dict) or not row.get("url") or not row.get("title"):
             continue
+        article_url = str(row["url"])
+        published_at = str(row.get("seendate", ""))
+        news_id = "GDELT-" + hashlib.sha256(
+            (article_url + "|" + published_at).encode("utf-8")
+        ).hexdigest()[:24].upper()
         items.append({
+            "news_id": news_id,
             "headline": str(row.get("title", ""))[:1000],
-            "url": str(row["url"]), "source_domain": str(row.get("domain", ""))[:300],
-            "published_at": str(row.get("seendate", "")),
+            "url": article_url, "source_domain": str(row.get("domain", ""))[:300],
+            "published_at": published_at,
             "language": str(row.get("language", ""))[:20],
             "source_country": str(row.get("sourcecountry", ""))[:20],
             "provider_id": "GDELT_DOC_2",

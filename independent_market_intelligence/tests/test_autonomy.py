@@ -7,7 +7,8 @@ from app.research.adaptive_tools import select_research_tools
 
 
 def test_diagnostic_routes_missing_tools_into_invention_loop():
-    result = build_autonomous_research_cycle("SCALP", "LONDON", "TRANSITION")
+    from datetime import datetime, timezone
+    result = build_autonomous_research_cycle("SCALP", "LONDON", "TRANSITION", now=datetime(2026, 12, 23, 12, tzinfo=timezone.utc))
     assert result["mode"] == "AUTONOMOUS_RESEARCH_GOVERNANCE"
     assert result["diagnostic"]["needs"]
     assert result["inventions_generated"] == 8
@@ -213,11 +214,12 @@ def test_segment_invention_budget_is_bounded_and_diagnostics_are_retained(tmp_pa
 
 
 def test_diagnostic_only_segment_budget_does_not_invent():
+    from datetime import datetime, timezone
     from app.research.autonomy import build_autonomous_research_cycle
 
     result = build_autonomous_research_cycle(
         "SCALP", "LONDON", "TRENDING",
-        event_context="RELEASE", event_type="CPI", invention_limit=0,
+        event_context="RELEASE", event_type="CPI", invention_limit=0, now=datetime(2026, 12, 23, 12, tzinfo=timezone.utc),
     )
     assert result["cycle_status"] == "DIAGNOSTIC_ONLY_SEGMENT_BUDGET"
     assert result["diagnostic"]["event_type"] == "CPI"

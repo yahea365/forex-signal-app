@@ -7,7 +7,7 @@ def test_professional_terminal_has_requested_pages_and_real_data_contracts():
     for page in ("signals", "charts", "dxy", "news", "audit", "paper", "reports"):
         assert f'id="{page}" class="page"' in html
         assert f'data-page="{page}"' in html
-    for field in ("نقطه / محدوده ورود", "حد ضرر SL", "اهداف رنگی", "۰٫۰۱ lot", "۱۰۰ USD"):
+    for field in ("نقطه / محدوده ورود", "حد ضرر SL", "اهداف رنگی", "۰٫۰۱ لات", "۱۰۰ دلار"):
         assert field in html or field.replace("۰٫۰۱", "0.01").replace("۱۰۰", "100") in html
     assert "/api/data/free/yahoo-history?symbol=" in html
     assert "/api/data/free/yahoo-history?symbol=DXY" in html

@@ -281,6 +281,9 @@ def build_organization_manifest() -> dict[str, Any]:
         spec = FAMILY_SPECS[family]
         families[family] = {
             "family": family,
+            "corporate_color": {"SCALP": "#00E6A0", "SWING": "#4B9DFF", "MULTI_DAY": "#B28CFF", "FUTURE_TURNING_POINT": "#F6C766"}[family],
+            "workflow_authority": "SPECIALISTS_REPORT_TO_FAMILY_MANAGER; MANAGER_ESCALATES_TO_CHIEF; CHIEF_FINAL_SIGNER",
+            "signal_candidate_fields": ["signal_id", "direction", "symbol", "issued_at", "entry_or_zone", "stop_loss", "take_profit_1", "take_profit_2", "take_profit_3", "snapshot_id", "session_id", "news_event_ids", "tool_ids", "evidence_refs"],
             "manager": {
                 "role_id": spec["manager_id"],
                 "version": spec["manager_version"],

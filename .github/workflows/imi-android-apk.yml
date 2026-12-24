@@ -129,18 +129,8 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.terminal'"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           sha256sum "$APK" > "$APK.sha256"
-      - name: Upload installable APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: IMI-Android-APK
-          path: |
-            imi-android/app/build/outputs/apk/debug/app-debug.apk
-            imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
-          if-no-files-found: error
-          retention-days: 30
       - name: Launch IMI on Android emulator and capture startup diagnostics
-        timeout-minutes: 6
-        continue-on-error: true
+        timeout-minutes: 10
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -153,7 +143,12 @@ jobs:
           ram-size: 2048
           heap-size: 512
           script: |
+            set -euo pipefail
+            echo "Connected Android devices:"
+            adb devices -l
+            adb wait-for-device
             APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"
+            test -s "$APK"
             adb install -r "$APK"
             adb shell am force-stop app.imi.terminal || true
             adb shell am start -W -n app.imi.terminal/.MainActivity
@@ -168,3 +163,12 @@ jobs:
               exit 1
             fi
             echo "IMI launch smoke test passed"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMI-Android-APK
+          path: |
+            imi-android/app/build/outputs/apk/debug/app-debug.apk
+            imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 30

@@ -475,6 +475,106 @@ def chief_approved_research_output(
             "broker_execution": "DISABLED", "live_trading": "DISABLED"}
 
 
+@router.get("/tools/profiles")
+def list_tool_specialization_profiles(
+    tool_id: str | None = None,
+    authorization: str | None = Header(default=None),
+):
+    """List append-only tool identities and their pair/family/session/event scopes."""
+    _authorize(authorization)
+    try:
+        items = TOOL_SPECIALIZATION_REGISTRY.list_profiles(tool_id=tool_id)
+        return {
+            "registry_id": "TOOL-SPECIALIZATION-REGISTRY-001",
+            "items": items,
+            "count": len(items),
+            "promotion": "CHIEF_APPROVAL_AND_INDEPENDENT_EVALUATION_REQUIRED",
+        }
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Tool profile registry integrity error") from exc
+
+
+@router.post("/tools/profiles")
+def register_tool_specialization_profile(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+):
+    """Register a versioned tool profile; registration does not activate or promote it."""
+    _authorize(authorization)
+    try:
+        result = TOOL_SPECIALIZATION_REGISTRY.register_profile(payload)
+        return {
+            **result,
+            "registry_id": "TOOL-SPECIALIZATION-REGISTRY-001",
+            "activation": "NOT_AUTHORIZED",
+            "chief_approval_required": True,
+        }
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Tool profile registration failed closed") from exc
+
+
+@router.get("/tools/evidence")
+def list_tool_specialization_evidence(
+    profile_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        items = TOOL_SPECIALIZATION_REGISTRY.list_evidence(profile_id=profile_id, limit=limit)
+        return {
+            "items": items,
+            "count": len(items),
+            "source_trust": "CALLER_ATTESTED_NOT_VENDOR_AUTHENTICATED",
+            "promotion": "FORBIDDEN",
+        }
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Tool evidence ledger integrity error") from exc
+
+
+@router.post("/tools/evidence")
+def append_tool_specialization_evidence(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        return TOOL_SPECIALIZATION_REGISTRY.append_evidence(payload)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Tool evidence registration failed closed") from exc
+
+
+@router.post("/tools/select")
+def select_contextual_tools(
+    payload: dict,
+    authorization: str | None = Header(default=None),
+):
+    """Return only exact-context, independently reviewed OOS-qualified research tools."""
+    _authorize(authorization)
+    context = payload.get("context")
+    if not isinstance(context, dict):
+        raise HTTPException(status_code=422, detail="context object is required")
+    try:
+        result = TOOL_SPECIALIZATION_REGISTRY.select(
+            context,
+            min_effective_n=payload.get("min_effective_n", 30),
+            min_date_clusters=payload.get("min_date_clusters", 10),
+        )
+        return {
+            **result,
+            "chief_approval_required_before_family_adoption": True,
+            "automatic_tool_promotion": "DISABLED",
+        }
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Contextual tool selection failed closed") from exc
+
+
 @router.get("/chief/inbox")
 def chief_decision_inbox(
     limit: int = Query(default=200, ge=1, le=2000),

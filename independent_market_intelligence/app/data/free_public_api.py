@@ -122,10 +122,11 @@ def index_history(symbol: str = Query("DXY", min_length=2, max_length=4),
 
 @router.get("/yahoo-history")
 def yahoo_history(symbol: str = Query("EURUSD", min_length=3, max_length=6),
+                  timeframe: str = Query("D1", max_length=3),
                   authorization: str | None = Header(default=None)):
-    """Yahoo daily FX/DXY chart data, research-only, with explicit provenance."""
+    """Yahoo public FX/index chart data for supported intervals, research-only, with provenance."""
     _authorize(authorization)
-    return _run(fetch_yahoo_daily_history, symbol)
+    return _run(fetch_yahoo_daily_history, symbol, timeframe)
 
 @router.get("/eurostat")
 def eurostat(dataset_id: str = Query(..., min_length=1, max_length=100),

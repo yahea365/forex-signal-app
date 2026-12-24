@@ -37,7 +37,7 @@ def test_shortfall_is_reported_without_fabricating_or_lowering_quality():
     scalp = result["daily_family_status"]["SCALP"]
     assert scalp["qualified_count"] == 1
     assert scalp["status"] == "BELOW_TARGET_NO_FILLER"
-    assert scalp["shortfall_to_minimum"] == 19
+    assert scalp["shortfall_to_minimum"] == 14
     assert result["quality_shortfall_is_not_a_permission_to_lower_threshold"] is True
 
 

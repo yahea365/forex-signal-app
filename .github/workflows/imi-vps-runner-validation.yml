@@ -27,6 +27,12 @@ jobs:
       run:
         working-directory: independent_market_intelligence
     steps:
+      - name: Checkout the authorized IMI research branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
+
       - name: Confirm this job is running on the registered VPS runner
         working-directory: .
         run: |
@@ -39,12 +45,6 @@ jobs:
           test "$RUNNER_OS" = "Linux"
           test "$RUNNER_ARCH" = "X64"
           test "$(whoami)" = "imi-runner"
-
-      - name: Checkout the authorized IMI research branch
-        uses: actions/checkout@v4
-        with:
-          ref: independent-market-intelligence/bootstrap
-          clean: true
 
       - name: Set up Python
         uses: actions/setup-python@v5

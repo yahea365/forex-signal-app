@@ -35,7 +35,10 @@ permissions:
 jobs:
   build-imi-apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
+    env:
+      # Hosted runners may lack KVM; enable Android Emulator's TCG software CPU mode.
+      ANDROID_I_WANT_MY_TCG: yes
     steps:
       - name: Checkout
         uses: actions/checkout@v4

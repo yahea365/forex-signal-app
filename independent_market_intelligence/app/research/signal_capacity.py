@@ -10,9 +10,9 @@ import math
 from typing import Any
 
 FAMILY_TARGETS = {
-    "SCALP": {"minimum": 20, "maximum": 25, "unit": "per_day"},
-    "SWING": {"minimum": 3, "maximum": 5, "unit": "per_day"},
-    "MULTI_DAY": {"minimum": 1, "maximum": 2, "unit": "per_day"},
+    "SCALP": {"minimum": 15, "maximum": 20, "unit": "per_day"},
+    "SWING": {"minimum": 1, "maximum": 3, "unit": "per_day"},
+    "MULTI_DAY": {"minimum": 1, "maximum": 1, "unit": "per_day"},
 }
 TURNING_POINT_POLICY = {
     "family": "FUTURE_TURNING_POINT",
@@ -27,6 +27,15 @@ TURNING_POINT_POLICY = {
         "location_and_reversal_confirmation",
     ],
 }
+TWO_WEEK_SPRINT = {
+    "sprint_days": 14,
+    "objective": "INCREASE_VALIDATED_SIGNAL_CAPACITY_WITHOUT_LOWERING_QUALITY",
+    "daily_targets": {"SCALP": {"minimum": 15, "maximum": 20}, "SWING": {"minimum": 1, "maximum": 3}, "MULTI_DAY": {"minimum": 1, "maximum": 1}},
+    "quality_target": {"calibrated_win_rate_strictly_above": 0.70, "positive_net_expectancy_after_all_costs": True},
+    "review_cadence": ["nightly_family_evaluation", "weekly_organization_review", "chief_decision_engineer_review"],
+    "shortfall_response": ["expand_candidate_discovery", "audit_data_coverage", "test_new_tools_and_models", "repair_or_retire_weak_tools", "report_unmet_targets_without_filler"],
+    "status": "OBJECTIVE_NOT_ACHIEVED_UNTIL_INDEPENDENTLY_MEASURED",
+}
 SCIENTIFIC_GATES = (
     "mathematical_validity", "statistical_validity", "data_sufficiency",
     "temporal_oos", "net_economic_validity",
@@ -36,7 +45,8 @@ SCIENTIFIC_GATES = (
 def daily_signal_targets() -> dict[str, Any]:
     """Return versioned capacity goals without implying current readiness."""
     return {
-        "policy_version": "imi-daily-signal-capacity-v1",
+        "policy_version": "imi-two-week-signal-capacity-v2",
+        "two_week_sprint": dict(TWO_WEEK_SPRINT),
         "daily_targets": {key: dict(value) for key, value in FAMILY_TARGETS.items()},
         "turning_point": dict(TURNING_POINT_POLICY),
         "quality_target": {

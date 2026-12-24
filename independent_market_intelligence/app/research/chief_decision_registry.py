@@ -64,7 +64,7 @@ class ChiefDecisionRegistry:
         decision_id = "CHIEF-" + digest[:24].upper()
         decided_at = datetime.now(timezone.utc).isoformat()
         with sqlite3.connect(self.path, timeout=10) as db:
-            db.execute("INSERT OR IGNORE INTO chief_signal_decisions VALUES(?,?,?,?,?,?,?,?,?)",
+            db.execute("INSERT OR IGNORE INTO chief_signal_decisions VALUES(?,?,?,?,?,?,?,?)",
                        (decision_id, signal_id, origin_family, decision, rationale,
                         _canonical(payload["evidence_refs"]), decided_at, digest))
             row = db.execute("SELECT decision_id,signal_id,origin_family,decision,rationale,"

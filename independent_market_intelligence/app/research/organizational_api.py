@@ -418,6 +418,63 @@ def list_chief_signal_decisions(
         raise HTTPException(status_code=500, detail="Chief decision ledger integrity error") from exc
 
 
+@router.get("/chief/approved-output")
+def chief_approved_research_output(
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    """Expose only Chief-approved, evidence-bound candidates as organization research output."""
+    _authorize(authorization)
+    import json
+    import sqlite3
+
+    approved = []
+    seen = set()
+    for decision in CHIEF_DECISION_REGISTRY.list(limit=min(limit * 4, 2000)):
+        signal_id = decision["signal_id"]
+        if signal_id in seen:
+            continue
+        seen.add(signal_id)
+        if decision["decision"] != "APPROVE":
+            continue
+        try:
+            candidate = _resolve_chief_candidate(signal_id, decision["origin_family"])
+            required_refs = {candidate.get("snapshot_id"), candidate.get("snapshot_sha256")}
+            if candidate.get("candidate_sha256"):
+                required_refs.add(candidate["candidate_sha256"])
+            if not required_refs.issubset(set(decision["evidence_refs"])):
+                continue
+            if decision["origin_family"] == "AI":
+                packet = (INDEPENDENT_AI_REGISTRY.get_candidate(signal_id) or {}).get("candidate")
+                if not packet:
+                    continue
+                packet = {**packet, "signal_id": signal_id, "signal_index": "AI"}
+            else:
+                with sqlite3.connect(DATA_DIR / "active_signal_ledger.sqlite3") as db:
+                    row = db.execute("SELECT payload FROM signals WHERE signal_id=?", (signal_id,)).fetchone()
+                if not row:
+                    continue
+                packet = json.loads(row[0])
+            approved.append({
+                "signal_id": signal_id, "origin_family": decision["origin_family"],
+                "decision_id": decision["decision_id"], "chief_decision": "APPROVE",
+                "chief_decided_at": decision["decided_at"], "rationale": decision["rationale"],
+                "evidence_refs": decision["evidence_refs"], "candidate": packet,
+                "organization_output": "CHIEF_APPROVED_RESEARCH_SIGNAL",
+                "signal_emission": "RESEARCH_APP_OUTPUT_ONLY",
+                "broker_execution": "DISABLED", "live_trading": "DISABLED",
+            })
+            if len(approved) >= limit:
+                break
+        except (HTTPException, RuntimeError, OSError, sqlite3.Error, TypeError, ValueError):
+            continue
+    return {"items": approved, "count": len(approved),
+            "approval_authority": "CHIEF_DECISION_ENGINEER",
+            "output_scope": "APP_RESEARCH_SIGNAL_CARDS_ONLY",
+            "signal_emission": "RESEARCH_APP_OUTPUT_ONLY",
+            "broker_execution": "DISABLED", "live_trading": "DISABLED"}
+
+
 @router.get("/chief/inbox")
 def chief_decision_inbox(
     limit: int = Query(default=200, ge=1, le=2000),

@@ -617,7 +617,7 @@ async function runInventorExperiment(btn){if(btn)btn.disabled=true;$('inventorSt
 
 
 const IMI_AI_SCOPES={SCALP:'AI-SCOPE-SCALP-001',SWING:'AI-SCOPE-SWING-001',MULTI_DAY:'AI-SCOPE-MULTI-DAY-001',FUTURE_TURNING_POINT:'AI-SCOPE-TURNING-POINT-001'};
-async function postApi(url,body){const r=await fetch(url,{method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));if(!r.ok)throw Error(d.detail||'خطای API '+r.status);return d}
+async function postApi(url,body){if(!backendConnected||!backendBase||!backendToken)throw Error('برای ثبت تصمیم/درخواست سازمانی ابتدا به سرور IMI متصل شوید.');return await nativeApiRequest(backendBase,url,backendToken,'POST',JSON.stringify(body))}
 async function loadIndependentAI(){
  const cards=$('independentAICards'),metrics=$('independentAIMetrics');cards.innerHTML='<div class="empty">در حال دریافت وضعیت مدل و دفتر Candidateها…</div>';
  try{

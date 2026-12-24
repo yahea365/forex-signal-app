@@ -9,6 +9,7 @@ feeds alone to authorize orders or infer executable bid/ask prices.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import math
 import os

@@ -20,6 +20,8 @@ def test_gdelt_headlines_have_attribution_and_original_urls():
     r = fetch_gdelt_news(client=c)
     assert r["count"] == 1
     assert r["items"][0]["url"] == "https://news.test/a"
+    assert r["items"][0]["news_id"].startswith("GDELT-")
+    assert len(r["items"][0]["news_id"]) == 30
     assert "GDELT Project" in r["attribution"]
     assert r["operational_eligibility"] == "RESEARCH_CONTEXT_ONLY"
     c.close()

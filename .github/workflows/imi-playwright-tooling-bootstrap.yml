@@ -108,7 +108,11 @@ jobs:
           test('headless Chromium starts, lays out DOM, and captures a screenshot', async ({ page }) => {
             await page.setViewportSize({ width: 1280, height: 720 });
             await page.setContent(
-              '<!doctype html><html><head><title>IMI QA</title></head>' +
+              '<!doctype html><html><head><title>IMI QA</title>' +
+              '<style>html,body{margin:0;padding:0;background:#fff}' +
+              'main{display:block;min-height:180px;padding:24px}' +
+              'h1{display:block;height:40px;line-height:40px;margin:0;padding:0;' +
+              'font:32px/40px Arial,sans-serif;color:#111}</style></head>' +
               '<body><main><h1>IMI browser QA ready</h1></main></body></html>'
             );
             await expect(page).toHaveTitle('IMI QA');

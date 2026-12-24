@@ -25,3 +25,19 @@ def test_root_route_serves_new_terminal_and_legacy_dashboard_is_preserved():
     assert 'professional_terminal.html' in main
     assert 'def legacy_dashboard()' in main
     assert 'dashboard.html' in main
+
+
+def test_paper_account_uses_fixed_capital_real_quotes_and_no_broker_orders():
+    base = Path(__file__).resolve().parents[1]
+    html = (base / "app" / "professional_terminal.html").read_text(encoding="utf-8")
+    android = (base.parent / "imi-android" / "app" / "src" / "main" / "assets" / "index.html").read_text(encoding="utf-8")
+    for document in (html, android):
+        assert "PAPER_ACCOUNT_KEY='imi_paper_account_v1'" in document
+        assert "starting_capital_usd:100,balance_usd:100" in document
+        assert "lot_size:.01" in document
+        assert "/api/data/free/biquote-live" in document
+        assert "data_status==='VALID'" in document
+        assert "TAKE_PROFIT_1" in document
+        assert "MANUAL_PAPER_CLOSE" in document
+        assert "کمیسیون، Swap و لغزش کسر نشده‌اند" in document
+        assert "هیچ سفارشی به بروکر ارسال نمی‌شود" in document

@@ -1,0 +1,129 @@
+name: IMI Browser UI QA
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "independent_market_intelligence/app/dashboard.html"
+      - ".github/workflows/imi-browser-ui-qa.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-browser-ui-qa
+  cancel-in-progress: false
+
+jobs:
+  browser-ui:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Verify dedicated IMI runner and browser tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          export PATH="$HOME/.local/bin:$PATH"
+          node --version
+          npm --version
+          test -x "$HOME/.local/share/imi-playwright/node_modules/.bin/playwright"
+          echo "IMI_UI_QA_RUNNER=VERIFIED"
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+
+      - name: Prepare app and Playwright test
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOL_HOME="$HOME/.local/share/imi-playwright"
+          mkdir -p "$TOOL_HOME/tests"
+          cp independent_market_intelligence/app/dashboard.html "$TOOL_HOME/imi-dashboard-under-test.html"
+          cat > "$TOOL_HOME/tests/imi-dashboard.spec.cjs" <<'EOF'
+          const { test, expect } = require('@playwright/test');
+          const path = require('path');
+
+          test('IMI dashboard renders the real research UI and four family options', async ({ page }) => {
+            await page.setViewportSize({ width: 1365, height: 900 });
+            await page.goto('http://127.0.0.1:4173/');
+            await expect(page).toHaveTitle('Independent Market Intelligence');
+            await expect(page.getByRole('heading', { name: 'Independent Market Intelligence' })).toBeVisible();
+            await expect(page.getByText('مستقل از ELIA QUANT')).toBeVisible();
+            for (const family of ['SCALP', 'SWING', 'MULTI_DAY', 'FUTURE_TURNING_POINT']) {
+              await expect(page.locator('#family option', { hasText: family })).toHaveCount(1);
+            }
+            await expect(page.locator('#signals')).toBeVisible();
+            await expect(page.locator('#summary')).toBeVisible();
+            await expect(page.getByText(/بدون اجرای معامله/)).toBeVisible();
+            await page.screenshot({ path: path.join(process.env.RUNNER_TEMP || '/tmp', 'imi-dashboard-desktop.png'), fullPage: true });
+          });
+
+          test('dashboard navigation opens candidate, history and report panels', async ({ page }) => {
+            await page.goto('http://127.0.0.1:4173/');
+            await page.getByRole('button', { name: 'خروجی‌های فرصت پژوهشی' }).click();
+            await expect(page.locator('#page-candidates')).toHaveClass(/active/);
+            await expect(page.locator('#candidateFeed')).toBeVisible();
+            await page.getByRole('button', { name: 'تاریخچه پروژه خودمختار' }).click();
+            await expect(page.locator('#page-history')).toHaveClass(/active/);
+            await expect(page.locator('#projectTimeline')).toBeVisible();
+            await page.getByRole('button', { name: 'دفتر ثبت و گزارش‌ها' }).click();
+            await expect(page.locator('#page-reports')).toHaveClass(/active/);
+            await expect(page.locator('#nightlyReports')).toBeVisible();
+            await expect(page.locator('#weeklyReports')).toBeVisible();
+          });
+
+          test('mobile viewport remains usable and page controls are visible', async ({ page }) => {
+            await page.setViewportSize({ width: 390, height: 844 });
+            await page.goto('http://127.0.0.1:4173/');
+            await expect(page.locator('.page-nav')).toBeVisible();
+            await expect(page.locator('#page-project')).toBeVisible();
+            const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+            expect(overflow).toBe(false);
+            await page.screenshot({ path: path.join(process.env.RUNNER_TEMP || '/tmp', 'imi-dashboard-mobile.png'), fullPage: true });
+          });
+          EOF
+          cat > "$TOOL_HOME/playwright.config.cjs" <<'EOF'
+          module.exports = {
+            testDir: './tests',
+            reporter: 'list',
+            workers: 1,
+            timeout: 45000,
+            use: { headless: true }
+          };
+          EOF
+
+      - name: Serve the checked-out IMI dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4173 --directory independent_market_intelligence/app > "$RUNNER_TEMP/imi-ui-server.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/imi-ui-server.pid"
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:4173/dashboard.html > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:4173/dashboard.html > /dev/null
+
+      - name: Run real IMI dashboard Playwright checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOL_HOME="$HOME/.local/share/imi-playwright"
+          cd "$TOOL_HOME"
+          npx playwright test tests/imi-dashboard.spec.cjs
+
+      - name: Stop temporary web server
+        if: always()
+        shell: bash
+        run: |
+          if test -f "$RUNNER_TEMP/imi-ui-server.pid"; then
+            kill "$(cat "$RUNNER_TEMP/imi-ui-server.pid")" 2>/dev/null || true
+          fi

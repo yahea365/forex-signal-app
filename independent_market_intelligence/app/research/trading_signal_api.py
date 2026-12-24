@@ -108,6 +108,9 @@ def build_signal(snapshot: dict, family: str) -> dict:
     return {
         "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:atr-breakout-v1")),
         "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "candidate_state": "PENDING_CHIEF_REVIEW",
+        "chief_decision_required": True,
+        "organization_output": "PENDING_CHIEF_APPROVAL",
         "signal_type": "REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
         "family": family, "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],
         "direction": direction, "entry": round(entry, 8), "stop_loss": round(sl, 8),

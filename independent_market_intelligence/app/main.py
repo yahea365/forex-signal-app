@@ -260,6 +260,7 @@ class SpecialistPanelInput(BaseModel):
     horizon:Literal["SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT"]
     evidence_refs:list[dict]
     roles:list[str]=Field(default_factory=lambda:sorted(ROLES),min_length=1,max_length=12)
+    invention_id:str|None=Field(default=None,min_length=64,max_length=64)
 
 class ScientificPreregistrationInput(BaseModel):
     specification:dict
@@ -2011,6 +2012,89 @@ def append_external_specialist_evidence(body:SpecialistEvidenceInput,
         raise HTTPException(status_code=422,detail=str(exc)) from exc
 
 
+def _build_verified_invention_review_context(invention_id:str|None,family:str):
+    """Resolve invention context from the immutable server registries, never client text."""
+    if not invention_id:
+        return None
+    if len(invention_id)!=64 or any(ch not in "0123456789abcdef" for ch in invention_id):
+        raise HTTPException(status_code=422,detail="invention_id must be a lowercase SHA-256 registry ID")
+    invention=INVENTIONS.get(invention_id)
+    if invention is None:
+        raise HTTPException(status_code=404,detail="Registered invention not found")
+    specification=invention.get("specification",invention)
+    registered_family=str(invention.get("family") or specification.get("family") or "").upper()
+    if registered_family!=family:
+        raise HTTPException(status_code=422,detail="Invention family must match the specialist review family")
+
+    allowed_spec_fields=(
+        "invention_id","family","name","grammar_version","expression_dsl",
+        "falsifiable_hypothesis","parameter_space","required_controls",
+        "acceptance_gates","sandbox_binding","execution_status",
+    )
+    safe_spec={}
+    for key in allowed_spec_fields:
+        value=specification.get(key)
+        if isinstance(value,str):
+            safe_spec[key]=value[:2500]
+        elif isinstance(value,list):
+            safe_spec[key]=[
+                item[:400] if isinstance(item,str) else item
+                for item in value[:24]
+            ]
+        elif isinstance(value,dict):
+            safe_spec[key]={str(k)[:80]:v for k,v in list(value.items())[:24]}
+        elif value is None or isinstance(value,(bool,int,float)):
+            safe_spec[key]=value
+
+    evaluations=INVENTION_ASSESSMENTS.list(invention_id,limit=5)
+    review_rows=[]
+    for row in evaluations:
+        assessment=row.get("assessment") or {}
+        summary_fields=(
+            "status","decision","score","passed_gates","failed_gates",
+            "blocking_reasons","recommendation","eligible_for_promotion",
+            "readiness","limitations",
+        )
+        summary={}
+        for key in summary_fields:
+            value=assessment.get(key)
+            if isinstance(value,str):
+                summary[key]=value[:1200]
+            elif isinstance(value,list):
+                summary[key]=[
+                    item[:300] if isinstance(item,str) else item
+                    for item in value[:20]
+                ]
+            elif value is None or isinstance(value,(bool,int,float,dict)):
+                summary[key]=value
+        review_rows.append({
+            "assessment_id":row.get("assessment_id"),
+            "assessed_at":row.get("assessed_at"),
+            "evidence_sha256":row.get("evidence_sha256"),
+            "evidence_integrity_status":row.get("evidence_integrity_status"),
+            "assessment_summary":summary,
+        })
+
+    context={
+        "context_type":"SERVER_VERIFIED_INVENTION_REVIEW",
+        "invention_id":invention_id,
+        "family":family,
+        "specification":safe_spec,
+        "recent_independent_evaluations":review_rows,
+        "evaluation_status":"EVALUATED" if review_rows else "NOT_EVALUATED",
+        "registry_source":"IMMUTABLE_INVENTION_AND_ASSESSMENT_REGISTRIES",
+        "promotion_authority":"CHIEF_ENGINEER_ONLY",
+        "independent_evaluator_required":True,
+        "limitations":[
+            "This is a research specification, not executable strategy code.",
+            "Caller-supplied evaluation evidence is not independently verified unless the registry marks its provenance verified.",
+            "The AI adviser cannot pass the independent evaluator, approve promotion, or alter a family toolset.",
+        ],
+    }
+    context["context_sha256"]=canonical_sha256(context)
+    return context
+
+
 @app.post("/api/research/specialists/panel/{snapshot_id}")
 def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
                                   authorization:str|None=Header(default=None)):
@@ -2023,6 +2107,11 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
     try:
         _,manifest=_build_verified_specialist_manifest(
             snapshot_id,body.family,body.horizon,body.evidence_refs)
+        invention_context=_build_verified_invention_review_context(body.invention_id,body.family)
+        if invention_context:
+            manifest["invention_review"]=invention_context
+            manifest.pop("request_sha256",None)
+            manifest["request_sha256"]=canonical_sha256(manifest)
         config=SpecialistGatewayConfig.from_env()
     except SpecialistGatewayNotConfigured as exc:
         raise HTTPException(status_code=503,detail=str(exc)) from exc
@@ -2078,6 +2167,12 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",
         "promotion":"FORBIDDEN",
         "signal_emission":"DISABLED",
+        "reviewed_invention":{
+            "invention_id":manifest.get("invention_review",{}).get("invention_id"),
+            "context_sha256":manifest.get("invention_review",{}).get("context_sha256"),
+            "evaluation_status":manifest.get("invention_review",{}).get("evaluation_status"),
+            "evaluation_count":len(manifest.get("invention_review",{}).get("recent_independent_evaluations",[])),
+        } if manifest.get("invention_review") else None,
         "public_market_context":{
             "context_sha256":manifest.get("public_market_context",{}).get("context_sha256"),
             "news":{key:manifest.get("public_market_context",{}).get("news",{}).get(key) for key in ("status","count","provider_id","retrieved_at")},

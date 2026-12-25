@@ -59,6 +59,8 @@ def _config():
 def test_generator_configuration_keeps_unknown_costs_null(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
     monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.delenv("IMI_INDEPENDENT_AI_API_KEY", raising=False)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
     monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
     for name in (
         "IMI_INDEPENDENT_AI_SPREAD_BPS",
@@ -185,3 +187,58 @@ def test_candidate_builder_rejects_wrong_family_timeframe():
     snapshot["timeframe"] = "H1"
     with pytest.raises(Exception, match="requires a M5"):
         _build_candidate(snapshot, "AI-SCOPE-SCALP-001", _config(), _output(), _system_prompt("SCALP"))
+
+
+def test_generator_supports_operator_approved_openai_compatible_provider(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ,APPROVED_PROVIDER")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_ID", "quant-model-v2")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "2026-12-25")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_BASE_URL", "https://ai.example.org/v1")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "ai.example.org")
+    for name in (
+        "IMI_INDEPENDENT_AI_SPREAD_BPS",
+        "IMI_INDEPENDENT_AI_COMMISSION_BPS",
+        "IMI_INDEPENDENT_AI_SLIPPAGE_BPS",
+        "IMI_INDEPENDENT_AI_SWAP_BPS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    config = _configuration()
+    assert config["provider_id"] == "APPROVED_PROVIDER"
+    assert config["model_id"] == "quant-model-v2"
+    assert config["model_version"] == "2026-12-25"
+    assert config["base_url"] == "https://ai.example.org/v1"
+    assert config["hosts"] == ("ai.example.org",)
+    assert config["key"] == "provider-key-" + "x" * 48
+
+
+def test_generator_rejects_unapproved_generic_provider(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "UNAPPROVED")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_ID", "quant-model-v2")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "2026-12-25")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_BASE_URL", "https://ai.example.org/v1")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "ai.example.org")
+    with pytest.raises(Exception, match="not explicitly allowlisted"):
+        _configuration()
+
+
+def test_generator_does_not_accept_http_provider_endpoint(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "APPROVED_PROVIDER")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_ID", "quant-model-v2")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "2026-12-25")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_BASE_URL", "http://ai.example.org/v1")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "ai.example.org")
+    with pytest.raises(Exception, match="HTTPS"):
+        _configuration()

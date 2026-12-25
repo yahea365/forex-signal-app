@@ -81,14 +81,14 @@ EOF
 
 cat > "$SCAN_UNIT" <<EOF
 [Unit]
-Description=IMI scheduled research-only market and public context scan
+Description=IMI public context-only scan
 After=imi-shadow.service network-online.target
 Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=$APP_HOME
 EnvironmentFile=$ENV_SOURCE
-ExecStart=$APP_HOME/.venv/bin/python -m app.run_market_scan
+ExecStart=/bin/bash $APP_HOME/deploy/run_free_context.sh
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
@@ -98,7 +98,7 @@ EOF
 
 cat > "$SCAN_TIMER" <<EOF
 [Unit]
-Description=Periodic IMI research-only market/context polling
+Description=Periodic IMI public context-only polling
 [Timer]
 OnBootSec=3min
 OnUnitActiveSec=${SCAN_INTERVAL}min
@@ -133,6 +133,9 @@ set -a
 source "$ENV_SOURCE"
 set +a
 export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+cd "$APP_HOME"
+# Directional scans are owned by the app scheduler; this timer collects context only.
+export IMI_MARKET_SCAN_ENABLED=false
 cd "$APP_HOME"
 "$APP_HOME/.venv/bin/python" -m app.run_market_scan >> "$APP_HOME/logs/free-context.log" 2>&1
 EOF

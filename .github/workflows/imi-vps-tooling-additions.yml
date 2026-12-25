@@ -32,7 +32,19 @@ jobs:
           free -h
           df -h /
           sudo -n apt-get update
-          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev python3-venv ca-certificates curl nginx
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev python3-venv ca-certificates curl
+          if ! command -v nginx >/dev/null 2>&1; then
+            # Prevent package post-install scripts from starting a public listener
+            # before a domain and approved application upstream are configured.
+            POLICY_CREATED=0
+            if ! sudo -n test -e /usr/sbin/policy-rc.d; then
+              printf '#!/bin/sh\nexit 101\n' | sudo -n tee /usr/sbin/policy-rc.d >/dev/null
+              sudo -n chmod 755 /usr/sbin/policy-rc.d
+              POLICY_CREATED=1
+            fi
+            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx
+            if [ "$POLICY_CREATED" = "1" ]; then sudo -n rm -f /usr/sbin/policy-rc.d; fi
+          fi
           nginx -t
           nginx -v
           # Do not publish a default site or take over ports 80/443 before the

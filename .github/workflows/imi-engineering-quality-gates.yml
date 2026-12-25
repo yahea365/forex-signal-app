@@ -1,0 +1,168 @@
+name: IMI engineering quality gates
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-engineering-quality-gates.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-engineering-quality-gates
+  cancel-in-progress: false
+
+jobs:
+  vps-quality-gates:
+    name: VPS package, runtime and startup preflight
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
+    steps:
+      - name: Verify the dedicated runner and host capacity
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test "$(uname -m)" = "x86_64"
+          . /etc/os-release
+          echo "HOST=$HOSTNAME USER=$(id -un) OS=$PRETTY_NAME"
+          echo "KERNEL=$(uname -r)"
+          free -h
+          df -h /
+          echo "CPU_CORES=$(nproc)"
+          echo "=== DISK INODES ==="
+          df -ih /
+
+      - name: Detect package-manager and binary integrity problems
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== DPKG AUDIT ==="
+          dpkg --audit || true
+          echo "=== APT DEPENDENCY CHECK ==="
+          apt-get check
+          echo "=== APT CONFIGURATION SYNTAX ==="
+          apt-config dump >/dev/null
+          echo "=== TOOL VERSIONS ==="
+          for bin in python3 pip3 git curl node npm java gradle adb docker podman nginx caddy psql redis-cli mlflow; do
+            if command -v "$bin" >/dev/null 2>&1; then
+              printf '%s=' "$bin"
+              case "$bin" in
+                python3) python3 --version ;;
+                pip3) pip3 --version ;;
+                node) node --version ;;
+                npm) npm --version ;;
+                java) java -version 2>&1 | head -1 ;;
+                gradle) gradle --version | grep -m1 '^Gradle ' || true ;;
+                docker) docker --version ;;
+                nginx) nginx -v 2>&1 ;;
+                mlflow) mlflow --version ;;
+                *) command -v "$bin" ;;
+              esac
+            else
+              echo "$bin=MISSING"
+            fi
+          done
+
+      - name: Verify IMI Python environments and dependency consistency
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CANDIDATES=(
+            "$HOME/imi-runtime/.venv/bin/python"
+            "/opt/imi/repo/independent_market_intelligence/.venv311/bin/python"
+            "/opt/imi/repo/independent_market_intelligence/.venv/bin/python"
+          )
+          PY=""
+          for candidate in "${CANDIDATES[@]}"; do
+            if test -x "$candidate"; then PY="$candidate"; break; fi
+          done
+          if test -z "$PY"; then
+            echo "IMI_VENV=NOT_FOUND"
+            exit 1
+          fi
+          echo "IMI_PYTHON=$PY"
+          "$PY" --version
+          "$PY" -m pip --version
+          "$PY" -m pip check
+          "$PY" - <<'PY'
+          import importlib
+          modules = [
+              "numpy", "pandas", "sklearn", "sqlalchemy", "psycopg",
+              "redis", "ta", "feedparser", "bs4", "lxml", "pytest"
+          ]
+          for name in modules:
+              m = importlib.import_module(name)
+              print(f"IMPORT_OK {name} {getattr(m, '__version__', 'version-unavailable')}")
+          PY
+          echo "$PY" > "$RUNNER_TEMP/imi-python-path.txt"
+
+      - name: Run IMI automated tests and application import smoke checks
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPO="/opt/imi/repo/independent_market_intelligence"
+          test -d "$REPO"
+          PY="$(cat "$RUNNER_TEMP/imi-python-path.txt")"
+          cd "$REPO"
+          echo "=== GIT STATE ==="
+          git -C /opt/imi/repo status --short --branch
+          echo "=== PYTHON COMPILE CHECK ==="
+          "$PY" -m compileall -q .
+          echo "=== PROJECT IMPORT CHECK ==="
+          "$PY" - <<'PY'
+          import importlib.util
+          candidates = ["app", "main", "independent_market_intelligence"]
+          for name in candidates:
+              spec = importlib.util.find_spec(name)
+              print(f"{name}={'AVAILABLE' if spec else 'NOT_PRESENT'}")
+          PY
+          echo "=== PYTEST ==="
+          if test -d tests; then
+            timeout 900 "$PY" -m pytest -q
+          else
+            echo "TEST_DIRECTORY_NOT_FOUND"
+            exit 1
+          fi
+
+      - name: Verify service startup and local health endpoints without restarting services
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== SERVICES ==="
+          for service in postgresql redis-server grafana-server prometheus prometheus-node-exporter nginx imi-api; do
+            state="$(systemctl is-active "$service" 2>/dev/null || true)"
+            echo "$service=$state"
+          done
+          echo "=== LOCAL ENDPOINTS ==="
+          for url in             http://127.0.0.1:8018/health             http://127.0.0.1:8018/api/operations/readiness             http://127.0.0.1:3000/api/health             http://127.0.0.1:9090/-/healthy             http://127.0.0.1:9100/metrics
+          do
+            code="$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+            echo "$url HTTP=${code:-NO_RESPONSE}"
+          done
+          echo "=== LISTENERS ==="
+          ss -lnt 2>/dev/null | grep -E ':(3000|5000|5432|6379|8018|9090|9100) ' || true
+          echo "NO_SERVICE_RESTARTED=YES"
+          echo "NO_PACKAGE_INSTALLED=YES"
+
+      - name: Upload sanitized quality-gate report
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "IMI engineering quality-gate run"
+            echo "Host: $(hostname)"
+            echo "Date: $(date -Is)"
+            echo "Runner: $(id -un)"
+            echo "This report contains health/status checks only; no secrets are collected."
+          } > "$RUNNER_TEMP/imi-quality-gate-summary.txt"
+      - name: Publish quality-gate summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-engineering-quality-gates
+          path: ${{ runner.temp }}/imi-quality-gate-summary.txt
+          retention-days: 14

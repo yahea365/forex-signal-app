@@ -1,0 +1,36 @@
+name: IMI Install VPS Recovery Helper
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths:
+      - .github/workflows/imi-install-vps-recovery-helper.yml
+      - independent_market_intelligence/deploy/recover-vps-data-credentials.sh
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-recovery-helper
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Checkout approved IMI branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+      - name: Install root recovery helper without using sudo
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          APP_HOME="/home/imi-runner/imi-runtime"
+          install -d -m 750 "$APP_HOME/deploy"
+          bash -n "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/recover-vps-data-credentials.sh"
+          /usr/bin/python3 -m py_compile "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/imi_backup.py"
+          install -m 750 "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/recover-vps-data-credentials.sh" "$APP_HOME/deploy/recover-vps-data-credentials.sh"
+          test -x "$APP_HOME/deploy/recover-vps-data-credentials.sh"
+          echo "RECOVERY_HELPER_INSTALLED=YES"
+          echo "RECOVERY_HELPER_PATH=$APP_HOME/deploy/recover-vps-data-credentials.sh"
+          echo "ROOT_ACTION_REQUIRED=ONE_COMMAND"

@@ -44,14 +44,14 @@ jobs:
           mkdir -p "$HOME/.config/imi"
           if [[ -n "${IMI_VPS_RUNTIME_ENV:-}" ]]; then
             umask 077
-            printf '%s\\n' "$IMI_VPS_RUNTIME_ENV" > "$runtime_env"
+            printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$runtime_env"
           fi
           touch "$runtime_env"
           chmod 600 "$runtime_env"
           set_runtime_var() {
             local name="$1" value="$2"
             sed -i "/^${name}=/d" "$runtime_env"
-            printf '%s=%s\\n' "$name" "$value" >> "$runtime_env"
+            printf '%s=%s\n' "$name" "$value" >> "$runtime_env"
           }
           set_runtime_var IMI_ENV production
           if ! grep -Eq '^IMI_API_TOKEN=.{32,}$' "$runtime_env"; then

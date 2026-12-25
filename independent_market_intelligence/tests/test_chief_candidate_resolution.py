@@ -39,7 +39,7 @@ def test_chief_resolver_requires_candidate_to_exist_and_match_family(tmp_path, m
     assert mismatch.value.status_code == 409
 
 
-def test_chief_decision_endpoint_requires_snapshot_and_checksum_evidence(tmp_path, monkeypatch):
+def test_chief_decision_endpoint_requires_family_manager_signoff_and_snapshot_evidence(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "DATA_DIR", tmp_path)
     monkeypatch.setattr(api, "_authorize", lambda authorization: None)
     from app.research.chief_decision_registry import ChiefDecisionRegistry
@@ -51,7 +51,7 @@ def test_chief_decision_endpoint_requires_snapshot_and_checksum_evidence(tmp_pat
             "rationale": "Review candidate evidence and risk.",
             "evidence_refs": ["news-event-1"],
         })
-    assert missing_evidence.value.status_code == 422
+    assert missing_evidence.value.status_code == 409
     from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
     monkeypatch.setattr(
         api, "FAMILY_MANAGER_DECISION_REGISTRY",
@@ -71,6 +71,13 @@ def test_chief_decision_endpoint_requires_snapshot_and_checksum_evidence(tmp_pat
         evidence_refs=["snap-immutable-1", "a" * 64],
         snapshot_id="snap-immutable-1", snapshot_sha256="a" * 64,
     )
+    with pytest.raises(HTTPException) as missing_snapshot:
+        api.append_chief_signal_decision({
+            "signal_id": "sig-1", "origin_family": "SCALP", "decision": "APPROVE",
+            "rationale": "Chief review must bind the decision to the candidate checksum.",
+            "evidence_refs": ["news-event-1", manager["decision_id"], manager["payload_sha256"]],
+        })
+    assert missing_snapshot.value.status_code == 422
     result = api.append_chief_signal_decision({
         "signal_id": "sig-1", "origin_family": "SCALP", "decision": "APPROVE",
         "rationale": "Chief reviewed family sign-off, snapshot and risk evidence.",

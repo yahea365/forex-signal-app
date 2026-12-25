@@ -67,7 +67,7 @@ def _request_json(path: str, params: dict[str, Any], client: httpx.Client | None
 def fetch_biquote_economic_calendar(
     *,
     limit: int = 100,
-    countries: str | None = "US,EU,GB,JP,CA,AU,CH",
+    countries: str | None = "US,DE,FR,IT,ES,NL,GB,JP,CA,AU,CH",
     importance: str | None = "medium",
     client: httpx.Client | None = None,
     now: datetime | None = None,

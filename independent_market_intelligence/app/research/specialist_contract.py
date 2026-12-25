@@ -37,7 +37,7 @@ def canonical_sha256(value: dict) -> str:
 
 
 def _feature_bundle(snapshot: dict) -> dict:
-    """Expose derived, non-price features to models without exporting raw candles."""
+    """Expose derived OHLC, swing-structure and liquidity-proxy features, never raw prices."""
     candles = snapshot.get("candles")
     if not isinstance(candles, (list, tuple)) or len(candles) < 30:
         return {"schema_version": "imi-feature-bundle-v1", "status": "UNAVAILABLE"}
@@ -45,7 +45,8 @@ def _feature_bundle(snapshot: dict) -> dict:
         closes = [float(item["close"]) for item in candles]
         highs = [float(item["high"]) for item in candles]
         lows = [float(item["low"]) for item in candles]
-        if any(not math.isfinite(x) or x <= 0 for x in closes + highs + lows):
+        opens = [float(item["open"]) for item in candles]
+        if any(not math.isfinite(x) or x <= 0 for x in closes + highs + lows + opens):
             raise ValueError("invalid candle values")
         returns = [(closes[i] / closes[i-1] - 1.0) * 10000.0
                    for i in range(1, len(closes))]
@@ -60,8 +61,55 @@ def _feature_bundle(snapshot: dict) -> dict:
             section = closes[-window-1:]
             path = sum(abs(section[i]-section[i-1]) for i in range(1, len(section)))
             return round(abs(section[-1]-section[0])/path, 6) if path else 0.0
+
+        atr_ranges = [
+            max(highs[i] - lows[i], abs(highs[i] - closes[i-1]), abs(lows[i] - closes[i-1]))
+            for i in range(1, len(closes))
+        ]
+        atr14 = sum(atr_ranges[-14:]) / 14 if len(atr_ranges) >= 14 else None
         high20, low20 = max(highs[-20:]), min(lows[-20:])
         range_position = (closes[-1]-low20)/(high20-low20) if high20 > low20 else 0.5
+
+        pivots = []
+        start = max(1, len(candles) - 80)
+        end = len(candles) - 1
+        for index in range(start, end):
+            is_high = highs[index] > highs[index-1] and highs[index] >= highs[index+1]
+            is_low = lows[index] < lows[index-1] and lows[index] <= lows[index+1]
+            if is_high:
+                pivots.append(("HIGH", index, highs[index]))
+            if is_low:
+                pivots.append(("LOW", index, lows[index]))
+        pivots = sorted(pivots, key=lambda x: x[1])[-12:]
+        pivot_highs = [x for x in pivots if x[0] == "HIGH"]
+        pivot_lows = [x for x in pivots if x[0] == "LOW"]
+        higher_highs = sum(1 for a, b in zip(pivot_highs, pivot_highs[1:]) if b[2] > a[2])
+        lower_highs = sum(1 for a, b in zip(pivot_highs, pivot_highs[1:]) if b[2] < a[2])
+        higher_lows = sum(1 for a, b in zip(pivot_lows, pivot_lows[1:]) if b[2] > a[2])
+        lower_lows = sum(1 for a, b in zip(pivot_lows, pivot_lows[1:]) if b[2] < a[2])
+        if len(pivot_highs) < 2 or len(pivot_lows) < 2:
+            structure_bias = "INSUFFICIENT_SWING_POINTS"
+        elif higher_highs > lower_highs and higher_lows > lower_lows:
+            structure_bias = "HIGHER_HIGHS_AND_HIGHER_LOWS"
+        elif lower_highs > higher_highs and lower_lows > higher_lows:
+            structure_bias = "LOWER_HIGHS_AND_LOWER_LOWS"
+        else:
+            structure_bias = "MIXED_OR_TRANSITIONAL"
+        recent_pivots = [
+            {
+                "kind": kind,
+                "bars_ago": len(candles) - 1 - index,
+                "distance_from_close_bps": round((level / closes[-1] - 1.0) * 10000.0, 4),
+            }
+            for kind, index, level in pivots[-8:]
+        ]
+
+        last_range = max(highs[-1] - lows[-1], 1e-12)
+        upper_wick = highs[-1] - max(opens[-1], closes[-1])
+        lower_wick = min(opens[-1], closes[-1]) - lows[-1]
+        previous_high20 = max(highs[-21:-1])
+        previous_low20 = min(lows[-21:-1])
+        large_range_ratio = (atr_ranges[-1] / atr14) if atr14 and atr14 > 0 else None
         return {
             "schema_version": "imi-feature-bundle-v1",
             "status": "DERIVED_FEATURES_AVAILABLE",
@@ -80,6 +128,25 @@ def _feature_bundle(snapshot: dict) -> dict:
                 for window in (20, 60) if len(closes) > window
             },
             "range_position_20": round(max(0.0, min(1.0, range_position)), 6),
+            "wave_structure_proxy": {
+                "structure_bias": structure_bias,
+                "pivot_count": len(pivots),
+                "higher_high_transitions": higher_highs,
+                "lower_high_transitions": lower_highs,
+                "higher_low_transitions": higher_lows,
+                "lower_low_transitions": lower_lows,
+                "recent_pivots": recent_pivots,
+                "interpretation_limit": "OHLC swing structure only; not a certified Elliott-wave count.",
+            },
+            "liquidity_sweep_price_proxies": {
+                "upper_wick_fraction": round(max(0.0, upper_wick) / last_range, 6),
+                "lower_wick_fraction": round(max(0.0, lower_wick) / last_range, 6),
+                "close_location_in_bar": round((closes[-1] - lows[-1]) / last_range, 6),
+                "failed_upside_breakout_close_back_inside": bool(highs[-1] > previous_high20 and closes[-1] <= previous_high20),
+                "failed_downside_breakout_close_back_inside": bool(lows[-1] < previous_low20 and closes[-1] >= previous_low20),
+                "latest_range_to_atr14": round(large_range_ratio, 6) if large_range_ratio is not None else None,
+                "interpretation_limit": "Observable OHLC proxies only; no order-book, dealer inventory or actual market-maker intent data.",
+            },
             "raw_prices_included": False,
         }
     except (KeyError, TypeError, ValueError, OverflowError, ZeroDivisionError):

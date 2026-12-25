@@ -60,6 +60,7 @@ jobs:
           set_runtime_var IMI_FREE_CONTEXT_ENABLED true
           set_runtime_var IMI_RESEARCH_ALERTS_ENABLED false
           set_runtime_var IMI_MARKET_DATA_PROVIDER biquote
+          set_runtime_var IMI_APPROVED_DATA_SOURCES BIQUOTE_PUBLIC_MT5_FEED
           set_runtime_var IMI_MARKET_SCAN_SYMBOLS EURUSD,GBPUSD,USDJPY
           set_runtime_var IMI_MARKET_SCAN_INTERVAL_MINUTES 15
           # Never inherit stale AI opt-ins or credentials from legacy runtime files.

@@ -222,7 +222,7 @@ for spec in "9100:/metrics" "9090:/-/healthy" "5000:/"; do
   port="${spec%%:*}"
   path="${spec#*:}"
   ok=0
-  for attempt in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     if curl -fsS --max-time 2 "http://127.0.0.1:$port$path" >/dev/null; then ok=1; break; fi
     sleep 2
   done

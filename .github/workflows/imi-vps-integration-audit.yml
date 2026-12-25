@@ -1,0 +1,88 @@
+name: IMI VPS Integration Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-vps-integration-audit.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-integration-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Verify private database services and current IMI application
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(whoami)" = "imi-runner"
+          test -s "$HOME/.config/imi/runtime.env"
+          test "$(stat -c '%a' "$HOME/.config/imi/runtime.env")" = "600"
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          test -n "${IMI_DATABASE_URL:-}"
+          test -n "${IMI_REDIS_URL:-}"
+          test -n "${IMI_API_TOKEN:-}"
+
+          # Extract credentials without printing them to the Actions log.
+          eval "$(python3 - <<'PY'
+          import os, shlex
+          from urllib.parse import urlparse, unquote
+          pg = urlparse(os.environ["IMI_DATABASE_URL"])
+          rd = urlparse(os.environ["IMI_REDIS_URL"])
+          assert pg.scheme in ("postgres", "postgresql")
+          assert pg.hostname == "127.0.0.1" and pg.port == 5432
+          assert pg.username == "imi_app" and pg.path == "/imi_research"
+          assert rd.scheme == "redis" and rd.hostname == "127.0.0.1" and rd.port == 6379
+          print("export IMI_PG_PASSWORD=" + shlex.quote(unquote(pg.password or "")))
+          print("export IMI_REDIS_PASSWORD=" + shlex.quote(unquote(rd.password or "")))
+          PY
+          )"
+          test -n "$IMI_PG_PASSWORD"
+          test -n "$IMI_REDIS_PASSWORD"
+
+          systemctl is-active --quiet postgresql
+          systemctl is-active --quiet redis-server
+          PGPASSWORD="$IMI_PG_PASSWORD" psql "$IMI_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc             "SELECT current_database() || ':' || current_user" | grep -qx 'imi_research:imi_app'
+          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 PING | grep -qx PONG
+          TEST_KEY="imi:connectivity-audit:$$"
+          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 SET "$TEST_KEY" ok EX 30 | grep -qx OK
+          test "$(REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 GET "$TEST_KEY")" = "ok"
+          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 DEL "$TEST_KEY" >/dev/null
+
+          ss -lnt | grep -q '127.0.0.1:5432'
+          ss -lnt | grep -q '127.0.0.1:6379'
+          if ss -lnt | grep -E '0\.0\.0\.0:(5432|6379)|\*:(5432|6379)'; then
+            echo "Database service is listening on a public interface" >&2
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8018/health
+          echo
+          curl --fail --silent --show-error --max-time 10             -H "Authorization: Bearer $IMI_API_TOKEN"             http://127.0.0.1:8018/api/operations/readiness             -o /tmp/imi-readiness-audit.json
+          python3 - <<'PY'
+          import json
+          d=json.load(open("/tmp/imi-readiness-audit.json"))
+          print("IMI_READINESS", d.get("status"), d.get("mode"), d.get("trading"))
+          assert d.get("mode") == "SHADOW_RESEARCH_ONLY"
+          assert d.get("trading") == "DISABLED"
+          PY
+
+          # Retire the obsolete first-bootstrap file; runtime.env is the single
+          # protected source of truth consumed by the IMI VPS deployment scripts.
+          rm -f "$HOME/.config/imi/data-services.env"
+          echo "POSTGRES_AUTHENTICATED=PASS"
+          echo "REDIS_AUTHENTICATED_READ_WRITE=PASS"
+          echo "DATABASE_NETWORK_BIND=LOOPBACK_ONLY"
+          echo "IMI_HEALTH=PASS"
+          echo "IMI_TRADING=DISABLED"

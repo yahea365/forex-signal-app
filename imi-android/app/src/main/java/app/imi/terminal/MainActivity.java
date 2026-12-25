@@ -204,6 +204,8 @@ public final class MainActivity extends Activity {
           path.equals("/api/data/free/biquote-ohlc") ||
           path.equals("/api/data/free/yahoo-history") ||
           path.equals("/api/data/free/news") ||
+          path.equals("/api/data/free/biquote-calendar") ||
+          path.equals("/api/data/free/biquote-news") ||
           path.equals("/api/audit/latest") ||
           path.equals("/api/audit/history") ||
           path.equals("/api/paper-trading/replays") ||

@@ -1,0 +1,82 @@
+name: Configure Subframe MCP on IMI VPS Codex
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/imi-subframe-mcp-bootstrap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-subframe-mcp-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  configure-subframe-mcp:
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Confirm the dedicated IMI VPS runner identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          echo "IMI_VPS_RUNNER_USER=$(whoami)"
+          echo "IMI_VPS_HOST=$(hostname)"
+          echo "IMI_VPS_HOME=$HOME"
+          mkdir -p "$HOME/.codex" "$HOME/.local/bin" "$HOME/.local/imi-codex"
+          chmod 700 "$HOME/.codex"
+
+      - name: Set up Node.js for the Codex CLI
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install or reuse Codex CLI for the dedicated runner account
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v codex >/dev/null 2>&1; then
+            CODEX_BIN="$(command -v codex)"
+            echo "Using existing Codex CLI at $CODEX_BIN"
+          else
+            npm install --prefix "$HOME/.local/imi-codex" @openai/codex@latest
+            test -x "$HOME/.local/imi-codex/node_modules/.bin/codex"
+            ln -sfn "$HOME/.local/imi-codex/node_modules/.bin/codex" "$HOME/.local/bin/codex"
+            CODEX_BIN="$HOME/.local/bin/codex"
+            if ! grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.profile" 2>/dev/null; then
+              printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME/.profile"
+            fi
+            echo "Installed Codex CLI under the dedicated IMI runner account."
+          fi
+          "$CODEX_BIN" --version
+          echo "CODEX_BIN=$CODEX_BIN" >> "$GITHUB_ENV"
+
+      - name: Register the official Subframe remote MCP endpoint without overwriting existing config
+        shell: bash
+        run: |
+          set -euo pipefail
+          config="$HOME/.codex/config.toml"
+          touch "$config"
+          chmod 600 "$config"
+
+          if grep -Fq '[mcp_servers.subframe]' "$config"; then
+            echo "An existing Subframe MCP section was found; it was preserved without modification."
+          else
+            "$CODEX_BIN" mcp add subframe --url https://mcp.subframe.com/mcp
+          fi
+
+          if ! grep -A3 -F '[mcp_servers.subframe]' "$config" | grep -Fq 'https://mcp.subframe.com/mcp'; then
+            echo "::error::Subframe MCP URL was not confirmed in the Codex config."
+            exit 1
+          fi
+
+          echo "SUBFRAME_MCP_ENDPOINT_CONFIGURED=true"
+          echo "SUBFRAME_MCP_URL=https://mcp.subframe.com/mcp"
+          echo "SUBFRAME_MCP_OAUTH=USER_APPROVAL_REQUIRED"
+          "$CODEX_BIN" mcp list

@@ -120,9 +120,13 @@ jobs:
           PY
           echo "$PY" > "$RUNNER_TEMP/imi-python-path.txt"
           # pytest is a test-only dependency. Keep the production runtime venv unchanged.
-          "$PY" -m venv --system-site-packages "$RUNNER_TEMP/imi-test-venv"
-          "$RUNNER_TEMP/imi-test-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: "pytest==9.0.3"
-          "$RUNNER_TEMP/imi-test-venv/bin/python" -m pytest --version
+          "$PY" -m venv "$RUNNER_TEMP/imi-test-venv"
+          TEST_PY="$RUNNER_TEMP/imi-test-venv/bin/python"
+          REPO="/opt/imi/repo/independent_market_intelligence"
+          "$TEST_PY" -m pip install --disable-pip-version-check --only-binary=:all: -r "$REPO/requirements-runtime.txt"
+          "$TEST_PY" -m pip install --disable-pip-version-check --only-binary=:all: "pytest==9.0.3"
+          "$TEST_PY" -m pip check
+          "$TEST_PY" -m pytest --version
 
       - name: Run IMI automated tests and application import smoke checks
         shell: bash

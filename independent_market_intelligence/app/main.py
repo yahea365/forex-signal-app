@@ -2078,6 +2078,12 @@ def run_external_specialist_panel(snapshot_id:str,body:SpecialistPanelInput,
         "numeric_confidence_policy":"UNCALIBRATED_MODELS_MUST_ABSTAIN_FROM_NUMERIC_PROBABILITY",
         "promotion":"FORBIDDEN",
         "signal_emission":"DISABLED",
+        "public_market_context":{
+            "context_sha256":manifest.get("public_market_context",{}).get("context_sha256"),
+            "news":{key:manifest.get("public_market_context",{}).get("news",{}).get(key) for key in ("status","count","provider_id","retrieved_at")},
+            "economic_calendar":{key:manifest.get("public_market_context",{}).get("economic_calendar",{}).get(key) for key in ("status","count","provider_id","retrieved_at")},
+            "dxy":{key:manifest.get("public_market_context",{}).get("dxy",{}).get(key) for key in ("status","snapshot_id","source_timestamp","source")},
+        },
     }
 
 

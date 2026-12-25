@@ -169,7 +169,7 @@ jobs:
             adb devices -l
             adb wait-for-device
             APK="$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk"
-            if [[ ! -s "$APK" ]]; then
+            if [ ! -s "$APK" ]; then
               echo "Expected APK was not found at: $APK"
               echo "APK files under the workspace:"
               find "$GITHUB_WORKSPACE/imi-android" -type f -path "*/build/outputs/apk/*/*.apk" -print || true

@@ -51,9 +51,8 @@ jobs:
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
               printf 'IMI_MARKET_DATA_PROVIDER=biquote\n'
-              printf 'IMI_YAHOO_RESEARCH_ACK=true\n'
               printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
-              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
+              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=15\n'
             } > "$HOME/.config/imi/runtime.env"
           fi
           if grep -q '^IMI_ENABLE_SCHEDULER=' "$HOME/.config/imi/runtime.env"; then
@@ -76,91 +75,6 @@ jobs:
             chmod 600 "$HOME/.config/imi/runtime.env"
             echo "Migrated default IMI scan history provider to public BiQuote OHLC."
           fi
-      - name: Configure Groq specialist access from the repository secret
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          runtime_env="$HOME/.config/imi/runtime.env"
-          if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            legacy_env="/opt/imi/repo/independent_market_intelligence/.env"
-            if [[ -r "$legacy_env" ]]; then
-              GROQ_API_KEY="$(python3 - "$legacy_env" <<'PY'
-          import sys
-          from pathlib import Path
-          for line in Path(sys.argv[1]).read_text().splitlines():
-              if line.startswith("GROQ_API_KEY="):
-                  print(line.split("=", 1)[1].strip().strip('"').strip("'"))
-                  break
-          PY
-              )"
-            elif sudo -n test -r "$legacy_env" 2>/dev/null; then
-              GROQ_API_KEY="$(sudo -n python3 - "$legacy_env" <<'PY'
-          import sys
-          from pathlib import Path
-          for line in Path(sys.argv[1]).read_text().splitlines():
-              if line.startswith("GROQ_API_KEY="):
-                  print(line.split("=", 1)[1].strip().strip('"').strip("'"))
-                  break
-          PY
-              )"
-            fi
-          fi
-          if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            echo "No Groq key found in the repository secret or protected VPS .env; external AI stays disabled."
-            exit 0
-          fi
-          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=.' "$runtime_env"; then
-            echo "::error::A custom specialist gateway URL is configured; refusing to overwrite it with Groq."
-            exit 1
-          fi
-          temporary_env="$(mktemp)"
-          grep -vE '^(GROQ_API_KEY|IMI_ENABLE_EXTERNAL_AI|IMI_GROQ_MODEL_ID|IMI_GROQ_MODEL_VERSION|IMI_SPECIALIST_GATEWAY_PROTOCOL|IMI_SPECIALIST_GATEWAY_PROVIDER_ID|IMI_SPECIALIST_GATEWAY_MODEL_ID|IMI_SPECIALIST_GATEWAY_MODEL_VERSION|IMI_SPECIALIST_ROLE_ROUTES|IMI_SPECIALIST_ROLE_ROUTES_JSON|IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS|IMI_APPROVED_SPECIALIST_PROVIDERS)=' "$runtime_env" > "$temporary_env" || true
-          cat "$temporary_env" > "$runtime_env"
-          rm -f "$temporary_env"
-          {
-            printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"
-            printf 'IMI_ENABLE_EXTERNAL_AI=true\n'
-            printf 'IMI_GROQ_MODEL_ID=openai/gpt-oss-120b\n'
-            printf 'IMI_GROQ_MODEL_VERSION=UNPINNED_GROQ_MODEL_REVISION\n'
-          } >> "$runtime_env"
-          chmod 600 "$runtime_env"
-          echo "Groq secret injected into protected runtime environment; value not displayed."
-      - name: Enable the approved independent Groq research generator
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          runtime_env="$HOME/.config/imi/runtime.env"
-          set -a
-          source "$runtime_env"
-          set +a
-          set_runtime_var() {
-            local name="$1" value="$2"
-            if grep -q "^$name=" "$runtime_env"; then
-              sed -i "s#^$name=.*#$name=$value#" "$runtime_env"
-            else
-              printf '%s=%s\n' "$name" "$value" >> "$runtime_env"
-            fi
-          }
-          if [[ -n "${GROQ_API_KEY:-}" ]]; then
-            set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED true
-            set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS GROQ
-            set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID GROQ
-            set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID openai/gpt-oss-120b
-            set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION UNPINNED_GROQ_MODEL_REVISION
-            set_runtime_var IMI_INDEPENDENT_AI_BASE_URL https://api.groq.com/openai/v1
-            set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS api.groq.com
-            echo "Independent Groq generator enabled for research candidates only; unknown transaction costs remain null."
-          else
-            set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED false
-            set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS ""
-            echo "Groq secret absent; independent AI generator remains disabled."
-          fi
-          chmod 600 "$runtime_env"
-
       - name: Keep external AI disabled without explicit operator opt-in
         run: |
           if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then
@@ -179,34 +93,6 @@ jobs:
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"
-      - name: Verify the running service loaded the approved Groq specialist configuration
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          runtime_env="$HOME/.config/imi/runtime.env"
-          set -a
-          source "$runtime_env"
-          set +a
-          if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            echo "Groq secret absent; external AI verification skipped."
-            exit 0
-          fi
-          cd "$HOME/imi-runtime"
-          "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
-          import json
-          import urllib.request
-          from app.research.specialist_provider_client import SpecialistGatewayConfig
-          config = SpecialistGatewayConfig.from_env()
-          route = config.route_for("ADVERSARIAL_AUDITOR", "SCALP")
-          print("IMI_GROQ_CONFIG", route.provider_id, route.model_id, config.protocol, config.base_url)
-          with urllib.request.urlopen("http://127.0.0.1:8018/health", timeout=10) as response:
-              health = json.loads(response.read())
-          print("IMI_SERVICE_EXTERNAL_AI", health.get("external_ai_reviewer"))
-          if health.get("external_ai_reviewer") != "CONFIGURED":
-              raise SystemExit("Running service has not loaded the configured Groq specialist environment.")
-          PY
       - name: Keep the dedicated GitHub runner available after SSH logout
         shell: bash
         run: |

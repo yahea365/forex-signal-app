@@ -13,13 +13,13 @@ permissions:
 
 concurrency:
   group: imi-subframe-mcp-bootstrap
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   configure-subframe-mcp:
     if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: Confirm the dedicated IMI VPS runner identity
         shell: bash
@@ -57,7 +57,7 @@ jobs:
           "$CODEX_BIN" --version
           echo "CODEX_BIN=$CODEX_BIN" >> "$GITHUB_ENV"
 
-      - name: Register the official Subframe remote MCP endpoint without overwriting existing config
+      - name: Write the documented Subframe MCP entry without overwriting existing config
         shell: bash
         run: |
           set -euo pipefail
@@ -66,17 +66,27 @@ jobs:
           chmod 600 "$config"
 
           if grep -Fq '[mcp_servers.subframe]' "$config"; then
-            echo "An existing Subframe MCP section was found; it was preserved without modification."
+            if ! grep -A3 -F '[mcp_servers.subframe]' "$config" | grep -Fq 'https://mcp.subframe.com/mcp'; then
+              echo "::error::An existing Subframe MCP entry has a different URL; it was preserved for manual review."
+              exit 1
+            fi
+            echo "Existing official Subframe MCP entry is already configured."
           else
-            "$CODEX_BIN" mcp add subframe --url https://mcp.subframe.com/mcp
+            if test -s "$config" && test "$(tail -c1 "$config" | wc -l)" -eq 0; then
+              printf '\n' >> "$config"
+            fi
+            cat >> "$config" <<'TOML'
+          [mcp_servers.subframe]
+          url = "https://mcp.subframe.com/mcp"
+          TOML
           fi
 
+          chmod 600 "$config"
           if ! grep -A3 -F '[mcp_servers.subframe]' "$config" | grep -Fq 'https://mcp.subframe.com/mcp'; then
             echo "::error::Subframe MCP URL was not confirmed in the Codex config."
             exit 1
           fi
-
+          "$CODEX_BIN" --version
           echo "SUBFRAME_MCP_ENDPOINT_CONFIGURED=true"
           echo "SUBFRAME_MCP_URL=https://mcp.subframe.com/mcp"
           echo "SUBFRAME_MCP_OAUTH=USER_APPROVAL_REQUIRED"
-          "$CODEX_BIN" mcp list

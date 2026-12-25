@@ -73,3 +73,11 @@ jobs:
           fi
           echo "IMI PostgreSQL and Redis are installed and responding on localhost only."
           echo "Connection settings saved securely to ~/.config/imi/data-services.env"
+
+      - name: Remove temporary bootstrap sudo privileges
+        if: success()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          printf '%s\n' '# Temporary IMI bootstrap sudo privileges removed after successful installation.' | sudo -n tee /etc/sudoers.d/imi-runner-data-services >/dev/null
+          echo "Temporary runner sudoers grant has been disabled."

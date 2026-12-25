@@ -1,0 +1,102 @@
+name: IMI VPS Final Read-Only Operations Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-vps-final-readonly-audit.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-final-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 8
+    steps:
+      - name: Audit live VPS state without changing services or exposing secrets
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          test "$(id -un)" = imi-runner
+          ENV_FILE="$HOME/.config/imi/runtime.env"
+          test -s "$ENV_FILE"
+          set -a
+          source "$ENV_FILE"
+          set +a
+          echo "IDENTITY=$(id -un)"
+          echo "RUNTIME_ENV_FILE=EXISTS MODE=$(stat -c %a "$ENV_FILE") BYTES=$(stat -c %s "$ENV_FILE")"
+          for key in IMI_ENV IMI_DATABASE_URL IMI_REDIS_URL IMI_API_TOKEN IMI_ENABLE_EXTERNAL_AI IMI_INDEPENDENT_AI_GENERATOR_ENABLED IMI_ENABLE_SCHEDULER IMI_MARKET_SCAN_ENABLED; do
+            val="${!key:-}"
+            if [[ "$key" == *_URL || "$key" == IMI_API_TOKEN ]]; then
+              [[ -n "$val" ]] && state=NONEMPTY || state=MISSING
+              echo "CONFIG_$key=$state"
+            else
+              echo "CONFIG_$key=${val:-UNSET}"
+            fi
+          done
+          echo "===== DATA SERVICES ====="
+          systemctl is-active postgresql || true
+          systemctl is-active redis-server || true
+          pg_isready -h 127.0.0.1 -p 5432 || true
+          if [[ -n "${IMI_DATABASE_URL:-}" ]]; then
+            psql "$IMI_DATABASE_URL" -XAtqc "select current_database(), 1" 2>&1 | sed -E 's/(password|token|://)[^ ]+/[REDACTED]/Ig' || true
+          else echo "POSTGRES_AUTH_TEST=SKIPPED_NO_URL"; fi
+          if [[ -n "${IMI_REDIS_URL:-}" ]]; then
+            redis-cli -u "$IMI_REDIS_URL" ping 2>&1 | sed -E 's#redis://[^ ]+#redis://[REDACTED]#g' || true
+          else redis-cli -h 127.0.0.1 ping || true; fi
+          echo "===== APPLICATION ====="
+          for endpoint in health readiness; do
+            if [[ "$endpoint" == health ]]; then url="http://127.0.0.1:8018/health"; auth=()
+            else url="http://127.0.0.1:8018/api/operations/readiness"; auth=(-H "Authorization: Bearer ${IMI_API_TOKEN:-}"); fi
+            code="$(curl -sS --max-time 10 "${auth[@]}" -o "/tmp/imi-final-$endpoint.json" -w '%{http_code}' "$url" || true)"
+            echo "APP_$endpoint HTTP=$code"
+            python3 - "$endpoint" "/tmp/imi-final-$endpoint.json" <<'PY'
+          import json,sys
+          endpoint,path=sys.argv[1:]
+          try: d=json.load(open(path,encoding="utf-8"))
+          except Exception as e:
+              print("JSON_PARSE=FAILED",type(e).__name__); raise SystemExit(0)
+          print("JSON_PARSE=PASS")
+          keys=("status","mode","trading","signal_emission","market_data_provider","live_quote_provider","external_ai_reviewer","walk_forward_evaluator") if endpoint=="health" else ("status","mode","trading","environment","research_core","live_market_data","economic_news","macro_cross_asset","external_ai_specialists","broker_execution")
+          for k in keys:
+              if k in d: print(f"{k}={d[k]}")
+          if endpoint=="readiness":
+              print("BLOCKER_COUNT=",len(d.get("blockers",[])))
+              for x in d.get("blockers",[]): print("BLOCKER=",str(x)[:500])
+              print("WARNING_COUNT=",len(d.get("warnings",[])))
+          PY
+          done
+          echo "===== PROCESS AND SERVICE STATE ====="
+          pgrep -u imi-runner -f 'uvicorn|app.main' >/dev/null && echo "APP_PROCESS=PRESENT" || echo "APP_PROCESS=ABSENT"
+          systemctl --user --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|shadow' || true
+          systemctl --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|cloudflared|actions.runner|grafana|prometheus|postgres|redis' || true
+          systemctl is-active actions.runner.yahea365-forex-signal-app.IMI-RUNNER.service || true
+          echo "===== RESOURCES ====="
+          df -h / /opt/imi /home/imi-runner 2>/dev/null | tail -n +1
+          free -h
+          uptime
+          echo "===== CRON ====="
+          crontab -l 2>/dev/null || true
+          echo "===== BACKUP FILES AND ARCHIVE INTEGRITY ====="
+          BACKUP_DIR="$HOME/backups/imi"
+          if [[ -d "$BACKUP_DIR" ]]; then
+            find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.tar.gz' -printf '%T@ %s %f\n' | sort -nr | head -n 10 | while read -r epoch bytes file; do
+              full="$BACKUP_DIR/$file"
+              echo "BACKUP_FILE=$file BYTES=$bytes"
+              if tar -tzf "$full" >/tmp/imi-backup-list.txt 2>/dev/null; then
+                echo "BACKUP_ARCHIVE_INTEGRITY=PASS ENTRIES=$(wc -l </tmp/imi-backup-list.txt)"
+                grep -Eiq 'postgres|sqlite' /tmp/imi-backup-list.txt && echo "BACKUP_DATABASE_CONTENTS=REFERENCED" || echo "BACKUP_DATABASE_CONTENTS=NOT_IDENTIFIED"
+                sha256sum "$full" | awk '{print "BACKUP_SHA256="$1}'
+              else echo "BACKUP_ARCHIVE_INTEGRITY=FAIL"; fi
+            done
+          else echo "BACKUP_DIRECTORY=MISSING"; fi
+          echo "===== END AUDIT ====="
+          echo "AUDIT_COMPLETE=YES"

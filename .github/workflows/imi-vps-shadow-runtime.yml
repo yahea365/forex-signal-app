@@ -36,20 +36,22 @@ jobs:
       - name: Install or update isolated shadow runtime
         env:
           IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          IMI_INDEPENDENT_AI_API_KEY: ${{ secrets.IMI_INDEPENDENT_AI_API_KEY }}
         run: |
           set -euo pipefail
           runtime_env="$HOME/.config/imi/runtime.env"
           mkdir -p "$HOME/.config/imi"
           if [[ -n "${IMI_VPS_RUNTIME_ENV:-}" ]]; then
             umask 077
-            printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$runtime_env"
+            printf '%s\\n' "$IMI_VPS_RUNTIME_ENV" > "$runtime_env"
           fi
           touch "$runtime_env"
           chmod 600 "$runtime_env"
           set_runtime_var() {
             local name="$1" value="$2"
             sed -i "/^${name}=/d" "$runtime_env"
-            printf '%s=%s\n' "$name" "$value" >> "$runtime_env"
+            printf '%s=%s\\n' "$name" "$value" >> "$runtime_env"
           }
           set_runtime_var IMI_ENV production
           if ! grep -Eq '^IMI_API_TOKEN=.{32,}$' "$runtime_env"; then
@@ -63,26 +65,84 @@ jobs:
           set_runtime_var IMI_APPROVED_DATA_SOURCES BIQUOTE_PUBLIC_MT5_FEED
           set_runtime_var IMI_MARKET_SCAN_SYMBOLS EURUSD,GBPUSD,USDJPY
           set_runtime_var IMI_MARKET_SCAN_INTERVAL_MINUTES 15
-          # Never inherit stale AI opt-ins or credentials from legacy runtime files.
-          # The user has not configured/approved an external provider yet.
-          for key in GROQ_API_KEY IMI_ENABLE_EXTERNAL_AI IMI_INDEPENDENT_AI_GENERATOR_ENABLED \
-            IMI_INDEPENDENT_AI_PROVIDER_ID IMI_INDEPENDENT_AI_MODEL_ID \
-            IMI_INDEPENDENT_AI_MODEL_VERSION IMI_INDEPENDENT_AI_BASE_URL \
-            IMI_INDEPENDENT_AI_ALLOWED_HOSTS IMI_APPROVED_INDEPENDENT_AI_PROVIDERS \
-            IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN \
-            IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID \
-            IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS \
-            IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
-            sed -i "/^$key=/d" "$runtime_env"
-          done
-          set_runtime_var IMI_ENABLE_EXTERNAL_AI false
-          set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED false
+
+          # Preserve any existing operator-managed AI settings. A dedicated Groq
+          # Actions secret can provide the standard OpenAI-compatible preset.
+          if [[ -n "${GROQ_API_KEY:-}" ]]; then
+            set_runtime_var GROQ_API_KEY "$GROQ_API_KEY"
+            if ! grep -Eq '^IMI_SPECIALIST_GATEWAY_URL=.+$' "$runtime_env"; then
+              set_runtime_var IMI_APPROVED_SPECIALIST_PROVIDERS GROQ
+              set_runtime_var IMI_SPECIALIST_GATEWAY_PROVIDER_ID GROQ
+              set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_ID openai/gpt-oss-120b
+              set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_VERSION UNPINNED_GROQ_MODEL_REVISION
+              set_runtime_var IMI_SPECIALIST_GATEWAY_PROTOCOL openai-compatible
+              set_runtime_var IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS api.groq.com
+            fi
+            if ! grep -Eq '^IMI_INDEPENDENT_AI_BASE_URL=.+$' "$runtime_env"; then
+              set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID GROQ
+              set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID openai/gpt-oss-120b
+              set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION UNPINNED_GROQ_MODEL_REVISION
+              set_runtime_var IMI_INDEPENDENT_AI_BASE_URL https://api.groq.com/openai/v1
+              set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS api.groq.com
+              set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS GROQ
+            fi
+          fi
+          if [[ -n "${IMI_INDEPENDENT_AI_API_KEY:-}" ]]; then
+            set_runtime_var IMI_INDEPENDENT_AI_API_KEY "$IMI_INDEPENDENT_AI_API_KEY"
+          fi
+          set_runtime_var IMI_ENABLE_EXTERNAL_AI true
+          set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED true
           chmod 600 "$runtime_env"
           grep -qx 'IMI_ENV=production' "$runtime_env"
           grep -Eq '^IMI_API_TOKEN=.{32,}$' "$runtime_env"
-          grep -qx 'IMI_ENABLE_EXTERNAL_AI=false' "$runtime_env"
-          grep -qx 'IMI_INDEPENDENT_AI_GENERATOR_ENABLED=false' "$runtime_env"
-          echo "Runtime configuration normalized: production shadow research, BiQuote, 15-minute scans; external AI explicitly disabled."
+          echo "Runtime normalized: shadow research enabled; AI specialist council and fifth-family AI activation requested."
+
+      - name: Validate external AI specialist and fifth-family provider configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/independent_market_intelligence"
+          RUNTIME_ENV="$HOME/.config/imi/runtime.env" python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from app.research.specialist_contract import ROLES, FAMILIES
+          from app.research.specialist_provider_client import SpecialistGatewayConfig
+          from app.research.independent_ai_generator import _configuration
+
+          path = Path(os.environ["RUNTIME_ENV"])
+          for raw in path.read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              value = value.strip()
+              if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+                  value = value[1:-1]
+              os.environ[key.strip()] = value
+
+          if os.environ.get("IMI_ENABLE_EXTERNAL_AI", "").lower() != "true":
+              raise SystemExit("External AI adviser was not enabled.")
+          if os.environ.get("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "").lower() != "true":
+              raise SystemExit("Independent AI fifth-family generator was not enabled.")
+
+          specialist = SpecialistGatewayConfig.from_env()
+          coverage = [(family, role, specialist.route_for(role, family))
+                      for family in FAMILIES for role in ROLES]
+          if len(coverage) != len(FAMILIES) * len(ROLES):
+              raise SystemExit("External AI role/family coverage is incomplete.")
+
+          family_ai = _configuration()
+          print("EXTERNAL_AI_SPECIALIST_STATUS=CONFIGURED")
+          print(f"EXTERNAL_AI_ROLE_COVERAGE={len(ROLES)}/{len(ROLES)}")
+          print(f"EXTERNAL_AI_FAMILY_COVERAGE={len(FAMILIES)}/{len(FAMILIES)}")
+          print(f"EXTERNAL_AI_PROVIDER={specialist.route_for('ADVERSARIAL_AUDITOR', 'SCALP').provider_id}")
+          print(f"EXTERNAL_AI_ROUTING_MODE={specialist.routing_mode}")
+          print("INDEPENDENT_AI_FIFTH_FAMILY_STATUS=CONFIGURED")
+          print(f"INDEPENDENT_AI_PROVIDER={family_ai['provider_id']}")
+          print(f"INDEPENDENT_AI_MODEL={family_ai['model_id']}")
+          print("AI_CREDENTIAL_VALUES=REDACTED")
+          PY
+
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"

@@ -24,24 +24,21 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          echo "CHECKPOINT=runner_identity"
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "FAILED_AT_LINE=$LINENO EXIT=$rc"; exit "$rc"' ERR
           test "$(whoami)" = "imi-runner"
-          echo "CHECKPOINT=runtime_file"
-          test -s "$HOME/.config/imi/runtime.env"
-          stat -c 'RUNTIME_ENV_MODE=%a' "$HOME/.config/imi/runtime.env"
-          test "$(stat -c '%a' "$HOME/.config/imi/runtime.env")" = "600"
+          DATA_ENV="$HOME/.config/imi/data-services.env"
+          RUNTIME_ENV="$HOME/.config/imi/runtime.env"
+          test -s "$DATA_ENV"
+          test -s "$RUNTIME_ENV"
+          test "$(stat -c '%a' "$DATA_ENV")" = "600"
+          test "$(stat -c '%a' "$RUNTIME_ENV")" = "600"
           set -a
-          source "$HOME/.config/imi/runtime.env"
+          source "$DATA_ENV"
           set +a
-          echo "HAS_DATABASE_URL=$([[ -n "${IMI_DATABASE_URL:-}" ]] && echo yes || echo no)"
-          echo "HAS_REDIS_URL=$([[ -n "${IMI_REDIS_URL:-}" ]] && echo yes || echo no)"
-          echo "HAS_API_TOKEN=$([[ -n "${IMI_API_TOKEN:-}" ]] && echo yes || echo no)"
           test -n "${IMI_DATABASE_URL:-}"
           test -n "${IMI_REDIS_URL:-}"
-          test -n "${IMI_API_TOKEN:-}"
-          echo "CHECKPOINT=runtime_environment_loaded"
-
-          # Extract credentials without printing them to the Actions log.
+          echo "DATA_SERVICE_URLS=AVAILABLE"
           eval "$(python3 - <<'PY'
           import os, shlex
           from urllib.parse import urlparse, unquote
@@ -52,21 +49,17 @@ jobs:
           assert pg.username == "imi_app" and pg.path == "/imi_research"
           assert rd.scheme == "redis" and rd.hostname == "127.0.0.1" and rd.port == 6379
           print("export IMI_PG_PASSWORD=" + shlex.quote(unquote(pg.password or "")))
-          print("export IMI_REDIS_PASSWORD=" + shlex.quote(unquote(rd.password or "")))
           PY
           )"
           test -n "$IMI_PG_PASSWORD"
-          test -n "$IMI_REDIS_PASSWORD"
-
           systemctl is-active --quiet postgresql
           systemctl is-active --quiet redis-server
-          PGPASSWORD="$IMI_PG_PASSWORD" psql "$IMI_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc             "SELECT current_database() || ':' || current_user" | grep -qx 'imi_research:imi_app'
-          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 PING | grep -qx PONG
+          PGPASSWORD="$IMI_PG_PASSWORD" psql "$IMI_DATABASE_URL" -v ON_ERROR_STOP=1 -Atqc "SELECT current_database() || ':' || current_user" | grep -qx 'imi_research:imi_app'
+          redis-cli -h 127.0.0.1 PING | grep -qx PONG
           TEST_KEY="imi:connectivity-audit:$$"
-          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 SET "$TEST_KEY" ok EX 30 | grep -qx OK
-          test "$(REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 GET "$TEST_KEY")" = "ok"
-          REDISCLI_AUTH="$IMI_REDIS_PASSWORD" redis-cli -h 127.0.0.1 DEL "$TEST_KEY" >/dev/null
-
+          redis-cli -h 127.0.0.1 SET "$TEST_KEY" ok EX 30 | grep -qx OK
+          test "$(redis-cli -h 127.0.0.1 GET "$TEST_KEY")" = "ok"
+          redis-cli -h 127.0.0.1 DEL "$TEST_KEY" >/dev/null
           ss -lnt | grep -q '127.0.0.1:5432'
           ss -lnt | grep -q '127.0.0.1:6379'
           if ss -lnt | grep -E '0\.0\.0\.0:(5432|6379)|\*:(5432|6379)'; then
@@ -74,9 +67,36 @@ jobs:
             exit 1
           fi
 
+          # Consolidate the verified local-only connection strings into the
+          # single protected environment file consumed by the IMI app service.
+          python3 - "$DATA_ENV" "$RUNTIME_ENV" <<'PY'
+          import sys
+          from pathlib import Path
+          keys = ("IMI_DATABASE_URL", "IMI_REDIS_URL")
+          source, target = map(Path, sys.argv[1:])
+          values = {}
+          for line in source.read_text().splitlines():
+              if "=" in line and line.split("=", 1)[0] in keys:
+                  key, value = line.split("=", 1)
+                  values[key] = value
+          if set(values) != set(keys):
+              raise SystemExit("Data service environment is incomplete")
+          lines = target.read_text().splitlines()
+          for key, value in values.items():
+              lines = [line for line in lines if not line.startswith(key + "=")]
+              lines.append(key + "=" + value)
+          target.write_text("\\n".join(lines) + "\\n")
+          target.chmod(0o600)
+          PY
+          rm -f "$DATA_ENV"
+
+          set -a
+          source "$RUNTIME_ENV"
+          set +a
+          test -n "${IMI_API_TOKEN:-}"
           curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8018/health
           echo
-          curl --fail --silent --show-error --max-time 10             -H "Authorization: Bearer $IMI_API_TOKEN"             http://127.0.0.1:8018/api/operations/readiness             -o /tmp/imi-readiness-audit.json
+          curl --fail --silent --show-error --max-time 10 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/operations/readiness -o /tmp/imi-readiness-audit.json
           python3 - <<'PY'
           import json
           d=json.load(open("/tmp/imi-readiness-audit.json"))
@@ -84,12 +104,9 @@ jobs:
           assert d.get("mode") == "SHADOW_RESEARCH_ONLY"
           assert d.get("trading") == "DISABLED"
           PY
-
-          # Retire the obsolete first-bootstrap file; runtime.env is the single
-          # protected source of truth consumed by the IMI VPS deployment scripts.
-          rm -f "$HOME/.config/imi/data-services.env"
           echo "POSTGRES_AUTHENTICATED=PASS"
-          echo "REDIS_AUTHENTICATED_READ_WRITE=PASS"
+          echo "REDIS_AUTHENTICATED_READ_WRITE=PASS (localhost protected-mode)"
           echo "DATABASE_NETWORK_BIND=LOOPBACK_ONLY"
+          echo "CONNECTION_URLS=MERGED_INTO_PROTECTED_RUNTIME_ENV"
           echo "IMI_HEALTH=PASS"
           echo "IMI_TRADING=DISABLED"

@@ -24,15 +24,22 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          echo "CHECKPOINT=runner_identity"
           test "$(whoami)" = "imi-runner"
+          echo "CHECKPOINT=runtime_file"
           test -s "$HOME/.config/imi/runtime.env"
+          stat -c 'RUNTIME_ENV_MODE=%a' "$HOME/.config/imi/runtime.env"
           test "$(stat -c '%a' "$HOME/.config/imi/runtime.env")" = "600"
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
+          echo "HAS_DATABASE_URL=$([[ -n "${IMI_DATABASE_URL:-}" ]] && echo yes || echo no)"
+          echo "HAS_REDIS_URL=$([[ -n "${IMI_REDIS_URL:-}" ]] && echo yes || echo no)"
+          echo "HAS_API_TOKEN=$([[ -n "${IMI_API_TOKEN:-}" ]] && echo yes || echo no)"
           test -n "${IMI_DATABASE_URL:-}"
           test -n "${IMI_REDIS_URL:-}"
           test -n "${IMI_API_TOKEN:-}"
+          echo "CHECKPOINT=runtime_environment_loaded"
 
           # Extract credentials without printing them to the Actions log.
           eval "$(python3 - <<'PY'

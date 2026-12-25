@@ -76,6 +76,23 @@ def test_insufficient_data_fails_closed():
     assert result["reason"] == "INSUFFICIENT_VALIDATED_CANDLES"
 
 
+def test_closed_market_or_stale_feed_is_a_no_signal_not_a_provider_failure():
+    from app.research.trading_signal_api import _expected_market_data_block_reason
+
+    assert _expected_market_data_block_reason(
+        RuntimeError("BiQuote latest completed candle is stale or has an invalid future timestamp")
+    ) == "MARKET_CLOSED_OR_CANDLES_STALE"
+    assert _expected_market_data_block_reason(
+        RuntimeError("BiQuote supplied only 14 eligible closed bars for EURUSD M5; 120 required")
+    ) == "INSUFFICIENT_FRESH_CLOSED_BARS"
+    assert _expected_market_data_block_reason(
+        RuntimeError("no fresh live Bid/Ask quote; signal generation blocked")
+    ) == "LIVE_QUOTE_NOT_FRESH"
+    assert _expected_market_data_block_reason(
+        RuntimeError("HTTP 502 upstream server error")
+    ) is None
+
+
 def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch):
     import app.research.trading_signal_api as api
 

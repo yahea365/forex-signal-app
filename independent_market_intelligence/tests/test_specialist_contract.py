@@ -147,3 +147,34 @@ def test_specialist_manifest_contains_derived_features_but_no_raw_prices():
     assert "momentum_bps" in features
     assert "close" not in features
     assert "candles" not in result
+
+
+def test_specialist_feature_bundle_exposes_wave_and_liquidity_price_proxies_without_raw_prices():
+    item = snapshot()
+    item["candles"] = []
+    price = 1.1
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    pattern = [0.0, 0.001, 0.0002, 0.0013, 0.0004, 0.0015, 0.0005, 0.0017]
+    for i in range(120):
+        delta = pattern[i % len(pattern)] * (1 if (i // len(pattern)) % 2 == 0 else -1)
+        close = price + delta
+        high = max(price, close) + 0.0002
+        low = min(price, close) - 0.0002
+        if i == 119:
+            high += 0.0007
+        item["candles"].append({
+            "timestamp": (start + timedelta(minutes=5 * i)).isoformat(),
+            "open": price, "high": high, "low": low, "close": close,
+        })
+        price = close
+    result = build_input_manifest(item, "SCALP", "SCALP", [{
+        "kind": "MARKET_SNAPSHOT", "reference": "snap-1", "sha256": "a" * 64,
+    }])
+    features = result["feature_bundle"]
+    assert "wave_structure_proxy" in features
+    assert features["wave_structure_proxy"]["pivot_count"] >= 0
+    assert "recent_pivots" in features["wave_structure_proxy"]
+    proxies = features["liquidity_sweep_price_proxies"]
+    assert 0.0 <= proxies["upper_wick_fraction"] <= 1.0
+    assert 0.0 <= proxies["lower_wick_fraction"] <= 1.0
+    assert proxies["interpretation_limit"].startswith("Observable OHLC proxies only")

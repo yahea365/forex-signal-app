@@ -9,12 +9,13 @@ def test_professional_terminal_has_requested_pages_and_real_data_contracts():
         assert f'data-page="{page}"' in html
     for field in ("نقطه / محدوده ورود", "حد ضرر SL", "اهداف رنگی", "۰٫۰۱ لات", "۱۰۰ دلار"):
         assert field in html or field.replace("۰٫۰۱", "0.01").replace("۱۰۰", "100") in html
-    assert "/api/data/free/yahoo-history?symbol=" in html
-    assert "/api/data/free/yahoo-history?symbol=DXY" in html
+    assert "/api/data/free/biquote-ohlc?symbol=" in html
+    assert "/api/data/free/biquote-ohlc?symbol=DXY&timeframe=D1" in html
     assert "scanNow(this)" in html
     assert "researchCandidateList" in html
     assert "Entry / SL / TP تا زمانی" in html
-    assert "/api/data/free/news" in html
+    assert "/api/data/free/biquote-news" in html
+    assert "/api/data/free/biquote-calendar" in html
     assert "بدون کندل یا سیگنال ساختگی" in html
     assert "PAPER ACCOUNT ACTIVE" in html
 

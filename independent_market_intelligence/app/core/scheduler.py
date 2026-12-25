@@ -343,6 +343,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
                 snapshot_store,
                 symbols=scan_config["symbols"],
                 output_dir=output,
+                signal_store=signal_store,
             )
 
         _scheduler.add_job(

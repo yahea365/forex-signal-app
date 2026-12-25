@@ -2,6 +2,11 @@ name: IMI Data Services Setup
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-data-services.yml
 
 permissions:
   contents: read
@@ -21,8 +26,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           echo "Runner: $(whoami) on $(hostname)"
+          export DEBIAN_FRONTEND=noninteractive
           sudo -n apt-get update
-          sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql redis-server
+          sudo -n apt-get install -y postgresql redis-server
           sudo -n systemctl enable --now postgresql
           sudo -n systemctl enable --now redis-server
 

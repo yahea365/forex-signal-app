@@ -1,0 +1,80 @@
+name: IMI VPS Runtime Diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-vps-runtime-diagnostic.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-runtime-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Read-only runtime and readiness diagnostic
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(whoami)" = "imi-runner"
+          RUNTIME_ENV="$HOME/.config/imi/runtime.env"
+          test -s "$RUNTIME_ENV"
+          set -a
+          source "$RUNTIME_ENV"
+          set +a
+          test -n "${IMI_API_TOKEN:-}"
+          for endpoint in health readiness; do
+            if [ "$endpoint" = health ]; then
+              url="http://127.0.0.1:8018/health"
+              auth=()
+            else
+              url="http://127.0.0.1:8018/api/operations/readiness"
+              auth=(-H "Authorization: Bearer $IMI_API_TOKEN")
+            fi
+            code="$(curl -sS --max-time 10 "${auth[@]}" -o "/tmp/imi-$endpoint.json" -w '%{http_code}' "$url" || true)"
+            bytes="$(wc -c < "/tmp/imi-$endpoint.json" | tr -d ' ')"
+            echo "ENDPOINT=$endpoint HTTP_STATUS=$code BODY_BYTES=$bytes"
+            python3 - "$endpoint" "/tmp/imi-$endpoint.json" <<'PY'
+          import json,sys
+          endpoint,path=sys.argv[1:]
+          try:
+              d=json.load(open(path,encoding="utf-8"))
+          except Exception as exc:
+              print("JSON_PARSE=FAILED",type(exc).__name__)
+              raise SystemExit(0)
+          print("JSON_PARSE=PASS")
+          if endpoint=="health":
+              for key in ("status","mode","trading","signal_emission","market_data_provider","live_quote_provider","external_ai_reviewer","walk_forward_evaluator"):
+                  if key in d: print(f"{key}={d[key]}")
+          else:
+              for key in ("status","mode","trading","environment","research_core","live_market_data","economic_news","macro_cross_asset","external_ai_specialists","broker_execution"):
+                  if key in d: print(f"{key}={d[key]}")
+              print("BLOCKER_COUNT=",len(d.get("blockers",[])))
+              for item in d.get("blockers",[]): print("BLOCKER=",item)
+              print("WARNING_COUNT=",len(d.get("warnings",[])))
+          PY
+          done
+          echo "===== CRON JOBS ====="
+          crontab -l 2>/dev/null || true
+          echo "===== RUNTIME SCRIPT CHECKS ====="
+          for f in "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh" "$HOME/imi-runtime/deploy/ensure_shadow_service.sh" "$HOME/imi-runtime/deploy/run_free_context.sh"; do
+            if [ -f "$f" ]; then
+              if bash -n "$f"; then syntax=PASS; else syntax=FAIL; fi
+              echo "SCRIPT=$(basename "$f") EXISTS=YES SYNTAX=$syntax SIZE=$(stat -c %s "$f")"
+            else
+              echo "SCRIPT=$(basename "$f") EXISTS=NO"
+            fi
+          done
+          echo "===== APP PROCESS ====="
+          pgrep -af 'uvicorn|app.main' | sed -E 's/(--password|--token|IMI_[A-Z0-9_]+=)[^ ]+/\1[REDACTED]/g' || true
+          echo "===== SERVICE MANAGER ====="
+          systemctl --no-pager --plain --type=service --state=running | grep -Ei 'imi|cloudflared|actions.runner' || true
+          echo "DIAGNOSTIC_COMPLETE=YES"

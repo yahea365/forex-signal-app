@@ -174,15 +174,18 @@ def fetch_biquote_snapshot(
     from app.data.egress_policy import validate_https_provider_target
 
     intervals = {
+        "M1": ("1m", 300, 60),
         "M5": ("5m", 288, 5 * 60),
         "M15": ("15m", 192, 15 * 60),
+        "M30": ("30m", 192, 30 * 60),
         "H1": ("1h", 168, 60 * 60),
+        "H4": ("4h", 180, 4 * 60 * 60),
         "D1": ("1d", 500, 24 * 60 * 60),
     }
     symbol = str(symbol).strip().upper()
     timeframe = str(timeframe).strip().upper()
-    if symbol not in {"EURUSD", "GBPUSD", "USDJPY"}:
-        raise ProviderNotConfigured("BiQuote signal candles are allowlisted only for EURUSD, GBPUSD and USDJPY")
+    if symbol not in {"EURUSD", "GBPUSD", "USDJPY", "DXY"}:
+        raise ProviderNotConfigured("BiQuote chart candles are allowlisted only for EURUSD, GBPUSD, USDJPY and DXY")
     if timeframe not in intervals:
         raise ProviderNotConfigured("BiQuote signal timeframe must be M5, M15, H1 or D1")
     interval, limit, seconds = intervals[timeframe]

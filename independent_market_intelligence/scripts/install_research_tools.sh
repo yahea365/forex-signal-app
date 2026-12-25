@@ -61,8 +61,9 @@ NODE_TAR="node_exporter-1.13.1.linux-amd64.tar.gz"
 curl -4fsSL --retry 3 "https://github.com/prometheus/node_exporter/releases/download/v1.13.1/$NODE_TAR" -o "$WORK/$NODE_TAR"
 echo "5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477  $WORK/$NODE_TAR" | sha256sum -c -
 
-[[ ! -e "$TOOLS/prometheus" ]] || die "$TOOLS/prometheus already exists; refusing to overwrite."
-[[ ! -e "$TOOLS/node_exporter" ]] || die "$TOOLS/node_exporter already exists; refusing to overwrite."
+# Resume safely after an interrupted run: preserve matching binaries and never
+# overwrite an unknown existing installation.
+mkdir -p "$TOOLS/prometheus" "$TOOLS/node_exporter"
 mkdir -p "$WORK/prom" "$WORK/node"
 tar -xzf "$WORK/$PROM_TAR" -C "$WORK/prom" --strip-components=1
 tar -xzf "$WORK/$NODE_TAR" -C "$WORK/node" --strip-components=1
@@ -72,11 +73,22 @@ id node-exporter >/dev/null 2>&1 || useradd --system --no-create-home --shell /u
 id mlflow >/dev/null 2>&1 || useradd --system --home-dir "$TOOLS/mlflow" --create-home --shell /usr/sbin/nologin mlflow
 
 install -d -o root -g root -m 755 "$TOOLS/prometheus" "$TOOLS/node_exporter"
-install -m 755 "$WORK/prom/prometheus" "$TOOLS/prometheus/prometheus"
-install -m 755 "$WORK/prom/promtool" "$TOOLS/prometheus/promtool"
-cp -a "$WORK/prom/consoles" "$TOOLS/prometheus/"
-cp -a "$WORK/prom/console_libraries" "$TOOLS/prometheus/"
-install -m 755 "$WORK/node/node_exporter" "$TOOLS/node_exporter/node_exporter"
+if [[ -x "$TOOLS/prometheus/prometheus" ]]; then
+  "$TOOLS/prometheus/prometheus" --version 2>&1 | grep -q 'version 3.17.0' || die "Existing Prometheus binary is not 3.17.0; refusing to overwrite."
+else
+  install -m 755 "$WORK/prom/prometheus" "$TOOLS/prometheus/prometheus"
+fi
+if [[ -x "$TOOLS/prometheus/promtool" ]]; then
+  "$TOOLS/prometheus/promtool" --version 2>&1 | grep -q 'version 3.17.0' || die "Existing promtool binary is not 3.17.0; refusing to overwrite."
+else
+  install -m 755 "$WORK/prom/promtool" "$TOOLS/prometheus/promtool"
+fi
+# Prometheus 3.x removed the legacy consoles/ and console_libraries/ assets.
+if [[ -e "$TOOLS/node_exporter/node_exporter" ]]; then
+  "$TOOLS/node_exporter/node_exporter" --version 2>&1 | grep -q '1.13.1' || die "Existing Node Exporter binary is not 1.13.1; refusing to overwrite."
+else
+  install -m 755 "$WORK/node/node_exporter" "$TOOLS/node_exporter/node_exporter"
+fi
 
 install -d -o prometheus -g prometheus -m 755 /etc/prometheus /var/lib/prometheus
 cat > /etc/prometheus/prometheus.yml <<'YAML'
@@ -106,7 +118,7 @@ Wants=network-online.target
 User=prometheus
 Group=prometheus
 Type=simple
-ExecStart=/opt/imi/tools/prometheus/prometheus --config.file=/etc/prometheus/prometheus.yml --web.console.templates=/opt/imi/tools/prometheus/consoles --web.console.libraries=/opt/imi/tools/prometheus/console_libraries --storage.tsdb.path=/var/lib/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=5GB --web.listen-address=127.0.0.1:9090
+ExecStart=/opt/imi/tools/prometheus/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=5GB --web.listen-address=127.0.0.1:9090
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

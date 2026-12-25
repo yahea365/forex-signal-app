@@ -1,0 +1,46 @@
+name: IMI Ollama VPS connectivity check
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-ollama-vps-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-ollama-vps-check
+  cancel-in-progress: false
+
+jobs:
+  verify-local-ollama:
+    name: Verify Ollama on the IMI self-hosted VPS
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 5
+    steps:
+      - name: Check Ollama binary and model inventory
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "=== Host identity ==="
+          hostname
+          echo "=== Ollama binary ==="
+          if command -v ollama >/dev/null 2>&1; then
+            ollama --version || true
+            echo "=== Installed models ==="
+            ollama list || true
+          else
+            echo "OLLAMA_BINARY_NOT_FOUND"
+          fi
+          echo "=== Local API ==="
+          if command -v curl >/dev/null 2>&1 && curl --silent --show-error --fail --max-time 5 http://127.0.0.1:11434/api/tags; then
+            echo
+            echo "OLLAMA_LOCAL_API_REACHABLE"
+          else
+            echo "OLLAMA_LOCAL_API_UNREACHABLE"
+          fi
+          echo "=== Safety ==="
+          echo "This check is read-only. It does not pull models, change services, or access trading/broker systems."

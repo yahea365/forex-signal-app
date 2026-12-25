@@ -164,7 +164,7 @@ jobs:
           ram-size: 2048
           heap-size: 512
           script: |
-            set -euo pipefail
+            set -eu
             echo "Connected Android devices:"
             adb devices -l
             adb wait-for-device

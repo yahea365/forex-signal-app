@@ -1,0 +1,89 @@
+name: IMI VPS tooling additions
+on:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths:
+      - .github/workflows/imi-vps-tooling-additions.yml
+      - independent_market_intelligence/requirements-research.txt
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-tooling-additions
+  cancel-in-progress: false
+jobs:
+  install-and-verify:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout approved IMI branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+      - name: Verify host and install bounded system tooling
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          . /etc/os-release
+          test "$ID" = ubuntu
+          echo "HOST=$(hostname)"
+          echo "OS=$PRETTY_NAME"
+          free -h
+          df -h /
+          sudo -n apt-get update
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev python3-venv ca-certificates curl nginx
+          nginx -t
+          nginx -v
+          # Do not publish a default site or take over ports 80/443 before the
+          # application upstream and domain are approved. Preserve any active proxy.
+          if systemctl is-active --quiet nginx; then
+            echo "NGINX_STATE=ALREADY_ACTIVE_LEFT_UNCHANGED"
+          else
+            echo "NGINX_STATE=INSTALLED_NOT_STARTED_AWAITING_DOMAIN_AND_UPSTREAM"
+          fi
+          for unit in postgresql redis-server prometheus grafana-server node-exporter; do
+            if systemctl is-active --quiet "$unit"; then
+              echo "$unit=ACTIVE"
+            else
+              echo "$unit=NOT_ACTIVE_OR_NOT_INSTALLED"
+            fi
+          done
+      - name: Install and verify the existing Python research stack
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APP_HOME="/home/imi-runner/imi-runtime"
+          VENV="$APP_HOME/.venv"
+          PY="$VENV/bin/python"
+          export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          test -x "$PY"
+          test -f "$GITHUB_WORKSPACE/independent_market_intelligence/requirements-research.txt"
+          "$PY" -m pip install --upgrade "pip<27" "setuptools<82" wheel
+          "$PY" -m pip install --prefer-binary -r "$GITHUB_WORKSPACE/independent_market_intelligence/requirements-research.txt"
+          "$PY" -m pip check
+          "$PY" - <<'PY'
+          import importlib.metadata as md
+          import numpy, pandas, sklearn, sqlalchemy, psycopg, redis, ta, feedparser, bs4, lxml
+          for package in ("numpy", "pandas", "scikit-learn", "SQLAlchemy", "psycopg", "redis", "ta", "feedparser", "beautifulsoup4", "lxml"):
+              print(f"{package}={md.version(package)}")
+          print("RESEARCH_IMPORT_SMOKE=PASS")
+          PY
+      - name: Verify existing MLflow and backup tooling without changing services
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if test -x /opt/imi/tools/mlflow-venv/bin/mlflow; then
+            /opt/imi/tools/mlflow-venv/bin/mlflow --version
+            echo "MLFLOW=AVAILABLE"
+          else
+            echo "MLFLOW=NOT_FOUND_AT_EXPECTED_PATH"
+          fi
+          test -s /home/imi-runner/imi-runtime/deploy/imi_backup.py && echo "BACKUP_SCRIPT=AVAILABLE" || echo "BACKUP_SCRIPT=NOT_FOUND"
+          echo "APP_RESTARTED=NO"
+          echo "DATABASE_MIGRATIONS=NOT_PERFORMED"
+          echo "NGINX_ENABLED_OR_CONFIGURED=NO"
+          echo "PYTORCH=DEFERRED_UNTIL_MODEL_WORKLOAD_AND_RAM_BUDGET_ARE_VALIDATED"
+          echo "TALIB_NATIVE_BUILD=DEFERRED; PYTHON_TA_LIBRARY_IS_THE_CURRENT_LIGHTWEIGHT_INDICATOR_STACK"
+          echo "TRADING=DISABLED"
+          echo "EXTERNAL_AI=UNCHANGED_AND_NOT_ENABLED_BY_THIS_WORKFLOW"

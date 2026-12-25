@@ -82,8 +82,9 @@ def _configuration() -> dict:
         parsed = urlsplit(base_url)
         if parsed.query or parsed.fragment or not parsed.netloc:
             raise ValueError("invalid endpoint URL")
-        if parsed.path not in ("", "/"):
-            raise ValueError("base URL must be an origin or OpenAI-compatible API root without query/fragment")
+        path_segments = [part for part in parsed.path.split("/") if part]
+        if any(part in {".", ".."} for part in path_segments):
+            raise ValueError("base URL path contains a traversal segment")
         validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"Independent-AI egress policy rejected endpoint: {exc}") from exc

@@ -1,0 +1,12 @@
+# IMI optional research stack; installed into the existing Python 3.11 runtime.
+# Heavy GPU frameworks are intentionally excluded for this 6 GB RAM VPS.
+numpy>=1.26,<3
+pandas>=2.2,<4
+scikit-learn>=1.5,<2
+SQLAlchemy>=2,<3
+psycopg[binary]>=3.2,<4
+redis>=5,<7
+ta>=0.11,<1
+feedparser>=6,<7
+beautifulsoup4>=4.12,<5
+lxml>=5,<7

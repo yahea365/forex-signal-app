@@ -135,8 +135,18 @@ jobs:
           cd "$REPO"
           echo "=== GIT STATE ==="
           git -C /opt/imi/repo status --short --branch
-          echo "=== PYTHON COMPILE CHECK ==="
-          "$PY" -m compileall -q .
+          echo "=== PYTHON SOURCE COMPILE CHECK (NO BYTECODE WRITES) ==="
+          "$PY" -B - <<'PY'
+          from pathlib import Path
+          excluded = {".git", ".venv", ".venv311", "__pycache__", "node_modules"}
+          checked = 0
+          for path in Path(".").rglob("*.py"):
+              if any(part in excluded for part in path.parts):
+                  continue
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+              checked += 1
+          print(f"PYTHON_SOURCE_COMPILE_PASS files={checked}")
+          PY
           echo "=== PROJECT IMPORT CHECK ==="
           "$PY" - <<'PY'
           import importlib.util

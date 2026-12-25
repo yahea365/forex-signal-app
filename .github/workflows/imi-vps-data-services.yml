@@ -1,0 +1,120 @@
+name: IMI VPS PostgreSQL and Redis bootstrap
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/imi-vps-data-services.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-data-services
+  cancel-in-progress: false
+
+jobs:
+  install-data-services:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
+    steps:
+      - name: Verify the dedicated VPS runner and required privilege
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          echo "VPS=$(hostname)"
+          . /etc/os-release
+          echo "OS=$PRETTY_NAME"
+          test "$ID" = ubuntu
+          test "$VERSION_ID" = "20.04"
+          sudo -n true
+          echo "NONINTERACTIVE_SUDO=AVAILABLE"
+          echo "MEMORY:"
+          free -h
+          echo "DISK:"
+          df -h /
+
+      - name: Install PostgreSQL and Redis without upgrading the OS
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n apt-get update
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends postgresql postgresql-contrib redis-server
+          sudo -n systemctl enable --now postgresql
+          sudo -n systemctl enable --now redis-server
+
+      - name: Create isolated IMI databases and localhost-only Redis
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$HOME/.config/imi"
+          touch "$HOME/.config/imi/runtime.env"
+          chmod 600 "$HOME/.config/imi/runtime.env"
+
+          DB_PASSWORD="$(openssl rand -hex 32)"
+          REDIS_PASSWORD="$(openssl rand -hex 32)"
+
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1             -v db_password="$DB_PASSWORD" <<'SQL'
+          SELECT format('CREATE ROLE imi_app LOGIN PASSWORD %L', :'db_password')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'imi_app')\gexec
+          ALTER ROLE imi_app WITH LOGIN PASSWORD :'db_password';
+          SQL
+
+          sudo -n -u postgres psql -v ON_ERROR_STOP=1 -tAc             "SELECT 1 FROM pg_database WHERE datname='imi_research'" | grep -q 1             || sudo -n -u postgres createdb --owner=imi_app imi_research
+
+          PG_CONF="$(sudo -n -u postgres psql -tAc 'SHOW config_file' | xargs)"
+          sudo -n sed -i "s/^#*listen_addresses.*/listen_addresses = '127.0.0.1'/" "$PG_CONF"
+          sudo -n systemctl restart postgresql
+
+          REDIS_CONF=/etc/redis/redis.conf
+          sudo -n sed -i -E 's/^#?bind .*/bind 127.0.0.1 ::1/; s/^#?protected-mode .*/protected-mode yes/' "$REDIS_CONF"
+          if sudo -n grep -qE '^[# ]*requirepass ' "$REDIS_CONF"; then
+            sudo -n sed -i -E "s|^[# ]*requirepass .*|requirepass $REDIS_PASSWORD|" "$REDIS_CONF"
+          else
+            printf '\nrequirepass %s\n' "$REDIS_PASSWORD" | sudo -n tee -a "$REDIS_CONF" >/dev/null
+          fi
+          sudo -n systemctl restart redis-server
+
+          python3 - "$HOME/.config/imi/runtime.env" "$DB_PASSWORD" "$REDIS_PASSWORD" <<'PY'
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          values = {
+              "IMI_DATABASE_URL": f"postgresql://imi_app:{sys.argv[2]}@127.0.0.1:5432/imi_research",
+              "IMI_REDIS_URL": f"redis://:{sys.argv[3]}@127.0.0.1:6379/0",
+          }
+          lines = path.read_text().splitlines() if path.exists() else []
+          for key, value in values.items():
+              lines = [line for line in lines if not line.startswith(key + "=")]
+              lines.append(f"{key}={value}")
+          path.write_text("\n".join(lines) + "\n")
+          path.chmod(0o600)
+          PY
+
+      - name: Verify services, authenticated connections, and network exposure
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          systemctl is-active --quiet postgresql
+          systemctl is-active --quiet redis-server
+          PGPASSWORD="${IMI_DATABASE_URL#postgresql://imi_app:}"
+          PGPASSWORD="${PGPASSWORD%%@*}"
+          PGPASSWORD="$PGPASSWORD" psql "host=127.0.0.1 port=5432 dbname=imi_research user=imi_app" -v ON_ERROR_STOP=1 -tAc 'SELECT current_database(), current_user'
+          redis-cli -h 127.0.0.1 -a "${IMI_REDIS_URL#redis://:}" --no-auth-warning PING | grep -qx PONG
+          echo "=== LISTENING PORTS ==="
+          ss -lnt | grep -E '127.0.0.1:(5432|6379)'
+          if ss -lnt | grep -E '0\.0\.0\.0:(5432|6379)|\*:(5432|6379)' ; then
+            echo "Database service is exposed beyond localhost." >&2
+            exit 1
+          fi
+          echo "POSTGRESQL=READY"
+          echo "REDIS=READY"
+          echo "IMI_CREDENTIALS=STORED_IN_PROTECTED_RUNTIME_ENV"
+          echo "TRADING=DISABLED"

@@ -86,6 +86,20 @@ jobs:
             exit 1
           fi
           echo "IMI_PYTHON=$PY"
+          echo "PYTHON_REALPATH=$(readlink -f "$PY")"
+          echo "=== PYTHON SHARED LIBRARY DISCOVERY ==="
+          LIB_DIRS="$(find /usr/local/lib /usr/lib /opt/imi /home/imi-runner -type f -name 'libpython3.11.so*' -printf '%h\n' 2>/dev/null | sort -u || true)"
+          if test -n "$LIB_DIRS"; then
+            while IFS= read -r libdir; do
+              export LD_LIBRARY_PATH="$libdir:${LD_LIBRARY_PATH:-}"
+              echo "PYTHON_LIBRARY_DIR=$libdir"
+            done <<< "$LIB_DIRS"
+          else
+            echo "PYTHON_SHARED_LIBRARY=NOT_FOUND"
+            find /usr/local /opt/imi /home/imi-runner -type f -name 'libpython3.11.so*' -print 2>/dev/null | head -50 || true
+            exit 1
+          fi
+          ldd "$(readlink -f "$PY")" || true
           "$PY" --version
           "$PY" -m pip --version
           "$PY" -m pip check

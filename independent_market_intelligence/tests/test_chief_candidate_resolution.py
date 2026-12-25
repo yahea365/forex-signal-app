@@ -52,10 +52,32 @@ def test_chief_decision_endpoint_requires_snapshot_and_checksum_evidence(tmp_pat
             "evidence_refs": ["news-event-1"],
         })
     assert missing_evidence.value.status_code == 422
+    from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
+    monkeypatch.setattr(
+        api, "FAMILY_MANAGER_DECISION_REGISTRY",
+        FamilyManagerDecisionRegistry(str(tmp_path / "family-manager.sqlite3")),
+    )
+    with pytest.raises(HTTPException) as missing_manager:
+        api.append_chief_signal_decision({
+            "signal_id": "sig-1", "origin_family": "SCALP", "decision": "APPROVE",
+            "rationale": "Review candidate evidence and risk.",
+            "evidence_refs": ["snap-immutable-1", "a" * 64],
+        })
+    assert missing_manager.value.status_code == 409
+    manager = api.FAMILY_MANAGER_DECISION_REGISTRY.append(
+        signal_id="sig-1", family="SCALP",
+        manager_role_id="FAMILY-MANAGER-SCALP-001",
+        decision="APPROVE", rationale="Manager reviewed structure and risk.",
+        evidence_refs=["snap-immutable-1", "a" * 64],
+        snapshot_id="snap-immutable-1", snapshot_sha256="a" * 64,
+    )
     result = api.append_chief_signal_decision({
         "signal_id": "sig-1", "origin_family": "SCALP", "decision": "APPROVE",
-        "rationale": "Review candidate evidence and risk.",
-        "evidence_refs": ["snap-immutable-1", "a" * 64],
+        "rationale": "Chief reviewed family sign-off, snapshot and risk evidence.",
+        "evidence_refs": [
+            "snap-immutable-1", "a" * 64,
+            manager["decision_id"], manager["payload_sha256"],
+        ],
     })
     assert result["candidate_verified"] is True
     assert result["organization_output"] == "DISABLED_RESEARCH_ONLY"

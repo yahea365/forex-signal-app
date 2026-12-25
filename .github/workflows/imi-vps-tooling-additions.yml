@@ -123,14 +123,14 @@ jobs:
             echo "### Backup readiness (metadata only; no secrets)"
             echo "runtime.env=$(test -s /home/imi-runner/.config/imi/runtime.env && echo PRESENT || echo MISSING)"
             for key in IMI_DATABASE_URL IMI_REDIS_URL; do
-              if grep -q "^\${key}=" /home/imi-runner/.config/imi/runtime.env 2>/dev/null; then echo "\${key}=CONFIGURED"; else echo "\${key}=MISSING"; fi
+              if grep -q "^${key}=" /home/imi-runner/.config/imi/runtime.env 2>/dev/null; then echo "${key}=CONFIGURED"; else echo "${key}=MISSING"; fi
             done
             echo "backup_wrapper=$(test -x /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh && echo PRESENT || echo MISSING)"
             echo "backup_script=$(test -s /home/imi-runner/imi-runtime/deploy/imi_backup.py && echo PRESENT || echo MISSING)"
             echo "backup_cron=$(crontab -l 2>/dev/null | grep -c '# IMI_AUTO_BACKUP' || true)"
             echo "backup_dir=$(test -d /home/imi-runner/backups/imi && echo PRESENT || echo MISSING)"
             if test -d /home/imi-runner/backups/imi; then
-              find /home/imi-runner/backups/imi -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f %s bytes\\n' 2>/dev/null | sort | tail -5
+              find /home/imi-runner/backups/imi -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f %s bytes\n' 2>/dev/null | sort | tail -5
             fi
             echo
             echo "### Research and monitoring tools"

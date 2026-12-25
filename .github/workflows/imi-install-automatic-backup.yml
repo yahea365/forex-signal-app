@@ -25,6 +25,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          trap 'rc=$?; echo "BACKUP_INSTALL_FAILED line=$LINENO exit=$rc"; exit "$rc"' ERR
+          export HOME="/home/imi-runner"
           test "$(id -un)" = "imi-runner"
           APP_HOME="/home/imi-runner/imi-runtime"
           VENV="$APP_HOME/.venv"
@@ -42,7 +44,8 @@ jobs:
           set +a
           test -n "${IMI_DATABASE_URL:-}"
           test -n "${IMI_REDIS_URL:-}"
-          "$APP_HOME/deploy/run_imi_backup.sh"
+          echo "BACKUP_PRECHECK=PASS"
+          "$VENV/bin/python" -u "$APP_HOME/deploy/imi_backup.py"
           latest="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
           test -n "$latest"
           test "$(stat -c %a "$latest")" = "600"

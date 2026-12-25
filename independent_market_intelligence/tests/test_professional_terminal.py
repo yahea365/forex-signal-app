@@ -16,6 +16,7 @@ def test_professional_terminal_has_requested_pages_and_real_data_contracts():
     assert "Entry / SL / TP تا زمانی" in html
     assert "/api/data/free/biquote-news" in html
     assert "/api/data/free/biquote-calendar" in html
+    assert "async function loadCalendar()" in html
     assert "بدون کندل یا سیگنال ساختگی" in html
     assert "PAPER ACCOUNT ACTIVE" in html
 

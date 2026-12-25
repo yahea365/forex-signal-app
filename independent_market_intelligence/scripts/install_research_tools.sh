@@ -64,9 +64,8 @@ id mlflow >/dev/null 2>&1 || useradd --system --home-dir "$TOOLS/mlflow" --creat
 install -d -o root -g root -m 755 "$TOOLS/prometheus" "$TOOLS/node_exporter"
 install -m 755 "$WORK/prom/prometheus" "$TOOLS/prometheus/prometheus"
 install -m 755 "$WORK/prom/promtool" "$TOOLS/prometheus/promtool"
-install -m 644 "$WORK/prom/consoles"/* "$TOOLS/prometheus/" 2>/dev/null || true
 cp -a "$WORK/prom/consoles" "$TOOLS/prometheus/"
-cp -a "$WORK/prom/console_libraries" "$TOOLS/prom/"
+cp -a "$WORK/prom/console_libraries" "$TOOLS/prometheus/"
 install -m 755 "$WORK/node/node_exporter" "$TOOLS/node_exporter/node_exporter"
 
 install -d -o prometheus -g prometheus -m 755 /etc/prometheus /var/lib/prometheus
@@ -97,7 +96,7 @@ Wants=network-online.target
 User=prometheus
 Group=prometheus
 Type=simple
-ExecStart=/opt/imi/tools/prometheus/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=5GB --web.listen-address=127.0.0.1:9090
+ExecStart=/opt/imi/tools/prometheus/prometheus --config.file=/etc/prometheus/prometheus.yml --web.console.templates=/opt/imi/tools/prometheus/consoles --web.console.libraries=/opt/imi/tools/prometheus/console_libraries --storage.tsdb.path=/var/lib/prometheus --storage.tsdb.retention.time=15d --storage.tsdb.retention.size=5GB --web.listen-address=127.0.0.1:9090
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -184,9 +183,10 @@ YAML
 
 systemctl daemon-reload
 systemctl enable --now imi-node-exporter.service imi-prometheus.service imi-mlflow.service grafana-server.service
+systemctl restart grafana-server.service
 
 log "Waiting for local health endpoints"
-for spec in "9100:/metrics" "9090/-/healthy" "5000/health"; do
+for spec in "9100:/metrics" "9090/-/healthy" "5000/"; do
   port="${spec%%:*}"
   path="${spec#*:}"
   ok=0

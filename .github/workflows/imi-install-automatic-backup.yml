@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/imi-install-automatic-backup.yml
       - independent_market_intelligence/deploy/imi_backup.py
+      - independent_market_intelligence/deploy/run_imi_backup.sh
 permissions:
   contents: read
 concurrency:

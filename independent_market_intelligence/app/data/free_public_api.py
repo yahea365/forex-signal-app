@@ -56,7 +56,7 @@ def biquote_live(authorization: str | None = Header(default=None)):
 
 
 @router.get("/biquote-ohlc")
-def biquote_ohlc(symbol: str = Query("EURUSD", min_length=6, max_length=6),
+def biquote_ohlc(symbol: str = Query("EURUSD", min_length=3, max_length=6),
                  timeframe: str = Query("H1", max_length=3),
                  authorization: str | None = Header(default=None)):
     """Read-only validated completed OHLC bars from the public BiQuote feed."""

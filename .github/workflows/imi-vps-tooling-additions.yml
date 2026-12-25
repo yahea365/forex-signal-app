@@ -31,28 +31,9 @@ jobs:
           echo "OS=$PRETTY_NAME"
           free -h
           df -h /
-          if sudo -n true 2>/dev/null; then
-            echo "SYSTEM_PACKAGE_PRIVILEGE=AVAILABLE"
-            sudo -n apt-get update
-            sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libpq-dev python3-venv ca-certificates curl
-            if ! command -v nginx >/dev/null 2>&1; then
-              # Prevent package post-install scripts from starting a public listener
-              # before a domain and approved application upstream are configured.
-              POLICY_CREATED=0
-              if ! sudo -n test -e /usr/sbin/policy-rc.d; then
-                printf '#!/bin/sh\nexit 101\n' | sudo -n tee /usr/sbin/policy-rc.d >/dev/null
-                sudo -n chmod 755 /usr/sbin/policy-rc.d
-                POLICY_CREATED=1
-              fi
-              sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx
-              if [ "$POLICY_CREATED" = "1" ]; then sudo -n rm -f /usr/sbin/policy-rc.d; fi
-            fi
-            nginx -t
-            nginx -v
-          else
-            echo "SYSTEM_PACKAGE_PRIVILEGE=UNAVAILABLE"
-            echo "APT_AND_NGINX=SKIPPED; NO_SUDO_GRANT_WILL_BE_CREATED_AUTOMATICALLY"
-          fi
+          sudo -n /usr/local/sbin/imi-admin install
+          sudo -n /usr/local/sbin/imi-admin nginx-check
+          nginx -v
           # Do not publish a default site or take over ports 80/443 before the
           # application upstream and domain are approved. Preserve any active proxy.
           if systemctl is-active --quiet nginx; then
@@ -67,40 +48,6 @@ jobs:
               echo "$unit=NOT_ACTIVE_OR_NOT_INSTALLED"
             fi
           done
-      - name: Install monitoring packages without starting public listeners
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          if ! sudo -n true 2>/dev/null; then
-            echo "MONITORING_INSTALL=BLOCKED_NO_TEMPORARY_SUDO"
-            exit 1
-          fi
-          POLICY_CREATED=0
-          if ! sudo -n test -e /usr/sbin/policy-rc.d; then
-            printf '#!/bin/sh\nexit 101\n' | sudo -n tee /usr/sbin/policy-rc.d >/dev/null
-            sudo -n chmod 755 /usr/sbin/policy-rc.d
-            POLICY_CREATED=1
-          fi
-          cleanup_policy() {
-            if [ "$POLICY_CREATED" = "1" ]; then sudo -n rm -f /usr/sbin/policy-rc.d; fi
-          }
-          trap cleanup_policy EXIT
-          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends prometheus prometheus-node-exporter
-          cleanup_policy
-          trap - EXIT
-          for unit in prometheus prometheus-node-exporter; do
-            if systemctl is-active --quiet "$unit"; then
-              sudo -n systemctl stop "$unit"
-            fi
-            sudo -n systemctl disable "$unit" 2>/dev/null || true
-            echo "$unit=INSTALLED_AND_LEFT_STOPPED"
-          done
-          test -x /usr/bin/prometheus
-          test -x /usr/bin/promtool
-          test -x /usr/bin/prometheus-node-exporter
-          echo "PROMETHEUS_PACKAGE_INSTALL=VERIFIED"
-          echo "NODE_EXPORTER_PACKAGE_INSTALL=VERIFIED"
-          echo "LISTEN_ADDRESSES=NOT_EXPOSED; SERVICES_LEFT_STOPPED_PENDING_LOOPBACK_CONFIGURATION"
       - name: Install and verify the existing Python research stack
         shell: bash
         run: |
@@ -168,7 +115,8 @@ jobs:
             echo "- Host: $(hostname)"
             echo "- OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
             echo "- Runner user: $(id -un)"
-            echo "- Non-interactive sudo: $(sudo -n true 2>/dev/null && echo AVAILABLE || echo UNAVAILABLE)"
+            echo "- Restricted IMI admin wrapper: $(sudo -n /usr/local/sbin/imi-admin status >/dev/null 2>&1 && echo AVAILABLE || echo UNAVAILABLE)"
+            echo "- Unrestricted sudo: $(sudo -n true 2>/dev/null && echo UNEXPECTEDLY_AVAILABLE || echo DENIED_AS_EXPECTED)"
             echo
             echo "### System packages"
             for p in nginx build-essential pkg-config libpq-dev python3-venv postgresql redis-server; do
@@ -244,22 +192,15 @@ jobs:
           echo "TALIB_NATIVE_BUILD=DEFERRED; PYTHON_TA_LIBRARY_IS_THE_CURRENT_LIGHTWEIGHT_INDICATOR_STACK"
           echo "TRADING=DISABLED"
           echo "EXTERNAL_AI=UNCHANGED_AND_NOT_ENABLED_BY_THIS_WORKFLOW"
-      - name: Revoke temporary runner sudo access
+      - name: Verify restricted runner administration only
         if: always()
         shell: bash
         run: |
           set -Eeuo pipefail
-          if sudo -n test -e /etc/sudoers.d/imi-runner-temp 2>/dev/null; then
-            sudo -n rm -f /etc/sudoers.d/imi-runner-temp
-            sudo -n visudo -c
-            echo "TEMP_SUDOERS_FILE=REMOVED"
-          else
-            echo "TEMP_SUDOERS_FILE=ALREADY_ABSENT"
-          fi
+          sudo -n /usr/local/sbin/imi-admin status
           if sudo -n true 2>/dev/null; then
-            echo "TEMP_SUDO_REVOCATION=FAILED_OR_OTHER_SUDO_RULE_EXISTS"
-            sudo -n -l || true
+            echo "UNRESTRICTED_SUDO=UNEXPECTEDLY_AVAILABLE"
             exit 1
-          else
-            echo "TEMP_SUDO_REVOCATION=VERIFIED"
           fi
+          echo "RESTRICTED_IMI_ADMIN=VERIFIED"
+          echo "UNRESTRICTED_SUDO=DENIED_AS_EXPECTED"

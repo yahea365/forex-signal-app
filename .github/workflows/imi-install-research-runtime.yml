@@ -1,0 +1,45 @@
+name: IMI Install Research Python Runtime
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths:
+      - .github/workflows/imi-install-research-runtime.yml
+      - independent_market_intelligence/requirements-research.txt
+permissions:
+  contents: read
+concurrency:
+  group: imi-research-runtime-install
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
+    steps:
+      - name: Checkout approved IMI branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+      - name: Install bounded CPU research dependencies into existing app venv
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          VENV="/home/imi-runner/imi-runtime/.venv"
+          PY="$VENV/bin/python"
+          test -x "$PY"
+          test -x "$VENV/bin/pip"
+          echo "PYTHON_VERSION=$("$PY" --version)"
+          "$PY" -m pip install --upgrade "pip<27" "setuptools<82" wheel
+          "$PY" -m pip install --prefer-binary -r "$GITHUB_WORKSPACE/independent_market_intelligence/requirements-research.txt"
+          "$PY" -m pip check
+          "$PY" - <<'PY'
+          import importlib.metadata as m
+          import numpy, pandas, sklearn, sqlalchemy, psycopg, redis, ta, feedparser, bs4, lxml
+          for name in ("numpy","pandas","scikit-learn","SQLAlchemy","psycopg","redis","ta","feedparser","beautifulsoup4","lxml"):
+              print(f"{name}={m.version(name)}")
+          print("IMPORT_SMOKE=PASS")
+          PY
+          echo "APP_RESTARTED=NO"
+          echo "DATABASE_MIGRATION=NOT_PERFORMED"
+          echo "TRADING=DISABLED"

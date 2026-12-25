@@ -67,6 +67,40 @@ jobs:
               echo "$unit=NOT_ACTIVE_OR_NOT_INSTALLED"
             fi
           done
+      - name: Install monitoring packages without starting public listeners
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if ! sudo -n true 2>/dev/null; then
+            echo "MONITORING_INSTALL=BLOCKED_NO_TEMPORARY_SUDO"
+            exit 1
+          fi
+          POLICY_CREATED=0
+          if ! sudo -n test -e /usr/sbin/policy-rc.d; then
+            printf '#!/bin/sh\nexit 101\n' | sudo -n tee /usr/sbin/policy-rc.d >/dev/null
+            sudo -n chmod 755 /usr/sbin/policy-rc.d
+            POLICY_CREATED=1
+          fi
+          cleanup_policy() {
+            if [ "$POLICY_CREATED" = "1" ]; then sudo -n rm -f /usr/sbin/policy-rc.d; fi
+          }
+          trap cleanup_policy EXIT
+          sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends prometheus prometheus-node-exporter
+          cleanup_policy
+          trap - EXIT
+          for unit in prometheus prometheus-node-exporter; do
+            if systemctl is-active --quiet "$unit"; then
+              sudo -n systemctl stop "$unit"
+            fi
+            sudo -n systemctl disable "$unit" 2>/dev/null || true
+            echo "$unit=INSTALLED_AND_LEFT_STOPPED"
+          done
+          test -x /usr/bin/prometheus
+          test -x /usr/bin/promtool
+          test -x /usr/bin/prometheus-node-exporter
+          echo "PROMETHEUS_PACKAGE_INSTALL=VERIFIED"
+          echo "NODE_EXPORTER_PACKAGE_INSTALL=VERIFIED"
+          echo "LISTEN_ADDRESSES=NOT_EXPOSED; SERVICES_LEFT_STOPPED_PENDING_LOOPBACK_CONFIGURATION"
       - name: Install and verify the existing Python research stack
         shell: bash
         run: |
@@ -210,3 +244,22 @@ jobs:
           echo "TALIB_NATIVE_BUILD=DEFERRED; PYTHON_TA_LIBRARY_IS_THE_CURRENT_LIGHTWEIGHT_INDICATOR_STACK"
           echo "TRADING=DISABLED"
           echo "EXTERNAL_AI=UNCHANGED_AND_NOT_ENABLED_BY_THIS_WORKFLOW"
+      - name: Revoke temporary runner sudo access
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if sudo -n test -e /etc/sudoers.d/imi-runner-temp 2>/dev/null; then
+            sudo -n rm -f /etc/sudoers.d/imi-runner-temp
+            sudo -n visudo -c
+            echo "TEMP_SUDOERS_FILE=REMOVED"
+          else
+            echo "TEMP_SUDOERS_FILE=ALREADY_ABSENT"
+          fi
+          if sudo -n true 2>/dev/null; then
+            echo "TEMP_SUDO_REVOCATION=FAILED_OR_OTHER_SUDO_RULE_EXISTS"
+            sudo -n -l || true
+            exit 1
+          else
+            echo "TEMP_SUDO_REVOCATION=VERIFIED"
+          fi

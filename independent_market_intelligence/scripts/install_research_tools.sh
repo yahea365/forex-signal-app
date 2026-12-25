@@ -32,6 +32,16 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get -o Acquire::ForceIPv4=true update
 apt-get -o Acquire::ForceIPv4=true install -y ca-certificates curl tar gzip adduser libfontconfig1 musl
 
+# Create the loopback-only override before the Grafana package can start its service.
+install -d -m 755 /etc/systemd/system/grafana-server.service.d
+cat > /etc/systemd/system/grafana-server.service.d/imi-local-only.conf <<'UNIT'
+[Service]
+Environment=GF_SERVER_HTTP_ADDR=127.0.0.1
+Environment=GF_SERVER_HTTP_PORT=3000
+Environment=GF_AUTH_ANONYMOUS_ENABLED=false
+UNIT
+systemctl daemon-reload
+
 WORK="$(mktemp -d /tmp/imi-tools.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -160,14 +170,7 @@ ReadWritePaths=/opt/imi/tools/mlflow
 WantedBy=multi-user.target
 UNIT
 
-log "Configuring Grafana to listen on loopback only"
-install -d -m 755 /etc/systemd/system/grafana-server.service.d
-cat > /etc/systemd/system/grafana-server.service.d/imi-local-only.conf <<'UNIT'
-[Service]
-Environment=GF_SERVER_HTTP_ADDR=127.0.0.1
-Environment=GF_SERVER_HTTP_PORT=3000
-Environment=GF_AUTH_ANONYMOUS_ENABLED=false
-UNIT
+log "Grafana loopback-only override was installed before package startup"
 
 install -d -m 755 /etc/grafana/provisioning/datasources
 cat > /etc/grafana/provisioning/datasources/imi-prometheus.yaml <<'YAML'

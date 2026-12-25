@@ -37,59 +37,51 @@ jobs:
         env:
           IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
         run: |
+          set -euo pipefail
+          runtime_env="$HOME/.config/imi/runtime.env"
           mkdir -p "$HOME/.config/imi"
-          if test -n "$IMI_VPS_RUNTIME_ENV"; then
-            printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$HOME/.config/imi/runtime.env"
-          elif ! test -s "$HOME/.config/imi/runtime.env"; then
-            # Safe first-run shadow config; preserve an existing operator-managed file.
+          if [[ -n "${IMI_VPS_RUNTIME_ENV:-}" ]]; then
             umask 077
-            {
-              printf 'IMI_ENV=production\n'
-              printf 'IMI_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
-              printf 'IMI_ENABLE_SCHEDULER=true\n'
-              printf 'IMI_MARKET_SCAN_ENABLED=true\n'
-              printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
-              printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
-              printf 'IMI_MARKET_DATA_PROVIDER=biquote\n'
-              printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
-              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=15\n'
-            } > "$HOME/.config/imi/runtime.env"
+            printf '%s\n' "$IMI_VPS_RUNTIME_ENV" > "$runtime_env"
           fi
-          if grep -q '^IMI_ENABLE_SCHEDULER=' "$HOME/.config/imi/runtime.env"; then
-            sed -i 's#^IMI_ENABLE_SCHEDULER=.*#IMI_ENABLE_SCHEDULER=true#' "$HOME/.config/imi/runtime.env"
-          else
-            printf 'IMI_ENABLE_SCHEDULER=true\\n' >> "$HOME/.config/imi/runtime.env"
+          touch "$runtime_env"
+          chmod 600 "$runtime_env"
+          set_runtime_var() {
+            local name="$1" value="$2"
+            sed -i "/^${name}=/d" "$runtime_env"
+            printf '%s=%s\n' "$name" "$value" >> "$runtime_env"
+          }
+          set_runtime_var IMI_ENV production
+          if ! grep -Eq '^IMI_API_TOKEN=.{32,}$' "$runtime_env"; then
+            set_runtime_var IMI_API_TOKEN "$(openssl rand -hex 32)"
           fi
-          if grep -q '^IMI_MARKET_SCAN_ENABLED=' "$HOME/.config/imi/runtime.env"; then
-            sed -i 's#^IMI_MARKET_SCAN_ENABLED=.*#IMI_MARKET_SCAN_ENABLED=true#' "$HOME/.config/imi/runtime.env"
-          else
-            printf 'IMI_MARKET_SCAN_ENABLED=true\\n' >> "$HOME/.config/imi/runtime.env"
-          fi
-          chmod 600 "$HOME/.config/imi/runtime.env"
-          if grep -qx 'IMI_MARKET_DATA_PROVIDER=yahoo' "$HOME/.config/imi/runtime.env"; then
-            # The prior Yahoo default produced repeated invalid daily OHLC rows.
-            # Use the smoke-tested public BiQuote OHLC feed for the supported FX
-            # pairs and all four research timeframes.
-            sed -i 's#^IMI_MARKET_DATA_PROVIDER=yahoo$#IMI_MARKET_DATA_PROVIDER=biquote#' "$HOME/.config/imi/runtime.env"
-            sed -i '/^IMI_YAHOO_RESEARCH_ACK=/d' "$HOME/.config/imi/runtime.env"
-            chmod 600 "$HOME/.config/imi/runtime.env"
-            echo "Migrated default IMI scan history provider to public BiQuote OHLC."
-          fi
-      - name: Keep external AI disabled without explicit operator opt-in
-        run: |
-          if ! grep -qx 'IMI_ENABLE_EXTERNAL_AI=true' "$HOME/.config/imi/runtime.env"; then
-            for key in IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
-              if grep -q "^$key=" "$HOME/.config/imi/runtime.env"; then
-                sed -i "s#^$key=.*#$key=#" "$HOME/.config/imi/runtime.env"
-              else
-                printf '%s=\\n' "$key" >> "$HOME/.config/imi/runtime.env"
-              fi
-            done
-            chmod 600 "$HOME/.config/imi/runtime.env"
-            echo "External AI gateway credentials and routes cleared; gateway remains disabled."
-          else
-            echo "Explicit operator opt-in found; configured specialist gateway is preserved."
-          fi
+          set_runtime_var IMI_ENABLE_SCHEDULER true
+          set_runtime_var IMI_MARKET_SCAN_ENABLED true
+          set_runtime_var IMI_FREE_CONTEXT_ENABLED true
+          set_runtime_var IMI_RESEARCH_ALERTS_ENABLED false
+          set_runtime_var IMI_MARKET_DATA_PROVIDER biquote
+          set_runtime_var IMI_MARKET_SCAN_SYMBOLS EURUSD,GBPUSD,USDJPY
+          set_runtime_var IMI_MARKET_SCAN_INTERVAL_MINUTES 15
+          # Never inherit stale AI opt-ins or credentials from legacy runtime files.
+          # The user has not configured/approved an external provider yet.
+          for key in GROQ_API_KEY IMI_ENABLE_EXTERNAL_AI IMI_INDEPENDENT_AI_GENERATOR_ENABLED \
+            IMI_INDEPENDENT_AI_PROVIDER_ID IMI_INDEPENDENT_AI_MODEL_ID \
+            IMI_INDEPENDENT_AI_MODEL_VERSION IMI_INDEPENDENT_AI_BASE_URL \
+            IMI_INDEPENDENT_AI_ALLOWED_HOSTS IMI_APPROVED_INDEPENDENT_AI_PROVIDERS \
+            IMI_SPECIALIST_GATEWAY_URL IMI_SPECIALIST_GATEWAY_TOKEN \
+            IMI_SPECIALIST_GATEWAY_PROVIDER_ID IMI_SPECIALIST_GATEWAY_MODEL_ID \
+            IMI_SPECIALIST_GATEWAY_MODEL_VERSION IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS \
+            IMI_SPECIALIST_ROLE_ROUTES_JSON IMI_APPROVED_SPECIALIST_PROVIDERS; do
+            sed -i "/^$key=/d" "$runtime_env"
+          done
+          set_runtime_var IMI_ENABLE_EXTERNAL_AI false
+          set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED false
+          chmod 600 "$runtime_env"
+          grep -qx 'IMI_ENV=production' "$runtime_env"
+          grep -Eq '^IMI_API_TOKEN=.{32,}$' "$runtime_env"
+          grep -qx 'IMI_ENABLE_EXTERNAL_AI=false' "$runtime_env"
+          grep -qx 'IMI_INDEPENDENT_AI_GENERATOR_ENABLED=false' "$runtime_env"
+          echo "Runtime configuration normalized: production shadow research, BiQuote, 15-minute scans; external AI explicitly disabled."
       - name: Install or update isolated shadow runtime
         run: |
           bash independent_market_intelligence/deploy/install-vps-user-service.sh "$GITHUB_WORKSPACE/independent_market_intelligence"

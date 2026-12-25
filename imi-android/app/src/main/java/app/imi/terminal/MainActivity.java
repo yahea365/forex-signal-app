@@ -219,6 +219,7 @@ public final class MainActivity extends Activity {
           path.equals("/api/research/inventions") ||
           path.equals("/api/research/organization/manifest") ||
           path.equals("/api/research/organization/chief/inbox") ||
+          path.matches("/api/research/organization/families/(SCALP|SWING|MULTI_DAY|FUTURE_TURNING_POINT)/candidates") ||
           path.equals("/api/research/organization/nightly-reports") ||
           path.equals("/api/research/organization/quality-office/weekly") ||
           path.equals("/api/research/organization/reports") ||
@@ -231,6 +232,7 @@ public final class MainActivity extends Activity {
           path.equals("/api/research/independent-ai/generate") ||
           path.matches("/api/research/independent-ai/candidates/[A-Za-z0-9_-]+/chief-review") ||
           path.equals("/api/research/organization/chief/decisions") ||
+          path.matches("/api/research/organization/families/(SCALP|SWING|MULTI_DAY|FUTURE_TURNING_POINT)/decisions") ||
           path.matches("/api/research/specialists/panel/[A-Za-z0-9_-]+");
     }
     return false;

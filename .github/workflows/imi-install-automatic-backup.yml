@@ -35,6 +35,11 @@ jobs:
           install -d -m 750 "$APP_HOME/deploy"
           install -m 750 "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/imi_backup.py" "$APP_HOME/deploy/imi_backup.py"
           "$VENV/bin/python" -m py_compile "$APP_HOME/deploy/imi_backup.py"
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          test -n "${IMI_DATABASE_URL:-}"
+          test -n "${IMI_REDIS_URL:-}"
           "$VENV/bin/python" "$APP_HOME/deploy/imi_backup.py"
           latest="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
           test -n "$latest"

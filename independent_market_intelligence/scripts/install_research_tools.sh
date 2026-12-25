@@ -12,9 +12,20 @@ die(){ echo "[IMI-TOOLS][ERROR] $*" >&2; exit 1; }
 [[ "${ID:-}" == ubuntu && "${VERSION_ID:-}" == 20.04 ]] || die "Expected Ubuntu 20.04; found ${PRETTY_NAME:-unknown}."
 [[ "$(uname -m)" == x86_64 ]] || die "This pinned installer currently supports x86_64 only."
 
-PY311="/opt/imi/repo/.venv311/bin/python"
-[[ -x "$PY311" ]] || die "Python 3.11 runtime not found at $PY311. No installation changes made."
-"$PY311" -c 'import sys; assert sys.version_info >= (3,11), sys.version; print("Python",sys.version.split()[0])'
+TOOLS="/opt/imi/tools"
+PY311_SOURCE="/opt/imi/repo/.venv311/bin/python"
+[[ -x "$PY311_SOURCE" ]] || die "Python 3.11 runtime not found at $PY311_SOURCE. No installation changes made."
+install -d -m 755 "$TOOLS/python311-runtime"
+if [[ ! -x "$TOOLS/python311-runtime/bin/python3.11" ]]; then
+  PY311_REAL="$(readlink -f "$PY311_SOURCE")"
+  [[ -x "$PY311_REAL" ]] || die "Cannot resolve the Python 3.11 runtime."
+  PY311_ROOT="$(dirname "$(dirname "$PY311_REAL")")"
+  cp -a "$PY311_ROOT/." "$TOOLS/python311-runtime/"
+  chmod -R a+rX "$TOOLS/python311-runtime"
+fi
+PY311="$TOOLS/python311-runtime/bin/python3.11"
+[[ -x "$PY311" ]] || die "Standalone Python 3.11 runtime is unavailable."
+"$PY311" -c 'import ssl, sqlite3, sys; assert sys.version_info >= (3,11), sys.version; print("Python",sys.version.split()[0], "|", ssl.OPENSSL_VERSION, "| SQLite", sqlite3.sqlite_version)'
 
 # Grafana may already be running after a previous interrupted attempt.
 # Permit only its expected loopback listener; reject every other listener.
@@ -29,7 +40,6 @@ for port in 3000 5000 9090 9100; do
   fi
 done
 
-TOOLS="/opt/imi/tools"
 [[ ! -e "$TOOLS/imi-research-tools-installed" ]] || die "Installer marker already exists; refusing to reinstall."
 mkdir -p "$TOOLS"
 chmod 755 "$TOOLS"
@@ -208,7 +218,7 @@ systemctl enable --now imi-node-exporter.service imi-prometheus.service imi-mlfl
 systemctl restart grafana-server.service
 
 log "Waiting for local health endpoints"
-for spec in "9100:/metrics" "9090/-/healthy" "5000/"; do
+for spec in "9100:/metrics" "9090:/-/healthy" "5000:/"; do
   port="${spec%%:*}"
   path="${spec#*:}"
   ok=0

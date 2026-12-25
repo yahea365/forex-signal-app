@@ -1,0 +1,55 @@
+name: IMI VPS Capability Audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths: [.github/workflows/imi-vps-capability-audit.yml]
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-capability-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Audit runner privileges, installed tools and app endpoints
+        shell: bash
+        run: |
+          set -u
+          echo "IDENTITY=$(id -un) HOME=$HOME HOST=$(hostname)"
+          echo "===== SUDO CAPABILITIES ====="
+          sudo -n -l 2>&1 | sed -E 's/(password|token)[^ ]*/[REDACTED]/Ig' || true
+          echo "===== INSTALLED TOOLS ====="
+          for x in psql redis-cli pg_dump pg_restore redis-server nginx caddy restic rclone python3 pip3; do
+            command -v "$x" >/dev/null 2>&1 && echo "$x=AVAILABLE" || echo "$x=MISSING"
+          done
+          echo "===== PYTHON MODULES ====="
+          python3 - <<'PY'
+          import importlib.util
+          for x in ("pandas","numpy","sklearn","torch","talib","redis","psycopg","psycopg2","sqlalchemy","mlflow","fastapi","httpx"):
+              print(x, "AVAILABLE" if importlib.util.find_spec(x) else "MISSING")
+          PY
+          echo "===== RUNTIME ENV METADATA ====="
+          f="$HOME/.config/imi/runtime.env"
+          if [ -s "$f" ]; then
+            echo "RUNTIME_ENV=EXISTS MODE=$(stat -c %a "$f")"
+            bash -n "$f" && echo "RUNTIME_ENV_SYNTAX=PASS" || echo "RUNTIME_ENV_SYNTAX=FAIL"
+            for k in IMI_API_TOKEN IMI_DATABASE_URL IMI_REDIS_URL; do
+              grep -qE "^export?[[:space:]]*$k=" "$f" && echo "$k=PRESENT" || grep -q "^$k=" "$f" && echo "$k=PRESENT" || echo "$k=MISSING"
+            done
+          else echo "RUNTIME_ENV=MISSING"; fi
+          echo "===== LOCAL API ====="
+          for url in http://127.0.0.1:8018/health http://127.0.0.1:8018/api/operations/readiness; do
+            code="$(curl -sS --max-time 5 -o /tmp/imi-capability-body -w '%{http_code}' "$url" 2>/dev/null || true)"
+            echo "$url HTTP=$code"
+            if [ "$code" = 200 ]; then python3 -c 'import json; d=json.load(open("/tmp/imi-capability-body")); print("KEYS="+",".join(sorted(d.keys())))' 2>/dev/null || true; fi
+          done
+          echo "===== NETWORK LISTENERS ====="
+          (ss -lnt 2>/dev/null || true) | grep -E ':(80|443|3000|5000|5432|6379|8018) ' || true
+          echo "===== SYSTEMD SERVICES ====="
+          systemctl --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|cloudflared|postgres|redis|grafana|prometheus|mlflow|nginx|caddy|actions.runner' || true
+          echo "===== CRON ====="
+          crontab -l 2>/dev/null | sed -E 's/(TOKEN|PASSWORD|SECRET)=([^ ]+)/\1=[REDACTED]/Ig' || true
+          echo "AUDIT_COMPLETE=YES"

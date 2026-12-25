@@ -51,7 +51,7 @@ jobs:
           echo "DPKG_DATABASE_PARSE=PASS"
           echo "APT_CONFIG_PARSE=PASS"
           echo "=== TOOL VERSIONS ==="
-          for bin in python3 pip3 git curl node npm java gradle adb docker podman nginx caddy psql redis-cli mlflow; do
+          for bin in python3 pip3 git curl node npm java gradle adb docker podman nginx caddy psql redis-cli mlflow ollama; do
             if command -v "$bin" >/dev/null 2>&1; then
               printf '%s=' "$bin"
               case "$bin" in
@@ -64,6 +64,7 @@ jobs:
                 docker) docker --version ;;
                 nginx) nginx -v 2>&1 ;;
                 mlflow) mlflow --version ;;
+                ollama) ollama --version ;;
                 *) command -v "$bin" ;;
               esac
             else
@@ -159,13 +160,17 @@ jobs:
               spec = importlib.util.find_spec(name)
               print(f"{name}={'AVAILABLE' if spec else 'NOT_PRESENT'}")
           PY
+          echo "=== ISOLATED TEST SOURCE TREE ==="
+          TEST_REPO="$RUNNER_TEMP/imi-test-source"
+          mkdir -p "$TEST_REPO"
+          tar --exclude='./.git' --exclude='./.venv' --exclude='./.venv311' --exclude='./.pytest_cache' --exclude='./data' -cf - -C "$REPO" . | tar -xf - -C "$TEST_REPO"
+          mkdir -p "$TEST_REPO/data"
+          chmod -R u+rwX "$TEST_REPO"
+          test -d "$TEST_REPO/app" && test -d "$TEST_REPO/tests"
+          echo "Production checkout and persistent DBs remain untouched."
           echo "=== PYTEST ==="
-          if test -d tests; then
-            timeout 900 "$TEST_PY" -m pytest -q
-          else
-            echo "TEST_DIRECTORY_NOT_FOUND"
-            exit 1
-          fi
+          cd "$TEST_REPO"
+          PYTHONDONTWRITEBYTECODE=1 timeout 900 "$TEST_PY" -p no:cacheprovider -q
 
       - name: Verify service startup and local health endpoints without restarting services
         shell: bash
@@ -182,6 +187,22 @@ jobs:
             code="$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
             echo "$url HTTP=${code:-NO_RESPONSE}"
           done
+          echo "=== LOCAL OLLAMA STATUS ==="
+          if command -v ollama >/dev/null 2>&1; then
+            ollama --version
+            code="$(curl -sS --max-time 2 -o "$RUNNER_TEMP/imi-ollama-tags.json" -w '%{http_code}' http://127.0.0.1:11434/api/tags 2>/dev/null || true)"
+            echo "OLLAMA_API_HTTP=${code:-NO_RESPONSE}"
+            if test "${code:-}" = "200"; then
+              "$PY" - "$RUNNER_TEMP/imi-ollama-tags.json" <<'PY'
+          import json, sys
+          data=json.load(open(sys.argv[1], encoding="utf-8"))
+          for model in data.get("models", []):
+              print("OLLAMA_MODEL", model.get("name"), model.get("size"))
+          PY
+            fi
+          else
+            echo "OLLAMA=MISSING"
+          fi
           echo "=== LISTENERS ==="
           ss -lnt 2>/dev/null | grep -E ':(3000|5000|5432|6379|8018|9090|9100) ' || true
           echo "NO_SERVICE_RESTARTED=YES"

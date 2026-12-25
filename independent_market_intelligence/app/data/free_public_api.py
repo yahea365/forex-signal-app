@@ -7,6 +7,10 @@ import httpx
 
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable, BiQuoteContractError
 from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
+from app.data.biquote_context import (
+    BiQuoteContextUnavailable, BiQuoteContextContractError,
+    fetch_biquote_economic_calendar, fetch_biquote_market_news,
+)
 from app.data.free_public_adapters import (
     FreeSourceUnavailable, FreeSourceContractError,
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
@@ -158,3 +162,50 @@ def latest_context(authorization: str | None = Header(default=None)):
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=500, detail="Stored public context report is unreadable") from exc
     return payload
+
+
+
+@router.get("/biquote-calendar")
+def biquote_calendar(
+    limit: int = Query(100, ge=1, le=500),
+    countries: str = Query("US,EU,GB,JP,CA,AU,CH", max_length=200),
+    importance: str = Query("medium", pattern="^(low|medium|high)$"),
+    authorization: str | None = Header(default=None),
+):
+    """Upcoming real macro events; null actual/forecast values mean not published."""
+    _authorize(authorization)
+    try:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
+            return fetch_biquote_economic_calendar(
+                limit=limit, countries=countries, importance=importance, client=client,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="BiQuote calendar response contract failed") from exc
+    except BiQuoteContextUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except BiQuoteContextContractError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/biquote-news")
+def biquote_news(
+    symbol: str | None = Query(default=None, max_length=16),
+    language: str = Query("en", min_length=2, max_length=3),
+    country: str = Query("US", min_length=2, max_length=2),
+    max_results: int = Query(30, ge=1, le=50),
+    authorization: str | None = Header(default=None),
+):
+    """Source-labelled BiQuote financial news; source timestamps are preserved."""
+    _authorize(authorization)
+    try:
+        with httpx.Client(timeout=15.0, follow_redirects=False) as client:
+            return fetch_biquote_market_news(
+                symbol=symbol, language=language, country=country,
+                max_results=max_results, client=client,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="BiQuote news response contract failed") from exc
+    except BiQuoteContextUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except BiQuoteContextContractError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

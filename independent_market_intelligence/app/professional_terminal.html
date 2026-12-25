@@ -80,9 +80,9 @@ input::placeholder{color:#7089a2}
 <section id="overview" class="page active"><div class="grid" id="metrics"><div class="card metric"><div class="label">در حال بارگذاری</div><div class="value">—</div></div></div><div class="section-head"><div><h2>وضعیت بازار و خانواده‌های پژوهشی</h2><p>اطلاعات فقط از منابع واقعی و خروجی‌های ثبت‌شده؛ بدون کندل یا سیگنال ساختگی</p></div></div><div class="two"><div class="panel"><div class="section-head"><h2>EUR/USD — Daily OHLC</h2><button class="secondary" onclick="loadChart('EURUSD')">دریافت تاریخچه</button></div><div class="chart-wrap" id="overviewChart"></div><div class="legend"><span><i style="background:#5bd7f5"></i>Close Price</span><span>منبع: Yahoo Finance (Daily، پژوهشی)</span></div></div><div class="panel"><h2>خلاصه چهار خانواده</h2><div id="familySummary" class="news"><div class="empty">منتظر داده سیگنال‌ها</div></div><div class="disclaimer">خروجی‌های فعلی پژوهشی هستند؛ مجوز سیگنال معاملاتی زنده و اجرای سفارش فعال نیست.</div></div></div></section>
 <section id="live" class="page"><div class="section-head"><div><h2>قیمت‌های زنده بازار</h2><p>دریافت مستقیم Bid / Ask / Mid از BiQuote؛ دادهٔ شاخصی و غیررسمی، فقط برای مشاهده و پژوهش</p></div><div class="toolbar"><span id="liveStatus" class="live-status">در انتظار دریافت داده…</span><button class="secondary" onclick="loadLiveQuotes()">به‌روزرسانی</button></div></div><div id="liveCards" class="grid"><div class="empty">برای دریافت قیمت، توکن دسترسی را وارد و ذخیره کنید.</div></div><div class="panel"><div class="disclaimer">این feed رایگان و بدون کلید است، اما سهمیهٔ درخواست دارد و قیمت‌ها از فید MT5/CFD ارائه می‌شوند؛ قیمت رسمی بورس یا اجرای بروکر نیستند. دادهٔ کهنه/بازار بسته با برچسب جدا نمایش داده می‌شود. هیچ قیمت یا سیگنال ساختگی تولید نمی‌شود. موتور صدور سیگنال و اجرای معامله همچنان غیرفعال است تا اعتبارسنجی علمی و آزمون دمو کامل شود.</div><div id="liveMeta" class="small">Provider: BiQuote · REST public API · polling محدود به ۳۰ ثانیه</div></div></section>
 <section id="independentai" class="page">
-<div class="section-head"><div><h2>خانواده مستقل هوش مصنوعی</h2><p>مولد خارجی Groq · چهار افق مستقل · Candidateهای مبتنی بر snapshot تأییدشده</p></div><div class="toolbar"><button onclick="loadIndependentAI()">به‌روزرسانی وضعیت</button><button onclick="generateAllIndependentAI(this)">تولید چهار Candidate</button></div></div>
+<div class="section-head"><div><h2>خانواده مستقل هوش مصنوعی</h2><p>خانواده پنجم AI خارجی · چهار افق مستقل · مشاور مشترک تمام مدیران و آزمایشگاه</p></div><div class="toolbar"><button onclick="loadIndependentAI()">به‌روزرسانی وضعیت</button><button onclick="generateAllIndependentAI(this)">تولید چهار Candidate</button></div></div>
 <div class="grid" id="independentAIMetrics"></div>
-<div class="disclaimer">این خانواده از مدل خارجی و ویژگی‌های استخراج‌شده از snapshot واقعی استفاده می‌کند. خروجی آن فرضیه پژوهشی است، نه سیگنال تأییدشده یا احتمال برد. قیمت ورود مرجع و سطوح ابطال/اهداف را سرور از داده محاسبه می‌کند؛ تأیید علمی و معامله خودکار مستقل و خاموش هستند.</div>
+<div class="disclaimer">این خانواده از مدل خارجی و ویژگی‌های استخراج‌شده از snapshot واقعی استفاده می‌کند. خروجی آن فرضیه پژوهشی با برچسب AI INDEX است، نه سیگنال نهایی یا احتمال برد. چهار افق AI به رئیس می‌روند؛ مشاور ۱۲نقشی نیز برای مدیران خانواده، رئیس و آزمایشگاه در دسترس است. تأیید نهایی با رئیس و معامله خودکار خاموش است.</div><div class="card" style="border-color:#b99cff"><div class="tag">AI ADVISORY · INVENTION LAB</div><h3>مشاور هوش خارجی برای آزمایشگاه اختراع</h3><p>پنج نقش داده، ساختار، برگشت، آمار و ممیز مخالف‌خوان، یک snapshot واقعی را برای کشف ضعف ابزار و ارزیابی فرضیه نقد می‌کنند.</p><button onclick="consultInventorAI(this)">مشاوره AI برای آزمایشگاه اختراع</button><div id="inventorAIReviewOutput" class="news"></div></div>
 <div class="signals" id="independentAICards"><div class="empty">برای مشاهده Candidateها، به‌روزرسانی را بزنید.</div></div>
 <div class="section-head"><h2>شواهد و سوابق مولد مستقل</h2></div><div id="independentAIDetails" class="news"></div>
 </section>
@@ -111,9 +111,9 @@ input::placeholder{color:#7089a2}
 <button onclick="recordFamilyManagerDecision(this)">ثبت امضای مدیر خانواده</button>
 </div>
 <div id="familyManagerQueue" class="news"><div class="empty">ابتدا کاندیدهای یک خانواده را بارگیری کنید.</div></div>
-<div id="familyManagerResult" class="news"></div>
+<div id="familyManagerResult" class="news"></div><div id="familyAIReviewOutput" class="news"></div>
 </div>
-<div class="card" style="border:1px solid #5bd7f5"><h3>🗳️ میز تصمیم رئیس · ثبت رأی مستند</h3><p>شناسه کاندیدا، منشأ، رأی، دلیل و شناسه snapshot/checksum را وارد کنید. API وجود کاندیدا و تطابق خانواده را بررسی می‌کند؛ تأیید فقط خروجی پژوهشی داخل اپ است.</p><div class="toolbar"><input id="chiefSignalId" placeholder="Signal / AI candidate ID"><select id="chiefOrigin"><option>SCALP</option><option>SWING</option><option>MULTI_DAY</option><option>FUTURE_TURNING_POINT</option><option>AI</option></select><select id="chiefDecision"><option>APPROVE</option><option>REJECT</option><option>REQUEST_EVIDENCE</option></select><input id="chiefEvidenceRefs" placeholder="snapshot ID, snapshot SHA256, AI candidate SHA256" style="min-width:260px;flex:1"><input id="chiefRationale" placeholder="دلیل تصمیم رئیس" style="min-width:240px;flex:1"><button onclick="recordChiefDecision(this)">ثبت تصمیم رئیس</button><button class="secondary" onclick="loadChiefDecisionLedger()">نمایش دفتر تصمیمات</button><button class="secondary" onclick="loadChiefInbox()">دریافت صندوق رئیس</button></div><div id="chiefDecisionResult" class="news"></div><div id="chiefDecisionLedger" class="news"></div><div id="chiefInboxList" class="news"></div></div>
+<div class="card" style="border:1px solid #5bd7f5"><h3>🗳️ میز تصمیم رئیس · ثبت رأی مستند</h3><p>شناسه کاندیدا، منشأ، رأی، دلیل و شناسه snapshot/checksum را وارد کنید. API وجود کاندیدا و تطابق خانواده را بررسی می‌کند؛ تأیید فقط خروجی پژوهشی داخل اپ است.</p><div class="toolbar"><input id="chiefSignalId" placeholder="Signal / AI candidate ID"><select id="chiefOrigin"><option>SCALP</option><option>SWING</option><option>MULTI_DAY</option><option>FUTURE_TURNING_POINT</option><option>AI</option></select><select id="chiefDecision"><option>APPROVE</option><option>REJECT</option><option>REQUEST_EVIDENCE</option></select><input id="chiefEvidenceRefs" placeholder="snapshot ID, snapshot SHA256, AI candidate SHA256" style="min-width:260px;flex:1"><input id="chiefRationale" placeholder="دلیل تصمیم رئیس" style="min-width:240px;flex:1"><button onclick="recordChiefDecision(this)">ثبت تصمیم رئیس</button><button class="secondary" onclick="loadChiefDecisionLedger()">نمایش دفتر تصمیمات</button><button class="secondary" onclick="loadChiefInbox()">دریافت صندوق رئیس</button></div><div id="chiefDecisionResult" class="news"></div><div id="chiefDecisionLedger" class="news"></div><div id="chiefInboxList" class="news"></div><div id="chiefAIReviewOutput" class="news"></div></div>
 <div class="grid">
 <div class="card" style="border-right:4px solid #43d6a0"><h3>01 · SCALP</h3><b>مدیر خانواده اسکالپ</b><p>اسکن سریع، پرایس اکشن، کندل، موج، مومنتوم، تکنیکال، خبر، DXY و ریسک‌سنج Entry/SL/TP.</p></div>
 <div class="card" style="border-right:4px solid #5bd7f5"><h3>02 · SWING</h3><b>مدیر خانواده سوئینگ</b><p>ساختار چندجلسه‌ای، چندتایم‌فریم، موج‌شناسی، حمایت/مقاومت، ماکرو و اخبار مهم، مدیریت ریسک.</p></div>
@@ -170,9 +170,10 @@ async function loadFamilyManagerCandidates(button){
    const label=[c.symbol||'—',c.direction||'—',c.timeframe||'—',c.signal_id||'—',x.manager_state||''].join(' · ');
    return '<option value="'+i+'">'+esc(label)+'</option>';
   }).join('')||'<option value="">کاندید ثبت‌شده‌ای موجود نیست</option>';
-  box.innerHTML=familyManagerCandidateCache.map(x=>{
+  box.innerHTML=familyManagerCandidateCache.map((x,i)=>{
    const c=x.candidate||{},m=x.manager_decision||{};
-   return '<article class="report"><b>'+esc(c.symbol||'—')+' · '+esc(c.direction||'—')+' · '+esc(x.manager_state)+'</b><div class="small">'+esc(c.signal_id||'—')+' · '+esc(c.timeframe||'—')+' · Snapshot '+esc(c.snapshot_id||'—')+' · News IDs '+esc((c.news_event_ids||[]).join(', ')||'—')+'</div><div class="small">Manager: '+esc(x.manager_role_id)+' · '+esc(m.decided_at||'بدون امضا')+'</div></article>';
+   const aiButton=c.snapshot_id&&(c.snapshot_sha256||c.candidate_sha256)?'<button class="secondary" onclick="runFamilyAIReview('+i+')">مشاوره هیئت AI · ۱۲ نقش</button>':'';
+   return '<article class="report"><b>'+esc(c.symbol||'—')+' · '+esc(c.direction||'—')+' · '+esc(x.manager_state)+'</b><div class="small">'+esc(c.signal_id||'—')+' · '+esc(c.timeframe||'—')+' · Snapshot '+esc(c.snapshot_id||'—')+' · News IDs '+esc((c.news_event_ids||[]).join(', ')||'—')+'</div><div class="small">Manager: '+esc(x.manager_role_id)+' · '+esc(m.decided_at||'بدون امضا')+'</div>'+aiButton+'</article>';
   }).join('')||'<div class="empty">برای این خانواده candidate ثبت‌شده‌ای در دفتر سیگنال وجود ندارد.</div>';
  }catch(e){familyManagerCandidateCache=[];select.innerHTML='<option value="">دریافت ناموفق</option>';box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
  finally{if(button){button.disabled=false;button.textContent='دریافت کاندیدهای خانواده'}}
@@ -200,7 +201,7 @@ async function recordFamilyManagerDecision(button){
  finally{if(button){button.disabled=false;button.textContent='ثبت امضای مدیر خانواده'}}
 }
 async function recordChiefDecision(button){try{if(button){button.disabled=true;button.textContent='در حال ثبت…'}const body={signal_id:$('chiefSignalId').value.trim(),origin_family:$('chiefOrigin').value,decision:$('chiefDecision').value,rationale:$('chiefRationale').value.trim(),evidence_refs:$('chiefEvidenceRefs').value.split(',').map(x=>x.trim()).filter(Boolean)};const d=await postApi('/api/research/organization/chief/decisions',body);$('chiefDecisionResult').innerHTML='<div class="report"><b>تصمیم رئیس ثبت شد: '+esc(d.decision)+'</b><div class="small">شناسه تصمیم: '+esc(d.decision_id)+' · کاندیدا تأیید هویت شد · خروجی پژوهشی، بروکر خاموش</div></div>';await loadChiefDecisionLedger();await loadChiefApprovedSignals()}catch(e){$('chiefDecisionResult').innerHTML='<div class="report error">'+esc(e.message)+'</div>'}finally{if(button){button.disabled=false;button.textContent='ثبت تصمیم رئیس'}}}
-async function loadChiefInbox(){try{const d=await api('/api/research/organization/chief/inbox?limit=100');const items=d.items||[];$('chiefInboxList').innerHTML=items.map(x=>{const s=x.summary||{};const ai=x.event_type==='INDEPENDENT_AI_SIGNAL_CANDIDATE';return '<div class="report"><b>'+esc(ai?'AI INDEX · مستقیم به رئیس':x.event_type)+' · '+esc(s.symbol||x.family||'سازمان')+'</b><div class="small">'+esc(x.event_id)+' · '+esc(x.recorded_at||'—')+' · '+esc(s.direction||s.review_status||x.priority||'—')+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(s,null,2))+'</pre></div>'}).join('')||'<div class="empty">صندوق رئیس خالی است.</div>'}catch(e){$('chiefInboxList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
+async function loadChiefInbox(){try{const d=await api('/api/research/organization/chief/inbox?limit=100');chiefInboxCache=d.items||[];$('chiefInboxList').innerHTML=chiefInboxCache.map((x,i)=>{const s=x.summary||{},c=s.candidate||s;const ai=x.event_type==='INDEPENDENT_AI_SIGNAL_CANDIDATE';const hasSnapshot=(s.snapshot_id||c.snapshot_id)&&(s.snapshot_sha256||c.snapshot_sha256);const review=hasSnapshot?'<button class="secondary" onclick="runChiefAIReview('+i+')">مشاوره هیئت AI · ۱۲ نقش</button>':'';return '<div class="report"><b>'+esc(ai?'AI INDEX · مستقیم به رئیس':x.event_type)+' · '+esc(s.symbol||x.family||'سازمان')+'</b><div class="small">'+esc(x.event_id)+' · '+esc(x.recorded_at||'—')+' · '+esc(s.direction||s.review_status||x.priority||'—')+'</div><pre class="small" style="white-space:pre-wrap">'+esc(JSON.stringify(s,null,2))+'</pre>'+review+'</div>'}).join('')||'<div class="empty">صندوق رئیس خالی است.</div>'}catch(e){$('chiefInboxList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
 async function loadChiefDecisionLedger(){try{const d=await api('/api/research/organization/chief/decisions?limit=100');$('chiefDecisionLedger').innerHTML=(d.items||[]).map(x=>'<div class="report"><b>'+esc(x.signal_id)+' · '+esc(x.origin_family)+' · '+esc(x.decision)+'</b><div class="small">'+esc(x.decided_at)+' · '+esc(x.rationale)+' · Evidence: '+esc((x.evidence_refs||[]).join(', '))+'</div></div>').join('')||'<div class="empty">دفتر تصمیمات خالی است.</div>'}catch(e){$('chiefDecisionLedger').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
 async function loadChiefApprovedSignals(){try{const d=await api('/api/research/organization/chief/approved-output?limit=100');const items=d.items||[];$('chiefApprovedSignalList').innerHTML=items.length?items.map(x=>{const s=x.candidate||{};const ai=x.origin_family==='AI';const tps=s.take_profits||s.target_hypotheses||[];return '<article class="signal '+(ai?'multi':String(x.origin_family||'').toLowerCase())+'"><div class="shead"><span class="tag">'+esc(ai?'AI INDEX':x.origin_family)+'</span><span class="tag">CHIEF APPROVED</span></div><div class="pair">'+esc(s.symbol||'—')+' <span class="dir '+String(s.direction||'').toLowerCase()+'">'+esc(s.direction||'NEUTRAL')+'</span></div><div class="small">شناسه: '+esc(x.signal_id)+' • زمان: '+esc(s.as_of||s.market_timestamp||x.chief_decided_at)+'</div><div class="prices"><div class="price entry"><small>Entry / فرضیه ورود</small><b>'+esc(s.entry??s.entry_hypothesis?.reference_level??s.entry_hypothesis?.method??'نیازمند تعیین از داده')+'</b></div><div class="price stop"><small>SL / Invalidation</small><b>'+esc(s.stop_loss??s.invalidation?.reference_level??s.invalidation?.condition??'—')+'</b></div><div class="price targets"><small>TP1 / TP2 / TP3</small><b>'+esc(Array.isArray(tps)?tps.map(t=>typeof t==='object'?(t.price??t.level??t.reference_level??t.hypothesis??'—'):t).slice(0,3).join(' • '):'—')+'</b></div></div><div class="small">رئیس: '+esc(x.rationale||'')+' • خروجی پژوهشی؛ اجرای بروکر خاموش</div></article>'}).join(''):'<div class="empty">هنوز کاندیدای تأییدشده‌ای وجود ندارد. این طبیعی است تا رئیس تصمیم ثبت کند.</div>';}catch(e){$('chiefApprovedSignalList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
 async function loadSignals(){try{const d=await api('/api/signals');signals=d.items||[];renderSignals();loadResearchCandidates();$('metrics').innerHTML=[['سیگنال‌های ثبت‌شده',signals.length],['BUY',signals.filter(x=>x.direction==='BUY').length],['SELL',signals.filter(x=>x.direction==='SELL').length],['WAIT / بدون داده',signals.filter(x=>x.direction==='WAIT'||x.data_status!=='VERIFIED').length]].map(x=>'<div class="card metric"><div class="label">'+esc(x[0])+'</div><div class="value">'+esc(x[1])+'</div><div class="foot">فقط ثبت‌شده</div></div>').join('');$('familySummary').innerHTML=['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'].map(f=>'<div class="report"><b>'+familyName(f)+'</b><span class="tag">'+signals.filter(x=>x.family===f).length+' خروجی</span></div>').join('')}catch(e){$('signalList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}}
@@ -215,34 +216,66 @@ async function loadResearchCandidates(){
    const live=!!s.signal_id;
    const targets=Array.isArray(s.take_profits)?s.take_profits:['—','—','—'];
    const direction=x.candidate_direction||'WAIT';
-   return '<article class="signal '+familyClass(x.family)+'"><div class="shead"><span class="tag">'+familyName(x.family)+'</span><span class="tag">'+(live?'TECHNICAL SETUP':'NO SETUP')+'</span><span class="tag">'+esc(x.timeframe)+'</span></div><div class="pair">'+esc(x.symbol)+' <span class="dir '+(direction==='BUY'?'buy':direction==='SELL'?'sell':'wait')+'">'+esc(direction)+'</span></div><div class="small">داده: '+esc(x.source_timestamp)+' · اولویت تشخیصی '+esc(x.diagnostic_priority_score)+' (نه احتمال برد)</div><div class="prices"><div class="price entry"><small>Entry</small><b>'+(live?esc(s.entry):'—')+'</b></div><div class="price stop"><small>SL</small><b>'+(live?esc(s.stop_loss):'—')+'</b></div><div class="price tp targets"><small>TP1 / TP2 / TP3</small><b>'+(live?targets.map(esc).join(' / '):'تا زمانی که جهت معتبر نباشد تعیین نمی‌شود')+'</b></div></div><p>'+esc(x.research_thesis||'داده کافی برای جهت‌گیری نداریم.')+'</p><div class="small">Snapshot: '+esc(x.snapshot_id)+' · '+esc(s.signal_kind||x.score_semantics||'research diagnostic')+' · احتمال برد: گزارش نشده · اجرای بروکر و معامله خودکار: خاموش</div><button onclick="runExternalReview(\x27'+esc(x.snapshot_id)+'\x27,\x27'+esc(x.family)+'\x27,\x27'+esc(x.snapshot_sha256)+'\x27)">بازبینی مستقل</button></article>'
+   return '<article class="signal '+familyClass(x.family)+'"><div class="shead"><span class="tag">'+familyName(x.family)+'</span><span class="tag">'+(live?'TECHNICAL SETUP':'NO SETUP')+'</span><span class="tag">'+esc(x.timeframe)+'</span></div><div class="pair">'+esc(x.symbol)+' <span class="dir '+(direction==='BUY'?'buy':direction==='SELL'?'sell':'wait')+'">'+esc(direction)+'</span></div><div class="small">داده: '+esc(x.source_timestamp)+' · اولویت تشخیصی '+esc(x.diagnostic_priority_score)+' (نه احتمال برد)</div><div class="prices"><div class="price entry"><small>Entry</small><b>'+(live?esc(s.entry):'—')+'</b></div><div class="price stop"><small>SL</small><b>'+(live?esc(s.stop_loss):'—')+'</b></div><div class="price tp targets"><small>TP1 / TP2 / TP3</small><b>'+(live?targets.map(esc).join(' / '):'تا زمانی که جهت معتبر نباشد تعیین نمی‌شود')+'</b></div></div><p>'+esc(x.research_thesis||'داده کافی برای جهت‌گیری نداریم.')+'</p><div class="small">Snapshot: '+esc(x.snapshot_id)+' · '+esc(s.signal_kind||x.score_semantics||'research diagnostic')+' · احتمال برد: گزارش نشده · اجرای بروکر و معامله خودکار: خاموش</div><button onclick="runExternalReview(\x27'+esc(x.snapshot_id)+'\x27,\x27'+esc(x.family)+'\x27,\x27'+esc(x.snapshot_sha256)+'\x27)">مشاوره هیئت AI · ۱۲ نقش</button></article>'
   }).join(''):'<div class="empty">'+esc(d.status||'NO_SCAN_YET')+' — هنوز داده/اسکن معتبر دریافت نشده است.</div>';
   const failures=d.scan_diagnostics||[];
   const diagnosticHtml=failures.length?'<details class="panel"><summary>جزئیات '+failures.length+' اسکن ناموفق از '+esc(d.requested_scans)+' درخواست</summary>'+failures.map(x=>'<div class="report"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status)+'</span><div class="small">'+esc(x.error_type||'—')+' · '+esc(x.reason||'No detail')+'</div></div>').join('')+'</details>':'';
   $('researchCandidateList').innerHTML=cards+diagnosticHtml;
  }catch(e){$('researchCandidateList').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
 }
-async function runExternalReview(snapshotId,family,snapshotSha256){
- const output=$('aiReviewOutput');
- output.innerHTML='<div class="empty">در حال درخواست بازبینی مستقل…</div>';
+const IMI_AI_ADVISOR_ROLES=[
+ 'DATA_STEWARD','TREND_STRUCTURE','VOLATILITY','REVERSAL',
+ 'NEWS','MACRO','CROSS_ASSET','MICROSTRUCTURE','SESSION',
+ 'QUANT_STATISTICIAN','RISK_EXECUTION','ADVERSARIAL_AUDITOR'
+];
+async function runExternalReview(snapshotId,family,snapshotSha256,targetId='aiReviewOutput',roles=IMI_AI_ADVISOR_ROLES){
+ const output=$(targetId);
+ if(!output)throw Error('محل نمایش مشاوره AI پیدا نشد');
+ output.innerHTML='<div class="empty">در حال مشاوره با هیئت خارجی AI ('+roles.length+' نقش)…</div>';
  try{
   if(!snapshotId||!family||!snapshotSha256)throw Error('شناسه یا checksum داده معتبر نیست');
   const body={
-   family:family,horizon:family,roles:['ADVERSARIAL_AUDITOR'],
+   family:family,horizon:family,roles:roles,
    evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]
   };
   const response=await fetch('/api/research/specialists/panel/'+encodeURIComponent(snapshotId),{
    method:'POST',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify(body)
   });
   const data=await response.json().catch(()=>({detail:'پاسخ JSON نامعتبر'}));
-  if(!response.ok)throw Error(data.detail||'بازبینی هوش خارجی ناموفق بود');
-  const records=data.items||[];
-  output.innerHTML='<div class="section-head"><b>وضعیت: '+esc(data.panel_status)+'</b><span class="tag">Advisory only</span></div>'+
+  if(!response.ok)throw Error(data.detail||'مشاوره هوش خارجی ناموفق بود');
+  const records=data.items||[],ctx=data.public_market_context||{};
+  const ctxMeta=['news','economic_calendar','dxy'].map(k=>k.toUpperCase()+': '+(ctx[k]?.status||'UNKNOWN')).join(' · ');
+  output.innerHTML='<div class="section-head"><b>هیئت AI · '+esc(data.panel_status)+' · '+esc(data.completed)+'/'+esc(data.requested_roles?.length||roles.length)+' نقش تکمیل‌شده</b><span class="tag">Advisory only</span></div>'+
+   '<p class="small">داده بازار: '+esc(ctxMeta||'وضعیت زمینه در پاسخ ثبت نشده')+' · '+esc(ctx.context_sha256||'بدون checksum زمینه')+'</p>'+
    (records.length?records.map(record=>{const item=record.output||{};return '<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>'}).join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
    (data.errors?.length?'<div class="empty error">'+esc(data.errors.map(x=>x.role+': '+x.error).join(' · '))+'</div>':'')+
    '<details><summary>جزئیات کامل</summary><pre class="small">'+esc(JSON.stringify(data,null,2))+'</pre></details>'+
-   '<div class="disclaimer">این نظر مشورتی است؛ نه پیش‌بینی قطعی، نه احتمال کالیبره، نه رأی سیگنال و نه مجوز معامله.</div>';
+   '<div class="disclaimer">مشاوره AI شواهد است، نه رأی، مجوز انتشار یا معامله. چهار خانواده باید تأیید مدیر و رئیس بگیرند؛ خانواده AI مستقیماً به رئیس می‌رود.</div>';
  }catch(e){output.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+}
+async function runFamilyAIReview(index){
+ const item=familyManagerCandidateCache[Number(index)]||{},c=item.candidate||{};
+ return runExternalReview(c.snapshot_id,$('familyManagerFamily').value,c.snapshot_sha256||c.candidate_sha256,'familyAIReviewOutput');
+}
+let chiefInboxCache=[];
+async function runChiefAIReview(index){
+ const event=chiefInboxCache[Number(index)]||{},s=event.summary||{},c=s.candidate||s;
+ const snapshotId=s.snapshot_id||c.snapshot_id;
+ const snapshotSha=s.snapshot_sha256||c.snapshot_sha256;
+ const family=s.family||s.origin_family||event.family||'SCALP';
+ return runExternalReview(snapshotId,family,snapshotSha,'chiefAIReviewOutput');
+}
+async function consultInventorAI(button){
+ if(button){button.disabled=true;button.textContent='مشاوره آزمایشگاه…'}
+ try{
+  const d=await api('/api/research/candidates/latest');
+  const items=(d.items||[]).filter(x=>x.snapshot_id&&x.snapshot_sha256&&['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'].includes(x.family));
+  if(!items.length)throw Error('برای مشاوره اختراع، snapshot معتبر بازار در دسترس نیست.');
+  const latest=items[0];
+  await runExternalReview(latest.snapshot_id,latest.family,latest.snapshot_sha256,'inventorAIReviewOutput',
+   ['DATA_STEWARD','TREND_STRUCTURE','REVERSAL','QUANT_STATISTICIAN','ADVERSARIAL_AUDITOR']);
+ }catch(e){const target=$('inventorAIReviewOutput');if(target)target.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+ finally{if(button){button.disabled=false;button.textContent='مشاوره AI برای آزمایشگاه اختراع'}}
 }
 async function scanNow(button){
  if(button){button.disabled=true;button.textContent='در حال آماده‌سازی اسکن…'}

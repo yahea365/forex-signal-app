@@ -1,0 +1,77 @@
+name: IMI tooling preflight
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-tooling-preflight.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-tooling-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect-vps:
+    name: Read-only tooling readiness check on IMI VPS
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 8
+    steps:
+      - name: Inspect host and installation prerequisites
+        shell: bash
+        run: |
+          set +e
+          echo "=== HOST ==="
+          hostname
+          id
+          . /etc/os-release && echo "$PRETTY_NAME"
+          uname -r
+
+          echo "=== CAPACITY ==="
+          free -h
+          df -h /
+          nproc
+
+          echo "=== PRIVILEGES ==="
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            echo "SUDO_NONINTERACTIVE_AVAILABLE"
+          else
+            echo "SUDO_NONINTERACTIVE_NOT_AVAILABLE"
+          fi
+
+          echo "=== EXISTING TOOLS ==="
+          for bin in docker docker-compose prometheus grafana-server mlflow python3 pip3 ollama; do
+            if command -v "$bin" >/dev/null 2>&1; then
+              printf '%s: ' "$bin"
+              command -v "$bin"
+            else
+              echo "$bin: NOT_INSTALLED"
+            fi
+          done
+          if command -v ollama >/dev/null 2>&1; then
+            ollama --version || true
+            ollama list || true
+          fi
+
+          echo "=== PORT AVAILABILITY ==="
+          if command -v ss >/dev/null 2>&1; then
+            ss -ltnp 2>/dev/null | grep -E ':(3000|5000|9090)\\b' || echo "TARGET_PORTS_FREE"
+          fi
+
+          echo "=== PACKAGE CANDIDATES ==="
+          if command -v apt-cache >/dev/null 2>&1; then
+            apt-cache policy prometheus grafana 2>/dev/null | head -40
+          fi
+
+          echo "=== NETWORK ROUTES ==="
+          if command -v curl >/dev/null 2>&1; then
+            curl -4 -I -sS --max-time 8 https://packages.grafana.com/oss/deb/ >/dev/null && echo "GRAFANA_REPO_IPV4_OK" || echo "GRAFANA_REPO_IPV4_FAILED"
+            curl -6 -I -sS --max-time 8 https://packages.grafana.com/oss/deb/ >/dev/null && echo "GRAFANA_REPO_IPV6_OK" || echo "GRAFANA_REPO_IPV6_FAILED"
+            curl -4 -I -sS --max-time 8 https://pypi.org/simple/mlflow/ >/dev/null && echo "PYPI_IPV4_OK" || echo "PYPI_IPV4_FAILED"
+          fi
+
+          echo "=== SAFETY ==="
+          echo "Read-only preflight: no packages installed, no files changed, no services restarted, no trading/broker access."

@@ -1,0 +1,60 @@
+name: IMI VPS monitoring diagnostics
+on:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths:
+      - .github/workflows/imi-vps-monitoring-diagnostics.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-monitoring-diagnostics
+  cancel-in-progress: false
+jobs:
+  diagnose:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Read-only Prometheus and Node Exporter diagnostics
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          OUT="$RUNNER_TEMP/imi-monitoring-diagnostics.txt"
+          {
+            echo "HOST=$(hostname)"
+            echo "USER=$(id -un)"
+            echo "DATE=$(date -Is)"
+            echo "### Service status"
+            for s in prometheus prometheus-node-exporter node-exporter grafana-server; do
+              echo "--- $s"
+              systemctl status "$s" --no-pager -l 2>&1 || true
+              systemctl show "$s" -p LoadState -p ActiveState -p SubState -p Result -p ExecStart -p User -p Group -p FragmentPath --no-pager 2>&1 || true
+            done
+            echo "### Recent journal"
+            journalctl -u prometheus -u prometheus-node-exporter -u node-exporter -n 100 --no-pager 2>&1 || true
+            echo "### Prometheus config validation"
+            if command -v promtool >/dev/null 2>&1; then
+              promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
+            else
+              echo "promtool=NOT_FOUND"
+            fi
+            echo "### Exporter configuration and file permissions"
+            ls -l /etc/prometheus/prometheus.yml /etc/default/prometheus-node-exporter /etc/default/prometheus 2>&1 || true
+            sed -E 's/(password|token|secret|authorization)([=: ]+)[^ ]+/\1\2[REDACTED]/Ig' /etc/default/prometheus-node-exporter 2>/dev/null || true
+            echo "### Listening sockets"
+            ss -lntp 2>&1 | grep -E ':9090|:9100|:3000' || true
+            echo "### Processes"
+            ps -eo user,pid,ppid,args | grep -E '[p]rometheus|[n]ode_exporter|[g]rafana-server' || true
+            echo "### Package versions"
+            dpkg-query -W -f='${Package}=${Version} ${Status}\n' prometheus prometheus-node-exporter grafana 2>&1 || true
+            echo "NO_SERVICE_RESTARTED=YES"
+            echo "NO_CONFIGURATION_CHANGED=YES"
+          } | tee "$OUT"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-vps-monitoring-diagnostics
+          path: ${{ runner.temp }}/imi-monitoring-diagnostics.txt
+          retention-days: 7

@@ -161,10 +161,14 @@ jobs:
               print(f"{name}={'AVAILABLE' if spec else 'NOT_PRESENT'}")
           PY
           echo "=== ISOLATED TEST SOURCE TREE ==="
-          TEST_REPO="$RUNNER_TEMP/imi-test-source"
-          mkdir -p "$TEST_REPO"
+          TEST_REPO="$RUNNER_TEMP/independent_market_intelligence"
+          TEST_ANDROID="$RUNNER_TEMP/imi-android"
+          mkdir -p "$TEST_REPO" "$TEST_ANDROID"
           git -C "$GITHUB_WORKSPACE" status --short --branch
+          # Tests read the app and Android client as sibling source trees.
+          # Archive both from the same exact checked-out commit.
           git -C "$GITHUB_WORKSPACE" archive --format=tar HEAD:independent_market_intelligence | tar -xf - -C "$TEST_REPO"
+          git -C "$GITHUB_WORKSPACE" archive --format=tar HEAD:imi-android | tar -xf - -C "$TEST_ANDROID"
           mkdir -p "$TEST_REPO/data"
           chmod -R u+rwX "$TEST_REPO"
           test -d "$TEST_REPO/app" && test -d "$TEST_REPO/tests"

@@ -1,0 +1,50 @@
+name: IMI Ollama model setup
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-ollama-model-setup.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-ollama-model-setup
+  cancel-in-progress: false
+
+jobs:
+  install-model:
+    name: Install and verify Qwen 2.5 3B on IMI VPS
+    runs-on: [self-hosted, linux, x64]
+    timeout-minutes: 25
+    steps:
+      - name: Pull selected local model
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Host: $(hostname)"
+          command -v ollama
+          ollama --version
+          echo "Pulling qwen2.5:3b on the local VPS..."
+          ollama pull qwen2.5:3b
+          echo "Installed model inventory:"
+          ollama list
+      - name: Verify local inference through loopback API
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v curl
+          response="$(curl --silent --show-error --fail --max-time 180 \
+            http://127.0.0.1:11434/api/generate \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"qwen2.5:3b","prompt":"Reply with exactly IMI_OLLAMA_READY","stream":false,"keep_alive":"0"}')"
+          printf '%s\n' "$response"
+          python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert "response" in d and d["response"].strip(), "empty inference response"; print("OLLAMA_INFERENCE_VERIFIED")' "$response"
+      - name: Report safety boundary
+        shell: bash
+        run: |
+          echo "Model is installed locally for IMI development and shadow research only."
+          echo "No broker, order execution, ELIA service, or public Ollama endpoint was configured."

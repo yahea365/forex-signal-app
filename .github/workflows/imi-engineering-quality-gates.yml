@@ -163,7 +163,8 @@ jobs:
           echo "=== ISOLATED TEST SOURCE TREE ==="
           TEST_REPO="$RUNNER_TEMP/imi-test-source"
           mkdir -p "$TEST_REPO"
-          tar --exclude='./.git' --exclude='./.venv' --exclude='./.venv311' --exclude='./.pytest_cache' --exclude='./data' -cf - -C "$REPO" . | tar -xf - -C "$TEST_REPO"
+          git -C /opt/imi/repo status --short --branch
+          git -C /opt/imi/repo archive --format=tar HEAD:independent_market_intelligence | tar -xf - -C "$TEST_REPO"
           mkdir -p "$TEST_REPO/data"
           chmod -R u+rwX "$TEST_REPO"
           test -d "$TEST_REPO/app" && test -d "$TEST_REPO/tests"

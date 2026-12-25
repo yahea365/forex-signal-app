@@ -168,7 +168,7 @@ def latest_context(authorization: str | None = Header(default=None)):
 @router.get("/biquote-calendar")
 def biquote_calendar(
     limit: int = Query(100, ge=1, le=500),
-    countries: str = Query("US,EU,GB,JP,CA,AU,CH", max_length=200),
+    countries: str = Query("US,DE,FR,IT,ES,NL,GB,JP,CA,AU,CH", max_length=200),
     importance: str = Query("medium", pattern="^(low|medium|high)$"),
     authorization: str | None = Header(default=None),
 ):

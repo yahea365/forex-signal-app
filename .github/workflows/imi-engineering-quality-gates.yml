@@ -97,6 +97,8 @@ jobs:
               export LD_LIBRARY_PATH="$libdir:${LD_LIBRARY_PATH:-}"
               echo "PYTHON_LIBRARY_DIR=$libdir"
             done <<< "$LIB_DIRS"
+            # Shared-library search paths must persist into later workflow steps.
+            echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
           else
             echo "PYTHON_SHARED_LIBRARY=NOT_FOUND"
             find /usr/local /opt/imi /home/imi-runner -type f -name 'libpython3.11.so*' -print 2>/dev/null | head -50 || true

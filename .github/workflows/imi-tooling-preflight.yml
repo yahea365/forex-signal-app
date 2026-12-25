@@ -58,7 +58,7 @@ jobs:
 
           echo "=== PORT AVAILABILITY ==="
           if command -v ss >/dev/null 2>&1; then
-            ss -ltnp 2>/dev/null | grep -E ':(3000|5000|9090)\\b' || echo "TARGET_PORTS_FREE"
+            ss -ltnp 2>/dev/null | awk '$4 ~ /:(3000|5000|9090|9100)$/ {print}' || echo "TARGET_PORTS_FREE"
           fi
 
           echo "=== PACKAGE CANDIDATES ==="

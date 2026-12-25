@@ -8,7 +8,6 @@ trap 'rc=$?; echo "IMI_RECOVERY_FAILED line=$LINENO exit=$rc" >&2; exit "$rc"' E
 
 RUNNER_HOME="/home/imi-runner"
 APP_HOME="$RUNNER_HOME/imi-runtime"
-REPO_HOME="/opt/imi/repo/independent_market_intelligence"
 RUNTIME_ENV="$RUNNER_HOME/.config/imi/runtime.env"
 BACKUP_DIR="$RUNNER_HOME/backups/imi"
 DB_NAME="imi_research"
@@ -16,7 +15,7 @@ DB_USER="imi_app"
 DB_HOST="127.0.0.1"
 DB_PORT="5432"
 
-for required in "$RUNTIME_ENV" "$REPO_HOME/deploy/imi_backup.py" "$REPO_HOME/deploy/run_imi_backup.sh" "$APP_HOME/.venv/bin/python"; do
+for required in "$RUNTIME_ENV" "$APP_HOME/deploy/imi_backup.py" "$APP_HOME/deploy/run_imi_backup.sh" "$APP_HOME/.venv/bin/python"; do
   [[ -e "$required" ]] || { echo "Required path missing: $required" >&2; exit 3; }
 done
 [[ "$(stat -c %a "$RUNTIME_ENV")" == "600" ]] || chmod 600 "$RUNTIME_ENV"
@@ -112,8 +111,6 @@ PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB
 # Install and run the verified backup utility as the unprivileged app user.
 install -d -o imi-runner -g imi-runner -m 750 "$APP_HOME/deploy" "$APP_HOME/logs"
 install -d -o imi-runner -g imi-runner -m 700 "$BACKUP_DIR"
-install -o imi-runner -g imi-runner -m 750 "$REPO_HOME/deploy/imi_backup.py" "$APP_HOME/deploy/imi_backup.py"
-install -o imi-runner -g imi-runner -m 750 "$REPO_HOME/deploy/run_imi_backup.sh" "$APP_HOME/deploy/run_imi_backup.sh"
 runuser -u imi-runner -- env HOME="$RUNNER_HOME" /bin/bash "$APP_HOME/deploy/run_imi_backup.sh"
 
 LATEST="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"

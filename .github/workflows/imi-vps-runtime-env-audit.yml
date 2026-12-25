@@ -1,0 +1,53 @@
+name: IMI VPS Runtime Environment Audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths: [.github/workflows/imi-vps-runtime-env-audit.yml]
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-runtime-env-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Audit protected runtime environment without printing secrets
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          test "$(id -un)" = imi-runner
+          for f in "$HOME/.config/imi/runtime.env" "$HOME/.config/imi/data-services.env"; do
+            if [ -f "$f" ]; then
+              echo "FILE=$(basename "$f") EXISTS MODE=$(stat -c %a "$f") SIZE=$(stat -c %s "$f")"
+              awk -F= '/^[A-Za-z_][A-Za-z0-9_]*=/ {print "KEY=" $1}' "$f" | sort -u
+              for key in IMI_DATABASE_URL IMI_REDIS_URL IMI_API_TOKEN; do
+                len="$(awk -F= -v k="$key" '$1==k {print length(substr($0,index($0,"=")+1)); exit}' "$f")"
+                if [ -n "$len" ] && [ "$len" -gt 0 ]; then echo "$key=NONEMPTY"; else echo "$key=MISSING_OR_EMPTY"; fi
+              done
+            else
+              echo "FILE=$(basename "$f") MISSING"
+            fi
+          done
+          if [ -s "$HOME/.config/imi/runtime.env" ]; then
+            set -a
+            source "$HOME/.config/imi/runtime.env"
+            set +a
+            for key in IMI_DATABASE_URL IMI_REDIS_URL IMI_API_TOKEN; do
+              if [ -n "${!key:-}" ]; then echo "SHELL_EXPORT_$key=NONEMPTY"; else echo "SHELL_EXPORT_$key=MISSING"; fi
+            done
+          fi
+          echo "===== SERVICES ====="
+          systemctl is-active postgresql || true
+          systemctl is-active redis-server || true
+          pg_isready -h 127.0.0.1 -p 5432 || true
+          redis-cli -h 127.0.0.1 ping || true
+          echo "===== APP PROCESS ENV KEY NAMES ONLY ====="
+          pid="$(pgrep -u imi-runner -f 'uvicorn app.main:app' | head -n1 || true)"
+          if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
+            tr '\0' '\n' < "/proc/$pid/environ" | sed 's/=.*//' | grep -E '^(IMI_DATABASE_URL|IMI_REDIS_URL|IMI_API_TOKEN)$' | sort -u
+          else echo "APP_PROCESS_ENV=UNAVAILABLE"; fi
+          echo "ENV_AUDIT_COMPLETE=YES"

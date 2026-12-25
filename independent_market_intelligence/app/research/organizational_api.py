@@ -21,6 +21,7 @@ from app.research.invention_registry import InventionRegistry
 from app.research.invention_evaluation_registry import InventionEvaluationRegistry
 from app.research.tool_evidence_registry import ToolEvidenceRegistry
 from app.research.chief_decision_registry import ChiefDecisionRegistry
+from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
 from app.research.independent_ai_family import REGISTRY as INDEPENDENT_AI_REGISTRY
 from app.research.organizational import (
     FAMILY_SPECS, FAMILIES, FamilyExitPlanRegistry, OrganizationReportRegistry,
@@ -41,6 +42,9 @@ INVENTION_REGISTRY = InventionRegistry(str(DATA_DIR / "inventions.sqlite3"))
 INVENTION_EVALUATION_REGISTRY = InventionEvaluationRegistry(str(DATA_DIR / "invention_assessments.sqlite3"))
 TOOL_EVIDENCE_REGISTRY = ToolEvidenceRegistry(str(DATA_DIR / "tool_evidence.sqlite3"))
 CHIEF_DECISION_REGISTRY = ChiefDecisionRegistry(str(DATA_DIR / "chief_signal_decisions.sqlite3"))
+FAMILY_MANAGER_DECISION_REGISTRY = FamilyManagerDecisionRegistry(
+    str(DATA_DIR / "family_manager_signal_decisions.sqlite3")
+)
 EXIT_REGISTRIES = {
     family: FamilyExitPlanRegistry(str(DATA_DIR / f"exit_plans_{family.lower()}.sqlite3"), family)
     for family in FAMILIES
@@ -376,6 +380,105 @@ def _resolve_chief_candidate(signal_id: str, origin_family: str) -> dict:
     }
 
 
+
+
+
+@router.get("/families/{family}/candidates")
+def list_family_manager_candidates(
+    family: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    authorization: str | None = Header(default=None),
+):
+    """List only stored candidates for a family, with their latest manager sign-off."""
+    _authorize(authorization)
+    import json
+    import sqlite3
+
+    key = family.strip().upper()
+    if key not in FAMILY_SPECS:
+        raise HTTPException(status_code=404, detail="Unknown research family")
+    database = DATA_DIR / "active_signal_ledger.sqlite3"
+    if not database.exists():
+        return {"family": key, "manager_role_id": FAMILY_SPECS[key]["manager_id"], "items": []}
+    with sqlite3.connect(database) as db:
+        rows = db.execute(
+            "SELECT payload FROM signals WHERE family=? ORDER BY created_at DESC LIMIT ?",
+            (key, limit),
+        ).fetchall()
+    items = []
+    for row in rows:
+        try:
+            candidate = json.loads(row[0])
+        except (TypeError, ValueError):
+            continue
+        latest = FAMILY_MANAGER_DECISION_REGISTRY.latest_for_signal(candidate.get("signal_id", ""))
+        items.append({
+            "candidate": candidate,
+            "manager_decision": latest,
+            "manager_state": (
+                "FAMILY_MANAGER_APPROVED" if latest and latest.get("decision") == "APPROVE"
+                else "FAMILY_MANAGER_REJECTED" if latest and latest.get("decision") == "REJECT"
+                else "MANAGER_REVIEW_REQUIRED"
+            ),
+            "manager_role_id": FAMILY_SPECS[key]["manager_id"],
+        })
+    return {
+        "family": key, "manager_role_id": FAMILY_SPECS[key]["manager_id"],
+        "items": items, "count": len(items),
+        "decision_authority": "AUTHENTICATED_OPERATOR_SIGNOFF_FOR_NAMED_FAMILY_MANAGER_ROLE",
+        "identity_note": "A distinct human identity is not asserted unless separately configured.",
+    }
+
+
+@router.post("/families/{family}/decisions")
+def append_family_manager_decision(
+    family: str,
+    body: dict,
+    authorization: str | None = Header(default=None),
+):
+    """Record family-manager approval/rejection on a specific, existing candidate."""
+    _authorize(authorization)
+    key = family.strip().upper()
+    if key not in FAMILY_SPECS:
+        raise HTTPException(status_code=404, detail="Unknown research family")
+    signal_id = body.get("signal_id", "")
+    resolved = _resolve_chief_candidate(signal_id, key)
+    evidence_refs = body.get("evidence_refs", [])
+    if not isinstance(evidence_refs, list):
+        raise HTTPException(status_code=422, detail="evidence_refs must be a list of immutable evidence IDs")
+    required_refs = {resolved.get("snapshot_id"), resolved.get("snapshot_sha256")}
+    required_refs.discard(None)
+    supplied_refs = {item.strip() for item in evidence_refs if isinstance(item, str) and item.strip()}
+    if not required_refs or not required_refs.issubset(supplied_refs):
+        raise HTTPException(
+            status_code=422,
+            detail="Family-manager review must include the candidate's verified snapshot ID and checksum",
+        )
+    try:
+        decision = FAMILY_MANAGER_DECISION_REGISTRY.append(
+            signal_id=signal_id,
+            family=key,
+            manager_role_id=FAMILY_SPECS[key]["manager_id"],
+            decision=body.get("decision", ""),
+            rationale=body.get("rationale", ""),
+            evidence_refs=evidence_refs,
+            snapshot_id=resolved["snapshot_id"],
+            snapshot_sha256=resolved["snapshot_sha256"],
+        )
+        return {
+            **decision, "candidate": resolved, "candidate_verified": True,
+            "next_step": (
+                "CHIEF_REVIEW_REQUIRED" if decision["decision"] == "APPROVE"
+                else "FAMILY_MANAGER_FOLLOW_UP_REQUIRED"
+            ),
+        }
+    except (ValueError, RuntimeError, OSError, TypeError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Family-manager sign-off requires valid candidate-bound evidence and rationale",
+        ) from exc
+
+
 @router.post("/chief/decisions")
 def append_chief_signal_decision(body: dict, authorization: str | None = Header(default=None)):
     """Record Chief review only after resolving a real candidate and its source evidence."""
@@ -391,6 +494,26 @@ def append_chief_signal_decision(body: dict, authorization: str | None = Header(
         required_refs.add(resolved["candidate_sha256"])
     required_refs.discard(None)
     supplied_refs = {item.strip() for item in evidence_refs if isinstance(item, str) and item.strip()}
+    manager_decision = None
+    if str(origin_family).strip().upper() != "AI":
+        manager_decision = FAMILY_MANAGER_DECISION_REGISTRY.latest_for_signal(signal_id)
+        expected_family = str(origin_family).strip().upper()
+        expected_manager = FAMILY_SPECS.get(expected_family, {}).get("manager_id")
+        if (
+            not manager_decision
+            or manager_decision.get("decision") != "APPROVE"
+            or manager_decision.get("family") != expected_family
+            or manager_decision.get("manager_role_id") != expected_manager
+            or manager_decision.get("snapshot_id") != resolved.get("snapshot_id")
+            or manager_decision.get("snapshot_sha256") != resolved.get("snapshot_sha256")
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Four-family candidates require candidate-specific FAMILY_MANAGER_APPROVE before Chief review; AI candidates route directly to Chief.",
+            )
+        required_refs.update({
+            manager_decision["decision_id"], manager_decision["payload_sha256"],
+        })
     if not required_refs or not required_refs.issubset(supplied_refs):
         raise HTTPException(status_code=422, detail="Chief evidence must include the candidate's verified snapshot ID and checksum; AI review must also include candidate checksum")
     try:
@@ -400,6 +523,7 @@ def append_chief_signal_decision(body: dict, authorization: str | None = Header(
             evidence_refs=evidence_refs,
         )
         return {**decision, "candidate": resolved, "candidate_verified": True,
+                "family_manager_decision": manager_decision,
                 "organization_output": "DISABLED_RESEARCH_ONLY",
                 "signal_emission": "DISABLED", "broker_execution": "DISABLED"}
     except (ValueError, RuntimeError, OSError, TypeError) as exc:
@@ -442,6 +566,20 @@ def chief_approved_research_output(
             required_refs = {candidate.get("snapshot_id"), candidate.get("snapshot_sha256")}
             if candidate.get("candidate_sha256"):
                 required_refs.add(candidate["candidate_sha256"])
+            manager_decision = None
+            if decision["origin_family"] != "AI":
+                manager_decision = FAMILY_MANAGER_DECISION_REGISTRY.latest_for_signal(signal_id)
+                if (
+                    not manager_decision
+                    or manager_decision.get("decision") != "APPROVE"
+                    or manager_decision.get("family") != decision["origin_family"]
+                    or manager_decision.get("snapshot_id") != candidate.get("snapshot_id")
+                    or manager_decision.get("snapshot_sha256") != candidate.get("snapshot_sha256")
+                ):
+                    continue
+                required_refs.update({
+                    manager_decision["decision_id"], manager_decision["payload_sha256"],
+                })
             if not required_refs.issubset(set(decision["evidence_refs"])):
                 continue
             if decision["origin_family"] == "AI":
@@ -460,6 +598,7 @@ def chief_approved_research_output(
                 "decision_id": decision["decision_id"], "chief_decision": "APPROVE",
                 "chief_decided_at": decision["decided_at"], "rationale": decision["rationale"],
                 "evidence_refs": decision["evidence_refs"], "candidate": packet,
+                "family_manager_decision": manager_decision,
                 "organization_output": "CHIEF_APPROVED_RESEARCH_SIGNAL",
                 "signal_emission": "RESEARCH_APP_OUTPUT_ONLY",
                 "broker_execution": "DISABLED", "live_trading": "DISABLED",
@@ -623,6 +762,20 @@ def chief_decision_inbox(
                 "source_ref": outcome.get("candidate_id"),
                 "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX",
             })
+        for manager_decision in FAMILY_MANAGER_DECISION_REGISTRY.list(limit=registry_limit):
+            if manager_decision.get("decision") != "APPROVE":
+                continue
+            events.append({
+                "event_type": "FAMILY_MANAGER_APPROVED_SIGNAL_CANDIDATE",
+                "event_id": manager_decision.get("decision_id"),
+                "recorded_at": manager_decision.get("decided_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": manager_decision.get("family"),
+                "priority": "HIGH",
+                "summary": manager_decision,
+                "source_ref": manager_decision.get("signal_id"),
+                "delivery": "READY_FOR_CHIEF_REVIEW_AFTER_FAMILY_MANAGER_SIGNOFF",
+            })
         for ai_candidate in INDEPENDENT_AI_REGISTRY.list_candidates(limit=registry_limit):
             packet = ai_candidate.get("candidate") or {}
             events.append({
@@ -658,6 +811,7 @@ def chief_decision_inbox(
             "total_observed_before_limit": len(events),
             "event_types": [
                 "FAMILY_MANAGER_REPORT",
+                "FAMILY_MANAGER_APPROVED_SIGNAL_CANDIDATE",
                 "INDEPENDENT_ORGANIZATION_AUDIT",
                 "WEEKLY_QUALITY_OFFICE_REVIEW",
                 "NIGHTLY_EXECUTIVE_AUDIT_REPORT",

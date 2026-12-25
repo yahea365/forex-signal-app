@@ -19,7 +19,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from dotenv import dotenv_values
 
 APP_HOME = Path(__file__).resolve().parents[1]
 DATA_DIR = APP_HOME / "data"
@@ -106,7 +105,7 @@ def copy_research_artifacts(destination: Path) -> int:
         return ignored
 
     shutil.copytree(DATA_DIR, destination / "data", ignore=ignore_sqlite)
-    databases = sorted(DATA_DIR.rglob("*.sqlite3"))
+    databases = sorted(p for p in DATA_DIR.rglob("*") if p.is_file() and p.suffix.lower() in {".sqlite3", ".sqlite", ".db"})
     for source in databases:
         relative = source.relative_to(DATA_DIR)
         snapshot_sqlite(source, destination / "sqlite_snapshots" / relative)
@@ -118,8 +117,10 @@ def main() -> int:
     require(DATA_DIR.is_dir(), "Application data directory is missing")
     require(shutil.which("pg_dump") and shutil.which("pg_restore"),
             "PostgreSQL client utilities are not installed")
-    config = dotenv_values(ENV_FILE)
-    database_url = config.get("IMI_DATABASE_URL") or os.environ.get("IMI_DATABASE_URL")
+    # The caller must source the protected runtime.env with export semantics.
+    # Never parse credentials into logs or include the source file in the archive.
+    config = os.environ.copy()
+    database_url = config.get("IMI_DATABASE_URL")
     require(bool(database_url), "IMI_DATABASE_URL is not configured; refusing incomplete backup")
 
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)

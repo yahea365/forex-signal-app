@@ -46,6 +46,9 @@ from app.data.provenance_attestation_registry import (
     INDEPENDENT_STATUS as PROVENANCE_INDEPENDENT_STATUS,
 )
 from app.data.provider_client import fetch_provider_snapshot, ProviderNotConfigured, ProviderContractError
+from app.data.provider_client import fetch_biquote_snapshot
+from app.data.biquote_context import fetch_biquote_market_news, fetch_biquote_economic_calendar
+import httpx
 from app.data.public_macro_client import fetch_ecb_reference_rates, PublicMacroSourceError
 from app.data.context_provider_client import fetch_context_envelope, ContextProviderNotConfigured, ContextProviderContractError
 from app.data.free_public_api import router as free_public_data_router
@@ -71,7 +74,7 @@ from app.research.multiplicity_registry import MultiplicityFamilyRegistry
 from app.research.multiplicity_assessment_registry import MultiplicityAssessmentRegistry
 from app.research.context_evidence import validate_context_evidence
 from app.research.context_registry import ContextEvidenceRegistry, ContextEvidenceConflict
-from app.research.specialist_contract import build_input_manifest, validate_specialist_output, ROLES
+from app.research.specialist_contract import build_input_manifest, validate_specialist_output, canonical_sha256, _feature_bundle as specialist_feature_bundle, ROLES
 from app.research.specialist_provider_client import (SpecialistGatewayConfig, SpecialistGatewayNotConfigured, SpecialistGatewayContractError, request_specialist_review)
 from concurrent.futures import ThreadPoolExecutor
 from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
@@ -1866,6 +1869,78 @@ def list_parameter_grid_preregistrations(limit:int=Query(default=100,ge=1,le=500
         raise HTTPException(status_code=500,detail="Parameter-grid preregistration ledger integrity error") from exc
 
 
+def _build_public_market_context():
+    """Fetch timestamped public news, macro events and DXY for a specialist review."""
+    context={
+        "schema_version":"imi-public-market-context-v1",
+        "retrieved_at":datetime.now(timezone.utc).isoformat(),
+        "news":{"status":"UNAVAILABLE","reason":"NOT_REQUESTED"},
+        "economic_calendar":{"status":"UNAVAILABLE","reason":"NOT_REQUESTED"},
+        "dxy":{"status":"UNAVAILABLE","reason":"NOT_REQUESTED"},
+        "limitations":[
+            "Public headlines are source-labelled but their claims are not independently fact-checked.",
+            "Economic-calendar values remain provider-reported; null actual/consensus/previous values are not inferred.",
+            "DXY is represented by a separate verified OHLC snapshot and derived features, not a synthetic proxy.",
+            "No real order-book depth, dealer inventory or hidden Market Maker intent is available from these OHLC feeds.",
+        ],
+    }
+    try:
+        with httpx.Client(timeout=15.0,follow_redirects=False) as client:
+            news=fetch_biquote_market_news(language="en",country="US",max_results=20,client=client)
+            context["news"]={
+                "status":"AVAILABLE","provider_id":news["provider_id"],
+                "provider_url":news["provider_url"],"retrieved_at":news["retrieved_at"],
+                "items":[
+                    {key:item.get(key) for key in ("news_id","title","description","url","publisher","published_at","country","language")}
+                    for item in news.get("items",[])[:12]
+                ],
+                "count":min(int(news.get("count",0)),12),
+                "data_status":news.get("data_status"),
+            }
+    except Exception as exc:
+        context["news"]={"status":"UNAVAILABLE","reason":type(exc).__name__}
+    try:
+        with httpx.Client(timeout=15.0,follow_redirects=False) as client:
+            calendar=fetch_biquote_economic_calendar(
+                limit=100,countries="US,DE,FR,IT,ES,NL,GB,JP,CA,AU,CH",
+                importance="medium",client=client,
+            )
+            context["economic_calendar"]={
+                "status":"AVAILABLE","provider_id":calendar["provider_id"],
+                "provider_url":calendar["provider_url"],"retrieved_at":calendar["retrieved_at"],
+                "items":[
+                    {key:item.get(key) for key in (
+                        "event_id","event_row_id","timestamp","countryCode","currency","name",
+                        "importance","type","time_mode","actual","forecast","previous","sourceUrl",
+                    )}
+                    for item in calendar.get("items",[])[:20]
+                ],
+                "count":min(int(calendar.get("count",0)),20),
+                "data_status":calendar.get("data_status"),
+                "coverage_note":calendar.get("coverage_note"),
+            }
+    except Exception as exc:
+        context["economic_calendar"]={"status":"UNAVAILABLE","reason":type(exc).__name__}
+    try:
+        with httpx.Client(timeout=15.0,follow_redirects=False) as client:
+            dxy_snapshot=fetch_biquote_snapshot("DXY","D1",client=client)
+        dxy_features=specialist_feature_bundle(dxy_snapshot)
+        dxy_identity={
+            "snapshot_id":dxy_snapshot["snapshot_id"],
+            "symbol":"DXY","timeframe":"D1",
+            "source":dxy_snapshot["source"],
+            "source_timestamp":dxy_snapshot["source_timestamp"],
+            "dataset_id":dxy_snapshot.get("provider_dataset_id"),
+            "features":dxy_features,
+        }
+        dxy_identity["snapshot_sha256"]=canonical_sha256(dxy_identity)
+        context["dxy"]={"status":"AVAILABLE",**dxy_identity}
+    except Exception as exc:
+        context["dxy"]={"status":"UNAVAILABLE","reason":type(exc).__name__}
+    context["context_sha256"]=canonical_sha256(context)
+    return context
+
+
 def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,evidence_refs:list[dict]):
     snapshot=SNAPSHOTS.get(snapshot_id)
     if snapshot is None:
@@ -1874,6 +1949,8 @@ def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,e
         manifest=build_input_manifest(snapshot,family,horizon,evidence_refs)
     except (ValueError,TypeError) as exc:
         raise HTTPException(status_code=422,detail=str(exc)) from exc
+    verified_context=[]
+    verified_assessments=[]
     for reference in manifest["evidence_refs"]:
         kind=reference["kind"]
         if kind=="MARKET_SNAPSHOT":
@@ -1882,10 +1959,28 @@ def _build_verified_specialist_manifest(snapshot_id:str,family:str,horizon:str,e
             receipt=CONTEXT_EVIDENCE.get(reference["reference"])
             if receipt is None or receipt.get("evidence_sha256")!=reference["sha256"]:
                 raise HTTPException(status_code=422,detail="Specialist context evidence reference is not present in the verified ledger")
+            verified_context.append({
+                "evidence_sha256":receipt["evidence_sha256"],
+                "kind":receipt["kind"],"provider_id":receipt["provider_id"],
+                "dataset_id":receipt["dataset_id"],"source_license_ref":receipt["source_license_ref"],
+                "observed_at":receipt["observed_at"],"payload_sha256":receipt["payload_sha256"],
+                "stored_payload_available":False,
+                "limitation":"The context evidence ledger stores a verified receipt digest, not the underlying provider payload.",
+            })
         elif kind=="SCIENTIFIC_ASSESSMENT":
             assessment=SCIENTIFIC_ASSESSMENTS.get(reference["reference"])
             if assessment is None or assessment.get("assessment_sha256")!=reference["sha256"]:
                 raise HTTPException(status_code=422,detail="Specialist scientific assessment reference is not present in the verified ledger")
+            verified_assessments.append({
+                "assessment_sha256":assessment["assessment_sha256"],
+                "assessment_id":assessment.get("assessment_id"),
+                "status":assessment.get("status"),
+            })
+    manifest["verified_context_receipts"]=verified_context
+    manifest["verified_scientific_assessments"]=verified_assessments
+    manifest["public_market_context"]=_build_public_market_context()
+    manifest.pop("request_sha256",None)
+    manifest["request_sha256"]=canonical_sha256(manifest)
     return snapshot,manifest
 
 

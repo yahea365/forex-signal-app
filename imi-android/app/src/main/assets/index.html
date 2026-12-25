@@ -456,17 +456,19 @@ const IMI_AI_ADVISOR_ROLES=[
  'NEWS','MACRO','CROSS_ASSET','MICROSTRUCTURE','SESSION',
  'QUANT_STATISTICIAN','RISK_EXECUTION','ADVERSARIAL_AUDITOR'
 ];
-async function runExternalReview(snapshotId,family,snapshotSha256,targetId='aiReviewOutput',roles=IMI_AI_ADVISOR_ROLES){
+async function runExternalReview(snapshotId,family,snapshotSha256,targetId='aiReviewOutput',roles=IMI_AI_ADVISOR_ROLES,inventionId=null){
  const output=$(targetId);
  if(output)output.innerHTML='<div class="empty">در حال مشاوره با هیئت خارجی AI ('+roles.length+' نقش)…</div>';
  try{
   if(!snapshotId||!family||!snapshotSha256)throw Error('شناسه یا checksum داده معتبر نیست');
   const body={family:family,horizon:family,roles:roles,evidence_refs:[{kind:'MARKET_SNAPSHOT',reference:snapshotId,sha256:snapshotSha256}]};
+  if(inventionId)body.invention_id=inventionId;
   const data=await api('/api/research/specialists/panel/'+encodeURIComponent(snapshotId),{method:'POST',body:JSON.stringify(body)});
   const records=data.items||[],ctx=data.public_market_context||{};
   renderAIEvidenceIndex(data);
   if(output)output.innerHTML='<div class="section-head"><b>هیئت AI · '+esc(data.panel_status)+' · '+esc(data.completed)+'/'+esc(data.requested_roles?.length||roles.length)+' نقش تکمیل‌شده</b><span class="tag">Advisory only</span></div>'+
    '<div class="small">NEWS '+esc(ctx.news?.status||'UNKNOWN')+' · CALENDAR '+esc(ctx.economic_calendar?.status||'UNKNOWN')+' · DXY '+esc(ctx.dxy?.status||'UNKNOWN')+' · Context SHA '+esc(ctx.context_sha256||'—')+'</div>'+
+   (data.reviewed_invention?'<div class="small">INVENTION '+esc(data.reviewed_invention.invention_id)+' · '+esc(data.reviewed_invention.evaluation_status)+' · '+esc(data.reviewed_invention.evaluation_count)+' assessments · SHA '+esc(data.reviewed_invention.context_sha256||'—')+'</div>':'')+
    (records.length?records.map(record=>{const item=record.output||{};return '<article class="card"><div class="shead"><span class="tag">'+esc(item.role)+'</span><span class="tag">'+esc(item.assessment)+'</span><span class="tag">'+esc(item.provider_id)+' · '+esc(item.model_id)+'</span></div><p>'+esc((item.findings||[]).join(' · '))+'</p><p class="small">اختلاف نظر: '+esc((item.dissent||[]).join(' · ')||'—')+'</p><p class="small">فرض‌ها: '+esc((item.assumptions||[]).join(' · ')||'—')+'</p><p class="small">کالیبراسیون: '+esc(item.calibration_status||'—')+' · اعتماد عددی: '+(item.confidence===null||item.confidence===undefined?'ارائه نشده':esc(item.confidence))+'</p><p class="small">دلیل امتناع: '+esc(item.abstain_reason||'—')+'</p></article>'}).join(''):'<div class="empty">هیچ بازبینی معتبری دریافت نشد.</div>')+
    (data.errors?.length?'<div class="empty error">'+esc(data.errors.map(x=>x.role+': '+x.error).join(' · '))+'</div>':'')+
    '<details><summary>جزئیات کامل</summary><pre class="small">'+esc(JSON.stringify(data,null,2))+'</pre></details>'+
@@ -614,10 +616,19 @@ async function runAndroidChiefAIReview(index){
 async function runAndroidInventorAI(button){
  if(button){button.disabled=true;button.textContent='مشاوره AI…'}
  try{
-  const d=await api('/api/research/candidates/latest');
-  const c=(d.items||[]).find(x=>x.snapshot_id&&x.snapshot_sha256&&['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'].includes(x.family));
+  const [candidateData,inventionData]=await Promise.all([
+   api('/api/research/candidates/latest'),
+   api('/api/research/inventions?limit=100')
+  ]);
+  const c=(candidateData.items||[]).find(x=>x.snapshot_id&&x.snapshot_sha256&&['SCALP','SWING','MULTI_DAY','FUTURE_TURNING_POINT'].includes(x.family));
   if(!c)throw Error('Snapshot معتبر برای مشاوره اختراع در دسترس نیست.');
-  await runExternalReview(c.snapshot_id,c.family,c.snapshot_sha256,'androidInventorAIOutput',['DATA_STEWARD','TREND_STRUCTURE','REVERSAL','QUANT_STATISTICIAN','ADVERSARIAL_AUDITOR']);
+  const invention=(inventionData.items||[]).find(x=>{
+   const spec=x.specification||x;
+   return x.invention_id&&String(spec.family||x.family||'').toUpperCase()===c.family;
+  });
+  if(!invention)throw Error('برای خانواده '+c.family+' اختراع ثبت‌شده‌ای در دفتر موجود نیست.');
+  await runExternalReview(c.snapshot_id,c.family,c.snapshot_sha256,'androidInventorAIOutput',
+   ['DATA_STEWARD','TREND_STRUCTURE','REVERSAL','QUANT_STATISTICIAN','ADVERSARIAL_AUDITOR'],invention.invention_id);
  }catch(e){if($('androidInventorAIOutput'))$('androidInventorAIOutput').innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
  finally{if(button){button.disabled=false;button.textContent='مشاوره AI برای آزمایشگاه اختراع'}}
 }

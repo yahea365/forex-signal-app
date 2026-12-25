@@ -198,7 +198,7 @@ jobs:
             code="$(curl -sS --max-time 2 -o "$RUNNER_TEMP/imi-ollama-tags.json" -w '%{http_code}' http://127.0.0.1:11434/api/tags 2>/dev/null || true)"
             echo "OLLAMA_API_HTTP=${code:-NO_RESPONSE}"
             if test "${code:-}" = "200"; then
-              "$PY" - "$RUNNER_TEMP/imi-ollama-tags.json" <<'PY'
+              python3 - "$RUNNER_TEMP/imi-ollama-tags.json" <<'PY'
           import json, sys
           data=json.load(open(sys.argv[1], encoding="utf-8"))
           for model in data.get("models", []):

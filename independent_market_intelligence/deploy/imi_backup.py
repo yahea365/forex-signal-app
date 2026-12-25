@@ -68,12 +68,15 @@ def postgres_dump(database_url: str, destination: Path, work: Path) -> dict:
         "--username", username, "--dbname", database,
         "--format=custom", "--no-owner", "--no-acl", "--file", str(destination),
     ]
-    subprocess.run(command, env=env, check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(
-        ["pg_restore", "--list", str(destination)],
-        env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
-    return {"host": host, "database": database, "format": "pg_custom", "verified": True}
+    try:
+        subprocess.run(command, env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(
+            ["pg_restore", "--list", str(destination)],
+            env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        return {"host": host, "database": database, "format": "pg_custom", "verified": True}
+    finally:
+        pgpass.unlink(missing_ok=True)
 
 
 def snapshot_sqlite(source: Path, destination: Path) -> None:

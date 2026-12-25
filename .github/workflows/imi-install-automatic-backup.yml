@@ -34,13 +34,14 @@ jobs:
           install -d -m 700 "$HOME/backups/imi"
           install -d -m 750 "$APP_HOME/deploy"
           install -m 750 "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/imi_backup.py" "$APP_HOME/deploy/imi_backup.py"
+          install -m 750 "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/run_imi_backup.sh" "$APP_HOME/deploy/run_imi_backup.sh"
           "$VENV/bin/python" -m py_compile "$APP_HOME/deploy/imi_backup.py"
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
           test -n "${IMI_DATABASE_URL:-}"
           test -n "${IMI_REDIS_URL:-}"
-          "$VENV/bin/python" "$APP_HOME/deploy/imi_backup.py"
+          "$APP_HOME/deploy/run_imi_backup.sh"
           latest="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
           test -n "$latest"
           test "$(stat -c %a "$latest")" = "600"
@@ -52,7 +53,7 @@ jobs:
           set -Eeuo pipefail
           tmp="$(mktemp)"
           (crontab -l 2>/dev/null || true) | grep -v '# IMI_AUTO_BACKUP' > "$tmp" || true
-          printf '%s\n' '15 3 * * * LD_LIBRARY_PATH=/home/imi-runner/imi-runtime/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib /home/imi-runner/imi-runtime/.venv/bin/python /home/imi-runner/imi-runtime/deploy/imi_backup.py >> /home/imi-runner/imi-runtime/logs/backup.log 2>&1 # IMI_AUTO_BACKUP' >> "$tmp"
+          printf '%s\\n' '15 3 * * * /bin/bash /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh >> /home/imi-runner/imi-runtime/logs/backup.log 2>&1 # IMI_AUTO_BACKUP' >> "$tmp"
           crontab "$tmp"
           rm -f "$tmp"
           crontab -l | grep '# IMI_AUTO_BACKUP'

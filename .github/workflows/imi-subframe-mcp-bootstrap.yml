@@ -90,3 +90,64 @@ jobs:
           echo "SUBFRAME_MCP_ENDPOINT_CONFIGURED=true"
           echo "SUBFRAME_MCP_URL=https://mcp.subframe.com/mcp"
           echo "SUBFRAME_MCP_OAUTH=USER_APPROVAL_REQUIRED"
+
+      - name: Prepare a persistent IMI-only Codex workspace and project guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          branch="independent-market-intelligence/bootstrap"
+          workspace_root="$HOME/imi-workspace"
+          repo_dir="$workspace_root/forex-signal-app"
+          mkdir -p "$workspace_root"
+
+          if git -C "$repo_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            if test -n "$(git -C "$repo_dir" status --porcelain)"; then
+              echo "::error::Existing Codex workspace contains local changes; refusing to overwrite it."
+              exit 1
+            fi
+            git -C "$repo_dir" fetch origin "$branch"
+            git -C "$repo_dir" checkout -B "$branch" "origin/$branch"
+          else
+            git clone --branch "$branch" --single-branch \
+              https://github.com/yahea365/forex-signal-app.git "$repo_dir"
+          fi
+
+          cat > "$workspace_root/AGENTS.md" <<'MD'
+          # IMI VPS Codex Guardrails
+
+          ## Project identity
+          Work on Independent Market Intelligence — Autonomous Quantitative Research Lab (IMI).
+          Current Git repository: yahea365/forex-signal-app.
+          Required branch: independent-market-intelligence/bootstrap.
+          Current Subframe design project:
+          https://app.subframe.com/45a22b3b84e4/canvas/a2d4df60-427a-4f7c-bf49-d3332b5e7bd7/edit?componentId=dee75a23-b9f6-44d3-80b6-d58d08411632
+
+          ## Strict change boundaries
+          - Keep work on the IMI branch; never switch to or modify main.
+          - Restrict code changes to IMI paths, principally independent_market_intelligence/.
+          - Do not modify ELIA QUANT, ELIA98, or unrelated application paths.
+          - Do not create a separate repository unless the owner explicitly approves it.
+          - Do not merge pull requests, push to production, or alter live services without explicit approval.
+          - Before editing, inspect git status and preserve any existing local changes.
+          - Keep secrets out of source, logs, screenshots, and generated artifacts.
+
+          ## Operational and research safety
+          - IMI remains SHADOW_RESEARCH_ONLY; trading and broker routing stay DISABLED.
+          - Never create real orders, enable auto-trading, or connect a live broker.
+          - Never fabricate prices, candles, news, fills, costs, or performance statistics.
+          - Missing or stale market data must fail closed as WAIT/NO_DATA.
+          - Keep unverified AI output advisory only; do not promote strategies automatically.
+          - Do not claim a win rate or quality threshold without independent out-of-sample evidence.
+
+          ## Engineering expectations
+          - Prefer additive, isolated changes and preserve existing capabilities.
+          - Run targeted tests before full tests; report commands and actual outcomes.
+          - Do not introduce paid services, new infrastructure, or secrets without owner approval.
+          - For UI work, inspect the existing IMI Android and dashboard structure before proposing a new frontend.
+          MD
+          chmod 644 "$workspace_root/AGENTS.md"
+
+          echo "IMI_CODEX_WORKSPACE=$repo_dir"
+          echo "IMI_CODEX_BRANCH=$(git -C "$repo_dir" branch --show-current)"
+          echo "IMI_CODEX_HEAD=$(git -C "$repo_dir" rev-parse --short HEAD)"
+          echo "IMI_CODEX_GUARDRAILS=$workspace_root/AGENTS.md"

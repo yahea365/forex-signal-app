@@ -5,6 +5,9 @@ on:
       - independent-market-intelligence/bootstrap
     paths:
       - .github/workflows/imi-engineering-quality-gates.yml
+      - "independent_market_intelligence/**"
+      - "imi-android/**"
+      - "imi-android-shell/**"
   workflow_dispatch:
 
 permissions:
@@ -107,13 +110,17 @@ jobs:
           import importlib
           modules = [
               "numpy", "pandas", "sklearn", "sqlalchemy", "psycopg",
-              "redis", "ta", "feedparser", "bs4", "lxml", "pytest"
+              "redis", "ta", "feedparser", "bs4", "lxml"
           ]
           for name in modules:
               m = importlib.import_module(name)
               print(f"IMPORT_OK {name} {getattr(m, '__version__', 'version-unavailable')}")
           PY
           echo "$PY" > "$RUNNER_TEMP/imi-python-path.txt"
+          # pytest is a test-only dependency. Keep the production runtime venv unchanged.
+          "$PY" -m venv --system-site-packages "$RUNNER_TEMP/imi-test-venv"
+          "$RUNNER_TEMP/imi-test-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: "pytest==9.0.3"
+          "$RUNNER_TEMP/imi-test-venv/bin/python" -m pytest --version
 
       - name: Run IMI automated tests and application import smoke checks
         shell: bash
@@ -122,6 +129,7 @@ jobs:
           REPO="/opt/imi/repo/independent_market_intelligence"
           test -d "$REPO"
           PY="$(cat "$RUNNER_TEMP/imi-python-path.txt")"
+          TEST_PY="$RUNNER_TEMP/imi-test-venv/bin/python"
           cd "$REPO"
           echo "=== GIT STATE ==="
           git -C /opt/imi/repo status --short --branch
@@ -137,7 +145,7 @@ jobs:
           PY
           echo "=== PYTEST ==="
           if test -d tests; then
-            timeout 900 "$PY" -m pytest -q
+            timeout 900 "$TEST_PY" -m pytest -q
           else
             echo "TEST_DIRECTORY_NOT_FOUND"
             exit 1

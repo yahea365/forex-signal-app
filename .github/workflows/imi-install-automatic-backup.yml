@@ -1,0 +1,55 @@
+name: IMI Install and Verify Automatic Backup
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths:
+      - .github/workflows/imi-install-automatic-backup.yml
+      - independent_market_intelligence/deploy/imi_backup.py
+permissions:
+  contents: read
+concurrency:
+  group: imi-automatic-backup-install
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout approved IMI branch
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+      - name: Install backup utility and run first verified backup
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          APP_HOME="/home/imi-runner/imi-runtime"
+          VENV="$APP_HOME/.venv"
+          test -x "$VENV/bin/python"
+          test -x "$(command -v pg_dump)"
+          test -x "$(command -v pg_restore)"
+          install -d -m 700 "$HOME/backups/imi"
+          install -d -m 750 "$APP_HOME/deploy"
+          install -m 750 "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/imi_backup.py" "$APP_HOME/deploy/imi_backup.py"
+          "$VENV/bin/python" -m py_compile "$APP_HOME/deploy/imi_backup.py"
+          "$VENV/bin/python" "$APP_HOME/deploy/imi_backup.py"
+          latest="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+          test -n "$latest"
+          test "$(stat -c %a "$latest")" = "600"
+          tar -tzf "$latest" >/dev/null
+          echo "BACKUP_ARCHIVE_VALID=YES"
+      - name: Schedule daily backup without duplicating existing cron entries
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          tmp="$(mktemp)"
+          (crontab -l 2>/dev/null || true) | grep -v '# IMI_AUTO_BACKUP' > "$tmp" || true
+          printf '%s\n' '15 3 * * * /home/imi-runner/imi-runtime/.venv/bin/python /home/imi-runner/imi-runtime/deploy/imi_backup.py >> /home/imi-runner/imi-runtime/logs/backup.log 2>&1 # IMI_AUTO_BACKUP' >> "$tmp"
+          crontab "$tmp"
+          rm -f "$tmp"
+          crontab -l | grep '# IMI_AUTO_BACKUP'
+          echo "BACKUP_SCHEDULE=DAILY_03:15_SERVER_LOCAL_TIME"
+          echo "RETENTION_DAYS=14"
+          echo "OFFSITE_BACKUP=NOT_CONFIGURED"

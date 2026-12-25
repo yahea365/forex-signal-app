@@ -1,0 +1,45 @@
+name: IMI VPS Runtime Layout Audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [independent-market-intelligence/bootstrap]
+    paths: [.github/workflows/imi-vps-runtime-layout-audit.yml]
+permissions:
+  contents: read
+concurrency:
+  group: imi-vps-runtime-layout-audit
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect runtime layout without revealing secrets
+        shell: bash
+        run: |
+          set -u
+          echo "===== HOME DIRECTORIES ====="
+          for d in "$HOME/imi-runtime" /opt/imi/repo/independent_market_intelligence /opt/imi/tools; do
+            [ -d "$d" ] && echo "DIR=$d EXISTS" || echo "DIR=$d MISSING"
+          done
+          echo "===== RUNTIME DEPLOY SCRIPTS (REDACTED) ====="
+          for f in "$HOME/imi-runtime/deploy/ensure_shadow_service.sh" "$HOME/imi-runtime/deploy/ensure_cloudflare_tunnel.sh"; do
+            if [ -f "$f" ]; then
+              echo "SCRIPT=$f"
+              sed -E 's/(TOKEN|PASSWORD|SECRET|KEY|CREDENTIAL|AUTHORIZATION)([A-Za-z0-9_]*)([=:][[:space:]]*)[^[:space:]"]+/\1\2\3[REDACTED]/Ig; s/(Bearer )[A-Za-z0-9._-]+/\1[REDACTED]/Ig' "$f" | head -n 180
+            else echo "MISSING=$f"; fi
+          done
+          echo "===== VENV CANDIDATES ====="
+          find "$HOME/imi-runtime" /opt/imi/repo/independent_market_intelligence /opt/imi/tools -maxdepth 4 \( -name pyvenv.cfg -o -name activate \) -type f -print 2>/dev/null | head -n 60
+          echo "===== RUNNING APP COMMAND ====="
+          pgrep -af '[u]vicorn|[a]pp.main' | sed -E 's/(--password|--token|IMI_[A-Z0-9_]+=)[^ ]+ /\1[REDACTED] /g' || true
+          echo "===== CONFIG KEY NAMES ONLY ====="
+          for f in "$HOME/.config/imi/runtime.env" "$HOME/.config/imi/data-services.env" "$HOME/imi-runtime/.env" /opt/imi/repo/independent_market_intelligence/.env; do
+            if [ -f "$f" ]; then
+              echo "CONFIG=$f MODE=$(stat -c %a "$f")"
+              sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/KEY=\2/p' "$f" | sort -u
+            fi
+          done
+          echo "===== CLOUDFLARED PROCESS ====="
+          pgrep -af '[c]loudflared' | sed -E 's/(--token[ =])[^ ]+/\1[REDACTED]/g' || true
+          echo "LAYOUT_AUDIT_COMPLETE=YES"

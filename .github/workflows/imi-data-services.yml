@@ -1,0 +1,69 @@
+name: IMI Data Services Setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-data-services-setup
+  cancel-in-progress: false
+
+jobs:
+  install:
+    name: Install PostgreSQL and Redis on IMI VPS
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 20
+    steps:
+      - name: Install packages and enable local-only services
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "Runner: $(whoami) on $(hostname)"
+          sudo -n apt-get update
+          sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql redis-server
+          sudo -n systemctl enable --now postgresql
+          sudo -n systemctl enable --now redis-server
+
+          # Keep both data services private to this VPS.
+          sudo -n sed -i -E "s/^#?\s*listen_addresses\s*=.*/listen_addresses = '127.0.0.1'/" /etc/postgresql/*/main/postgresql.conf
+          sudo -n sed -i -E "s/^#?\s*bind .*/bind 127.0.0.1 ::1/" /etc/redis/redis.conf
+          sudo -n sed -i -E "s/^#?\s*protected-mode .*/protected-mode yes/" /etc/redis/redis.conf
+          sudo -n systemctl restart postgresql redis-server
+
+      - name: Create isolated IMI database and local credentials
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          DB_PASSWORD="$(openssl rand -hex 32)"
+          sudo -n -u postgres /usr/bin/psql -v ON_ERROR_STOP=1             --set=db_password="$DB_PASSWORD" <<'SQL'
+          SELECT format('CREATE ROLE imi_app LOGIN PASSWORD %L', :'db_password')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'imi_app') \gexec
+          SELECT format('ALTER ROLE imi_app PASSWORD %L', :'db_password') \gexec
+          SELECT 'CREATE DATABASE imi_research OWNER imi_app'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'imi_research') \gexec
+          SQL
+          install -d -m 700 "$HOME/.config/imi"
+          umask 077
+          printf '%s\n' \
+            'IMI_DATABASE_URL=postgresql://imi_app:'"$DB_PASSWORD"'@127.0.0.1:5432/imi_research' \
+            'IMI_REDIS_URL=redis://127.0.0.1:6379/0' \
+            > "$HOME/.config/imi/data-services.env"
+
+      - name: Verify services, listeners and database
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          systemctl is-active --quiet postgresql
+          systemctl is-active --quiet redis-server
+          sudo -n -u postgres /usr/bin/psql -d imi_research -Atqc "SELECT current_database()"
+          redis-cli -h 127.0.0.1 ping
+          test -s "$HOME/.config/imi/data-services.env"
+          test "$(stat -c '%a' "$HOME/.config/imi/data-services.env")" = "600"
+          if ss -lnt | grep -E '0\.0\.0\.0:(5432|6379)|\*:(5432|6379)'; then
+            echo "ERROR: a data service is exposed publicly"
+            exit 1
+          fi
+          echo "IMI PostgreSQL and Redis are installed and responding on localhost only."
+          echo "Connection settings saved securely to ~/.config/imi/data-services.env"

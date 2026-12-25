@@ -171,7 +171,7 @@ jobs:
           echo "Production checkout and persistent DBs remain untouched."
           echo "=== PYTEST ==="
           cd "$TEST_REPO"
-          PYTHONDONTWRITEBYTECODE=1 timeout 900 "$TEST_PY" -p no:cacheprovider -q
+          PYTHONDONTWRITEBYTECODE=1 timeout 900 "$TEST_PY" -m pytest -p no:cacheprovider -q
 
       - name: Verify service startup and local health endpoints without restarting services
         shell: bash

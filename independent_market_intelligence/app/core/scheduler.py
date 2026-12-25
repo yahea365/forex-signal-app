@@ -309,6 +309,12 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
                     )
                 # Yahoo's public chart interface is research-only, non-redistributable,
                 # and never treated as a licensed execution feed.
+            elif provider_kind == "biquote":
+                if "biquote_public_mt5_feed" not in approved_sources:
+                    raise MarketScanConfigurationError(
+                        "BIQUOTE_PUBLIC_MT5_FEED must appear in IMI_APPROVED_DATA_SOURCES"
+                    )
+                # Public, keyless, read-only snapshot feed; market scans remain shadow-only.
             elif provider_kind == "stooq":
                 if "stooq_fx_history" not in approved_sources:
                     raise MarketScanConfigurationError(

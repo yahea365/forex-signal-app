@@ -478,14 +478,36 @@ def health():
     configured=market_scan_config() is not None
     if not configured:
         provider="NOT_CONFIGURED"
+    specialist_status="NOT_CONFIGURED"
+    specialist_roles_covered=0
     try:
-        SpecialistGatewayConfig.from_env()
-        external_ai="CONFIGURED"
+        specialist_config=SpecialistGatewayConfig.from_env()
+        specialist_roles_covered=sum(
+            1 for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")
+            for role in ROLES
+            if specialist_config.route_for(role,family)
+        )
+        specialist_status="CONFIGURED" if specialist_roles_covered==len(ROLES)*4 else "PARTIAL"
     except Exception:
-        external_ai="NOT_CONFIGURED"
+        pass
+    try:
+        from app.research.independent_ai_generator import _configuration as _independent_ai_config
+        independent_ai=_independent_ai_config()
+        independent_ai_status="CONFIGURED"
+        independent_ai_provider=independent_ai["provider_id"]
+        independent_ai_model=independent_ai["model_id"]
+    except Exception:
+        independent_ai_status="NOT_CONFIGURED"
+        independent_ai_provider=None
+        independent_ai_model=None
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
             "signal_emission":"DISABLED","market_data_provider":provider,
-            "live_quote_provider":"BIQUOTE_READ_ONLY","external_ai_reviewer":external_ai,
+            "live_quote_provider":"BIQUOTE_READ_ONLY",
+            "external_ai_reviewer":specialist_status,
+            "external_ai_role_family_routes":specialist_roles_covered,
+            "independent_ai_fifth_family":independent_ai_status,
+            "independent_ai_provider":independent_ai_provider,
+            "independent_ai_model":independent_ai_model,
             "walk_forward_evaluator":"AVAILABLE"}
 
 @app.get("/api/operations/readiness")

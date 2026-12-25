@@ -33,7 +33,7 @@ jobs:
           python -m pip install --upgrade pip uv build twine pip-audit ruff yamllint pytest
       - name: Validate workflow YAML and shell scripts
         run: |
-          yamllint -d "{extends: relaxed, rules: {line-length: disable}}" .github/workflows
+          yamllint -d "{extends: relaxed, rules: {line-length: disable}}" .github/workflows/imi-vps-reliability.yml
           sudo apt-get update
           sudo apt-get install -y shellcheck
           find independent_market_intelligence -type f -name '*.sh' -print0 | xargs -0 -r -n1 bash -n

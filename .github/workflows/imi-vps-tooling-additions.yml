@@ -118,6 +118,15 @@ jobs:
             echo "- Restricted IMI admin wrapper: $(sudo -n /usr/local/sbin/imi-admin status >/dev/null 2>&1 && echo AVAILABLE || echo UNAVAILABLE)"
             echo "- Unrestricted sudo: $(sudo -n true 2>/dev/null && echo UNEXPECTEDLY_AVAILABLE || echo DENIED_AS_EXPECTED)"
             echo
+            echo "### Explicit sudo allowlist"
+            sudo -n -l 2>&1 || true
+            echo
+            echo "### Monitoring process and socket diagnostics"
+            ps -eo user,pid,ppid,args | grep -E '[p]rometheus|[n]ode_exporter' || true
+            ss -lntp 2>/dev/null | grep -E ':9090|:9100' || true
+            systemctl status prometheus prometheus-node-exporter --no-pager -l 2>&1 | tail -50 || true
+            journalctl -u prometheus -u prometheus-node-exporter -n 40 --no-pager 2>&1 | tail -80 || true
+            echo
             echo "### System packages"
             for p in nginx build-essential pkg-config libpq-dev python3-venv postgresql redis-server; do
               dpkg-query -W -f='${Package}=${Version} ${Status}\n' "$p" 2>/dev/null || echo "$p=NOT_INSTALLED"
@@ -177,7 +186,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          if command -v nginx >/dev/null 2>&1; then nginx -t; nginx -v; else echo "NGINX=NOT_INSTALLED"; fi
+          if command -v nginx >/dev/null 2>&1; then sudo -n /usr/local/sbin/imi-admin nginx-check; nginx -v; else echo "NGINX=NOT_INSTALLED"; fi
           if test -x /opt/imi/tools/mlflow-venv/bin/mlflow; then
             /opt/imi/tools/mlflow-venv/bin/mlflow --version
             echo "MLFLOW=AVAILABLE"

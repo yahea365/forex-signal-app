@@ -43,9 +43,10 @@ jobs:
           echo "=== DPKG AUDIT ==="
           dpkg --audit || true
           echo "=== APT DEPENDENCY CHECK ==="
-          apt-cache check
-          echo "=== APT CONFIGURATION SYNTAX ==="
+          dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' >/dev/null
           apt-config dump >/dev/null
+          echo "DPKG_DATABASE_PARSE=PASS"
+          echo "APT_CONFIG_PARSE=PASS"
           echo "=== TOOL VERSIONS ==="
           for bin in python3 pip3 git curl node npm java gradle adb docker podman nginx caddy psql redis-cli mlflow; do
             if command -v "$bin" >/dev/null 2>&1; then

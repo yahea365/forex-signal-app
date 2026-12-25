@@ -41,6 +41,18 @@ def _expected_no_signal_reason(exc: Exception) -> str | None:
         return "INVALID_LIVE_QUOTE_GEOMETRY"
     return None
 
+def _expected_market_data_block_reason(exc: Exception) -> str | None:
+    """Map explicitly stale/closed public-feed windows to a no-signal outcome."""
+    detail = str(exc).strip().lower()
+    if "no fresh live bid/ask quote" in detail:
+        return "LIVE_QUOTE_NOT_FRESH"
+    if "latest completed candle is stale" in detail or "latest completed candle" in detail and "future timestamp" in detail:
+        return "MARKET_CLOSED_OR_CANDLES_STALE"
+    if "eligible closed bars" in detail and "required" in detail:
+        return "INSUFFICIENT_FRESH_CLOSED_BARS"
+    return None
+
+
 
 def _auth(value: str | None) -> None:
     expected = os.getenv("IMI_API_TOKEN", "").strip()
@@ -166,9 +178,18 @@ def generate_signals(authorization: str | None = Header(default=None),
             if not live_quote or live_quote.get("freshness") != "FRESH":
                 raise BiQuoteUnavailable("no fresh live Bid/Ask quote; signal generation blocked")
         except Exception as exc:
+            blocked_reason = _expected_market_data_block_reason(exc)
             for family, timeframe in FAMILY_TF.items():
-                failures.append({"symbol": symbol, "family": family, "timeframe": timeframe,
-                                 "status": "NO_SIGNAL", "reason": type(exc).__name__})
+                record = {
+                    "status": "NO_SIGNAL", "symbol": symbol, "family": family,
+                    "timeframe": timeframe,
+                    "reason": blocked_reason or type(exc).__name__,
+                }
+                if blocked_reason:
+                    record["reason_detail"] = "Live quote freshness unavailable; no candidate was produced."
+                    items.append(record)
+                else:
+                    failures.append(record)
             continue
         for family, timeframe in FAMILY_TF.items():
             verified = None
@@ -223,6 +244,15 @@ def generate_signals(authorization: str | None = Header(default=None),
                             "bid": live_quote.get("bid"), "ask": live_quote.get("ask"),
                             "spread": live_quote.get("spread"), "timestamp": live_quote.get("timestamp"),
                         },
+                    })
+                    continue
+                blocked_reason = _expected_market_data_block_reason(exc)
+                if blocked_reason:
+                    items.append({
+                        "status": "NO_SIGNAL", "reason": blocked_reason,
+                        "reason_detail": "Latest eligible closed candle is outside the freshness window; no stale signal was created.",
+                        "symbol": symbol, "family": family, "timeframe": timeframe,
+                        "snapshot_id": verified.get("snapshot_id") if verified else None,
                     })
                     continue
                 failure = {"symbol": symbol, "family": family, "timeframe": timeframe,

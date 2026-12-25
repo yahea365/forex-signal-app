@@ -27,6 +27,7 @@ jobs:
           test "$(id -un)" = "imi-runner"
           VENV="/home/imi-runner/imi-runtime/.venv"
           PY="$VENV/bin/python"
+          export LD_LIBRARY_PATH="/home/imi-runner/imi-runtime/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           test -x "$PY"
           test -x "$VENV/bin/pip"
           echo "PYTHON_VERSION=$("$PY" --version)"

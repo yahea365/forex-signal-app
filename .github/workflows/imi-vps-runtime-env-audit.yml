@@ -51,15 +51,12 @@ jobs:
             tr '\0' '\n' < "/proc/$pid/environ" | sed 's/=.*//' | grep -E '^(IMI_DATABASE_URL|IMI_REDIS_URL|IMI_API_TOKEN)$' | sort -u
           else echo "APP_PROCESS_ENV=UNAVAILABLE"; fi
           echo "===== CREDENTIAL RECOVERY CANDIDATES (NAMES ONLY) ====="
-          find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \\
-            \\( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' -o -name '.pgpass' -o -name '*.pg_service.conf' \\) \\
-            -printf 'CANDIDATE=%p SIZE=%s\\n' 2>/dev/null | head -n 100 || true
+          find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' -o -name '.pgpass' -o -name '*.pg_service.conf' \) -printf 'CANDIDATE=%p SIZE=%s\\n' 2>/dev/null | head -n 100 || true
           while IFS= read -r candidate; do
             for key in IMI_DATABASE_URL IMI_REDIS_URL; do
               if grep -qE "^[[:space:]]*(export[[:space:]]+)?${key}=.+" "$candidate" 2>/dev/null; then
                 echo "RECOVERY_KEY=$key FILE=$(basename "$candidate") PRESENT"
               fi
             done
-          done < <(find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \\
-            \\( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' \\) 2>/dev/null)
+          done < <(find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' \) 2>/dev/null)
           echo "ENV_AUDIT_COMPLETE=YES"

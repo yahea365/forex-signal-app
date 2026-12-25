@@ -43,7 +43,7 @@ jobs:
           echo "=== DPKG AUDIT ==="
           dpkg --audit || true
           echo "=== APT DEPENDENCY CHECK ==="
-          apt-get check
+          apt-cache check
           echo "=== APT CONFIGURATION SYNTAX ==="
           apt-config dump >/dev/null
           echo "=== TOOL VERSIONS ==="

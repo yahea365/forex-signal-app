@@ -87,6 +87,52 @@ jobs:
               print(f"{package}={md.version(package)}")
           print("RESEARCH_IMPORT_SMOKE=PASS")
           PY
+      - name: Record verified VPS tooling inventory
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          {
+            echo "## IMI VPS tooling inventory"
+            echo "- Host: $(hostname)"
+            echo "- OS: $(. /etc/os-release; echo "$PRETTY_NAME")"
+            echo "- Runner user: $(id -un)"
+            echo "- Non-interactive sudo: $(sudo -n true 2>/dev/null && echo AVAILABLE || echo UNAVAILABLE)"
+            echo
+            echo "### System packages"
+            for p in nginx build-essential pkg-config libpq-dev python3-venv postgresql redis-server; do
+              dpkg-query -W -f='${Package}=${Version} ${Status}\n' "$p" 2>/dev/null || echo "$p=NOT_INSTALLED"
+            done
+            echo
+            echo "### Services"
+            for s in nginx postgresql redis-server prometheus grafana-server node-exporter; do
+              echo "$s=$(systemctl is-active "$s" 2>/dev/null || echo NOT_FOUND)"
+            done
+            echo
+            echo "### Python research imports"
+            APP_HOME="/home/imi-runner/imi-runtime"
+            PY="$APP_HOME/.venv/bin/python"
+            export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            "$PY" - <<'PY'
+          import importlib.metadata as m
+          for n in ("numpy","pandas","scikit-learn","SQLAlchemy","psycopg","redis","ta","feedparser","beautifulsoup4","lxml"):
+              try: print(f"{n}={m.version(n)}")
+              except Exception: print(f"{n}=NOT_INSTALLED")
+          PY
+            echo
+            echo "### Safety"
+            echo "- Application restarted: NO"
+            echo "- Database migrations: NO"
+            echo "- Trading: DISABLED"
+          } | tee "$RUNNER_TEMP/imi-vps-tooling-inventory.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload tooling inventory
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-vps-tooling-inventory
+          path: ${{ runner.temp }}/imi-vps-tooling-inventory.txt
+          if-no-files-found: warn
+
       - name: Verify existing MLflow and backup tooling without changing services
         shell: bash
         run: |

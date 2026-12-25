@@ -45,6 +45,8 @@ export IMI_DB_PASSWORD="$DB_PASSWORD"
 export IMI_DB_URL="postgresql://$DB_USER:$DB_PASSWORD@$DB_HOST:$DB_PORT/$DB_NAME"
 export IMI_REDIS_URL="redis://127.0.0.1:6379/0"
 export IMI_API_TOKEN_RECOVERED="$API_TOKEN"
+export IMI_RUNNER_UID="$(id -u imi-runner)"
+export IMI_RUNNER_GID="$(id -g imi-runner)"
 
 # Ensure the application role and database exist, then rotate the role password.
 ROLE_EXISTS="$(runuser -u postgres -- psql -Atqc "SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'")"
@@ -92,14 +94,14 @@ try:
         stream.flush()
         os.fsync(stream.fileno())
     os.chmod(name, 0o600)
-    os.chown(name, 1001, 1001)  # imi-runner UID/GID on this VPS
+    os.chown(name, int(os.environ["IMI_RUNNER_UID"]), int(os.environ["IMI_RUNNER_GID"]))
     os.replace(name, target)
 finally:
     try:
         os.unlink(name)
     except FileNotFoundError:
         pass
-os.chown(target, 1001, 1001)
+os.chown(target, int(os.environ["IMI_RUNNER_UID"]), int(os.environ["IMI_RUNNER_GID"]))
 os.chmod(target, 0o600)
 PY
 

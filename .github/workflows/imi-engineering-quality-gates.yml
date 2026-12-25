@@ -123,7 +123,7 @@ jobs:
           # pytest is a test-only dependency. Keep the production runtime venv unchanged.
           "$PY" -m venv "$RUNNER_TEMP/imi-test-venv"
           TEST_PY="$RUNNER_TEMP/imi-test-venv/bin/python"
-          REPO="/opt/imi/repo/independent_market_intelligence"
+          REPO="$GITHUB_WORKSPACE/independent_market_intelligence"
           "$TEST_PY" -m pip install --disable-pip-version-check --only-binary=:all: -r "$REPO/requirements-runtime.txt"
           "$TEST_PY" -m pip install --disable-pip-version-check --only-binary=:all: "pytest==9.0.3"
           "$TEST_PY" -m pip check
@@ -133,13 +133,13 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          REPO="/opt/imi/repo/independent_market_intelligence"
+          REPO="$GITHUB_WORKSPACE/independent_market_intelligence"
           test -d "$REPO"
           PY="$(cat "$RUNNER_TEMP/imi-python-path.txt")"
           TEST_PY="$RUNNER_TEMP/imi-test-venv/bin/python"
           cd "$REPO"
           echo "=== GIT STATE ==="
-          git -C /opt/imi/repo status --short --branch
+          git -C "$GITHUB_WORKSPACE" status --short --branch
           echo "=== PYTHON SOURCE COMPILE CHECK (NO BYTECODE WRITES) ==="
           "$PY" -B - <<'PY'
           from pathlib import Path
@@ -163,8 +163,8 @@ jobs:
           echo "=== ISOLATED TEST SOURCE TREE ==="
           TEST_REPO="$RUNNER_TEMP/imi-test-source"
           mkdir -p "$TEST_REPO"
-          git -C /opt/imi/repo status --short --branch
-          git -C /opt/imi/repo archive --format=tar HEAD:independent_market_intelligence | tar -xf - -C "$TEST_REPO"
+          git -C "$GITHUB_WORKSPACE" status --short --branch
+          git -C "$GITHUB_WORKSPACE" archive --format=tar HEAD:independent_market_intelligence | tar -xf - -C "$TEST_REPO"
           mkdir -p "$TEST_REPO/data"
           chmod -R u+rwX "$TEST_REPO"
           test -d "$TEST_REPO/app" && test -d "$TEST_REPO/tests"

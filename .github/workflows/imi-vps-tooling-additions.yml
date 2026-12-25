@@ -87,6 +87,43 @@ jobs:
               print(f"{package}={md.version(package)}")
           print("RESEARCH_IMPORT_SMOKE=PASS")
           PY
+      - name: Run a verified local backup and schedule daily backup
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          APP_HOME="/home/imi-runner/imi-runtime"
+          WRAPPER="$APP_HOME/deploy/run_imi_backup.sh"
+          ENV_FILE="/home/imi-runner/.config/imi/runtime.env"
+          if [[ ! -x "$WRAPPER" || ! -s "$ENV_FILE" || ! -s "$APP_HOME/deploy/imi_backup.py" ]]; then
+            echo "BACKUP_SETUP=BLOCKED_MISSING_RUNTIME_WRAPPER_ENV_OR_SCRIPT"
+            exit 0
+          fi
+          if ! grep -q '^IMI_DATABASE_URL=' "$ENV_FILE"; then
+            echo "BACKUP_SETUP=BLOCKED_DATABASE_URL_NOT_CONFIGURED"
+            exit 0
+          fi
+          if ! command -v pg_dump >/dev/null 2>&1 || ! command -v pg_restore >/dev/null 2>&1; then
+            echo "BACKUP_SETUP=BLOCKED_POSTGRES_CLIENT_TOOLS_MISSING"
+            exit 0
+          fi
+          echo "Starting a real local IMI backup; secrets are not printed."
+          "$WRAPPER"
+          BACKUP_DIR="/home/imi-runner/backups/imi"
+          install -m 600 /dev/null "$BACKUP_DIR/backup-cron.log"
+          if ! command -v crontab >/dev/null 2>&1 || ! systemctl is-active --quiet cron; then
+            echo "BACKUP_SCHEDULE=BLOCKED_CRON_CLIENT_OR_DAEMON_NOT_ACTIVE"
+            exit 0
+          fi
+          CURRENT="$(crontab -l 2>/dev/null || true)"
+          CLEAN="$(printf '%s\\n' "$CURRENT" | grep -v '# IMI_AUTO_BACKUP' || true)"
+          {
+            printf '%s\\n' "$CLEAN"
+            echo 'CRON_TZ=Europe/Berlin'
+            echo '30 22 * * * /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh >> /home/imi-runner/backups/imi/backup-cron.log 2>&1 # IMI_AUTO_BACKUP'
+          } | crontab -
+          crontab -l | grep -q '# IMI_AUTO_BACKUP'
+          echo "BACKUP_SCHEDULE=INSTALLED_DAILY_22:30_EUROPE_BERLIN"
+          find "$BACKUP_DIR" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f %s bytes\\n' | sort | tail -3
       - name: Record verified VPS tooling inventory
         if: always()
         shell: bash

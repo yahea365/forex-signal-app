@@ -5,6 +5,7 @@ on:
       - "independent-market-intelligence/bootstrap"
     paths:
       - ".github/workflows/imi-vps-reliability.yml"
+      - "independent_market_intelligence/scripts/install_research_tools.sh"
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,101 +80,35 @@ jobs:
           sudo dpkg --audit
           sudo apt-get check
 
-  activate-systemd-supervision:
-    name: Move IMI shadow API from cron to persistent systemd
+  audit-vps-supervision:
+    name: Read-only audit of IMI VPS runtime
     needs: build-and-package-audit
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
-      - name: Verify dedicated VPS runner and current deployment
+      - name: Inspect service, cron and runtime configuration without changing anything
         shell: bash
         run: |
           set -euo pipefail
           test "$(whoami)" = "imi-runner"
           test "$(hostname)" = "azar.win2612211"
-          test -x "$HOME/imi-runtime/.venv/bin/uvicorn"
-          test -f "$HOME/.config/systemd/user/imi-shadow.service"
-          test -f "$HOME/.config/imi/runtime.env"
-          echo "VPS identity and existing shadow runtime verified."
-      - name: Ensure protected runtime token exists without printing it
-        shell: bash
-        run: |
-          set -euo pipefail
-          env_file="$HOME/.config/imi/runtime.env"
-          if ! grep -Eq '^IMI_API_TOKEN=.{32,}$' "$env_file"; then
-            token="$(openssl rand -hex 32)"
-            if grep -q '^IMI_API_TOKEN=' "$env_file"; then
-              sed -i "s#^IMI_API_TOKEN=.*#IMI_API_TOKEN=$token#" "$env_file"
-            else
-              printf 'IMI_API_TOKEN=%s\n' "$token" >> "$env_file"
-            fi
-            unset token
-            echo "A missing API token was generated locally; value was not logged."
+          printf '%s\n' '--- Existing systemd unit ---'
+          systemctl --user cat imi-shadow.service --no-pager || true
+          printf '%s\n' '--- User linger state ---'
+          loginctl show-user imi-runner -p Linger --value || true
+          printf '%s\n' '--- Relevant cron entries ---'
+          crontab -l 2>/dev/null | grep -E 'IMI_SHADOW_SERVICE|IMI_FREE_CONTEXT_SCAN|IMI_CLOUDFLARE_TUNNEL|IMI_ACTIONS_RUNNER_WATCHDOG' || true
+          printf '%s\n' '--- Sudo permissions (no secrets) ---'
+          sudo -n -l 2>&1 || true
+          printf '%s\n' '--- Runtime environment key names only ---'
+          if test -r "$HOME/.config/imi/runtime.env"; then
+            sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1=<present>/p' "$HOME/.config/imi/runtime.env"
+            stat -c 'runtime.env mode=%a owner=%U group=%G' "$HOME/.config/imi/runtime.env"
           else
-            echo "Existing API token retained."
+            echo 'runtime.env missing or unreadable'
           fi
-          chmod 600 "$env_file"
-          test "$(stat -c '%a' "$env_file")" = "600"
-          grep -qx 'IMI_ENV=production' "$env_file"
-      - name: Keep external AI and trading disabled
-        shell: bash
-        run: |
-          set -euo pipefail
-          env_file="$HOME/.config/imi/runtime.env"
-          set_value() {
-            local key="$1" value="$2"
-            if grep -q "^$key=" "$env_file"; then
-              sed -i "s#^$key=.*#$key=$value#" "$env_file"
-            else
-              printf '%s=%s\n' "$key" "$value" >> "$env_file"
-            fi
-          }
-          set_value IMI_ENABLE_EXTERNAL_AI false
-          set_value IMI_INDEPENDENT_AI_GENERATOR_ENABLED false
-          set_value IMI_TRADING_ENABLED false
-          set_value IMI_SIGNAL_EMISSION_ENABLED false
-          chmod 600 "$env_file"
-          echo "External AI, trading and signal emission explicitly disabled."
-      - name: Enable lingering and activate the existing user systemd unit
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo -n loginctl enable-linger imi-runner
-          test "$(loginctl show-user imi-runner -p Linger --value)" = "yes"
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          systemctl --user daemon-reload
-          systemctl --user enable imi-shadow.service
-          systemctl --user restart imi-shadow.service || true
-          # The old cron-supervised process may still own port 8018. Stop only that
-          # exact IMI uvicorn process; systemd's Restart=on-failure then takes over.
-          sleep 2
-          if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
-            pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' || true
-          fi
-          for attempt in $(seq 1 24); do
-            if systemctl --user is-active --quiet imi-shadow.service &&
-               curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
-              break
-            fi
-            sleep 5
-          done
-          systemctl --user is-active --quiet imi-shadow.service
-          curl --fail --silent --show-error http://127.0.0.1:8018/health
-      - name: Move scheduled research scan to its systemd timer and retire only IMI cron entries
-        shell: bash
-        run: |
-          set -euo pipefail
-          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-          systemctl --user daemon-reload
-          if test -f "$HOME/.config/systemd/user/imi-market-scan.timer"; then
-            systemctl --user enable --now imi-market-scan.timer
-          fi
-          # Do not touch Cloudflare tunnel or GitHub runner watchdog cron entries.
-          tmp="$(mktemp)"
-          crontab -l 2>/dev/null | grep -vE '# IMI_SHADOW_SERVICE|# IMI_FREE_CONTEXT_SCAN' > "$tmp" || true
-          crontab "$tmp"
-          rm -f "$tmp"
-          ! crontab -l 2>/dev/null | grep -qE 'IMI_SHADOW_SERVICE|IMI_FREE_CONTEXT_SCAN'
-          systemctl --user status imi-shadow.service --no-pager
-          systemctl --user list-timers --all --no-pager | grep -E 'imi-market-scan|NEXT|LEFT' || true
-          echo "IMI API is healthy under systemd; Cloudflare and runner watchdog schedules were preserved."
+          printf '%s\n' '--- Auth/AI/trading configuration references in source ---'
+          grep -RhoE 'os\.getenv\(["\x27][A-Z0-9_]+|os\.environ\.get\(["\x27][A-Z0-9_]+' "$HOME/imi-runtime" 2>/dev/null | sort -u | head -100 || true
+          printf '%s\n' '--- Existing API health ---'
+          curl --fail --silent --show-error --max-time 4 http://127.0.0.1:8018/health || true
+          printf '%s\n' 'READ-ONLY AUDIT COMPLETE; no service, cron, token or firewall changes were made.'

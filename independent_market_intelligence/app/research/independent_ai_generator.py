@@ -40,28 +40,50 @@ class GenerateInput(BaseModel):
 
 
 def _configuration() -> dict:
-    key = os.getenv("GROQ_API_KEY", "").strip()
+    explicit_key = os.getenv("IMI_INDEPENDENT_AI_API_KEY", "").strip()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    key = explicit_key or groq_key
     enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
-    # A server-side Groq key is the operator's opt-in when no explicit flag is set.
-    # An explicit "false" remains a hard disable; no key is ever accepted from the APK.
     enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(key)
     if not enabled:
         raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
     if len(key) < 32:
-        raise HTTPException(status_code=503, detail="GROQ_API_KEY is not configured on the IMI server")
-    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ").strip()
+        raise HTTPException(status_code=503, detail="No valid server-side independent AI credential is configured")
+
+    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip()
+    if not provider:
+        provider = "GROQ" if groq_key and not explicit_key else ""
+    if not provider:
+        raise HTTPException(status_code=503, detail="IMI_INDEPENDENT_AI_PROVIDER_ID is required for a non-Groq provider")
+
     approved_raw = os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").strip()
-    approved = {x.strip() for x in approved_raw.split(",") if x.strip()} if approved_raw else ({"GROQ"} if provider == "GROQ" else set())
-    if not provider or provider not in approved:
+    approved = {x.strip() for x in approved_raw.split(",") if x.strip()}
+    if not approved and provider == "GROQ" and groq_key:
+        approved = {"GROQ"}
+    if not approved or provider not in approved:
         raise HTTPException(status_code=503, detail="Independent-AI provider is not explicitly allowlisted")
-    model = os.getenv("IMI_INDEPENDENT_AI_MODEL_ID", os.getenv("IMI_GROQ_MODEL_ID", "openai/gpt-oss-120b")).strip()
-    version = os.getenv("IMI_INDEPENDENT_AI_MODEL_VERSION", os.getenv("IMI_GROQ_MODEL_VERSION", "UNPINNED_GROQ_MODEL_REVISION")).strip()
-    base_url = os.getenv("IMI_INDEPENDENT_AI_BASE_URL", "https://api.groq.com/openai/v1").strip().rstrip("/")
-    hosts = tuple(x.strip() for x in os.getenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "api.groq.com").split(",") if x.strip())
+
+    model = os.getenv("IMI_INDEPENDENT_AI_MODEL_ID", "").strip()
+    if not model and provider == "GROQ":
+        model = os.getenv("IMI_GROQ_MODEL_ID", "openai/gpt-oss-120b").strip()
+    version = os.getenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "").strip()
+    if not version and provider == "GROQ":
+        version = os.getenv("IMI_GROQ_MODEL_VERSION", "UNPINNED_GROQ_MODEL_REVISION").strip()
+    base_url = os.getenv("IMI_INDEPENDENT_AI_BASE_URL", "").strip().rstrip("/")
+    if not base_url and provider == "GROQ":
+        base_url = "https://api.groq.com/openai/v1"
+    host_value = os.getenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "").strip()
+    if not host_value and provider == "GROQ":
+        host_value = "api.groq.com"
+    hosts = tuple(x.strip() for x in host_value.split(",") if x.strip())
+    if not model or not version or not base_url or not hosts:
+        raise HTTPException(status_code=503, detail="Independent-AI model, revision, HTTPS endpoint and allowed host are required")
     try:
         parsed = urlsplit(base_url)
         if parsed.query or parsed.fragment or not parsed.netloc:
             raise ValueError("invalid endpoint URL")
+        if parsed.path not in ("", "/"):
+            raise ValueError("base URL must be an origin or OpenAI-compatible API root without query/fragment")
         validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"Independent-AI egress policy rejected endpoint: {exc}") from exc
@@ -435,11 +457,11 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
                 time.sleep(1)
                 continue
             raise HTTPException(
-                status_code=504, detail="Groq provider transport timed out after one bounded retry"
+                status_code=504, detail="Independent-AI provider transport timed out after one bounded retry"
             ) from exc
         except ValueError as exc:
             raise HTTPException(
-                status_code=502, detail="Groq provider returned invalid JSON"
+                status_code=502, detail="Independent-AI provider returned invalid JSON"
             ) from exc
     try:
         raw=body_json["choices"][0]["message"]["content"]
@@ -448,7 +470,7 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
             raise ValueError("model output must be a JSON object")
     except (KeyError,IndexError,TypeError,ValueError) as exc:
         raise HTTPException(
-            status_code=502, detail=f"Groq response contract invalid: {type(exc).__name__}"
+            status_code=502, detail=f"Independent-AI response contract invalid: {type(exc).__name__}"
         ) from exc
     candidate=_build_candidate(snapshot,body.scope_id,config,model_output,prompt)
     try:

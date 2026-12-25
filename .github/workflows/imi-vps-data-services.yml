@@ -107,7 +107,9 @@ jobs:
           PGPASSWORD="${IMI_DATABASE_URL#postgresql://imi_app:}"
           PGPASSWORD="${PGPASSWORD%%@*}"
           PGPASSWORD="$PGPASSWORD" psql "host=127.0.0.1 port=5432 dbname=imi_research user=imi_app" -v ON_ERROR_STOP=1 -tAc 'SELECT current_database(), current_user'
-          redis-cli -h 127.0.0.1 -a "${IMI_REDIS_URL#redis://:}" --no-auth-warning PING | grep -qx PONG
+          REDISCLI_AUTH="$(python3 -c 'from urllib.parse import urlparse; print(urlparse(__import__("os").environ["IMI_REDIS_URL"]).password)')"
+          export REDISCLI_AUTH
+          redis-cli -h 127.0.0.1 PING | grep -qx PONG
           echo "=== LISTENING PORTS ==="
           ss -lnt | grep -E '127.0.0.1:(5432|6379)'
           if ss -lnt | grep -E '0\.0\.0\.0:(5432|6379)|\*:(5432|6379)' ; then

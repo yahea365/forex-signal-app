@@ -120,6 +120,27 @@ jobs:
               except Exception: print(f"{n}=NOT_INSTALLED")
           PY
             echo
+            echo "### Backup readiness (metadata only; no secrets)"
+            echo "runtime.env=$(test -s /home/imi-runner/.config/imi/runtime.env && echo PRESENT || echo MISSING)"
+            for key in IMI_DATABASE_URL IMI_REDIS_URL; do
+              if grep -q "^\${key}=" /home/imi-runner/.config/imi/runtime.env 2>/dev/null; then echo "\${key}=CONFIGURED"; else echo "\${key}=MISSING"; fi
+            done
+            echo "backup_wrapper=$(test -x /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh && echo PRESENT || echo MISSING)"
+            echo "backup_script=$(test -s /home/imi-runner/imi-runtime/deploy/imi_backup.py && echo PRESENT || echo MISSING)"
+            echo "backup_cron=$(crontab -l 2>/dev/null | grep -c '# IMI_AUTO_BACKUP' || true)"
+            echo "backup_dir=$(test -d /home/imi-runner/backups/imi && echo PRESENT || echo MISSING)"
+            if test -d /home/imi-runner/backups/imi; then
+              find /home/imi-runner/backups/imi -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f %s bytes\\n' 2>/dev/null | sort | tail -5
+            fi
+            echo
+            echo "### Research and monitoring tools"
+            for cmd in pg_dump pg_restore redis-cli nginx prometheus promtool; do
+              command -v "$cmd" 2>/dev/null || echo "$cmd=NOT_FOUND"
+            done
+            if test -x /opt/imi/tools/mlflow-venv/bin/mlflow; then /opt/imi/tools/mlflow-venv/bin/mlflow --version; else echo "MLFLOW=NOT_FOUND"; fi
+            echo "prometheus_processes=$(pgrep -fc '[p]rometheus' || true)"
+            echo "grafana_processes=$(pgrep -fc '[g]rafana-server' || true)"
+            echo
             echo "### Safety"
             echo "- Application restarted: NO"
             echo "- Database migrations: NO"

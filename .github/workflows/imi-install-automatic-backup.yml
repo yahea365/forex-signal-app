@@ -27,6 +27,7 @@ jobs:
           test "$(id -un)" = "imi-runner"
           APP_HOME="/home/imi-runner/imi-runtime"
           VENV="$APP_HOME/.venv"
+          export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           test -x "$VENV/bin/python"
           test -x "$(command -v pg_dump)"
           test -x "$(command -v pg_restore)"
@@ -46,7 +47,7 @@ jobs:
           set -Eeuo pipefail
           tmp="$(mktemp)"
           (crontab -l 2>/dev/null || true) | grep -v '# IMI_AUTO_BACKUP' > "$tmp" || true
-          printf '%s\n' '15 3 * * * /home/imi-runner/imi-runtime/.venv/bin/python /home/imi-runner/imi-runtime/deploy/imi_backup.py >> /home/imi-runner/imi-runtime/logs/backup.log 2>&1 # IMI_AUTO_BACKUP' >> "$tmp"
+          printf '%s\n' '15 3 * * * LD_LIBRARY_PATH=/home/imi-runner/imi-runtime/.runtime/lib:/home/imi-runner/actions-runner/_work/_tool/Python/3.11.12/x64/lib /home/imi-runner/imi-runtime/.venv/bin/python /home/imi-runner/imi-runtime/deploy/imi_backup.py >> /home/imi-runner/imi-runtime/logs/backup.log 2>&1 # IMI_AUTO_BACKUP' >> "$tmp"
           crontab "$tmp"
           rm -f "$tmp"
           crontab -l | grep '# IMI_AUTO_BACKUP'

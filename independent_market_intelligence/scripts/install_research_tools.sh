@@ -16,9 +16,16 @@ PY311="/opt/imi/repo/.venv311/bin/python"
 [[ -x "$PY311" ]] || die "Python 3.11 runtime not found at $PY311. No installation changes made."
 "$PY311" -c 'import sys; assert sys.version_info >= (3,11), sys.version; print("Python",sys.version.split()[0])'
 
+# Grafana may already be running after a previous interrupted attempt.
+# Permit only its expected loopback listener; reject every other listener.
 for port in 3000 5000 9090 9100; do
-  if ss -ltnH 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\])${port}$"; then
-    die "Port $port is already in use. No installation changes made."
+  listeners="$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E "(:|\\])${port}$" || true)"
+  if [[ -n "$listeners" ]]; then
+    if [[ "$port" == "3000" && "$listeners" == "127.0.0.1:3000" ]] && systemctl is-active --quiet grafana-server; then
+      log "Grafana already listens on 127.0.0.1:3000; preserving it."
+      continue
+    fi
+    die "Port $port is already in use by an unexpected listener ($listeners). No installation changes made."
   fi
 done
 

@@ -164,29 +164,15 @@ jobs:
           ram-size: 2048
           heap-size: 512
           script: |
-            set -eu
             echo "Connected Android devices:"
             adb devices -l
             adb wait-for-device
-            APK="$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk"
-            if [ ! -s "$APK" ]; then
-              echo "Expected APK was not found at: $APK"
-              echo "APK files under the workspace:"
-              find "$GITHUB_WORKSPACE/imi-android" -type f -path "*/build/outputs/apk/*/*.apk" -print || true
-              exit 1
-            fi
-            echo "Installing IMI APK: $APK"
-            adb install -r "$APK"
+            test -s "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk" || { echo "Expected APK missing; generated APK files:"; find "$GITHUB_WORKSPACE/imi-android" -type f -path "*/build/outputs/apk/*/*.apk" -print; exit 1; }
+            adb install -r "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk"
             adb shell am force-stop app.imi.terminal || true
             adb shell am start -W -n app.imi.terminal/.MainActivity
             sleep 12
             adb logcat -d -t 6000 > /tmp/imi-startup-logcat.txt
-            if ! adb shell pidof app.imi.terminal; then
-              cat /tmp/imi-startup-logcat.txt
-              exit 1
-            fi
-            if grep -E "FATAL EXCEPTION|AndroidRuntime.*Process: app.imi.terminal" /tmp/imi-startup-logcat.txt; then
-              cat /tmp/imi-startup-logcat.txt
-              exit 1
-            fi
+            adb shell pidof app.imi.terminal >/dev/null || { echo "IMI process did not remain alive after startup"; cat /tmp/imi-startup-logcat.txt; exit 1; }
+            grep -E "FATAL EXCEPTION|AndroidRuntime.*Process: app.imi.terminal" /tmp/imi-startup-logcat.txt >/dev/null && { echo "Fatal IMI startup exception detected"; cat /tmp/imi-startup-logcat.txt; exit 1; } || true
             echo "IMI launch smoke test passed"

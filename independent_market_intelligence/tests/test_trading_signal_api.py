@@ -168,6 +168,7 @@ def test_generation_blocks_stale_biquote_before_requesting_candles(monkeypatch):
     result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
 
     assert result["active_signals"] == 0
-    assert result["no_signal"] == 0
-    assert len(result["provider_failures"]) == 4
+    assert result["no_signal"] == 4
+    assert result["provider_failures"] == []
+    assert [item["reason"] for item in result["items"]] == ["LIVE_QUOTE_NOT_FRESH"] * 4
     assert calls == []

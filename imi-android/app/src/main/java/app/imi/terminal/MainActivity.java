@@ -105,7 +105,6 @@ public final class MainActivity extends Activity {
       }
     });
     initializeTerminal();
-    updateManager.checkForUpdates(false);
   }
 
   private void initializeTerminal() {
@@ -174,7 +173,7 @@ public final class MainActivity extends Activity {
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
             Log.e(TAG, "MAIN_FRAME_ERROR " + error.getDescription());
-            showStartupError("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
+            handleStartupFailure("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
           }
         }
         @Override public boolean onRenderProcessGone(WebView view,
@@ -185,7 +184,7 @@ public final class MainActivity extends Activity {
             web = null;
           }
           Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE");
-          showStartupError("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
+          handleStartupFailure("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
         }
       });
@@ -206,7 +205,7 @@ public final class MainActivity extends Activity {
       web.loadDataWithBaseURL(WEB_BASE_URL, terminalHtml, "text/html", "UTF-8", null);
       startupHandler.postDelayed(() -> {
         if (!pageReady && web != null) {
-          showStartupError("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
+          handleStartupFailure("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
         }
       }, 18000);
     } catch (Throwable failure) {
@@ -214,7 +213,7 @@ public final class MainActivity extends Activity {
         try { web.removeJavascriptInterface("imiNative"); web.destroy(); } catch (Exception ignored) {}
         web = null;
       }
-      showStartupError("راه‌اندازی IMI با خطا روبه‌رو شد: " +
+      handleStartupFailure("راه‌اندازی IMI با خطا روبه‌رو شد: " +
           failure.getClass().getSimpleName() + " · " + String.valueOf(failure.getMessage()));
     }
   }
@@ -235,6 +234,7 @@ public final class MainActivity extends Activity {
         pageReady = true;
         Log.i(TAG, "IMI_PAGE_READY " + value);
         loadingOta = false;
+        if (webUpdateManager != null) webUpdateManager.markHealthy();
         hideSplash();
       } else if (++readinessAttempts < 18) {
         Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY " + readinessAttempts + " " + value);
@@ -248,7 +248,7 @@ public final class MainActivity extends Activity {
           Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
           initializeTerminal();
         } else {
-          showStartupError("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
         }
       }
     });
@@ -314,6 +314,19 @@ public final class MainActivity extends Activity {
     old.animate().alpha(0f).setDuration(220).withEndAction(() -> {
       if (appHost != null) appHost.removeView(old);
     }).start();
+  }
+
+  private void handleStartupFailure(String detail) {
+    Log.e(TAG, "IMI_STARTUP_FAILURE " + detail);
+    if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
+        webUpdateManager.rollbackLastUpdate()) {
+      otaFallbackAttempted = true;
+      loadingOta = false;
+      Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
+      initializeTerminal();
+      return;
+    }
+    showStartupError(detail);
   }
 
   private String readTerminalHtml() throws Exception {

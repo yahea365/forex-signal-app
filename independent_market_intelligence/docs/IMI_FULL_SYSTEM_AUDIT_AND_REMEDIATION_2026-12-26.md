@@ -62,7 +62,7 @@ The current structural/ATR exit planner explicitly marks its search parameters a
 
 ### External AI
 
-The repository contains an anonymous OVH AI connectivity probe and a configurable external specialist gateway. This branch now runs the generic, keyless OVH probe in CI and writes a redacted append-only JSONL connectivity receipt containing provider/model, request ID when returned, timestamp, response hash, latency and contract status. This CI receipt is not the live IMI application's specialist evidence ledger. A real application-gateway call and persistence into the runtime evidence ledger remain unverified. No paid provider or credit was activated.
+The generic, keyless OVH connectivity probe passed in GitHub CI using model `gpt-oss-20b` (HTTP response and JSON contract valid; latency 2,422 ms; response SHA-256 `a1193cc62feac6a1f368dcebf0865875f48bb43986b3830ff09fa6ee32a958e0`; provider did not return a request ID). A redacted append-only JSONL CI evidence receipt was uploaded as an artifact. This proves the anonymous endpoint can answer a generic test prompt from the CI runner; it does not prove that the live IMI application gateway is configured or that the response was written into the runtime specialist evidence ledger. No paid provider or credit was activated.
 
 ### Nightly and weekly reviews
 

@@ -52,6 +52,21 @@ public final class WebContentUpdateManager {
     this.activity = activity;
     this.listener = listener;
     this.preferences = activity.getSharedPreferences("imi_web_update_state", Activity.MODE_PRIVATE);
+    try {
+      long nativeVersion = installedVersionCode();
+      long recordedNative = preferences.getLong("native_version_code", -1L);
+      if (recordedNative != nativeVersion) {
+        long bundledWebVersion = BuildConfig.WEB_BUNDLE_VERSION_CODE;
+        long storedWebVersion = preferences.getLong("web_version_code", 0L);
+        preferences.edit()
+            .putLong("native_version_code", nativeVersion)
+            .putLong("web_version_code", Math.max(storedWebVersion, bundledWebVersion))
+            .putBoolean("web_override_enabled", false)
+            .apply();
+      }
+    } catch (Exception error) {
+      Log.w(TAG, "NATIVE_VERSION_INIT_FAILED", error);
+    }
   }
 
   public void checkForUpdates(boolean manual) {

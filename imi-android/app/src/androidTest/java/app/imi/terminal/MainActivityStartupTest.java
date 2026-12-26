@@ -6,6 +6,12 @@ import static org.junit.Assert.assertFalse;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import java.io.File;
+import java.util.HashSet;
+import java.util.Set;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -33,5 +39,30 @@ public final class MainActivityStartupTest {
             device.wait(Until.hasObject(By.textContains("به‌روزرسانی برنامه")), 10_000));
         assertFalse("Splash remained visible after terminal readiness",
             device.hasObject(By.textContains("در حال آماده‌سازی پایانه پژوهشی")));
+
+        File screenshot = new File(context.getExternalFilesDir(null), "imi-terminal-startup.png");
+        assertTrue("Could not capture terminal screenshot", device.takeScreenshot(screenshot));
+        assertTrue("Terminal screenshot is unexpectedly small", screenshot.length() > 5_000);
+        Bitmap bitmap = BitmapFactory.decodeFile(screenshot.getAbsolutePath());
+        assertNotNull("Terminal screenshot could not be decoded", bitmap);
+        assertTrue("Screenshot width is too small", bitmap.getWidth() > 300);
+        assertTrue("Screenshot height is too small", bitmap.getHeight() > 500);
+        int sampled = 0;
+        int nonBlack = 0;
+        Set<Integer> colors = new HashSet<>();
+        for (int y = 0; y < bitmap.getHeight(); y += 8) {
+            for (int x = 0; x < bitmap.getWidth(); x += 8) {
+                int pixel = bitmap.getPixel(x, y);
+                colors.add(pixel);
+                int brightness = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3;
+                if (brightness > 22) nonBlack++;
+                sampled++;
+            }
+        }
+        bitmap.recycle();
+        assertTrue("Rendered screen is nearly black: nonBlack=" + nonBlack + "/" + sampled,
+            nonBlack > sampled / 100);
+        assertTrue("Rendered screen has too little visual detail: " + colors.size(),
+            colors.size() > 40);
     }
 }

@@ -7,6 +7,8 @@ def test_two_week_objective_has_volume_and_quality_targets():
     assert targets["MULTI_DAY"]==(1,1)
     assert targets["FUTURE_TURNING_POINT"]==(0,None)
     assert TWO_WEEK_OBJECTIVE.target_win_rate_pct==70
+    assert "ALL_FOUR_FAMILY_MANAGERS" in TWO_WEEK_OBJECTIVE.mandate_audience
+    assert "ALL_FOUR_FAMILY_MANAGERS" in TWO_WEEK_OBJECTIVE.report_recipients
     assert TWO_WEEK_OBJECTIVE.end_date > TWO_WEEK_OBJECTIVE.start_date
 
 def test_win_rate_not_claimed_without_matured_valid_data():
@@ -22,6 +24,7 @@ def test_targets_do_not_force_bad_signals_or_enable_execution():
     assert report["volume"]["SCALP"]["within_target"] is False
     assert report["must_not_force_low_quality_signals"] is True
     assert report["live_execution_enabled"] is False
+    assert report["mandate_audience"] == ["CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS"]
 
 def test_verified_matured_win_rate_is_reported_with_sample_count():
     report=objective_status(signals_by_family={"SCALP":16,"SWING":2,"MULTI_DAY":1},

@@ -33,6 +33,7 @@ import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -63,7 +64,18 @@ public final class MainActivity extends Activity {
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    Log.i(TAG, "CREATE device=" + android.os.Build.MANUFACTURER + "/" + android.os.Build.MODEL + " sdk=" + android.os.Build.VERSION.SDK_INT);
+    String webViewProvider = "unavailable";
+    try {
+      PackageInfo providerInfo = WebView.getCurrentWebViewPackage();
+      if (providerInfo != null) webViewProvider = providerInfo.packageName + "/" + providerInfo.versionName;
+    } catch (Exception providerError) {
+      Log.w(TAG, "WEBVIEW_PROVIDER_QUERY_FAILED " + providerError.getClass().getSimpleName());
+    }
+    Log.i(TAG, "ENV manufacturer=" + android.os.Build.MANUFACTURER +
+        " model=" + android.os.Build.MODEL +
+        " android=" + android.os.Build.VERSION.RELEASE +
+        " sdk=" + android.os.Build.VERSION.SDK_INT +
+        " webview=" + webViewProvider);
     getWindow().setStatusBarColor(Color.rgb(7, 10, 16));
     getWindow().setNavigationBarColor(Color.rgb(7, 10, 16));
     getWindow().getDecorView().setSystemUiVisibility(0);
@@ -118,6 +130,7 @@ public final class MainActivity extends Activity {
     }
     loadingOta = webUpdateManager != null && webUpdateManager.isOverrideEnabled();
     try {
+      WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
       // Keep WebView on the normal hardware-accelerated rendering path. Forcing a
@@ -149,6 +162,9 @@ public final class MainActivity extends Activity {
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
           Log.i(TAG, "PAGE_STARTED " + url);
         }
+        @Override public void onPageCommitVisible(WebView view, String url) {
+          Log.i(TAG, "PAGE_COMMIT_VISIBLE " + url);
+        }
         @Override public void onPageFinished(WebView view, String url) {
           Log.i(TAG, "PAGE_FINISHED " + url);
           readinessAttempts = 0;
@@ -171,8 +187,19 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedError(WebView view, WebResourceRequest request,
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
-            Log.e(TAG, "MAIN_FRAME_ERROR " + error.getDescription());
+            Log.e(TAG, "MAIN_FRAME_ERROR code=" + error.getErrorCode() +
+                " description=" + error.getDescription() + " url=" + request.getUrl());
             handleStartupFailure("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
+          } else {
+            Log.w(TAG, "SUBRESOURCE_ERROR code=" + error.getErrorCode() +
+                " description=" + error.getDescription() + " url=" + request.getUrl());
+          }
+        }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+            android.webkit.WebResourceResponse response) {
+          if (request.isForMainFrame()) {
+            Log.e(TAG, "MAIN_FRAME_HTTP_ERROR status=" + response.getStatusCode() +
+                " reason=" + response.getReasonPhrase() + " url=" + request.getUrl());
           }
         }
         @Override public boolean onRenderProcessGone(WebView view,
@@ -182,7 +209,8 @@ public final class MainActivity extends Activity {
             web.destroy();
             web = null;
           }
-          Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE");
+          Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE didCrash=" + detail.didCrash() +
+              " rendererPriorityAtExit=" + detail.rendererPriorityAtExit());
           handleStartupFailure("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
         }
@@ -220,26 +248,60 @@ public final class MainActivity extends Activity {
 
   private void verifyRenderedTerminal(WebView view) {
     if (view == null || view != web || pageReady) return;
-    String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');" +
-        "return JSON.stringify({state:document.readyState,title:document.title,root:!!r," +
-        "header:!!h&&!!document.querySelector('#appUpdateButton')," +
-        "text:(document.body&&document.body.innerText||'').trim().length});})()";
+    final String probe =
+        "(function(){" +
+        "var r=document.querySelector('.shell');" +
+        "var h=document.querySelector('.head');" +
+        "var b=document.querySelector('#appUpdateButton');" +
+        "function visible(e){" +
+        "if(!e)return false;" +
+        "var s=window.getComputedStyle(e),x=e.getBoundingClientRect();" +
+        "return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&x.width>0&&x.height>0;" +
+        "}" +
+        "return JSON.stringify({" +
+        "state:document.readyState,title:document.title," +
+        "rootVisible:visible(r),headerVisible:visible(h),updateVisible:visible(b)," +
+        "textLength:(document.body&&document.body.innerText||'').trim().length" +
+        "});})()";
     view.evaluateJavascript(probe, value -> {
       if (view != web || pageReady) return;
-      boolean ready = value != null && value.contains("complete") &&
-          value.contains("Market Intelligence") && value.contains("root") &&
-          value.contains("header") && value.contains("true") && value.contains("text");
+      JSONObject result = new JSONObject();
+      try {
+        Object decoded = new JSONTokener(value == null ? "null" : value).nextValue();
+        String json = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
+        result = new JSONObject(json);
+      } catch (Exception parseError) {
+        Log.e(TAG, "IMI_READINESS_PROBE_PARSE_ERROR raw=" + value, parseError);
+      }
+      String state = result.optString("state", "");
+      String title = result.optString("title", "");
+      boolean rootVisible = result.optBoolean("rootVisible", false);
+      boolean headerVisible = result.optBoolean("headerVisible", false);
+      boolean updateVisible = result.optBoolean("updateVisible", false);
+      int textLength = result.optInt("textLength", 0);
+      boolean ready = "complete".equals(state) &&
+          title.toLowerCase(java.util.Locale.ROOT).contains("market intelligence") &&
+          rootVisible && headerVisible && updateVisible && textLength > 100;
       if (ready) {
         pageReady = true;
-        Log.i(TAG, "IMI_PAGE_READY " + value);
+        Log.i(TAG, "IMI_PAGE_READY state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength);
         loadingOta = false;
         if (webUpdateManager != null) webUpdateManager.markHealthy();
         hideSplash();
       } else if (++readinessAttempts < 18) {
-        Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY " + readinessAttempts + " " + value);
+        Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY attempt=" + readinessAttempts +
+            " state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength +
+            " raw=" + value);
         startupHandler.postDelayed(() -> verifyRenderedTerminal(view), 600);
       } else {
-        Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
+        Log.e(TAG, "IMI_PAGE_NOT_READY state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength +
+            " raw=" + value);
         if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
             webUpdateManager.rollbackLastUpdate()) {
           otaFallbackAttempted = true;
@@ -247,7 +309,7 @@ public final class MainActivity extends Activity {
           Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
           initializeTerminal();
         } else {
-          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + result);
         }
       }
     });

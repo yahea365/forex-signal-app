@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: imi-android-webview-diagnostics-v2
+  group: imi-android-webview-diagnostics-v3
   cancel-in-progress: false
 
 jobs:
@@ -99,6 +99,12 @@ jobs:
       - name: Install Android 14 emulator image
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+      - name: Enable KVM permissions for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
       - name: Run AndroidX, Espresso and UIAutomator tests
         uses: reactivecircus/android-emulator-runner@v2
         with:

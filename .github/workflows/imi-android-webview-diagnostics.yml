@@ -35,10 +35,10 @@ jobs:
           const html = fs.readFileSync('imi-android/app/src/main/assets/index.html', 'utf8');
           const java = fs.readFileSync('imi-android/app/src/main/java/app/imi/terminal/MainActivity.java', 'utf8');
           const counts = {
-            scriptOpen: (html.match(/<script\\b[^>]*>/gi) || []).length,
-            scriptClose: (html.match(/<\\/script\\s*>/gi) || []).length,
-            bodyClose: (html.match(/<\\/body\\s*>/gi) || []).length,
-            htmlClose: (html.match(/<\\/html\\s*>/gi) || []).length
+            scriptOpen: (html.match(/<script\b[^>]*>/gi) || []).length,
+            scriptClose: (html.match(/<\/script\\s*>/gi) || []).length,
+            bodyClose: (html.match(/<\/body\\s*>/gi) || []).length,
+            htmlClose: (html.match(/<\/html\\s*>/gi) || []).length
           };
           console.log('HTML_STRUCTURE', JSON.stringify(counts));
           if (Object.values(counts).some(value => value !== 1)) process.exit(1);

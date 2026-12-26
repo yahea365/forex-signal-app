@@ -741,10 +741,6 @@ setInterval(async()=>{if(document.visibilityState==='visible'){try{await generat
 refreshAll();
 refreshIndependentAI();
 
- }
- if(breakdown)breakdown.innerHTML='<span class="support">حمایت: '+support+'</span><span class="contradict">تناقض: '+contradict+'</span><span class="neutral">خنثی: '+neutral+'</span><span class="abstain">امتناع: '+abstain+'</span>';
- return score;
-}
 async function runExternalReview(snapshotId,family,snapshotSha256,targetId='aiReviewOutput',roles=IMI_AI_ADVISOR_ROLES){
  const output=$(targetId);
  if(output)output.innerHTML='<div class="empty">در حال مشاوره با هیئت خارجی AI ('+roles.length+' نقش)…</div>';

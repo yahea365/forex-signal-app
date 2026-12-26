@@ -15,6 +15,8 @@ import android.content.pm.PackageInfo;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.net.Uri;
 import android.graphics.Color;
 import android.view.View;
@@ -23,6 +25,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.net.http.SslError;
@@ -462,21 +465,52 @@ public final class MainActivity extends Activity {
       PackageInfo info = WebView.getCurrentWebViewPackage();
       if (info != null) provider = info.packageName + " " + info.versionName;
     } catch (Exception ignored) {}
+    String appVersion = BuildConfig.VERSION_NAME;
+    String report = "IMI startup diagnostic" +
+        "\nApp: " + getPackageName() + " " + appVersion +
+        "\nAndroid: " + android.os.Build.VERSION.RELEASE +
+        " (API " + android.os.Build.VERSION.SDK_INT + ")" +
+        "\nDevice: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        "\nWebView: " + provider +
+        "\nFailure: " + detail +
+        "\n\nStartup logs: filter Logcat by tag IMI_STARTUP.";
     TextView diagnostic = new TextView(this);
-    diagnostic.setText("IMI · Market Intelligence\\n\\nصفحه اصلی برنامه بارگذاری نشد.\\n" +
-        detail + "\\n\\nAndroid: " + android.os.Build.VERSION.RELEASE +
-        " (API " + android.os.Build.VERSION.SDK_INT + ")\\nDevice: " +
-        android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
-        "\\nWebView: " + provider +
-        "\\n\\nبرای تلاش مجدد، این صفحه را لمس کن.");
+    diagnostic.setText(report);
     diagnostic.setTextColor(Color.rgb(225, 238, 250));
     diagnostic.setBackgroundColor(Color.rgb(7, 10, 16));
     diagnostic.setTextSize(15);
-    diagnostic.setGravity(Gravity.CENTER);
+    diagnostic.setGravity(Gravity.CENTER_VERTICAL);
     diagnostic.setTextIsSelectable(true);
-    diagnostic.setPadding(30, 30, 30, 30);
-    diagnostic.setOnClickListener(v -> initializeTerminal());
-    setContentView(diagnostic);
+    diagnostic.setPadding(dp(20), dp(20), dp(20), dp(20));
+
+    LinearLayout recovery = new LinearLayout(this);
+    recovery.setOrientation(LinearLayout.VERTICAL);
+    recovery.setPadding(dp(16), dp(16), dp(16), dp(16));
+    recovery.setBackgroundColor(Color.rgb(7, 10, 16));
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(diagnostic, new ScrollView.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    recovery.addView(scroll, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+    Button copy = makeNativeButton("کپی گزارش تشخیصی");
+    copy.setOnClickListener(v -> {
+      ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (clipboard != null) {
+        clipboard.setPrimaryClip(ClipData.newPlainText("IMI startup diagnostic", report));
+        Toast.makeText(this, "گزارش تشخیصی کپی شد.", Toast.LENGTH_SHORT).show();
+      }
+    });
+    recovery.addView(copy, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    Button retry = makeNativeButton("تلاش مجدد");
+    retry.setOnClickListener(v -> initializeTerminal());
+    LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    retryParams.topMargin = dp(8);
+    recovery.addView(retry, retryParams);
+
+    setContentView(recovery);
     appHost = null;
     splashView = null;
   }

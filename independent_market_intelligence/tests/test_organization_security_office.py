@@ -23,4 +23,4 @@ def test_external_quality_reviewer_is_advisory_and_not_connected_by_default():
     assert reviewer["must_not_interfere_with_qwen_audit"] is True
     assert "NO_CODE_ACCESS" in reviewer["authority"]
     assert "NO_VOTE" in reviewer["authority"]
-    assert "NO_TRADE_AUTHORITY" in reviewer["authority"]
+    assert "NO_SIGNAL_OR_TRADE_AUTHORITY" in reviewer["authority"]

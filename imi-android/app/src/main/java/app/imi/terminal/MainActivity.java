@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
   private View splashView;
   private InAppUpdateManager updateManager;
   private WebContentUpdateManager webUpdateManager;
-  private static final String WEB_BASE_URL = "https://appassets.androidplatform.net/imi/";
+  private static final String WEB_BASE_URL = "file:///android_asset/index.html";
   private final Handler startupHandler = new Handler(Looper.getMainLooper());
   private int readinessAttempts = 0;
   private volatile boolean pageReady = false;
@@ -126,7 +126,7 @@ public final class MainActivity extends Activity {
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);
-      s.setAllowFileAccess(false);
+      s.setAllowFileAccess(true);
       s.setAllowContentAccess(false);
       s.setAllowFileAccessFromFileURLs(false);
       s.setAllowUniversalAccessFromFileURLs(false);
@@ -157,9 +157,8 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
           Uri uri = request.getUrl();
-          if ("https".equalsIgnoreCase(uri.getScheme()) &&
-              "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) &&
-              uri.getPath() != null && uri.getPath().startsWith("/imi/")) return false;
+          if ("file".equalsIgnoreCase(uri.getScheme()) &&
+              "/android_asset/index.html".equals(uri.getPath())) return false;
           if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
           }

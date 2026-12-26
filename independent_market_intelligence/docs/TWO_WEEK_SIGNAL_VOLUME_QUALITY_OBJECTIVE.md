@@ -4,6 +4,8 @@
 
 ## Chief's measurable organization-wide target
 
+The Chief issues this as an organization-wide directive to all four family managers (SCALP, SWING, MULTI_DAY and FUTURE_TURNING_POINT). Each manager owns its daily volume/quality report and must document blockers and abstentions. The external AI advisor is a reviewer, not an approver.
+
 - SCALP: 15–20 valid signal candidates per day.
 - SWING: 1–3 valid signal candidates per day.
 - MULTI_DAY: 1 valid signal candidate per day.
@@ -16,7 +18,7 @@ This is a target, not a current measured result or a guarantee. A high-volume ma
 
 At 22:30 Europe/Berlin, the scheduled reviewer should evaluate prior signals only when their outcome horizon has matured. Record WIN/LOSS/BREAKEVEN/PENDING, net result, time-to-target, source-data provenance, family, pair, horizon, strategy/tool/model versions, and all cost assumptions. Invalid and unresolved outcomes remain separate, not silently counted as wins or losses.
 
-The nightly report ledger should send actual results, volume gaps, weak tools/models, data and execution blockers, and corrective proposals to the Chief Decision Engineer and configured external AI advisor. The advisor critiques and proposes; it cannot approve signals, tools, or its own inventions.
+The nightly report ledger should send actual results, volume gaps, weak tools/models, data and execution blockers, and corrective proposals to the Chief Decision Engineer, all four family managers, and the configured external AI advisor. The advisor critiques and proposes; it cannot approve signals, tools, or its own inventions.
 
 The weekly improvement office should investigate tools with adequate matured sample but below target win rate or non-positive net expectancy. Repair/recalibrate in sandbox; retire only after independent evidence; propose new indicators/models/scientific methods; evaluate provenance, leakage, out-of-sample robustness, transaction costs, reproducibility and failure modes; and record the Chief's decision. No automatic promotion or live execution.
 

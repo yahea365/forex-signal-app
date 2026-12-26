@@ -34,6 +34,8 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
@@ -48,9 +50,13 @@ public final class MainActivity extends Activity {
   private FrameLayout appHost;
   private View splashView;
   private InAppUpdateManager updateManager;
+  private WebContentUpdateManager webUpdateManager;
+  private static final String WEB_BASE_URL = "https://appassets.androidplatform.net/imi/";
   private final Handler startupHandler = new Handler(Looper.getMainLooper());
   private int readinessAttempts = 0;
   private volatile boolean pageReady = false;
+  private boolean loadingOta = false;
+  private boolean otaFallbackAttempted = false;
   // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
   // the old single-thread queue from serializing every HTTPS request.
   private final ExecutorService io = Executors.newFixedThreadPool(6);
@@ -64,7 +70,6 @@ public final class MainActivity extends Activity {
     appHost = new FrameLayout(this);
     appHost.setBackgroundColor(Color.rgb(7, 10, 16));
     setContentView(appHost);
-    initializeTerminal();
     updateManager = new InAppUpdateManager(this, new InAppUpdateManager.Listener() {
       @Override public void onUpdateAvailable(org.json.JSONObject release) {
         runOnUiThread(() -> showUpdateDialog(release));
@@ -78,12 +83,40 @@ public final class MainActivity extends Activity {
             .setPositiveButton("متوجه شدم", null).show());
       }
     });
-    updateManager.checkForUpdates(false);
+    webUpdateManager = new WebContentUpdateManager(this, new WebContentUpdateManager.Listener() {
+      @Override public void onUpdateAvailable(JSONObject manifest) {
+        showWebUpdateDialog(manifest);
+      }
+      @Override public void onNoUpdate() {
+        if (updateManager != null) updateManager.checkForUpdates(true);
+        else Toast.makeText(MainActivity.this, "برنامه به‌روز است.", Toast.LENGTH_LONG).show();
+      }
+      @Override public void onError(String message) {
+        new AlertDialog.Builder(MainActivity.this).setTitle("به‌روزرسانی IMI")
+            .setMessage(message).setPositiveButton("متوجه شدم", null).show();
+        if (updateManager != null) updateManager.checkForUpdates(true);
+      }
+      @Override public void onApplied(long versionCode, String versionName) {
+        Toast.makeText(MainActivity.this, "بخش نرم‌افزاری IMI به نسخه " + versionName + " به‌روزرسانی شد.", Toast.LENGTH_LONG).show();
+        loadingOta = true;
+        otaFallbackAttempted = false;
+        initializeTerminal();
+        if (updateManager != null) updateManager.checkForUpdates(true);
+      }
+    });
+    initializeTerminal();
   }
 
   private void initializeTerminal() {
     pageReady = false;
+    readinessAttempts = 0;
     Log.i(TAG, "INITIALIZE_WEBVIEW");
+    if (web != null) {
+      try { web.stopLoading(); web.removeJavascriptInterface("imiNative"); web.destroy(); }
+      catch (Exception ignored) {}
+      web = null;
+    }
+    loadingOta = webUpdateManager != null && webUpdateManager.isOverrideEnabled();
     try {
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
@@ -93,7 +126,7 @@ public final class MainActivity extends Activity {
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);
-      s.setAllowFileAccess(true);
+      s.setAllowFileAccess(false);
       s.setAllowContentAccess(false);
       s.setAllowFileAccessFromFileURLs(false);
       s.setAllowUniversalAccessFromFileURLs(false);
@@ -103,6 +136,9 @@ public final class MainActivity extends Activity {
       }
       web.addJavascriptInterface(new NativeApi(), "imiNative");
       web.setWebChromeClient(new WebChromeClient() {
+        @Override public void onProgressChanged(WebView view, int progress) {
+          Log.i(TAG, "WEBVIEW_PROGRESS " + progress + "%");
+        }
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
           String line = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
           if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, "JS_CONSOLE " + line);
@@ -121,8 +157,9 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
           Uri uri = request.getUrl();
-          if ("file".equalsIgnoreCase(uri.getScheme()) &&
-              uri.getPath() != null && uri.getPath().startsWith("/android_asset/")) return false;
+          if ("https".equalsIgnoreCase(uri.getScheme()) &&
+              "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) &&
+              uri.getPath() != null && uri.getPath().startsWith("/imi/")) return false;
           if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
           }
@@ -136,7 +173,7 @@ public final class MainActivity extends Activity {
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
             Log.e(TAG, "MAIN_FRAME_ERROR " + error.getDescription());
-            showStartupError("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
+            handleStartupFailure("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
           }
         }
         @Override public boolean onRenderProcessGone(WebView view,
@@ -147,7 +184,7 @@ public final class MainActivity extends Activity {
             web = null;
           }
           Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE");
-          showStartupError("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
+          handleStartupFailure("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
         }
       });
@@ -164,18 +201,19 @@ public final class MainActivity extends Activity {
       FrameLayout.LayoutParams splashParams = new FrameLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
       appHost.addView(splashView, splashParams);
-      web.loadUrl("file:///android_asset/index.html");
+      String terminalHtml = readTerminalHtml();
+      web.loadDataWithBaseURL(WEB_BASE_URL, terminalHtml, "text/html", "UTF-8", null);
       startupHandler.postDelayed(() -> {
         if (!pageReady && web != null) {
-          showStartupError("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
+          handleStartupFailure("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
         }
-      }, 22000);
+      }, 18000);
     } catch (Throwable failure) {
       if (web != null) {
         try { web.removeJavascriptInterface("imiNative"); web.destroy(); } catch (Exception ignored) {}
         web = null;
       }
-      showStartupError("راه‌اندازی IMI با خطا روبه‌رو شد: " +
+      handleStartupFailure("راه‌اندازی IMI با خطا روبه‌رو شد: " +
           failure.getClass().getSimpleName() + " · " + String.valueOf(failure.getMessage()));
     }
   }
@@ -184,7 +222,8 @@ public final class MainActivity extends Activity {
   private void verifyRenderedTerminal(WebView view) {
     if (view == null || view != web || pageReady) return;
     String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');" +
-        "return JSON.stringify({state:document.readyState,title:document.title,root:!!r,header:!!h," +
+        "return JSON.stringify({state:document.readyState,title:document.title,root:!!r," +
+        "header:!!h&&!!document.querySelector('#appUpdateButton')," +
         "text:(document.body&&document.body.innerText||'').trim().length});})()";
     view.evaluateJavascript(probe, value -> {
       if (view != web || pageReady) return;
@@ -194,13 +233,23 @@ public final class MainActivity extends Activity {
       if (ready) {
         pageReady = true;
         Log.i(TAG, "IMI_PAGE_READY " + value);
+        loadingOta = false;
+        if (webUpdateManager != null) webUpdateManager.markHealthy();
         hideSplash();
       } else if (++readinessAttempts < 18) {
         Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY " + readinessAttempts + " " + value);
         startupHandler.postDelayed(() -> verifyRenderedTerminal(view), 600);
       } else {
         Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
-        showStartupError("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+        if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
+            webUpdateManager.rollbackLastUpdate()) {
+          otaFallbackAttempted = true;
+          loadingOta = false;
+          Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
+          initializeTerminal();
+        } else {
+          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+        }
       }
     });
   }
@@ -267,6 +316,56 @@ public final class MainActivity extends Activity {
     }).start();
   }
 
+  private void handleStartupFailure(String detail) {
+    Log.e(TAG, "IMI_STARTUP_FAILURE " + detail);
+    if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
+        webUpdateManager.rollbackLastUpdate()) {
+      otaFallbackAttempted = true;
+      loadingOta = false;
+      Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
+      initializeTerminal();
+      return;
+    }
+    showStartupError(detail);
+  }
+
+  private String readTerminalHtml() throws Exception {
+    if (webUpdateManager != null && webUpdateManager.isOverrideEnabled()) {
+      File updated = webUpdateManager.getInstalledHtml();
+      if (updated.isFile()) {
+        try (InputStream input = new FileInputStream(updated)) {
+          Log.i(TAG, "LOADING_WEB_UPDATE_FILE " + updated.length());
+          return readLimited(input, 6 * 1024 * 1024);
+        }
+      }
+    }
+    try (InputStream input = getAssets().open("index.html")) {
+      Log.i(TAG, "LOADING_BUNDLED_WEB_ASSET");
+      return readLimited(input, 6 * 1024 * 1024);
+    }
+  }
+
+  private void showWebUpdateDialog(JSONObject manifest) {
+    String version = manifest.optString("webVersionName", "نسخه جدید");
+    String notes = manifest.optString("releaseNotes", "بهبود پایانه و صفحات پژوهشی.");
+    new AlertDialog.Builder(this)
+        .setTitle("به‌روزرسانی پایانه IMI")
+        .setMessage("نسخه " + version + " آماده است.\n\n" + notes +
+            "\n\nاین به‌روزرسانی فقط محتوای پایانه را دریافت می‌کند؛ نیازی به حذف برنامه یا نصب APK جدید نیست و تنظیمات برنامه حفظ می‌شود.")
+        .setPositiveButton("دریافت و اعمال", (dialog, which) -> webUpdateManager.downloadAndApply(manifest))
+        .setNegativeButton("بعداً", null)
+        .show();
+  }
+
+  private void checkAllUpdates() {
+    if (webUpdateManager != null) {
+      Toast.makeText(this, "در حال بررسی به‌روزرسانی‌های IMI…", Toast.LENGTH_SHORT).show();
+      webUpdateManager.checkForUpdates(true);
+    } else if (updateManager != null) {
+      updateManager.checkForUpdates(true);
+    }
+  }
+
   private void showUpdateDialog(org.json.JSONObject release) {
     long code = release.optLong("versionCode", -1);
     String version = release.optString("versionName", "نسخه جدید");
@@ -323,6 +422,21 @@ public final class MainActivity extends Activity {
   }
 
   private final class NativeApi {
+    @JavascriptInterface
+    public void checkForUpdates() {
+      runOnUiThread(() -> checkAllUpdates());
+    }
+
+    @JavascriptInterface
+    public String getAppVersion() {
+      try {
+        PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+        return info.versionName == null ? "unknown" : info.versionName;
+      } catch (Exception ignored) {
+        return "unknown";
+      }
+    }
+
     @JavascriptInterface
     public void request(String base, String path, String token, String method, String body, String callbackId) {
       if (callbackId == null || !callbackId.matches("[0-9]{10,20}")) return;
@@ -468,6 +582,7 @@ public final class MainActivity extends Activity {
     io.shutdownNow();
     startupHandler.removeCallbacksAndMessages(null);
     if (updateManager != null) updateManager.close();
+    if (webUpdateManager != null) webUpdateManager.close();
     super.onDestroy();
   }
 

@@ -148,6 +148,44 @@ jobs:
           print("IMI_SIGNING_CERT_SHA256", cert.strip())
           PY
 
+      - name: Package integrity-checked HTML terminal update
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="imi-android/app/build/outputs/apk/release/app-release.apk"
+          BADGING="$("$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK")"
+          cp imi-android/app/src/main/assets/index.html imi-release-bundle/imi-web-terminal.html
+          WEB_SHA="$(sha256sum imi-release-bundle/imi-web-terminal.html | awk '{print $1}')"
+          python3 - "$BADGING" "$WEB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
+          import json, re, sys
+          from datetime import datetime, timezone
+
+          badging, web_sha, run_number = sys.argv[1:]
+          match = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
+          if not match:
+              raise SystemExit("Could not parse APK metadata for web update compatibility")
+          package, native_code, native_name = match.groups()
+          if package != "app.imi.terminal":
+              raise SystemExit("Unexpected IMI package identity")
+          manifest = {
+              "schemaVersion": 1,
+              "packageName": package,
+              "webVersionCode": int(run_number),
+              "webVersionName": "web-" + run_number,
+              "minAppVersionCode": int(native_code),
+              "htmlUrl": "https://github.com/yahea365/forex-signal-app/releases/latest/download/imi-web-terminal.html",
+              "sha256": web_sha,
+              "releaseNotes": "به‌روزرسانی صفحات و منطق پایانه IMI بدون نیاز به حذف و نصب مجدد برنامه.",
+              "publishedAt": datetime.now(timezone.utc).isoformat(),
+              "nativeVersionName": native_name
+          }
+          with open("imi-release-bundle/imi-web-update.json", "w", encoding="utf-8") as output:
+              json.dump(manifest, output, ensure_ascii=False, indent=2)
+              output.write("\n")
+          print("IMI_WEB_UPDATE_VERSION", run_number)
+          print("IMI_WEB_UPDATE_SHA256", web_sha)
+          PY
+
       - name: Upload signed release bundle
         uses: actions/upload-artifact@v4
         with:
@@ -236,6 +274,8 @@ jobs:
             imi-release-bundle/imi-release.apk
             imi-release-bundle/imi-release.apk.sha256
             imi-release-bundle/imi-release.json
+            imi-release-bundle/imi-web-terminal.html
+            imi-release-bundle/imi-web-update.json
           draft: false
           prerelease: false
           make_latest: true

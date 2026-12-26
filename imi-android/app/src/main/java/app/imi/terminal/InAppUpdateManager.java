@@ -338,7 +338,9 @@ public final class InAppUpdateManager {
     if (host == null) return false;
     String value = host.toLowerCase();
     return value.equals("github.com") || value.equals("githubusercontent.com") ||
-        value.endsWith(".githubusercontent.com");
+        value.endsWith(".githubusercontent.com") ||
+        value.equals("release-assets.githubusercontent.com") ||
+        value.equals("objects.githubusercontent.com");
   }
 
   private byte[] readLimited(InputStream input, long limit) throws Exception {

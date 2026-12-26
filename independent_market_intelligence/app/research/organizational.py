@@ -586,7 +586,7 @@ class FamilyManager:
     def scan(self, snapshot: Any) -> dict[str, Any] | None:
         """Dispatch this family's snapshot; missing scan inputs fail closed."""
         try:
-            result = run_specialist_scanners(snapshot)
+            result = run_specialist_scanners(snapshot, family=self.family)
         except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
             return None
         result["dispatching_family_manager"] = self.spec["manager_id"]

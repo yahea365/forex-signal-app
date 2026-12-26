@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: imi-android-webview-diagnostics-v5
+  group: imi-android-webview-diagnostics-v6
   cancel-in-progress: false
 
 jobs:

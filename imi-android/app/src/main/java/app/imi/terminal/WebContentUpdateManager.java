@@ -368,6 +368,13 @@ public final class WebContentUpdateManager {
     post(() -> listener.onError(message));
   }
 
+  /** The new page passed the native readiness probe; discard the rollback copy. */
+  public synchronized void markHealthy() {
+    File previous = getPreviousHtml();
+    if (previous.exists()) previous.delete();
+    preferences.edit().remove("previous_web_version_code").apply();
+  }
+
   public void close() {
     worker.shutdownNow();
   }

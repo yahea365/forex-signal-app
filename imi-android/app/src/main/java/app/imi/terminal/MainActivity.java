@@ -87,7 +87,9 @@ public final class MainActivity extends Activity {
     try {
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
-      web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+      // Avoid Samsung/Android WebView GPU-compositing black-screen failures; render this
+      // embedded terminal through the software layer for predictable first-frame display.
+      web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);

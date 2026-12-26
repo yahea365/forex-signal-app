@@ -7,8 +7,7 @@ ROOT="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 RESULTS="$ROOT/imi-android/qa/test-results"
 mkdir -p "$RESULTS"
 
-cd "$ROOT/imi-android"
-gradle --no-daemon connectedDebugAndroidTest
+gradle --no-daemon -p "$ROOT/imi-android" connectedDebugAndroidTest
 TEST_RC=$?
 
 cd "$ROOT"

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/bootstrap"
+      - "imi-complete-subframe-terminal-20261226"
     paths:
       - "imi-android/**"
       - "independent_market_intelligence/app/professional_terminal.html"

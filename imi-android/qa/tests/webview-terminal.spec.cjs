@@ -44,6 +44,8 @@ test('WebView terminal paints real UI without JavaScript runtime errors', async 
   expect(rendered.headerVisible).toBe(true);
   expect(rendered.updateVisible).toBe(true);
   expect(rendered.bodyTextLength).toBeGreaterThan(100);
+  expect(pageErrors).toEqual([]);
+  expect(await page.evaluate(() => typeof window.page)).toBe('function');
   await page.getByRole('button', { name: 'سیگنال‌ها' }).click();
   await expect(page.locator('#signals')).toHaveClass(/active/);
   expect(pageErrors).toEqual([]);

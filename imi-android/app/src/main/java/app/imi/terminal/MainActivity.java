@@ -245,6 +245,7 @@ public final class MainActivity extends Activity {
       FrameLayout.LayoutParams splashParams = new FrameLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
       appHost.addView(splashView, splashParams);
+      recordStartupTrace("SPLASH_ATTACHED");
       String terminalHtml = readTerminalHtml();
       web.loadDataWithBaseURL(WEB_BASE_URL, terminalHtml, "text/html", "UTF-8", null);
       startupHandler.postDelayed(() -> {
@@ -387,12 +388,31 @@ public final class MainActivity extends Activity {
   }
 
   private void hideSplash() {
-    if (splashView == null || appHost == null) return;
-    View old = splashView;
+    if (splashView == null || appHost == null) {
+      recordStartupTrace("SPLASH_REMOVE_SKIPPED view=" + (splashView != null) +
+          " host=" + (appHost != null));
+      return;
+    }
+    final View old = splashView;
     splashView = null;
-    old.animate().alpha(0f).setDuration(220).withEndAction(() -> {
-      if (appHost != null) appHost.removeView(old);
+    old.animate().cancel();
+    old.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+      if (appHost != null && old.getParent() == appHost) {
+        appHost.removeView(old);
+        appHost.invalidate();
+      }
+      recordStartupTrace("SPLASH_REMOVED_BY_ANIMATION");
     }).start();
+    // A renderer or window transition can interrupt ViewPropertyAnimator callbacks
+    // on some device builds. Never let a stale native splash permanently cover WebView.
+    startupHandler.postDelayed(() -> {
+      if (appHost != null && old.getParent() == appHost) {
+        old.animate().cancel();
+        appHost.removeView(old);
+        appHost.invalidate();
+        recordStartupTrace("SPLASH_REMOVED_BY_FALLBACK");
+      }
+    }, 350);
   }
 
   private void handleStartupFailure(String detail) {

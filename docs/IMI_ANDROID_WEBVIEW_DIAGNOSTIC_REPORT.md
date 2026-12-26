@@ -25,6 +25,8 @@ File: `imi-android/app/src/main/java/app/imi/terminal/MainActivity.java`
 
 The former `verifyRenderedTerminal` accepted a JavaScript result by searching the serialized return value for generic words including `true`. That did not verify which field was true and could report readiness incorrectly.
 
+The existing `scripts/imi-android-startup-smoke.sh` also had a coverage gap: it checked the readiness log marker and that a screenshot file exceeded 1,000 bytes, but did not inspect visible UI text or image pixels. A blank/incorrect frame could therefore escape that smoke test if the native readiness marker was emitted.
+
 The revised probe decodes the JSON using `JSONTokener` and independently validates:
 - `document.readyState === complete`
 - terminal title

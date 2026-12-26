@@ -127,6 +127,7 @@ jobs:
             TEST_RC=$?
             cd ..
             adb logcat -d > imi-android/qa/test-results/logcat.txt
+            adb pull /sdcard/Android/data/app.imi.terminal/files/imi-terminal-startup.png imi-android/qa/test-results/imi-terminal-startup.png || true
             adb exec-out screencap -p > imi-android/qa/test-results/emulator-screen.png
             exit "$TEST_RC"
       - name: Upload Android startup diagnostics

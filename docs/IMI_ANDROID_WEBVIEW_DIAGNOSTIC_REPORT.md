@@ -62,7 +62,22 @@ Emulator identity observed in Logcat: Google `sdk_gphone64_x86_64`, Android 14 /
 
 ## Release and device limitations
 
-- No signed APK was built or published by this diagnostic workflow.
-- Existing application ID, release signing configuration, version code, and user data were not changed.
+- No GitHub Release, tag, or public release asset was created.
+- After all automated QA jobs passed, a short-lived signed test APK was built using the existing persistent keystore. Its SHA-256 signing-certificate fingerprint was compared with the current public 1.3.6 release and matched.
+- Test APK package/version remain `app.imi.terminal`, versionCode `19`, versionName `1.3.6`; the release signing identity and version metadata were not changed.
+- The signed APK is an artifact for physical-device validation only, not a production release.
 - No changes were made to ELIA QUANT, ELIA98, or YK65.
 - The physical Samsung Galaxy A34 has not been connected to the self-hosted runner. Therefore device-specific success is **not yet certified**. The A34's actual Android System WebView provider/version and device Logcat are still required before release approval.
+
+
+## Signed physical-device test artifact
+
+The gated signed-test job passed after the static, Playwright, and Android 14 emulator jobs passed.
+
+- Artifact: `imi-android-1.3.6-signed-test-apk`
+- Existing release certificate match: `IMI_RELEASE_CERTIFICATE_MATCH=YES`
+- Build: `BUILD SUCCESSFUL`
+- APK SHA-256: `3431f3d385ffba3505055373c2e897c217f906e39be118591d6068a4dc3839b0`
+- Workflow run: https://github.com/yahea365/forex-signal-app/actions/runs/51953762067
+
+Install this APK over the existing app; do not uninstall the current app or clear its data. This test artifact expires from Actions storage after seven days.

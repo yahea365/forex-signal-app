@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy-shadow-runtime:
-    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && !contains(github.event.head_commit.message, '[skip-vps-deploy]')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     steps:

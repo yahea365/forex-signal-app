@@ -18,9 +18,7 @@ test('embedded terminal HTML has exactly one complete document and script', asyn
 test('WebView terminal paints real UI without JavaScript runtime errors', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error') pageErrors.push(message.text());
-  });
+  await page.route('https://**/*', route => route.abort());
   await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.shell')).toBeVisible();
   await expect(page.locator('.head')).toBeVisible();

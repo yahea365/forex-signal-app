@@ -12,6 +12,9 @@ gradle --no-daemon connectedDebugAndroidTest
 TEST_RC=$?
 
 cd "$ROOT"
+mkdir -p "$RESULTS"
+cp -a "$ROOT/imi-android/app/build/reports/androidTests/connected/debug" "$RESULTS/android-test-report" 2>/dev/null || true
+cp -a "$ROOT/imi-android/app/build/outputs/androidTest-results/connected/debug" "$RESULTS/android-test-results" 2>/dev/null || true
 adb logcat -d > "$RESULTS/logcat.txt"
 adb pull /sdcard/Android/data/app.imi.terminal/files/imi-terminal-startup.png "$RESULTS/imi-terminal-startup.png" || true
 adb exec-out screencap -p > "$RESULTS/emulator-screen.png"

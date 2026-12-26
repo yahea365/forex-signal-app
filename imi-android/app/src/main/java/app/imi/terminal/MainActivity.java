@@ -103,6 +103,9 @@ public final class MainActivity extends Activity {
       }
       web.addJavascriptInterface(new NativeApi(), "imiNative");
       web.setWebChromeClient(new WebChromeClient() {
+        @Override public void onProgressChanged(WebView view, int progress) {
+          Log.i(TAG, "WEBVIEW_PROGRESS " + progress + "%");
+        }
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
           String line = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
           if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, "JS_CONSOLE " + line);
@@ -169,7 +172,7 @@ public final class MainActivity extends Activity {
         if (!pageReady && web != null) {
           showStartupError("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
         }
-      }, 22000);
+      }, 15000);
     } catch (Throwable failure) {
       if (web != null) {
         try { web.removeJavascriptInterface("imiNative"); web.destroy(); } catch (Exception ignored) {}

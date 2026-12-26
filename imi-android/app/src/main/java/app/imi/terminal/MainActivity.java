@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
   private View splashView;
   private InAppUpdateManager updateManager;
   private WebContentUpdateManager webUpdateManager;
-  private static final String WEB_BASE_URL = "file:///android_asset/index.html";
+  private static final String WEB_BASE_URL = "https://appassets.androidplatform.net/imi/";
   private final Handler startupHandler = new Handler(Looper.getMainLooper());
   private int readinessAttempts = 0;
   private volatile boolean pageReady = false;
@@ -120,9 +120,8 @@ public final class MainActivity extends Activity {
     try {
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
-      // Avoid Samsung/Android WebView GPU-compositing black-screen failures; render this
-      // embedded terminal through the software layer for predictable first-frame display.
-      web.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+      // Keep WebView on the normal hardware-accelerated rendering path. Forcing a
+      // software layer can produce blank/black frames on some Samsung WebView builds.
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);
@@ -157,8 +156,9 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
           Uri uri = request.getUrl();
-          if ("file".equalsIgnoreCase(uri.getScheme()) &&
-              "/android_asset/index.html".equals(uri.getPath())) return false;
+          if ("https".equalsIgnoreCase(uri.getScheme()) &&
+              "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) &&
+              uri.getPath() != null && uri.getPath().startsWith("/imi/")) return false;
           if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) {}
           }

@@ -37,3 +37,14 @@ Until those items pass review, no API key should be requested for this workflow 
 ## Non-interference
 
 External reviewer errors, timeouts, quotas, or outages must only skip/queue the external review. They must never stop, retry, restart, reconfigure, or alter the current QWEN audit, Ollama, GitHub Runner, databases, or production service.
+
+
+## Update 2026-12-26 — second-AI foundation
+
+The provider-neutral second-AI architecture, security gates, free-tier cost lock, privacy conditions, implementation sequence, and two-action operator target are now specified in:
+
+`independent_market_intelligence/docs/IMI_EXTERNAL_SECOND_AI_FOUNDATION_001_FA.md`
+
+This is a design/acceptance specification only. It does not mean that the external reviewer adapter, SIPO runtime gate, append-only reviewer workflow, scheduler, provider connection, or API key is implemented. Current status remains `DESIGNED_NOT_IMPLEMENTED`.
+
+**Operator instruction:** Do not create or submit a provider API key yet. Wait for the implementation and security-test evidence, completion of the active QWEN audit, and explicit Chief approval. The existing VPS service installer remains prohibited during the active QWEN audit because it may restart the application.

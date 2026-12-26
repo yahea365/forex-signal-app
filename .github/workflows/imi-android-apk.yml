@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
+          python3 - <<'PY'
           from pathlib import Path
           import re
           html = Path("imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
@@ -116,7 +116,7 @@ jobs:
           mkdir -p imi-release-bundle
           cp "$APK" imi-release-bundle/imi-release.apk
           sha256sum imi-release-bundle/imi-release.apk > imi-release-bundle/imi-release.apk.sha256
-          python - "$BADGING" "$CERT" "$GITHUB_SHA" <<'PY'
+          python3 - "$BADGING" "$CERT" "$GITHUB_SHA" <<'PY'
           import json, re, sys
           from datetime import datetime, timezone
           from pathlib import Path
@@ -218,7 +218,7 @@ jobs:
         id: release
         shell: bash
         run: |
-          VERSION="$(python -c 'import json; print(json.load(open("imi-release-bundle/imi-release.json"))["versionName"])')"
+          VERSION="$(python3 -c 'import json; print(json.load(open("imi-release-bundle/imi-release.json"))["versionName"])')"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=imi-v$VERSION" >> "$GITHUB_OUTPUT"
 

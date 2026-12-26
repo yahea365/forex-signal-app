@@ -203,18 +203,22 @@ public final class MainActivity extends Activity {
     });
   }
 
+  private int dp(int value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
+  }
+
   private View buildSplashScreen() {
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
     root.setGravity(Gravity.CENTER);
-    root.setPadding(32, 32, 32, 32);
+    root.setPadding(dp(28), dp(28), dp(28), dp(28));
     root.setBackgroundColor(Color.rgb(7, 10, 16));
 
     ImageView mark = new ImageView(this);
     mark.setImageResource(R.drawable.imi_splash_mark);
     mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(144, 144);
-    markParams.bottomMargin = 24;
+    LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(dp(112), dp(112));
+    markParams.bottomMargin = dp(24);
     root.addView(mark, markParams);
 
     TextView title = new TextView(this);
@@ -232,15 +236,15 @@ public final class MainActivity extends Activity {
     subtitle.setGravity(Gravity.CENTER);
     LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    subtitleParams.topMargin = 8;
-    subtitleParams.bottomMargin = 32;
+    subtitleParams.topMargin = dp(8);
+    subtitleParams.bottomMargin = dp(32);
     root.addView(subtitle, subtitleParams);
 
     ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
     progress.setIndeterminate(true);
     progress.setIndeterminateTintList(ColorStateList.valueOf(Color.rgb(75, 213, 242)));
-    LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(190, 5);
-    progressParams.bottomMargin = 16;
+    LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(190), dp(4));
+    progressParams.bottomMargin = dp(16);
     root.addView(progress, progressParams);
 
     TextView status = new TextView(this);
@@ -271,7 +275,7 @@ public final class MainActivity extends Activity {
             + "\n\nاطلاعات و تنظیمات برنامه حفظ می‌شود و نصب‌کننده اندروید نسخه را روی برنامه فعلی ارتقا می‌دهد.")
         .setPositiveButton("به‌روزرسانی", (dialog, which) -> updateManager.downloadAndInstall(release))
         .setNegativeButton("بعداً", (dialog, which) ->
-            getPreferences(MODE_PRIVATE).edit().putLong("imi_dismissed_version", code).apply())
+            getSharedPreferences("imi_update_state", MODE_PRIVATE).edit().putLong("imi_dismissed_version", code).apply())
         .show();
   }
 

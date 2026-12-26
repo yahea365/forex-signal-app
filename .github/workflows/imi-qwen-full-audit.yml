@@ -12,11 +12,11 @@ permissions:
   actions: read
 concurrency:
   group: imi-qwen-full-audit
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   qwen-audit:
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 90
+    timeout-minutes: 360
     steps:
       - name: Checkout exact audited IMI commit
         uses: actions/checkout@v4

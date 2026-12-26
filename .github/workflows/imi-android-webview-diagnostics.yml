@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: imi-android-webview-diagnostics
+  group: imi-android-webview-diagnostics-v2
   cancel-in-progress: false
 
 jobs:

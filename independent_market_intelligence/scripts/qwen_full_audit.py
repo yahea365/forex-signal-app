@@ -52,7 +52,7 @@ for p in files:
     for n in range(0, len(text), CHUNK_CHARS):
         chunks.append((str(p.relative_to(ROOT)), n//CHUNK_CHARS+1, text[n:n+CHUNK_CHARS]))
 
-header=f"# Qwen Full IMI Independent Audit\n\n- UTC: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n- Model: `{MODEL}` via local Ollama `{OLLAMA}`\n- Repository revision: `{os.environ.get('GITHUB_SHA','unknown')}`\n- Scope: {len(files)} source/config/doc files, {len(chunks)} code/content chunks\n- Mode: read-only audit; no source/config edits, no signal publication, no live trading\n\n## Organizational contract used\n\n{ROLE_CONTRACT}\n\n## Source inventory\n\n{manifest}\n\n## Findings by source chunk\n"
+header=f"# Qwen Full IMI Independent Audit\n\n- UTC: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n- Model: `{MODEL}` via local Ollama `{OLLAMA}`\n- Repository revision: `{os.environ.get('GITHUB_SHA','unknown')}`\n- Scope: {len(files)} eligible repository files, {len(chunks)} code/content chunks\n- File cap: none (MAX_FILES=0)\n- Charter file present: {CHARTER_PATH.is_file()}\n- Mode: read-only audit; no source/config edits, no signal publication, no live trading\n\n## Organizational contract used\n\n{ROLE_CONTRACT}\n\n## Authoritative approved charter (full text)\n\n{CHARTER_TEXT}\n\n## Source inventory\n\n{manifest}\n\n## Findings by source chunk\n"
 REPORT.write_text(header, encoding="utf-8")
 findings=[]
 for i,(path,part,content) in enumerate(chunks,1):

@@ -169,10 +169,23 @@ jobs:
             adb wait-for-device
             test -s "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk" || { echo "Expected APK missing; generated APK files:"; find "$GITHUB_WORKSPACE/imi-android" -type f -path "*/build/outputs/apk/*/*.apk" -print; exit 1; }
             adb install -r "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk"
+            adb logcat -c
             adb shell am force-stop app.imi.terminal || true
             adb shell am start -W -n app.imi.terminal/.MainActivity
-            sleep 12
-            adb logcat -d -t 6000 > /tmp/imi-startup-logcat.txt
+            READY=0
+            for attempt in $(seq 1 30); do
+              if adb logcat -d -s IMI_STARTUP:I | grep -q "IMI_PAGE_READY"; then READY=1; break; fi
+              if adb logcat -d -s IMI_STARTUP:E | grep -q "IMI_STARTUP_ERROR"; then break; fi
+              sleep 1
+            done
+            adb logcat -d -t 8000 > /tmp/imi-startup-logcat.txt
+            adb exec-out screencap -p > /tmp/imi-startup-screen.png
             adb shell pidof app.imi.terminal >/dev/null || { echo "IMI process did not remain alive after startup"; cat /tmp/imi-startup-logcat.txt; exit 1; }
+            if [ "$READY" -ne 1 ]; then
+              echo "IMI rendered-page verification failed; expected IMI_PAGE_READY marker"
+              cat /tmp/imi-startup-logcat.txt
+              exit 1
+            fi
             grep -E "FATAL EXCEPTION|AndroidRuntime.*Process: app.imi.terminal" /tmp/imi-startup-logcat.txt >/dev/null && { echo "Fatal IMI startup exception detected"; cat /tmp/imi-startup-logcat.txt; exit 1; } || true
-            echo "IMI launch smoke test passed"
+            test -s /tmp/imi-startup-screen.png
+            echo "IMI rendered-page startup verification passed"

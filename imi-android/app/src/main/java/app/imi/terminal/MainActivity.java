@@ -1,6 +1,9 @@
 package app.imi.terminal;
 
 import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
 import android.content.Intent;
 import android.net.Uri;
 import android.graphics.Color;
@@ -28,13 +31,16 @@ import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends Activity {
+  private static final String TAG = "IMI_STARTUP";
   private WebView web;
+  private volatile boolean pageReady = false;
   // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
   // the old single-thread queue from serializing every HTTPS request.
   private final ExecutorService io = Executors.newFixedThreadPool(6);
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
+    Log.i(TAG, "CREATE device=" + android.os.Build.MANUFACTURER + "/" + android.os.Build.MODEL + " sdk=" + android.os.Build.VERSION.SDK_INT);
     getWindow().setStatusBarColor(Color.rgb(3, 9, 20));
     getWindow().setNavigationBarColor(Color.rgb(3, 9, 20));
     getWindow().getDecorView().setSystemUiVisibility(0);
@@ -42,9 +48,13 @@ public final class MainActivity extends Activity {
   }
 
   private void initializeTerminal() {
+    pageReady = false;
+    Log.i(TAG, "INITIALIZE_WEBVIEW");
     try {
+      WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
+      web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
       WebSettings s = web.getSettings();
       s.setJavaScriptEnabled(true);
       s.setDomStorageEnabled(true);
@@ -57,8 +67,34 @@ public final class MainActivity extends Activity {
         s.setSafeBrowsingEnabled(true);
       }
       web.addJavascriptInterface(new NativeApi(), "imiNative");
-      web.setWebChromeClient(new WebChromeClient());
+      web.setWebChromeClient(new WebChromeClient() {
+        @Override public boolean onConsoleMessage(ConsoleMessage message) {
+          String line = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
+          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, "JS_CONSOLE " + line);
+          else Log.i(TAG, "JS_CONSOLE " + line);
+          return true;
+        }
+      });
       web.setWebViewClient(new WebViewClient() {
+        @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+          Log.i(TAG, "PAGE_STARTED " + url);
+        }
+        @Override public void onPageFinished(WebView view, String url) {
+          Log.i(TAG, "PAGE_FINISHED " + url);
+          String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');return JSON.stringify({state:document.readyState,title:document.title,root:!!r,header:!!h,text:(document.body&&document.body.innerText||'').trim().length});})()";
+          view.evaluateJavascript(probe, value -> {
+            boolean ready = value != null && value.contains("complete") &&
+                value.contains("Market Intelligence") && value.contains("root") &&
+                value.contains("header") && value.contains("true") && value.contains("text");
+            if (ready) {
+              pageReady = true;
+              Log.i(TAG, "IMI_PAGE_READY " + value);
+            } else {
+              Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
+              showStartupError("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+            }
+          });
+        }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
           Uri uri = request.getUrl();
           if ("file".equalsIgnoreCase(uri.getScheme()) &&
@@ -69,11 +105,13 @@ public final class MainActivity extends Activity {
           return true;
         }
         @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+          Log.e(TAG, "SSL_ERROR " + error.toString());
           handler.cancel();
         }
         @Override public void onReceivedError(WebView view, WebResourceRequest request,
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
+            Log.e(TAG, "MAIN_FRAME_ERROR " + error.getDescription());
             showStartupError("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
           }
         }
@@ -84,6 +122,7 @@ public final class MainActivity extends Activity {
             web.destroy();
             web = null;
           }
+          Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE");
           showStartupError("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
         }
@@ -101,14 +140,31 @@ public final class MainActivity extends Activity {
   }
 
   private void showStartupError(String detail) {
+    Log.e(TAG, "IMI_STARTUP_ERROR " + detail);
+    WebView old = web;
+    web = null;
+    if (old != null) {
+      try { old.stopLoading(); old.removeJavascriptInterface("imiNative"); old.destroy(); }
+      catch (Exception ignored) {}
+    }
+    String provider = "unknown";
+    try {
+      PackageInfo info = WebView.getCurrentWebViewPackage();
+      if (info != null) provider = info.packageName + " " + info.versionName;
+    } catch (Exception ignored) {}
     TextView diagnostic = new TextView(this);
-    diagnostic.setText("IMI · Market Intelligence\\n\\nصفحه شروع برنامه بارگذاری نشد.\\n" +
-        detail + "\\n\\nبرای تلاش مجدد لمس کنید.");
+    diagnostic.setText("IMI · Market Intelligence\\n\\nصفحه اصلی برنامه بارگذاری نشد.\\n" +
+        detail + "\\n\\nAndroid: " + android.os.Build.VERSION.RELEASE +
+        " (API " + android.os.Build.VERSION.SDK_INT + ")\\nDevice: " +
+        android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        "\\nWebView: " + provider +
+        "\\n\\nبرای تلاش مجدد، این صفحه را لمس کن.");
     diagnostic.setTextColor(Color.rgb(225, 238, 250));
     diagnostic.setBackgroundColor(Color.rgb(3, 9, 20));
-    diagnostic.setTextSize(16);
+    diagnostic.setTextSize(15);
     diagnostic.setGravity(Gravity.CENTER);
-    diagnostic.setPadding(36, 36, 36, 36);
+    diagnostic.setTextIsSelectable(true);
+    diagnostic.setPadding(30, 30, 30, 30);
     diagnostic.setOnClickListener(v -> initializeTerminal());
     setContentView(diagnostic);
   }

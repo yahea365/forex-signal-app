@@ -22,6 +22,10 @@ The nightly report ledger should send actual results, volume gaps, weak tools/mo
 
 The weekly improvement office should investigate tools with adequate matured sample but below target win rate or non-positive net expectancy. Repair/recalibrate in sandbox; retire only after independent evidence; propose new indicators/models/scientific methods; evaluate provenance, leakage, out-of-sample robustness, transaction costs, reproducibility and failure modes; and record the Chief's decision. No automatic promotion or live execution.
 
+## Deployment boundary
+
+The objective definition and Android UI mandate are source changes only. They do not authorize a VPS runtime deployment, scheduler activation, external-AI spend, service restart, or database migration; those require a separate operator approval.
+
 ## Implementation honesty
 
 `organization_objectives.py` stores the objective and calculates target-vs-actual status without claiming unverified quality. `nightly_signal_review.py` builds a report from supplied matured outcome records and detects weakness/volume gaps. These are report logic, not proof of a running scheduler or connected outcome store. The existing `nightly_evaluator.py` evaluates research snapshots/walk-forward experiments; it is not yet demonstrated to automatically evaluate last night's emitted signals and deliver the report to the Chief and external AI. Scheduler, persistent signal-outcome feed, report-ledger persistence, and configured AI delivery must be connected and verified before describing the loop as operational.

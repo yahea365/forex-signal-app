@@ -1,154 +1,193 @@
-name: Build standalone IMI Android APK
-# Rebuild after signal-engine diagnostics and terminal UI changes.
-# Android launch smoke test requires a hosted runner with usable KVM acceleration.
-# Signal-only release: never enables broker execution.
+name: Build, test and publish IMI Android updates
 
 on:
-  pull_request:
-    branches:
-      - "independent-market-intelligence/bootstrap"
-    paths:
-      - "imi-android-shell/**"
-      - "imi-android/**"
-      - "independent_market_intelligence/app/professional_terminal.html"
-      - ".github/workflows/imi-android-apk.yml"
   push:
     branches:
-      - "imi/biquote-live-market-terminal"
       - "independent-market-intelligence/bootstrap"
-      - "fix/imi-android-network-queue-1.2.3"
-      - "imi/fix-live-signals-premium-terminal-20261223"
-      - "feat/imi-premium-quant-terminal"
-      - "feat/imi-full-android-terminal-biquote-signals"
-      - "independent-market-intelligence/full-android-terminal-biquote-signals"
-      - "independent-market-intelligence/android-signal-release-1-2-1"
     paths:
-      - "imi-android-shell/**"
       - "imi-android/**"
       - "independent_market_intelligence/app/professional_terminal.html"
+      - "scripts/imi-android-startup-smoke.sh"
       - ".github/workflows/imi-android-apk.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: imi-android-release
+  cancel-in-progress: false
 
 jobs:
-  build-imi-apk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      # Hosted runners may lack KVM; enable Android Emulator's TCG software CPU mode.
-      ANDROID_I_WANT_MY_TCG: yes
+  build:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout IMI source
         uses: actions/checkout@v4
+        with:
+          clean: true
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Validate embedded IMI terminal JavaScript
+
+      - name: Initialize persistent IMI release signing identity
+        shell: bash
         run: |
+          set -euo pipefail
+          SIGNING_DIR="$HOME/.config/imi/android-signing"
+          KEYSTORE="$SIGNING_DIR/imi-release.p12"
+          PASSWORD_FILE="$SIGNING_DIR/password"
+          install -d -m 700 "$SIGNING_DIR"
+
+          if [ ! -s "$KEYSTORE" ]; then
+            umask 077
+            openssl rand -hex 32 > "$PASSWORD_FILE"
+            PASSWORD="$(cat "$PASSWORD_FILE")"
+            keytool -genkeypair -noprompt -v \
+              -keystore "$KEYSTORE" -storetype PKCS12 \
+              -alias imi-release -keyalg RSA -keysize 3072 -validity 10000 \
+              -dname "CN=IMI Android Release,O=Independent Market Intelligence,C=DE" \
+              -storepass "$PASSWORD" -keypass "$PASSWORD"
+            chmod 600 "$KEYSTORE" "$PASSWORD_FILE"
+            echo "IMI_RELEASE_SIGNING_KEY_CREATED=YES"
+          elif [ ! -s "$PASSWORD_FILE" ]; then
+            echo "Signing keystore exists but its local password file is missing." >&2
+            exit 1
+          fi
+
+          test -s "$KEYSTORE"
+          test -s "$PASSWORD_FILE"
+          echo "IMI_RELEASE_SIGNING_KEY_READY=YES"
+
+      - name: Validate embedded IMI JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
           python - <<'PY'
           from pathlib import Path
           import re
           html = Path("imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
           scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
-          if len(scripts) > 1:
-              raise SystemExit("Unexpected multiple embedded application scripts")
           if not scripts:
               raise SystemExit("No embedded application script found")
-          Path("/tmp/imi-android-terminal.js").write_text(scripts[0], encoding="utf-8")
+          Path("/tmp/imi-android-terminal.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/imi-android-terminal.js
-      - name: Smoke-test public BiQuote OHLC feed
-        run: |
-          python - <<'PY'
-          import json
-          import time
-          import urllib.parse
-          import urllib.request
 
-          base = "https://biquote.io"
-          for symbol, interval, limit in (
-              ("EURUSD", "5m", 288),
-              ("GBPUSD", "15m", 192),
-              ("USDJPY", "1h", 168),
-              ("EURUSD", "1d", 500),
-          ):
-              url = base + f"/api/{symbol}/ohlc?" + urllib.parse.urlencode(
-                  {"interval": interval, "limit": limit}
-              )
-              last_error = None
-              for attempt in range(3):
-                  try:
-                      with urllib.request.urlopen(url, timeout=20) as response:
-                          payload = json.loads(response.read())
-                      break
-                  except Exception as exc:
-                      last_error = exc
-                      if attempt == 2:
-                          raise
-                      time.sleep(2)
-              assert payload.get("symbol", "").upper() == symbol, (symbol, interval)
-              assert payload.get("interval", "").lower() == interval, (symbol, interval)
-              bars = payload.get("bars")
-              assert isinstance(bars, list), (symbol, interval, last_error)
-              closed = [bar for bar in bars if not bar.get("isOpen") and not bar.get("backfilled")]
-              assert len(closed) >= 120, (symbol, interval, len(closed))
-              for bar in closed:
-                  o, h, low, close = (float(bar[k]) for k in ("open", "high", "low", "close"))
-                  assert min(o, h, low, close) > 0 and h >= max(o, close, low) and low <= min(o, close, h)
-          quote_url = base + "/api/latest?" + urllib.parse.urlencode([
-              ("symbols", "EURUSD"), ("symbols", "GBPUSD"), ("symbols", "USDJPY")
-          ])
-          with urllib.request.urlopen(quote_url, timeout=20) as response:
-              quotes = json.loads(response.read())
-          assert isinstance(quotes, dict), "BiQuote latest-tick response must be an object"
-          for symbol in ("EURUSD", "GBPUSD", "USDJPY"):
-              quote = quotes.get(symbol) or quotes.get(symbol.lower())
-              assert isinstance(quote, dict), f"Missing BiQuote quote for {symbol}"
-              assert all(key in quote for key in ("bid", "ask", "mid", "spread", "timestamp", "marketState"))
-              assert float(quote["bid"]) > 0 and float(quote["ask"]) >= float(quote["bid"])
-          print("BiQuote OHLC and live-quote contract smoke tests passed")
-
-          PY
-      - name: Build independent IMI APK
+      - name: Build signed IMI release APK
         working-directory: imi-android
-        run: gradle --no-daemon assembleDebug
-      - name: Verify package identity and APK signature
+        shell: bash
         run: |
-          APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"
+          set -euo pipefail
+          SIGNING_DIR="$HOME/.config/imi/android-signing"
+          IMI_KEYSTORE_PATH="$SIGNING_DIR/imi-release.p12" \
+          IMI_SIGNING_STORE_PASSWORD="$(cat "$SIGNING_DIR/password")" \
+          gradle --no-daemon clean assembleRelease
+
+      - name: Verify package identity, version and release signature
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="imi-android/app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK" | grep -q "package: name='app.imi.terminal'"
+          BADGING="$("$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging "$APK")"
+          echo "$BADGING" | grep -q "package: name='app.imi.terminal'"
+          CERT="$("$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          test -n "$CERT"
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          sha256sum "$APK" > "$APK.sha256"
-      - name: Upload installable APK
+          mkdir -p imi-release-bundle
+          cp "$APK" imi-release-bundle/imi-release.apk
+          sha256sum imi-release-bundle/imi-release.apk > imi-release-bundle/imi-release.apk.sha256
+          python - "$BADGING" "$CERT" "$GITHUB_SHA" <<'PY'
+          import json, re, sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          badging, cert, commit = sys.argv[1:]
+          match = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
+          if not match:
+              raise SystemExit("Could not parse APK package metadata")
+          package, code, name = match.groups()
+          manifest = {
+              "schemaVersion": 1,
+              "packageName": package,
+              "versionCode": int(code),
+              "versionName": name,
+              "minSupportedVersionCode": 1,
+              "forceUpdate": False,
+              "apkUrl": "https://github.com/yahea365/forex-signal-app/releases/latest/download/imi-release.apk",
+              "sha256": Path("imi-release-bundle/imi-release.apk.sha256").read_text().split()[0],
+              "signingCertificateSha256": cert.strip().lower(),
+              "releaseNotes": "بهبود راه‌اندازی اندروید، هویت بصری جدید و به‌روزرسانی درون‌برنامه‌ای.",
+              "publishedAt": datetime.now(timezone.utc).isoformat(),
+              "buildCommit": commit
+          }
+          Path("imi-release-bundle/imi-release.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+          print("IMI_RELEASE_PACKAGE", package)
+          print("IMI_RELEASE_VERSION", code, name)
+          print("IMI_SIGNING_CERT_SHA256", cert.strip())
+          PY
+
+      - name: Upload signed release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: IMI-Android-APK
-          path: |
-            imi-android/app/build/outputs/apk/debug/app-debug.apk
-            imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
+          name: imi-release-bundle
+          path: imi-release-bundle/*
           if-no-files-found: error
           retention-days: 30
-      - name: Enable KVM permissions for Android emulator
+
+  startup-smoke-test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ANDROID_I_WANT_MY_TCG: yes
+    steps:
+      - name: Checkout IMI smoke test
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install emulator components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator"
+
+      - name: Download signed APK bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: imi-release-bundle
+          path: imi-release-bundle
+
+      - name: Enable KVM permissions for emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-      - name: Launch IMI on Android emulator and capture startup diagnostics
+
+      - name: Launch IMI and verify rendered startup
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -163,29 +202,44 @@ jobs:
           cores: 2
           ram-size: 2048
           heap-size: 512
-          script: |
-            echo "Connected Android devices:"
-            adb devices -l
-            adb wait-for-device
-            test -s "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk" || { echo "Expected APK missing; generated APK files:"; find "$GITHUB_WORKSPACE/imi-android" -type f -path "*/build/outputs/apk/*/*.apk" -print; exit 1; }
-            adb install -r "$GITHUB_WORKSPACE/imi-android/app/build/outputs/apk/debug/app-debug.apk"
-            adb logcat -c
-            adb shell am force-stop app.imi.terminal || true
-            adb shell am start -W -n app.imi.terminal/.MainActivity
-            READY=0
-            for attempt in $(seq 1 30); do
-              if adb logcat -d -s IMI_STARTUP:I | grep -q "IMI_PAGE_READY"; then READY=1; break; fi
-              if adb logcat -d -s IMI_STARTUP:E | grep -q "IMI_STARTUP_ERROR"; then break; fi
-              sleep 1
-            done
-            adb logcat -d -t 8000 > /tmp/imi-startup-logcat.txt
-            adb exec-out screencap -p > /tmp/imi-startup-screen.png
-            adb shell pidof app.imi.terminal >/dev/null || { echo "IMI process did not remain alive after startup"; cat /tmp/imi-startup-logcat.txt; exit 1; }
-            if [ "$READY" -ne 1 ]; then
-              echo "IMI rendered-page verification failed; expected IMI_PAGE_READY marker"
-              cat /tmp/imi-startup-logcat.txt
-              exit 1
-            fi
-            grep -E "FATAL EXCEPTION|AndroidRuntime.*Process: app.imi.terminal" /tmp/imi-startup-logcat.txt >/dev/null && { echo "Fatal IMI startup exception detected"; cat /tmp/imi-startup-logcat.txt; exit 1; } || true
-            test -s /tmp/imi-startup-screen.png
-            echo "IMI rendered-page startup verification passed"
+          script: bash "$GITHUB_WORKSPACE/scripts/imi-android-startup-smoke.sh"
+
+  publish-release:
+    needs: [build, startup-smoke-test]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: imi-release-bundle
+          path: imi-release-bundle
+
+      - name: Read release version
+        id: release
+        shell: bash
+        run: |
+          VERSION="$(python -c 'import json; print(json.load(open("imi-release-bundle/imi-release.json"))["versionName"])')"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=imi-v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish latest IMI release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: IMI Android ${{ steps.release.outputs.version }}
+          body: |
+            Signed IMI Android update.
+            Package: app.imi.terminal
+            Tap the in-app Update action for future versions. Do not uninstall the app for routine updates.
+          files: |
+            imi-release-bundle/imi-release.apk
+            imi-release-bundle/imi-release.apk.sha256
+            imi-release-bundle/imi-release.json
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

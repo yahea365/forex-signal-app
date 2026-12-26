@@ -1,6 +1,16 @@
 package app.imi.terminal;
 
 import android.app.Activity;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ImageView;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.app.AlertDialog;
+import android.widget.Button;
+import android.widget.Toast;
+import android.view.ViewGroup;
 import android.content.pm.PackageInfo;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
@@ -10,6 +20,8 @@ import android.graphics.Color;
 import android.view.View;
 import android.view.Gravity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.widget.TextView;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
@@ -33,6 +45,11 @@ import javax.net.ssl.HttpsURLConnection;
 public final class MainActivity extends Activity {
   private static final String TAG = "IMI_STARTUP";
   private WebView web;
+  private FrameLayout appHost;
+  private View splashView;
+  private InAppUpdateManager updateManager;
+  private final Handler startupHandler = new Handler(Looper.getMainLooper());
+  private int readinessAttempts = 0;
   private volatile boolean pageReady = false;
   // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
   // the old single-thread queue from serializing every HTTPS request.
@@ -41,10 +58,27 @@ public final class MainActivity extends Activity {
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
     Log.i(TAG, "CREATE device=" + android.os.Build.MANUFACTURER + "/" + android.os.Build.MODEL + " sdk=" + android.os.Build.VERSION.SDK_INT);
-    getWindow().setStatusBarColor(Color.rgb(3, 9, 20));
-    getWindow().setNavigationBarColor(Color.rgb(3, 9, 20));
+    getWindow().setStatusBarColor(Color.rgb(7, 10, 16));
+    getWindow().setNavigationBarColor(Color.rgb(7, 10, 16));
     getWindow().getDecorView().setSystemUiVisibility(0);
+    appHost = new FrameLayout(this);
+    appHost.setBackgroundColor(Color.rgb(7, 10, 16));
+    setContentView(appHost);
     initializeTerminal();
+    updateManager = new InAppUpdateManager(this, new InAppUpdateManager.Listener() {
+      @Override public void onUpdateAvailable(org.json.JSONObject release) {
+        runOnUiThread(() -> showUpdateDialog(release));
+      }
+      @Override public void onMessage(String message) {
+        runOnUiThread(() -> Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show());
+      }
+      @Override public void onError(String message) {
+        runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+            .setTitle("به‌روزرسانی IMI").setMessage(message)
+            .setPositiveButton("متوجه شدم", null).show());
+      }
+    });
+    updateManager.checkForUpdates(false);
   }
 
   private void initializeTerminal() {
@@ -80,19 +114,8 @@ public final class MainActivity extends Activity {
         }
         @Override public void onPageFinished(WebView view, String url) {
           Log.i(TAG, "PAGE_FINISHED " + url);
-          String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');return JSON.stringify({state:document.readyState,title:document.title,root:!!r,header:!!h,text:(document.body&&document.body.innerText||'').trim().length});})()";
-          view.evaluateJavascript(probe, value -> {
-            boolean ready = value != null && value.contains("complete") &&
-                value.contains("Market Intelligence") && value.contains("root") &&
-                value.contains("header") && value.contains("true") && value.contains("text");
-            if (ready) {
-              pageReady = true;
-              Log.i(TAG, "IMI_PAGE_READY " + value);
-            } else {
-              Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
-              showStartupError("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
-            }
-          });
+          readinessAttempts = 0;
+          verifyRenderedTerminal(view);
         }
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
           Uri uri = request.getUrl();
@@ -126,8 +149,25 @@ public final class MainActivity extends Activity {
           return true;
         }
       });
-      setContentView(web);
+      if (appHost == null) {
+        appHost = new FrameLayout(this);
+        appHost.setBackgroundColor(Color.rgb(7, 10, 16));
+        setContentView(appHost);
+      }
+      appHost.removeAllViews();
+      FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+      appHost.addView(web, webParams);
+      splashView = buildSplashScreen();
+      FrameLayout.LayoutParams splashParams = new FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+      appHost.addView(splashView, splashParams);
       web.loadUrl("file:///android_asset/index.html");
+      startupHandler.postDelayed(() -> {
+        if (!pageReady && web != null) {
+          showStartupError("پایانه در زمان تعیین‌شده آماده نشد. لطفاً اتصال و WebView اندروید را بررسی کنید.");
+        }
+      }, 22000);
     } catch (Throwable failure) {
       if (web != null) {
         try { web.removeJavascriptInterface("imiNative"); web.destroy(); } catch (Exception ignored) {}
@@ -136,6 +176,112 @@ public final class MainActivity extends Activity {
       showStartupError("راه‌اندازی IMI با خطا روبه‌رو شد: " +
           failure.getClass().getSimpleName() + " · " + String.valueOf(failure.getMessage()));
     }
+  }
+
+
+  private void verifyRenderedTerminal(WebView view) {
+    if (view == null || view != web || pageReady) return;
+    String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');" +
+        "return JSON.stringify({state:document.readyState,title:document.title,root:!!r,header:!!h," +
+        "text:(document.body&&document.body.innerText||'').trim().length});})()";
+    view.evaluateJavascript(probe, value -> {
+      if (view != web || pageReady) return;
+      boolean ready = value != null && value.contains("complete") &&
+          value.contains("Market Intelligence") && value.contains("root") &&
+          value.contains("header") && value.contains("true") && value.contains("text");
+      if (ready) {
+        pageReady = true;
+        Log.i(TAG, "IMI_PAGE_READY " + value);
+        hideSplash();
+      } else if (++readinessAttempts < 18) {
+        Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY " + readinessAttempts + " " + value);
+        startupHandler.postDelayed(() -> verifyRenderedTerminal(view), 600);
+      } else {
+        Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
+        showStartupError("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+      }
+    });
+  }
+
+  private View buildSplashScreen() {
+    LinearLayout root = new LinearLayout(this);
+    root.setOrientation(LinearLayout.VERTICAL);
+    root.setGravity(Gravity.CENTER);
+    root.setPadding(32, 32, 32, 32);
+    root.setBackgroundColor(Color.rgb(7, 10, 16));
+
+    ImageView mark = new ImageView(this);
+    mark.setImageResource(R.drawable.imi_splash_mark);
+    mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+    LinearLayout.LayoutParams markParams = new LinearLayout.LayoutParams(144, 144);
+    markParams.bottomMargin = 24;
+    root.addView(mark, markParams);
+
+    TextView title = new TextView(this);
+    title.setText("IMI");
+    title.setTextColor(Color.rgb(240, 244, 250));
+    title.setTextSize(28);
+    title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    title.setGravity(Gravity.CENTER);
+    root.addView(title);
+
+    TextView subtitle = new TextView(this);
+    subtitle.setText("Independent Market Intelligence");
+    subtitle.setTextColor(Color.rgb(160, 174, 192));
+    subtitle.setTextSize(13);
+    subtitle.setGravity(Gravity.CENTER);
+    LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    subtitleParams.topMargin = 8;
+    subtitleParams.bottomMargin = 32;
+    root.addView(subtitle, subtitleParams);
+
+    ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+    progress.setIndeterminate(true);
+    progress.setIndeterminateTintList(ColorStateList.valueOf(Color.rgb(75, 213, 242)));
+    LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(190, 5);
+    progressParams.bottomMargin = 16;
+    root.addView(progress, progressParams);
+
+    TextView status = new TextView(this);
+    status.setText("در حال آماده‌سازی پایانه پژوهشی…");
+    status.setTextColor(Color.rgb(160, 174, 192));
+    status.setTextSize(12);
+    status.setGravity(Gravity.CENTER);
+    root.addView(status);
+    return root;
+  }
+
+  private void hideSplash() {
+    if (splashView == null || appHost == null) return;
+    View old = splashView;
+    splashView = null;
+    old.animate().alpha(0f).setDuration(220).withEndAction(() -> {
+      if (appHost != null) appHost.removeView(old);
+    }).start();
+  }
+
+  private void showUpdateDialog(org.json.JSONObject release) {
+    long code = release.optLong("versionCode", -1);
+    String version = release.optString("versionName", "نسخه جدید");
+    String notes = release.optString("releaseNotes", "بهبود پایداری و عملکرد.");
+    new AlertDialog.Builder(this)
+        .setTitle("نسخه جدید IMI آماده است")
+        .setMessage("نسخه " + version + " آماده دریافت است.\n\n" + notes
+            + "\n\nاطلاعات و تنظیمات برنامه حفظ می‌شود و نصب‌کننده اندروید نسخه را روی برنامه فعلی ارتقا می‌دهد.")
+        .setPositiveButton("به‌روزرسانی", (dialog, which) -> updateManager.downloadAndInstall(release))
+        .setNegativeButton("بعداً", (dialog, which) ->
+            getPreferences(MODE_PRIVATE).edit().putLong("imi_dismissed_version", code).apply())
+        .show();
+  }
+
+  private Button makeNativeButton(String text) {
+    Button button = new Button(this);
+    button.setText(text);
+    button.setAllCaps(false);
+    button.setTextColor(Color.rgb(7, 17, 27));
+    button.setBackgroundTintList(ColorStateList.valueOf(Color.rgb(75, 213, 242)));
+    return button;
   }
 
   private void showStartupError(String detail) {
@@ -159,13 +305,15 @@ public final class MainActivity extends Activity {
         "\\nWebView: " + provider +
         "\\n\\nبرای تلاش مجدد، این صفحه را لمس کن.");
     diagnostic.setTextColor(Color.rgb(225, 238, 250));
-    diagnostic.setBackgroundColor(Color.rgb(3, 9, 20));
+    diagnostic.setBackgroundColor(Color.rgb(7, 10, 16));
     diagnostic.setTextSize(15);
     diagnostic.setGravity(Gravity.CENTER);
     diagnostic.setTextIsSelectable(true);
     diagnostic.setPadding(30, 30, 30, 30);
     diagnostic.setOnClickListener(v -> initializeTerminal());
     setContentView(diagnostic);
+    appHost = null;
+    splashView = null;
   }
 
   private final class NativeApi {
@@ -304,9 +452,16 @@ public final class MainActivity extends Activity {
     }
   }
 
+  @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (updateManager != null) updateManager.onActivityResult(requestCode);
+  }
+
   @Override protected void onDestroy() {
     if (web != null) { web.removeJavascriptInterface("imiNative"); web.destroy(); web = null; }
     io.shutdownNow();
+    startupHandler.removeCallbacksAndMessages(null);
+    if (updateManager != null) updateManager.close();
     super.onDestroy();
   }
 

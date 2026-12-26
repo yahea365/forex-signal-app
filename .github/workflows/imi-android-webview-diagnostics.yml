@@ -1,0 +1,261 @@
+name: IMI Android WebView diagnostics (no release)
+
+on:
+  push:
+    branches:
+      - "imi-android-webview-diagnostics-20261226"
+    paths:
+      - "imi-android/**"
+      - "scripts/imi-android-qa-emulator.sh"
+      - "scripts/imi-android-signed-update-smoke.sh"
+      - ".github/workflows/imi-android-webview-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-android-webview-diagnostics-v8
+  cancel-in-progress: false
+
+jobs:
+  runner-static:
+    name: Static source diagnostics on the dedicated IMI runner
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the dedicated runner and inspect source invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          node --version
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('imi-android/app/src/main/assets/index.html', 'utf8');
+          const java = fs.readFileSync('imi-android/app/src/main/java/app/imi/terminal/MainActivity.java', 'utf8');
+          const vm = require('vm');
+          const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)].map(match => match[1]);
+          if (scripts.length !== 1) throw new Error('Expected exactly one embedded terminal script');
+          new vm.Script(scripts[0], { filename: 'imi-android-terminal-inline.js' });
+          console.log('IMI_INLINE_JAVASCRIPT_SYNTAX=PASS');
+          const counts = {
+            scriptOpen: (html.match(/<script\b[^>]*>/gi) || []).length,
+            scriptClose: (html.match(/<\/script\s*>/gi) || []).length,
+            bodyClose: (html.match(/<\/body\s*>/gi) || []).length,
+            htmlClose: (html.match(/<\/html\s*>/gi) || []).length
+          };
+          console.log('HTML_STRUCTURE', JSON.stringify(counts));
+          if (Object.values(counts).some(value => value !== 1)) process.exit(1);
+          if (!java.includes('JSONTokener') || !java.includes('rootVisible') ||
+              !java.includes('headerVisible') || java.includes('value.contains("true")')) {
+            throw new Error('Native readiness probe is not using exact parsed fields');
+          }
+          console.log('IMI_STATIC_DIAGNOSTICS=PASS');
+          NODE
+
+  browser-playwright:
+    name: Playwright terminal rendering diagnostics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Playwright and Chromium dependencies
+        working-directory: imi-android/qa
+        run: |
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+      - name: Run WebView HTML and JavaScript tests
+        working-directory: imi-android/qa
+        run: npx playwright test
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-webview-playwright-diagnostics
+          path: imi-android/qa/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  signed-test-apk:
+    name: Build same-key signed test APK (never publish)
+    needs: [runner-static, browser-playwright, android-emulator]
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Verify the existing release signing identity without changing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$HOME/.config/imi/android-signing"
+          test -s "$SIGNING_DIR/imi-release.p12"
+          test -s "$SIGNING_DIR/password"
+          echo "IMI_EXISTING_RELEASE_SIGNING_IDENTITY=AVAILABLE"
+      - name: Download current public release for certificate comparison
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.3.6/imi-release.apk" \
+            --output "$RUNNER_TEMP/imi-current-release.apk"
+          test -s "$RUNNER_TEMP/imi-current-release.apk"
+      - name: Build signed test APK with the existing key (no release/publish)
+        working-directory: imi-android
+        shell: bash
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="$HOME/.config/imi/android-signing"
+          IMI_KEYSTORE_PATH="$SIGNING_DIR/imi-release.p12" \
+          IMI_SIGNING_STORE_PASSWORD="$(cat "$SIGNING_DIR/password")" \
+            gradle --no-daemon assembleRelease
+      - name: Verify update identity and prepare test artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="imi-android/app/build/outputs/apk/release/app-release.apk"
+          OLD="$RUNNER_TEMP/imi-current-release.apk"
+          AAPT="$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
+          test -s "$APK"
+          "$APKSIGNER" verify --verbose "$OLD"
+          "$APKSIGNER" verify --verbose "$APK"
+          OLD_CERT="$("$APKSIGNER" verify --print-certs "$OLD" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          NEW_CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)"
+          test -n "$OLD_CERT"
+          test "$OLD_CERT" = "$NEW_CERT"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -q "package: name='app.imi.terminal'"
+          echo "$BADGING" | grep -q "versionCode='19' versionName='1.3.6'"
+          mkdir -p imi-android/qa/test-results
+          cp "$APK" imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk
+          sha256sum imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk > imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk.sha256
+          echo "IMI_RELEASE_CERTIFICATE_MATCH=YES"
+          echo "IMI_SIGNED_TEST_APK_READY=YES"
+      - name: Upload signed test APK (not a GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-android-1.3.6-signed-test-apk
+          path: |
+            imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk
+            imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  signed-update-emulator:
+    name: Verify same-key update install and data preservation
+    needs: [signed-test-apk]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android 14 emulator image
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+      - name: Download the signed test APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: imi-android-1.3.6-signed-test-apk
+          path: signed-test
+      - name: Download current public release APK
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.3.6/imi-release.apk" \
+            --output "$RUNNER_TEMP/imi-current-release.apk"
+          test -s "$RUNNER_TEMP/imi-current-release.apk"
+      - name: Enable KVM permissions for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Install existing release then update in place
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: false
+          disable-animations: true
+          cores: 2
+          ram-size: 2048
+          heap-size: 512
+          script: bash "$GITHUB_WORKSPACE/scripts/imi-android-signed-update-smoke.sh"
+      - name: Upload signed update-install evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-signed-update-install-evidence
+          path: imi-android/qa/test-results/signed-update-smoke/
+          if-no-files-found: warn
+          retention-days: 7
+
+  android-emulator:
+    name: Android 14 emulator startup tests (no APK publication)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Install Android 14 emulator image
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+      - name: Enable KVM permissions for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Run AndroidX, Espresso and UIAutomator tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: false
+          disable-animations: true
+          cores: 2
+          ram-size: 2048
+          heap-size: 512
+          script: bash "$GITHUB_WORKSPACE/scripts/imi-android-qa-emulator.sh"
+      - name: Upload Android startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-android14-emulator-diagnostics
+          path: imi-android/qa/test-results/
+          if-no-files-found: warn
+          retention-days: 7

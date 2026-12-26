@@ -15,6 +15,8 @@ import android.content.pm.PackageInfo;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.content.Intent;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.net.Uri;
 import android.graphics.Color;
 import android.view.View;
@@ -23,6 +25,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.TextView;
+import android.widget.ScrollView;
 import android.webkit.JavascriptInterface;
 import android.webkit.SslErrorHandler;
 import android.net.http.SslError;
@@ -31,8 +34,8 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
-import android.webkit.WebView;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -40,6 +43,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
@@ -57,13 +61,38 @@ public final class MainActivity extends Activity {
   private volatile boolean pageReady = false;
   private boolean loadingOta = false;
   private boolean otaFallbackAttempted = false;
+  private final ArrayDeque<String> startupTrace = new ArrayDeque<>();
   // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
   // the old single-thread queue from serializing every HTTPS request.
   private final ExecutorService io = Executors.newFixedThreadPool(6);
 
+  private synchronized void recordStartupTrace(String event) {
+    String line = System.currentTimeMillis() + " " + event;
+    if (startupTrace.size() >= 80) startupTrace.removeFirst();
+    startupTrace.addLast(line);
+    Log.i(TAG, "TRACE " + event);
+  }
+
+  private synchronized String getStartupTrace() {
+    StringBuilder result = new StringBuilder();
+    for (String line : startupTrace) result.append(line).append('\n');
+    return result.toString();
+  }
+
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
-    Log.i(TAG, "CREATE device=" + android.os.Build.MANUFACTURER + "/" + android.os.Build.MODEL + " sdk=" + android.os.Build.VERSION.SDK_INT);
+    String webViewProvider = "unavailable";
+    try {
+      PackageInfo providerInfo = WebView.getCurrentWebViewPackage();
+      if (providerInfo != null) webViewProvider = providerInfo.packageName + "/" + providerInfo.versionName;
+    } catch (Exception providerError) {
+      Log.w(TAG, "WEBVIEW_PROVIDER_QUERY_FAILED " + providerError.getClass().getSimpleName());
+    }
+    recordStartupTrace("ENV manufacturer=" + android.os.Build.MANUFACTURER +
+        " model=" + android.os.Build.MODEL +
+        " android=" + android.os.Build.VERSION.RELEASE +
+        " sdk=" + android.os.Build.VERSION.SDK_INT +
+        " webview=" + webViewProvider);
     getWindow().setStatusBarColor(Color.rgb(7, 10, 16));
     getWindow().setNavigationBarColor(Color.rgb(7, 10, 16));
     getWindow().getDecorView().setSystemUiVisibility(0);
@@ -110,7 +139,7 @@ public final class MainActivity extends Activity {
   private void initializeTerminal() {
     pageReady = false;
     readinessAttempts = 0;
-    Log.i(TAG, "INITIALIZE_WEBVIEW");
+    recordStartupTrace("INITIALIZE_WEBVIEW");
     if (web != null) {
       try { web.stopLoading(); web.removeJavascriptInterface("imiNative"); web.destroy(); }
       catch (Exception ignored) {}
@@ -118,6 +147,7 @@ public final class MainActivity extends Activity {
     }
     loadingOta = webUpdateManager != null && webUpdateManager.isOverrideEnabled();
     try {
+      WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
       // Keep WebView on the normal hardware-accelerated rendering path. Forcing a
@@ -140,17 +170,20 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
           String line = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
-          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, "JS_CONSOLE " + line);
+          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) { recordStartupTrace("JS_CONSOLE_ERROR " + line); Log.e(TAG, "JS_CONSOLE " + line); }
           else Log.i(TAG, "JS_CONSOLE " + line);
           return true;
         }
       });
       web.setWebViewClient(new WebViewClient() {
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-          Log.i(TAG, "PAGE_STARTED " + url);
+          recordStartupTrace("PAGE_STARTED " + url);
+        }
+        @Override public void onPageCommitVisible(WebView view, String url) {
+          recordStartupTrace("PAGE_COMMIT_VISIBLE " + url);
         }
         @Override public void onPageFinished(WebView view, String url) {
-          Log.i(TAG, "PAGE_FINISHED " + url);
+          recordStartupTrace("PAGE_FINISHED " + url);
           readinessAttempts = 0;
           verifyRenderedTerminal(view);
         }
@@ -171,8 +204,19 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedError(WebView view, WebResourceRequest request,
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
-            Log.e(TAG, "MAIN_FRAME_ERROR " + error.getDescription());
+            recordStartupTrace("MAIN_FRAME_ERROR code=" + error.getErrorCode() +
+                " description=" + error.getDescription() + " url=" + request.getUrl());
             handleStartupFailure("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
+          } else {
+            Log.w(TAG, "SUBRESOURCE_ERROR code=" + error.getErrorCode() +
+                " description=" + error.getDescription() + " url=" + request.getUrl());
+          }
+        }
+        @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+            android.webkit.WebResourceResponse response) {
+          if (request.isForMainFrame()) {
+            recordStartupTrace("MAIN_FRAME_HTTP_ERROR status=" + response.getStatusCode() +
+                " reason=" + response.getReasonPhrase() + " url=" + request.getUrl());
           }
         }
         @Override public boolean onRenderProcessGone(WebView view,
@@ -182,7 +226,8 @@ public final class MainActivity extends Activity {
             web.destroy();
             web = null;
           }
-          Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE");
+          recordStartupTrace("WEBVIEW_RENDER_PROCESS_GONE didCrash=" + detail.didCrash() +
+              " rendererPriorityAtExit=" + detail.rendererPriorityAtExit());
           handleStartupFailure("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
         }
@@ -200,6 +245,7 @@ public final class MainActivity extends Activity {
       FrameLayout.LayoutParams splashParams = new FrameLayout.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
       appHost.addView(splashView, splashParams);
+      recordStartupTrace("SPLASH_ATTACHED");
       String terminalHtml = readTerminalHtml();
       web.loadDataWithBaseURL(WEB_BASE_URL, terminalHtml, "text/html", "UTF-8", null);
       startupHandler.postDelayed(() -> {
@@ -220,26 +266,61 @@ public final class MainActivity extends Activity {
 
   private void verifyRenderedTerminal(WebView view) {
     if (view == null || view != web || pageReady) return;
-    String probe = "(function(){var r=document.querySelector('.shell');var h=document.querySelector('.head');" +
-        "return JSON.stringify({state:document.readyState,title:document.title,root:!!r," +
-        "header:!!h&&!!document.querySelector('#appUpdateButton')," +
-        "text:(document.body&&document.body.innerText||'').trim().length});})()";
+    final String probe =
+        "(function(){" +
+        "var r=document.querySelector('.shell');" +
+        "var h=document.querySelector('.head');" +
+        "var b=document.querySelector('#appUpdateButton');" +
+        "function visible(e){" +
+        "if(!e)return false;" +
+        "var s=window.getComputedStyle(e),x=e.getBoundingClientRect();" +
+        "return s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)>0&&x.width>0&&x.height>0;" +
+        "}" +
+        "return JSON.stringify({" +
+        "state:document.readyState,title:document.title," +
+        "rootVisible:visible(r),headerVisible:visible(h),updateVisible:visible(b)," +
+        "textLength:(document.body&&document.body.innerText||'').trim().length" +
+        "});})()";
     view.evaluateJavascript(probe, value -> {
       if (view != web || pageReady) return;
-      boolean ready = value != null && value.contains("complete") &&
-          value.contains("Market Intelligence") && value.contains("root") &&
-          value.contains("header") && value.contains("true") && value.contains("text");
+      JSONObject result = new JSONObject();
+      try {
+        Object decoded = new JSONTokener(value == null ? "null" : value).nextValue();
+        String json = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
+        result = new JSONObject(json);
+      } catch (Exception parseError) {
+        recordStartupTrace("READINESS_PROBE_PARSE_ERROR raw=" + value);
+        Log.e(TAG, "IMI_READINESS_PROBE_PARSE_ERROR raw=" + value, parseError);
+      }
+      String state = result.optString("state", "");
+      String title = result.optString("title", "");
+      boolean rootVisible = result.optBoolean("rootVisible", false);
+      boolean headerVisible = result.optBoolean("headerVisible", false);
+      boolean updateVisible = result.optBoolean("updateVisible", false);
+      int textLength = result.optInt("textLength", 0);
+      boolean ready = "complete".equals(state) &&
+          title.toLowerCase(java.util.Locale.ROOT).contains("market intelligence") &&
+          rootVisible && headerVisible && updateVisible && textLength > 100;
       if (ready) {
         pageReady = true;
-        Log.i(TAG, "IMI_PAGE_READY " + value);
+        recordStartupTrace("IMI_PAGE_READY state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength);
         loadingOta = false;
         if (webUpdateManager != null) webUpdateManager.markHealthy();
         hideSplash();
       } else if (++readinessAttempts < 18) {
-        Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY " + readinessAttempts + " " + value);
+        recordStartupTrace("PAGE_NOT_READY_RETRY attempt=" + readinessAttempts +
+            " state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength +
+            " raw=" + value);
         startupHandler.postDelayed(() -> verifyRenderedTerminal(view), 600);
       } else {
-        Log.e(TAG, "IMI_PAGE_NOT_READY " + value);
+        recordStartupTrace("IMI_PAGE_NOT_READY state=" + state + " title=" + title +
+            " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
+            " updateVisible=" + updateVisible + " textLength=" + textLength +
+            " raw=" + value);
         if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
             webUpdateManager.rollbackLastUpdate()) {
           otaFallbackAttempted = true;
@@ -247,7 +328,7 @@ public final class MainActivity extends Activity {
           Log.w(TAG, "IMI_WEB_UPDATE_FALLBACK_TO_PREVIOUS");
           initializeTerminal();
         } else {
-          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + value);
+          handleStartupFailure("صفحه اصلی IMI بارگذاری شد اما محتوای پایانه تأیید نشد. نتیجه بررسی: " + result);
         }
       }
     });
@@ -307,15 +388,35 @@ public final class MainActivity extends Activity {
   }
 
   private void hideSplash() {
-    if (splashView == null || appHost == null) return;
-    View old = splashView;
+    if (splashView == null || appHost == null) {
+      recordStartupTrace("SPLASH_REMOVE_SKIPPED view=" + (splashView != null) +
+          " host=" + (appHost != null));
+      return;
+    }
+    final View old = splashView;
     splashView = null;
-    old.animate().alpha(0f).setDuration(220).withEndAction(() -> {
-      if (appHost != null) appHost.removeView(old);
+    old.animate().cancel();
+    old.animate().alpha(0f).setDuration(180).withEndAction(() -> {
+      if (appHost != null && old.getParent() == appHost) {
+        appHost.removeView(old);
+        appHost.invalidate();
+      }
+      recordStartupTrace("SPLASH_REMOVED_BY_ANIMATION");
     }).start();
+    // A renderer or window transition can interrupt ViewPropertyAnimator callbacks
+    // on some device builds. Never let a stale native splash permanently cover WebView.
+    startupHandler.postDelayed(() -> {
+      if (appHost != null && old.getParent() == appHost) {
+        old.animate().cancel();
+        appHost.removeView(old);
+        appHost.invalidate();
+        recordStartupTrace("SPLASH_REMOVED_BY_FALLBACK");
+      }
+    }, 350);
   }
 
   private void handleStartupFailure(String detail) {
+    recordStartupTrace("STARTUP_FAILURE " + detail);
     Log.e(TAG, "IMI_STARTUP_FAILURE " + detail);
     if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
         webUpdateManager.rollbackLastUpdate()) {
@@ -401,21 +502,53 @@ public final class MainActivity extends Activity {
       PackageInfo info = WebView.getCurrentWebViewPackage();
       if (info != null) provider = info.packageName + " " + info.versionName;
     } catch (Exception ignored) {}
+    String appVersion = BuildConfig.VERSION_NAME;
+    String report = "IMI startup diagnostic" +
+        "\nApp: " + getPackageName() + " " + appVersion +
+        "\nAndroid: " + android.os.Build.VERSION.RELEASE +
+        " (API " + android.os.Build.VERSION.SDK_INT + ")" +
+        "\nDevice: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        "\nWebView: " + provider +
+        "\nFailure: " + detail +
+        "\n\nRecent startup trace:\n" + getStartupTrace() +
+        "\nFull Logcat: filter by tag IMI_STARTUP.";
     TextView diagnostic = new TextView(this);
-    diagnostic.setText("IMI · Market Intelligence\\n\\nصفحه اصلی برنامه بارگذاری نشد.\\n" +
-        detail + "\\n\\nAndroid: " + android.os.Build.VERSION.RELEASE +
-        " (API " + android.os.Build.VERSION.SDK_INT + ")\\nDevice: " +
-        android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
-        "\\nWebView: " + provider +
-        "\\n\\nبرای تلاش مجدد، این صفحه را لمس کن.");
+    diagnostic.setText(report);
     diagnostic.setTextColor(Color.rgb(225, 238, 250));
     diagnostic.setBackgroundColor(Color.rgb(7, 10, 16));
     diagnostic.setTextSize(15);
-    diagnostic.setGravity(Gravity.CENTER);
+    diagnostic.setGravity(Gravity.CENTER_VERTICAL);
     diagnostic.setTextIsSelectable(true);
-    diagnostic.setPadding(30, 30, 30, 30);
-    diagnostic.setOnClickListener(v -> initializeTerminal());
-    setContentView(diagnostic);
+    diagnostic.setPadding(dp(20), dp(20), dp(20), dp(20));
+
+    LinearLayout recovery = new LinearLayout(this);
+    recovery.setOrientation(LinearLayout.VERTICAL);
+    recovery.setPadding(dp(16), dp(16), dp(16), dp(16));
+    recovery.setBackgroundColor(Color.rgb(7, 10, 16));
+    ScrollView scroll = new ScrollView(this);
+    scroll.addView(diagnostic, new ScrollView.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    recovery.addView(scroll, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+    Button copy = makeNativeButton("کپی گزارش تشخیصی");
+    copy.setOnClickListener(v -> {
+      ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+      if (clipboard != null) {
+        clipboard.setPrimaryClip(ClipData.newPlainText("IMI startup diagnostic", report));
+        Toast.makeText(this, "گزارش تشخیصی کپی شد.", Toast.LENGTH_SHORT).show();
+      }
+    });
+    recovery.addView(copy, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    Button retry = makeNativeButton("تلاش مجدد");
+    retry.setOnClickListener(v -> initializeTerminal());
+    LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    retryParams.topMargin = dp(8);
+    recovery.addView(retry, retryParams);
+
+    setContentView(recovery);
     appHost = null;
     splashView = null;
   }

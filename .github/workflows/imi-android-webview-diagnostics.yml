@@ -94,36 +94,30 @@ jobs:
       - name: Install Android 14 emulator image
         run: |
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
-          echo "no" | avdmanager create avd --force --name imi-android14-qa --package "system-images;android-34;google_apis;x86_64" --device "pixel_2"
       - name: Run AndroidX, Espresso and UIAutomator tests
-        working-directory: imi-android
-        shell: bash
-        run: |
-          set +e
-          mkdir -p ../imi-android/qa/test-results
-          emulator -avd imi-android14-qa -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -wipe-data > ../imi-android/qa/test-results/emulator.log 2>&1 &
-          EMULATOR_PID=$!
-          adb wait-for-device
-          for attempt in $(seq 1 180); do
-            BOOT="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
-            if [ "$BOOT" = "1" ]; then break; fi
-            sleep 2
-          done
-          if [ "$BOOT" != "1" ]; then
-            echo "Android 14 emulator did not finish booting"
-            adb logcat -d > ../imi-android/qa/test-results/logcat-boot-failure.txt
-            kill "$EMULATOR_PID" 2>/dev/null
-            exit 1
-          fi
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          gradle --no-daemon connectedDebugAndroidTest
-          TEST_RC=$?
-          adb logcat -d > ../imi-android/qa/test-results/logcat.txt
-          adb exec-out screencap -p > ../imi-android/qa/test-results/emulator-screen.png
-          kill "$EMULATOR_PID" 2>/dev/null
-          exit "$TEST_RC"
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: false
+          disable-animations: true
+          cores: 2
+          ram-size: 2048
+          heap-size: 512
+          script: |
+            set +e
+            mkdir -p imi-android/qa/test-results
+            cd imi-android
+            gradle --no-daemon connectedDebugAndroidTest
+            TEST_RC=$?
+            cd ..
+            adb logcat -d > imi-android/qa/test-results/logcat.txt
+            adb exec-out screencap -p > imi-android/qa/test-results/emulator-screen.png
+            exit "$TEST_RC"
       - name: Upload Android startup diagnostics
         if: always()
         uses: actions/upload-artifact@v4

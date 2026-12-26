@@ -31,10 +31,10 @@ class OrganizationObjective:
     live_execution_enabled: bool = False
 
 TWO_WEEK_OBJECTIVE = OrganizationObjective(
-    objective_id="IMI-SIGNAL-VOLUME-QUALITY-14D-2026-12-24",
+    objective_id="IMI-SIGNAL-VOLUME-QUALITY-14D-2026-12-25",
     title="Increase valid signal throughput while improving independently measured quality",
-    start_date=date(2026, 12, 24),
-    end_date=date(2027, 1, 7),
+    start_date=date(2026, 12, 25),
+    end_date=date(2027, 1, 8),
     target_win_rate_pct=70.0,
     win_rate_basis="matured_out_of_sample_signals_net_of_spread_commission_slippage_swap; "
                     "deduplicate signals; disclose sample size, horizon, pair and family; "
@@ -48,13 +48,14 @@ TWO_WEEK_OBJECTIVE = OrganizationObjective(
         SignalVolumeTarget("FUTURE_TURNING_POINT", 0, None,
                            "emit_when_structural_reversal_conditions_confirmed"),
     ),
-    mandate_audience=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS"),
-    report_recipients=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS", "EXTERNAL_AI_ADVISOR"),
+    mandate_audience=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS", "FIFTH_FAMILY_AI_ADVISOR_ALL_LEVELS"),
+    report_recipients=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS", "FIFTH_FAMILY_AI_ADVISOR_ALL_LEVELS", "EXTERNAL_AI_ADVISOR"),
     improvement_actions=(
         "identify_underperforming_tools_models_families_and_data_sources",
         "repair_or_recalibrate_tools_in_sandbox",
         "retire_tools_only_after_documented_independent_evaluation",
         "propose_new_indicators_models_science_or_data_tools",
+        "fifth_family_ai_advises_all_four_families_chief_tools_and_objectives_without_decision_authority",
         "independent_evaluator_checks_provenance_leakage_oos_costs_reproducibility_and_failure_modes",
         "chief_records_adoption_rejection_or_followup_decision",
         "track_signal_volume_quality_abstentions_and_blockers_daily",

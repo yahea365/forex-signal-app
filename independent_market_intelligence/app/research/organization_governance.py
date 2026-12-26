@@ -44,7 +44,7 @@ FAMILY_MANDATES: Final={
  FamilyId.SWING:FamilyMandate(FamilyId.SWING,"Swing Family Manager","multi-session",COMMON_ANALYSIS,("entry_zone","stop_loss","tp1","tp2","tp3","risk_reward"),True,output_index="SWING"),
  FamilyId.MULTI_DAY:FamilyMandate(FamilyId.MULTI_DAY,"Multi-Day Family Manager","several days",COMMON_ANALYSIS,("entry_zone","stop_loss","tp1","tp2","tp3","risk_reward"),True,output_index="MULTI_DAY"),
  FamilyId.FUTURE_TURNING_POINT:FamilyMandate(FamilyId.FUTURE_TURNING_POINT,"Turning-Point Family Manager","structural reversal",COMMON_ANALYSIS,("trigger","invalidation","entry_zone","stop_loss","tp1","tp2","tp3"),True,output_index="FUTURE_TURNING_POINT"),
- FamilyId.EXTERNAL_AI:FamilyMandate(FamilyId.EXTERNAL_AI,"External AI Family Manager","independent multi-horizon analysis",COMMON_ANALYSIS+("external_model_consensus_and_dissent","independent_candidate_generation"),("evidence_refs","provider_model_identity","as_of_timestamp","assumptions","entry","stop_loss","tp1","tp2","tp3","abstain_reason"),True,False,"AI"),
+ FamilyId.EXTERNAL_AI:FamilyMandate(FamilyId.EXTERNAL_AI,"External AI Advisory Lead","independent multi-horizon advisory",COMMON_ANALYSIS+("external_model_consensus_and_dissent","independent_candidate_generation"),("evidence_refs","provider_model_identity","as_of_timestamp","assumptions","abstain_reason"),False,True,None),
 }
 @dataclass(frozen=True)
 class GovernancePolicy:
@@ -60,6 +60,10 @@ class GovernancePolicy:
  nightly_review_local_time:time=time(22,30)
  weekly_review_day:str="SUNDAY"
  weekly_review_local_time:time=time(20,0)
+ ai_evaluation_frequency:str="WEEKLY_ONLY"
+ nightly_review_owner:str="CHIEF"
+ nightly_review_advisor:str="SECOND_AI_PENDING"
+ second_ai_enabled:bool=False
 POLICY:Final=GovernancePolicy()
 
 def approval_transition(state:CandidateState,*,family_manager_approved:bool=False,chief_approved:bool=False,evidence_complete:bool,chief_direct_route:bool=False)->CandidateState:
@@ -76,5 +80,5 @@ def invention_promotion_allowed(*,independent_evaluation_passed:bool,chief_appro
  return all((independent_evaluation_passed,chief_approved,provenance_complete,out_of_sample_evidence_complete)) and not POLICY.invention_auto_promotion
 
 def external_ai_advisory_scope()->tuple[str,...]:
- """AI advice is available to every family manager, Chief, need detector and inventor."""
+ """AI advice is available to every family manager, Chief, need detector and inventor; it has no execution or publication authority."""
  return ("SCALP_MANAGER","SWING_MANAGER","MULTI_DAY_MANAGER","FUTURE_TURNING_POINT_MANAGER","CHIEF","TOOL_NEED_DETECTOR","INVENTOR","INVENTION_EVALUATOR")

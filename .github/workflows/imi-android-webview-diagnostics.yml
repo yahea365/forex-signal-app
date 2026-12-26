@@ -17,27 +17,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  runner-playwright:
-    name: Playwright terminal and JavaScript diagnostics on IMI runner
+  runner-static:
+    name: Static source diagnostics on the dedicated IMI runner
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Verify the dedicated runner
+      - name: Verify the dedicated runner and inspect source invariants
         shell: bash
         run: |
           set -euo pipefail
           test "$(whoami)" = "imi-runner"
           test "$(hostname)" = "azar.win2612211"
           node --version
-          npm --version
-          echo "IMI_DIAGNOSTIC_RUNNER=VERIFIED"
-      - name: Install isolated Playwright test dependencies
+          node - <<'NODE'
+          const fs = require('fs');
+          const html = fs.readFileSync('imi-android/app/src/main/assets/index.html', 'utf8');
+          const java = fs.readFileSync('imi-android/app/src/main/java/app/imi/terminal/MainActivity.java', 'utf8');
+          const counts = {
+            scriptOpen: (html.match(/<script\\b[^>]*>/gi) || []).length,
+            scriptClose: (html.match(/<\\/script\\s*>/gi) || []).length,
+            bodyClose: (html.match(/<\\/body\\s*>/gi) || []).length,
+            htmlClose: (html.match(/<\\/html\\s*>/gi) || []).length
+          };
+          console.log('HTML_STRUCTURE', JSON.stringify(counts));
+          if (Object.values(counts).some(value => value !== 1)) process.exit(1);
+          if (!java.includes('JSONTokener') || !java.includes('rootVisible') ||
+              !java.includes('headerVisible') || java.includes('value.contains("true")')) {
+            throw new Error('Native readiness probe is not using exact parsed fields');
+          }
+          console.log('IMI_STATIC_DIAGNOSTICS=PASS');
+          NODE
+
+  browser-playwright:
+    name: Playwright terminal rendering diagnostics
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Playwright and Chromium dependencies
         working-directory: imi-android/qa
         run: |
-          npm install --no-save @playwright/test@1.52.0
-          npx playwright install chromium
-      - name: Run structural, rendering and readiness checks
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+      - name: Run WebView HTML and JavaScript tests
         working-directory: imi-android/qa
         run: npx playwright test
       - name: Upload Playwright diagnostics

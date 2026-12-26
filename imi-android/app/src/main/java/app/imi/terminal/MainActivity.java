@@ -43,6 +43,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
@@ -60,9 +61,23 @@ public final class MainActivity extends Activity {
   private volatile boolean pageReady = false;
   private boolean loadingOta = false;
   private boolean otaFallbackAttempted = false;
+  private final ArrayDeque<String> startupTrace = new ArrayDeque<>();
   // Market scans fan out across 12 symbol/family jobs. A bounded pool prevents
   // the old single-thread queue from serializing every HTTPS request.
   private final ExecutorService io = Executors.newFixedThreadPool(6);
+
+  private synchronized void recordStartupTrace(String event) {
+    String line = System.currentTimeMillis() + " " + event;
+    if (startupTrace.size() >= 80) startupTrace.removeFirst();
+    startupTrace.addLast(line);
+    Log.i(TAG, "TRACE " + event);
+  }
+
+  private synchronized String getStartupTrace() {
+    StringBuilder result = new StringBuilder();
+    for (String line : startupTrace) result.append(line).append('\n');
+    return result.toString();
+  }
 
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -73,7 +88,7 @@ public final class MainActivity extends Activity {
     } catch (Exception providerError) {
       Log.w(TAG, "WEBVIEW_PROVIDER_QUERY_FAILED " + providerError.getClass().getSimpleName());
     }
-    Log.i(TAG, "ENV manufacturer=" + android.os.Build.MANUFACTURER +
+    recordStartupTrace("ENV manufacturer=" + android.os.Build.MANUFACTURER +
         " model=" + android.os.Build.MODEL +
         " android=" + android.os.Build.VERSION.RELEASE +
         " sdk=" + android.os.Build.VERSION.SDK_INT +
@@ -124,7 +139,7 @@ public final class MainActivity extends Activity {
   private void initializeTerminal() {
     pageReady = false;
     readinessAttempts = 0;
-    Log.i(TAG, "INITIALIZE_WEBVIEW");
+    recordStartupTrace("INITIALIZE_WEBVIEW");
     if (web != null) {
       try { web.stopLoading(); web.removeJavascriptInterface("imiNative"); web.destroy(); }
       catch (Exception ignored) {}
@@ -155,20 +170,20 @@ public final class MainActivity extends Activity {
         }
         @Override public boolean onConsoleMessage(ConsoleMessage message) {
           String line = message.message() + " (" + message.sourceId() + ":" + message.lineNumber() + ")";
-          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, "JS_CONSOLE " + line);
+          if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) { recordStartupTrace("JS_CONSOLE_ERROR " + line); Log.e(TAG, "JS_CONSOLE " + line); }
           else Log.i(TAG, "JS_CONSOLE " + line);
           return true;
         }
       });
       web.setWebViewClient(new WebViewClient() {
         @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-          Log.i(TAG, "PAGE_STARTED " + url);
+          recordStartupTrace("PAGE_STARTED " + url);
         }
         @Override public void onPageCommitVisible(WebView view, String url) {
-          Log.i(TAG, "PAGE_COMMIT_VISIBLE " + url);
+          recordStartupTrace("PAGE_COMMIT_VISIBLE " + url);
         }
         @Override public void onPageFinished(WebView view, String url) {
-          Log.i(TAG, "PAGE_FINISHED " + url);
+          recordStartupTrace("PAGE_FINISHED " + url);
           readinessAttempts = 0;
           verifyRenderedTerminal(view);
         }
@@ -189,7 +204,7 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedError(WebView view, WebResourceRequest request,
             android.webkit.WebResourceError error) {
           if (request.isForMainFrame()) {
-            Log.e(TAG, "MAIN_FRAME_ERROR code=" + error.getErrorCode() +
+            recordStartupTrace("MAIN_FRAME_ERROR code=" + error.getErrorCode() +
                 " description=" + error.getDescription() + " url=" + request.getUrl());
             handleStartupFailure("بارگذاری صفحه اصلی ناموفق بود: " + error.getDescription());
           } else {
@@ -200,7 +215,7 @@ public final class MainActivity extends Activity {
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
             android.webkit.WebResourceResponse response) {
           if (request.isForMainFrame()) {
-            Log.e(TAG, "MAIN_FRAME_HTTP_ERROR status=" + response.getStatusCode() +
+            recordStartupTrace("MAIN_FRAME_HTTP_ERROR status=" + response.getStatusCode() +
                 " reason=" + response.getReasonPhrase() + " url=" + request.getUrl());
           }
         }
@@ -211,7 +226,7 @@ public final class MainActivity extends Activity {
             web.destroy();
             web = null;
           }
-          Log.e(TAG, "WEBVIEW_RENDER_PROCESS_GONE didCrash=" + detail.didCrash() +
+          recordStartupTrace("WEBVIEW_RENDER_PROCESS_GONE didCrash=" + detail.didCrash() +
               " rendererPriorityAtExit=" + detail.rendererPriorityAtExit());
           handleStartupFailure("پردازش WebView متوقف شد. برای راه‌اندازی دوباره لمس کنید.");
           return true;
@@ -273,6 +288,7 @@ public final class MainActivity extends Activity {
         String json = decoded instanceof String ? (String) decoded : String.valueOf(decoded);
         result = new JSONObject(json);
       } catch (Exception parseError) {
+        recordStartupTrace("READINESS_PROBE_PARSE_ERROR raw=" + value);
         Log.e(TAG, "IMI_READINESS_PROBE_PARSE_ERROR raw=" + value, parseError);
       }
       String state = result.optString("state", "");
@@ -286,21 +302,21 @@ public final class MainActivity extends Activity {
           rootVisible && headerVisible && updateVisible && textLength > 100;
       if (ready) {
         pageReady = true;
-        Log.i(TAG, "IMI_PAGE_READY state=" + state + " title=" + title +
+        recordStartupTrace("IMI_PAGE_READY state=" + state + " title=" + title +
             " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
             " updateVisible=" + updateVisible + " textLength=" + textLength);
         loadingOta = false;
         if (webUpdateManager != null) webUpdateManager.markHealthy();
         hideSplash();
       } else if (++readinessAttempts < 18) {
-        Log.w(TAG, "IMI_PAGE_NOT_READY_RETRY attempt=" + readinessAttempts +
+        recordStartupTrace("PAGE_NOT_READY_RETRY attempt=" + readinessAttempts +
             " state=" + state + " title=" + title +
             " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
             " updateVisible=" + updateVisible + " textLength=" + textLength +
             " raw=" + value);
         startupHandler.postDelayed(() -> verifyRenderedTerminal(view), 600);
       } else {
-        Log.e(TAG, "IMI_PAGE_NOT_READY state=" + state + " title=" + title +
+        recordStartupTrace("IMI_PAGE_NOT_READY state=" + state + " title=" + title +
             " rootVisible=" + rootVisible + " headerVisible=" + headerVisible +
             " updateVisible=" + updateVisible + " textLength=" + textLength +
             " raw=" + value);
@@ -380,6 +396,7 @@ public final class MainActivity extends Activity {
   }
 
   private void handleStartupFailure(String detail) {
+    recordStartupTrace("STARTUP_FAILURE " + detail);
     Log.e(TAG, "IMI_STARTUP_FAILURE " + detail);
     if (webUpdateManager != null && loadingOta && !otaFallbackAttempted &&
         webUpdateManager.rollbackLastUpdate()) {
@@ -473,7 +490,8 @@ public final class MainActivity extends Activity {
         "\nDevice: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
         "\nWebView: " + provider +
         "\nFailure: " + detail +
-        "\n\nStartup logs: filter Logcat by tag IMI_STARTUP.";
+        "\n\nRecent startup trace:\n" + getStartupTrace() +
+        "\nFull Logcat: filter by tag IMI_STARTUP.";
     TextView diagnostic = new TextView(this);
     diagnostic.setText(report);
     diagnostic.setTextColor(Color.rgb(225, 238, 250));

@@ -34,6 +34,11 @@ jobs:
           const fs = require('fs');
           const html = fs.readFileSync('imi-android/app/src/main/assets/index.html', 'utf8');
           const java = fs.readFileSync('imi-android/app/src/main/java/app/imi/terminal/MainActivity.java', 'utf8');
+          const vm = require('vm');
+          const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script\\s*>/gi)].map(match => match[1]);
+          if (scripts.length !== 1) throw new Error('Expected exactly one embedded terminal script');
+          new vm.Script(scripts[0], { filename: 'imi-android-terminal-inline.js' });
+          console.log('IMI_INLINE_JAVASCRIPT_SYNTAX=PASS');
           const counts = {
             scriptOpen: (html.match(/<script\b[^>]*>/gi) || []).length,
             scriptClose: (html.match(/<\/script\s*>/gi) || []).length,

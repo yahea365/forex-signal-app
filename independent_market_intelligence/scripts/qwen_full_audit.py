@@ -13,6 +13,7 @@ REPORT = OUT / f"QWEN_FULL_IMI_AUDIT_{time.strftime('%Y%m%d_%H%M%S', time.gmtime
 
 ROLE_CONTRACT = """AUTHORITATIVE IMI CHARTER: IMI-CHARTER-2026-001. The Chief is the sole final authority for approval/rejection of every signal and every new operational tool. Four independent signal families are SCALP, SWING, MULTI-DAY, and FUTURE TURNING POINT. QWEN and Ollama together form ONE fifth AI family; they advise all four family managers and all tools, but cannot approve/publish signals, add tools, change code/configuration, or trade live without explicit authorization. A separate external second AI is the Chief's senior independent evaluator/adviser and is NOT part of family five. Until that external AI is active, Qwen may temporarily perform this audit/evaluator task only; this temporary assignment does not change Qwen's permanent family-five membership. No AI bypasses Chief approval. Live trading stays disabled; paper trading is limited to Chief-approved signals. Never invent live quotes, signals, win rates, test evidence, or successful deployment."""
 
+SPECIAL_NAMES = {"Dockerfile", "Containerfile", "Makefile", "GNUmakefile", "Procfile", "Caddyfile", "Justfile"}
 INCLUDE = {".py", ".pyi", ".html", ".htm", ".jinja", ".j2", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte", ".css", ".scss", ".sass", ".less", ".kt", ".kts", ".java", ".xml", ".json", ".jsonc", ".yml", ".yaml", ".toml", ".ini", ".md", ".sh", ".bash", ".zsh", ".gradle", ".properties", ".dart", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".go", ".rs", ".sql", ".graphql", ".gql", ".proto", ".tf", ".dockerignore", ".conf"}
 EXCLUDE_PARTS = {".git", ".venv", "venv", "node_modules", "build", "dist", "__pycache__", ".gradle", "reports", "data", "logs", "secrets", "credentials"}
 MAX_FILES = 0  # 0 means no file-count cap; audit every eligible repository file
@@ -36,9 +37,8 @@ if not any(m.get("name", "").split(":")[0] == MODEL.split(":")[0] and m.get("nam
 
 files=[]
 for p in ROOT.rglob("*"):
-    if not p.is_file() or p.suffix.lower() not in INCLUDE: continue
+    if not p.is_file() or (p.suffix.lower() not in INCLUDE and p.name not in SPECIAL_NAMES): continue
     if any(part in EXCLUDE_PARTS for part in p.parts): continue
-    if p.stat().st_size > 1_000_000: continue
     files.append(p)
 files=sorted(files, key=lambda p: (0 if any(x in str(p).lower() for x in ("main.py", "professional_terminal", "dashboard", "signals.py", "specialist", "ollama", "qwen", "chief", "audit", "android", "manifest", "workflow")) else 1, str(p)))
 if MAX_FILES: files=files[:MAX_FILES]

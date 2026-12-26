@@ -21,7 +21,7 @@ test('WebView terminal paints real UI without JavaScript runtime errors', async 
   await page.route('https://**/*', route => route.abort());
   await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
   await expect(page.locator('.shell')).toBeVisible();
-  await expect(page.locator('.head')).toBeVisible();
+  await expect(page.locator('header.head')).toBeVisible();
   await expect(page.locator('#appUpdateButton')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'MARKET INTELLIGENCE' })).toBeVisible();
   await expect(page.locator('#overview')).toHaveClass(/active/);

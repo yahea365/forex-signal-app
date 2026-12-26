@@ -1,0 +1,68 @@
+name: IMI Qwen full independent software audit
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "independent_market_intelligence/**"
+      - ".github/workflows/imi-qwen-full-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: imi-qwen-full-audit
+  cancel-in-progress: false
+jobs:
+  qwen-audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 90
+    steps:
+      - name: Checkout exact audited IMI commit
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
+      - name: Verify registered IMI VPS runner and local Ollama
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          echo "QWEN_AUDIT_HOST=$(hostname)"
+          echo "QWEN_AUDIT_SHA=$GITHUB_SHA"
+          curl --fail --silent --show-error http://127.0.0.1:11434/api/tags > /tmp/imi-ollama-tags.json
+          python3 - <<'PY'
+          import json
+          data=json.load(open('/tmp/imi-ollama-tags.json'))
+          names=[x.get('name','') for x in data.get('models',[])]
+          print('OLLAMA_MODELS=', ','.join(names))
+          if 'qwen2.5-coder:3b' not in names:
+              raise SystemExit('Required exact Qwen model qwen2.5-coder:3b not present; audit stopped without fallback.')
+          PY
+      - name: Run multi-pass whole-project Qwen audit, read-only
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://127.0.0.1:11434
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-qwen-audit
+        run: |
+          set -euo pipefail
+          python3 independent_market_intelligence/scripts/qwen_full_audit.py
+          test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
+      - name: Preserve audit report on VPS runtime and as workflow artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          AUDIT_DIR="$HOME/imi-runtime/audits/qwen"
+          mkdir -p "$AUDIT_DIR"
+          install -m 600 "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md "$AUDIT_DIR/"
+          echo "QWEN_REPORT_PERSISTED=$AUDIT_DIR"
+      - name: Upload complete Qwen report
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-qwen-full-audit-${{ github.sha }}
+          path: ${{ runner.temp }}/imi-qwen-audit/*.md
+          if-no-files-found: error
+          retention-days: 90
+      - name: Record audit safety boundary
+        run: |
+          echo "Qwen audit is advisory to Chief only; no source changes, signal publication, or live trading performed."

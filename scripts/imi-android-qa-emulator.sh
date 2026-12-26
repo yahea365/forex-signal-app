@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set +euo pipefail
+set +e
+set -u
+set -o pipefail
 
 ROOT="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 RESULTS="$ROOT/imi-android/qa/test-results"

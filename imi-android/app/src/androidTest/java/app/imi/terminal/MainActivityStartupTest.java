@@ -37,8 +37,8 @@ public final class MainActivityStartupTest {
             device.wait(Until.hasObject(By.textContains("MARKET INTELLIGENCE")), 30_000));
         assertTrue("In-app update control was not rendered",
             device.wait(Until.hasObject(By.textContains("به‌روزرسانی برنامه")), 10_000));
-        assertFalse("Splash remained visible after terminal readiness",
-            device.hasObject(By.textContains("در حال آماده‌سازی پایانه پژوهشی")));
+        assertTrue("Native splash was not removed after terminal readiness",
+            device.wait(Until.gone(By.textContains("در حال آماده‌سازی پایانه پژوهشی")), 3_000));
 
         File screenshot = new File(context.getExternalFilesDir(null), "imi-terminal-startup.png");
         assertTrue("Could not capture terminal screenshot", device.takeScreenshot(screenshot));

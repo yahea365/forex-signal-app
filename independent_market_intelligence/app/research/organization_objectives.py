@@ -25,6 +25,7 @@ class OrganizationObjective:
     nightly_review_time: str
     weekly_review_time: str
     signal_targets: tuple[SignalVolumeTarget, ...]
+    mandate_audience: tuple[str, ...]
     report_recipients: tuple[str, ...]
     improvement_actions: tuple[str, ...]
     live_execution_enabled: bool = False
@@ -47,7 +48,8 @@ TWO_WEEK_OBJECTIVE = OrganizationObjective(
         SignalVolumeTarget("FUTURE_TURNING_POINT", 0, None,
                            "emit_when_structural_reversal_conditions_confirmed"),
     ),
-    report_recipients=("CHIEF_DECISION_ENGINEER", "EXTERNAL_AI_ADVISOR"),
+    mandate_audience=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS"),
+    report_recipients=("CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS", "EXTERNAL_AI_ADVISOR"),
     improvement_actions=(
         "identify_underperforming_tools_models_families_and_data_sources",
         "repair_or_recalibrate_tools_in_sandbox",
@@ -75,6 +77,8 @@ def objective_status(*,signals_by_family: dict[str, int], matured_win_rate_pct: 
     quality_verified = data_and_costs_validated and matured_sample_size > 0 and matured_win_rate_pct is not None
     return {
         "objective_id": TWO_WEEK_OBJECTIVE.objective_id,
+        "mandate_audience": list(TWO_WEEK_OBJECTIVE.mandate_audience),
+        "report_recipients": list(TWO_WEEK_OBJECTIVE.report_recipients),
         "volume": volume,
         "win_rate_target_pct": TWO_WEEK_OBJECTIVE.target_win_rate_pct,
         "observed_matured_win_rate_pct": matured_win_rate_pct if quality_verified else None,

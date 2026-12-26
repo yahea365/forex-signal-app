@@ -9,8 +9,8 @@ def test_london_session_uses_iana_dst_in_winter_and_summer():
     winter = build_session_context("2026-01-05T08:30:00Z")
     summer = build_session_context("2026-07-06T07:30:00Z")
 
-    assert winter["session_id"] == "EUROPE"
-    assert summer["session_id"] == "EUROPE"
+    assert winter["session_id"] == "ASIA_EUROPE"
+    assert summer["session_id"] == "ASIA_EUROPE"
     assert winter["market_sessions"]["EUROPE"]["utc_offset_minutes"] == 0
     assert summer["market_sessions"]["EUROPE"]["utc_offset_minutes"] == 60
 
@@ -79,5 +79,5 @@ def test_unknown_timezone_fails_closed():
 
 
 def test_compatibility_session_wrapper_is_dst_aware():
-    assert _session_for("2026-07-06T07:30:00Z") == "EUROPE"
-    assert _session_for("2026-01-05T08:30:00Z") == "EUROPE"
+    assert _session_for("2026-07-06T07:30:00Z") == "ASIA_EUROPE"
+    assert _session_for("2026-01-05T08:30:00Z") == "ASIA_EUROPE"

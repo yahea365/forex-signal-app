@@ -134,7 +134,7 @@ def _run_organization_nightly_audit(limit=2000):
     }
 
 
-def execute_weekly_quality_cycle(now=None, output_dir=None, limit=2000):
+def execute_weekly_quality_cycle(now=None, output_dir=None, limit=2000, outcome_ledger=None):
     """Build and persist the independent weekly process-quality review."""
     from app.research import organizational_api
     from app.research.organizational_self_audit import audit_family_report
@@ -148,6 +148,33 @@ def execute_weekly_quality_cycle(now=None, output_dir=None, limit=2000):
         organizational_api.SELF_AUDIT_REGISTRY.append(receipt)
         receipts.append(receipt)
     weekly = build_weekly_quality_report(reports, receipts, now=now)
+    if outcome_ledger is not None and callable(getattr(outcome_ledger, "candidate_outcome_events", None)):
+        from app.research.nightly_signal_review import (
+            build_matured_outcomes_from_ledger, build_nightly_signal_review,
+        )
+        ledger_review = build_matured_outcomes_from_ledger(outcome_ledger)
+        if ledger_review.get("status") == "COMPLETED":
+            matured = ledger_review.get("items", [])
+            validated = bool(matured) and all(
+                item.get("data_validated") is True and item.get("costs_validated") is True
+                for item in matured
+            )
+            weekly["matured_signal_review"] = {
+                **build_nightly_signal_review(
+                    matured_outcomes=matured, issued_counts={}, target_counts={},
+                    data_costs_validated=validated,
+                    review_time="WEEKLY_QUALITY_REVIEW",
+                ),
+                "source_ledger_integrity": ledger_review.get("ledger_integrity"),
+                "source_candidate_count": ledger_review.get("resolved_candidate_count", 0),
+                "risk_unit_semantics": ledger_review.get("risk_unit_semantics"),
+            }
+        else:
+            weekly["matured_signal_review"] = {
+                "quality_status": "NOT_VERIFIABLE",
+                "status": ledger_review.get("status"),
+                "source_ledger_integrity": ledger_review.get("integrity"),
+            }
     stored = organizational_api.QUALITY_OFFICE_REGISTRY.append(weekly)
     output = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"
     _atomic_json_write(output / "weekly_quality_office_report.json", {**weekly, **stored})
@@ -191,6 +218,38 @@ def execute_nightly_cycle(signal_store, experiment_store=None, snapshot_store=No
             tool_evidence_registry=tool_evidence_registry,
         ),
     ))
+    if outcome_ledger is not None:
+        def review_matured_signal_outcomes():
+            if not callable(getattr(outcome_ledger, "candidate_outcome_events", None)):
+                return {"status": "SKIPPED_OUTCOME_LEDGER_CONTRACT_UNAVAILABLE"}
+            from app.research.nightly_signal_review import (
+                build_matured_outcomes_from_ledger, build_nightly_signal_review,
+            )
+            ledger_review = build_matured_outcomes_from_ledger(outcome_ledger)
+            if ledger_review.get("status") != "COMPLETED":
+                return {"status": ledger_review.get("status", "FAILED"),
+                        "ledger_integrity": ledger_review.get("integrity")}
+            matured = ledger_review.get("items", [])
+            validated = bool(matured) and all(
+                item.get("data_validated") is True and item.get("costs_validated") is True
+                for item in matured
+            )
+            signal_review = build_nightly_signal_review(
+                matured_outcomes=matured, issued_counts={}, target_counts={},
+                data_costs_validated=validated, review_time=f"{scheduled_time} {schedule['timezone']}",
+            )
+            result = {
+                **signal_review,
+                "source_ledger_integrity": ledger_review.get("ledger_integrity"),
+                "source_candidate_count": ledger_review.get("resolved_candidate_count", 0),
+                "matured_outcome_count": ledger_review.get("matured_outcome_count", 0),
+                "risk_unit_semantics": ledger_review.get("risk_unit_semantics"),
+            }
+            _atomic_json_write(output / "nightly_signal_review.json", result)
+            return result
+
+        stages.append(_run_stage("MATURED_SIGNAL_REVIEW", review_matured_signal_outcomes))
+
     stages.append(_run_stage(
         "AUTONOMOUS_RESEARCH_REVIEW",
         lambda: run_autonomous_review(
@@ -275,7 +334,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
     )
 
     def weekly_quality_cycle():
-        execute_weekly_quality_cycle(output_dir=output)
+        execute_weekly_quality_cycle(output_dir=output, outcome_ledger=outcome_ledger)
 
     _scheduler.add_job(
         weekly_quality_cycle,

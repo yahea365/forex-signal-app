@@ -9,6 +9,7 @@ from app.research.wave_formation import analyze_wave_formation
 from app.research.spectral import signal_processing_diagnostics
 from app.research.changepoint import bayesian_online_changepoint
 from app.research.volatility import fit_garch11, fit_local_level_kalman
+from app.research.family_market_engines import run_family_engine
 
 CHANGEPOINT_MAX_OBSERVATIONS = 1000
 # Keep CPU and memory bounded on the VPS when a provider returns multi-year
@@ -32,7 +33,7 @@ def _result(scanner_id: str, operation):
                 "error_type": type(exc).__name__, "reason": str(exc)[:400]}
 
 
-def run_specialist_scanners(snapshot: Any) -> dict[str, Any]:
+def run_specialist_scanners(snapshot: Any, family: str | None = None) -> dict[str, Any]:
     """Run each specialist independently on a bounded recent window."""
     snapshot.validate()
     source_candles = list(snapshot.candles)
@@ -67,10 +68,15 @@ def run_specialist_scanners(snapshot: Any) -> dict[str, Any]:
         _result("IMI-GARCH-VOLATILITY-001", lambda: fit_garch11(returns)),
         _result("IMI-STATE-SPACE-001", lambda: fit_local_level_kalman(closes)),
     ]
+    if family is not None:
+        family_key = str(family).strip().upper()
+        family_scanner_id = f"IMI-FAMILY-ENGINE-{family_key}-001"
+        scans.append(_result(family_scanner_id, lambda: run_family_engine(analysis_snapshot, family_key)))
     completed = [item["scanner_id"] for item in scans if item["status"] == "COMPLETED"]
     unavailable = [item["scanner_id"] for item in scans if item["status"] != "COMPLETED"]
     return {
         "suite_id": "IMI-SPECIALIST-SCANNER-SUITE-001",
+        "family_scope": str(family).strip().upper() if family is not None else "CROSS_FAMILY_GENERAL",
         "suite_status": "COMPLETED" if not unavailable else "PARTIAL",
         "snapshot_id": snapshot.snapshot_id,
         "symbol": snapshot.symbol,

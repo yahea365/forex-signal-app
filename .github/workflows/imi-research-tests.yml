@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/**"
+      - "imi/**"
       - "feat/imi-full-android-terminal-biquote-signals"
     paths:
       - "independent_market_intelligence/**"
@@ -68,12 +69,20 @@ jobs:
           node --check /tmp/imi-android-terminal.js
       - name: Run tests and retain detailed JUnit diagnostics
         run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
+      - name: Probe anonymous external AI and record a redacted CI evidence receipt
+        if: always()
+        continue-on-error: true
+        env:
+          IMI_EXTERNAL_AI_RECEIPT_PATH: test-results/external_ai_evidence_ledger.jsonl
+        run: python scripts/probe_ovh_ai.py
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: imi-test-diagnostics-${{ github.sha }}
-          path: independent_market_intelligence/test-results.xml
+          path: |
+            independent_market_intelligence/test-results.xml
+            independent_market_intelligence/test-results/external_ai_evidence_ledger.jsonl
           if-no-files-found: warn
           retention-days: 7
 

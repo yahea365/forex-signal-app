@@ -356,7 +356,8 @@ def test_chief_never_accepts_manager_report_when_scientific_gates_are_incomplete
 def test_family_manager_dispatches_scanners_under_its_own_scope(monkeypatch):
     from app.research import organizational
 
-    def fake_scan(snapshot):
+    def fake_scan(snapshot, family=None):
+        assert family == "SWING"
         return {
             "suite_id": "fake-suite",
             "snapshot_id": snapshot.snapshot_id,

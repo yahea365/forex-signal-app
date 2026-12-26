@@ -161,7 +161,7 @@ jobs:
           from datetime import datetime, timezone
 
           badging, web_sha, run_number = sys.argv[1:]
-          match = re.search(r"package: name='([^']+)' versionCode='(\\d+)' versionName='([^']+)'", badging)
+          match = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging)
           if not match:
               raise SystemExit("Could not parse APK metadata for web update compatibility")
           package, native_code, native_name = match.groups()
@@ -181,7 +181,7 @@ jobs:
           }
           with open("imi-release-bundle/imi-web-update.json", "w", encoding="utf-8") as output:
               json.dump(manifest, output, ensure_ascii=False, indent=2)
-              output.write("\\n")
+              output.write("\n")
           print("IMI_WEB_UPDATE_VERSION", run_number)
           print("IMI_WEB_UPDATE_SHA256", web_sha)
           PY

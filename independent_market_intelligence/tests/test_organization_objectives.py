@@ -9,7 +9,9 @@ def test_two_week_objective_has_volume_and_quality_targets():
     assert TWO_WEEK_OBJECTIVE.target_win_rate_pct==70
     assert "ALL_FOUR_FAMILY_MANAGERS" in TWO_WEEK_OBJECTIVE.mandate_audience
     assert "ALL_FOUR_FAMILY_MANAGERS" in TWO_WEEK_OBJECTIVE.report_recipients
-    assert TWO_WEEK_OBJECTIVE.end_date > TWO_WEEK_OBJECTIVE.start_date
+    assert TWO_WEEK_OBJECTIVE.start_date.isoformat() == "2026-12-25"
+    assert TWO_WEEK_OBJECTIVE.end_date.isoformat() == "2027-01-08"
+    assert "FIFTH_FAMILY_AI_ADVISOR_ALL_LEVELS" in TWO_WEEK_OBJECTIVE.mandate_audience
 
 def test_win_rate_not_claimed_without_matured_valid_data():
     report=objective_status(signals_by_family={"SCALP":18},matured_win_rate_pct=82,
@@ -24,7 +26,7 @@ def test_targets_do_not_force_bad_signals_or_enable_execution():
     assert report["volume"]["SCALP"]["within_target"] is False
     assert report["must_not_force_low_quality_signals"] is True
     assert report["live_execution_enabled"] is False
-    assert report["mandate_audience"] == ["CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS"]
+    assert report["mandate_audience"] == ["CHIEF_DECISION_ENGINEER", "ALL_FOUR_FAMILY_MANAGERS", "FIFTH_FAMILY_AI_ADVISOR_ALL_LEVELS"]
 
 def test_verified_matured_win_rate_is_reported_with_sample_count():
     report=objective_status(signals_by_family={"SCALP":16,"SWING":2,"MULTI_DAY":1},

@@ -26,14 +26,17 @@ Changes made in Subframe:
 - Rebuilt both previously empty settings pages as Appearance & Themes and Data & Governance views.
 - Appearance settings define the Institutional Dark palette, IBM Plex typography and four family color identities.
 - Data settings define IANA session timezones, UTC storage, holiday-calendar provenance and authority boundaries.
-- Replaced a subset of unverified dashboard claims and sample values with explicit NOT VERIFIED / unavailable states. This dashboard cleanup is partial; remaining hard-coded preview content still requires a complete pass.
-- Screenshots were checked at a 390px mobile viewport. The AI hub is taller than one viewport and was reviewed in two captures.
+- Replaced the dashboard's visible sample quotes, signal levels, performance figures, active counts, timestamps and agent status claims with explicit NOT VERIFIED / unavailable states. The decorative chart still needs to be clearly marked as a non-live visual placeholder or replaced by an empty data state.
+- Converted the Paper Trading Desk from a light theme to the institutional dark palette and corrected key warning/empty-state contrast. A dense ledger section still needs a dedicated mobile table/card treatment.
+- Replaced the launcher page's stale 1.3.2 label with an explicit statement that the Android package remains unverified pending build and device cold-start checks.
+- Connected Command bottom navigation for Signals, Charts, News and Ledger to the available destination pages. Some top-bar and secondary controls remain without verified interactions.
+- Screenshots were checked at a 390px mobile viewport. The AI hub is taller than one viewport and was reviewed in two captures; Paper Trading and Command Dashboard were also reviewed at mobile width.
 
 Not yet complete in Subframe:
-- Paper Trading Desk still needs a full dark-theme conversion.
-- Remaining Command Dashboard sample values and Research Agent status labels need a final sweep.
-- Launcher version label needs correction to a build-provenance state.
-- All navigation controls across Command, Signals, Charts, News, Ledger, Settings and Paper Trading need a complete interaction audit.
+- Paper Trading is now dark but still needs a dense-ledger mobile layout pass and a full click-by-click interaction audit.
+- The Command Dashboard chart remains a decorative preview; it must not be interpreted as verified live candles.
+- Some secondary navigation and top-bar controls remain unconnected. Settings pages exist but are not yet fully linked from every workspace.
+- The design prototype is not yet implemented as Android runtime UI.
 - This is a Subframe design prototype; settings do not yet mutate Android runtime preferences.
 
 ## Engineering changes in this branch
@@ -59,7 +62,7 @@ The current structural/ATR exit planner explicitly marks its search parameters a
 
 ### External AI
 
-The repository contains an anonymous OVH AI connectivity probe and a configurable external specialist gateway. Code presence is not a successful live connection. No successful live model response or evidence-ledger receipt was observed during this audit. The free/keyless probe is available for a controlled smoke test, but a full IMI evidence receipt must include provider, model, request ID, timestamp, response-contract status and response hash. No paid provider or credit was activated.
+The repository contains an anonymous OVH AI connectivity probe and a configurable external specialist gateway. This branch now runs the generic, keyless OVH probe in CI and writes a redacted append-only JSONL connectivity receipt containing provider/model, request ID when returned, timestamp, response hash, latency and contract status. This CI receipt is not the live IMI application's specialist evidence ledger. A real application-gateway call and persistence into the runtime evidence ledger remain unverified. No paid provider or credit was activated.
 
 ### Nightly and weekly reviews
 

@@ -3,7 +3,7 @@
 This file documents the standalone Android release target.
 
 - Application ID: `app.imi.terminal`
-- Native version: `1.3.5` (`versionCode 18`)
+- Native version: `1.3.7` (`versionCode 20`)
 - Primary UI: `app/src/main/assets/index.html`
 - Build workflow: `.github/workflows/imi-android-apk.yml`
 - Release build: signed APK using the persistent IMI release keystore on the self-hosted GitHub Actions runner.
@@ -18,3 +18,6 @@ This file documents the standalone Android release target.
 - Do not enable automated execution until a separately reviewed MT4 bridge, Alpari Demo account attestation, broker contract metadata, and end-to-end Demo tests are complete.
 
 Web-only changes can be delivered through the in-app update action without replacing the APK. Changes to Java/native Android code require a new signed APK version; the update action upgrades the existing installation and preserves app-private data, provided the installed package uses the same signing identity.
+
+- UI design source: existing IMI Subframe project (`45a22b3b84e4`), Institutional Dark tokens and IBM Plex typography; shared design system applied to every Android workspace and control without removing existing workflows.
+- Two-week Chief mandate: SCALP 15–20/day, SWING 1–3/day, MULTI-DAY 1/day, conditional FUTURE TURNING POINT; >70% matured out-of-sample net win-rate objective after costs. Volume is a target, never a forced-signal quota.

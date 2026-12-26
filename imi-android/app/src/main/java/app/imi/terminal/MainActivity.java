@@ -51,7 +51,6 @@ public final class MainActivity extends Activity {
     pageReady = false;
     Log.i(TAG, "INITIALIZE_WEBVIEW");
     try {
-      WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
       web = new WebView(this);
       web.setBackgroundColor(Color.rgb(3, 9, 20));
       web.setLayerType(View.LAYER_TYPE_HARDWARE, null);

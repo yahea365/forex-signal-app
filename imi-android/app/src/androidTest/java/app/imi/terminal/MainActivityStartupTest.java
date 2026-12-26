@@ -1,0 +1,37 @@
+package app.imi.terminal;
+
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertFalse;
+
+import android.content.Context;
+import android.content.Intent;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.By;
+import androidx.test.uiautomator.UiDevice;
+import androidx.test.uiautomator.Until;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+@RunWith(AndroidJUnit4.class)
+public final class MainActivityStartupTest {
+    @Test
+    public void launchesAndRendersMainTerminalOnDevice() {
+        UiDevice device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation());
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertNotNull(context.getPackageManager().getLaunchIntentForPackage("app.imi.terminal"));
+        Intent launch = new Intent(context, MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        context.startActivity(launch);
+
+        assertTrue("Main terminal heading did not appear within 30 seconds",
+            device.wait(Until.hasObject(By.textContains("MARKET INTELLIGENCE")), 30_000));
+        assertTrue("In-app update control was not rendered",
+            device.wait(Until.hasObject(By.textContains("به‌روزرسانی برنامه")), 10_000));
+        assertFalse("Splash remained visible after terminal readiness",
+            device.hasObject(By.textContains("در حال آماده‌سازی پایانه پژوهشی")));
+    }
+}

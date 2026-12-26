@@ -11,11 +11,11 @@ OUT = Path(os.environ.get("IMI_QWEN_AUDIT_DIR", str(ROOT / "docs" / "audits")))
 OUT.mkdir(parents=True, exist_ok=True)
 REPORT = OUT / f"QWEN_FULL_IMI_AUDIT_{time.strftime('%Y%m%d_%H%M%S', time.gmtime())}Z.md"
 
-ROLE_CONTRACT = """IMI has FIVE independent signal families: SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT, and OLLAMA AI. Ollama is family five; it independently analyzes and submits all four signal types directly to Chief. Chief approval turns its candidate into a confirmed signal tagged AI. Ollama also advises all organizational levels, managers, families, tools, scanners, analyzers, research/invention and quality/audit functions. Qwen is NOT a signal family and is NOT the broad adviser. Qwen2.5-Coder:3B is solely the Chief's Senior Chief Advisor and independent full-software auditor; its audit reports directly to Chief. Chief is final authority. AI must not autonomously publish, alter code/config, or place live trades. Live trading must remain disabled; paper trading only. Never invent live quotes, signals, win-rate, test evidence or successful deployment."""
+ROLE_CONTRACT = """AUTHORITATIVE IMI CHARTER: IMI-CHARTER-2026-001. The Chief is the sole final authority for approval/rejection of every signal and every new operational tool. Four independent signal families are SCALP, SWING, MULTI-DAY, and FUTURE TURNING POINT. QWEN and Ollama together form ONE fifth AI family; they advise all four family managers and all tools, but cannot approve/publish signals, add tools, change code/configuration, or trade live without explicit authorization. A separate external second AI is the Chief's senior independent evaluator/adviser and is NOT part of family five. Until that external AI is active, Qwen may temporarily perform this audit/evaluator task only; this temporary assignment does not change Qwen's permanent family-five membership. No AI bypasses Chief approval. Live trading stays disabled; paper trading is limited to Chief-approved signals. Never invent live quotes, signals, win rates, test evidence, or successful deployment."""
 
-INCLUDE = {".py", ".html", ".js", ".ts", ".tsx", ".kt", ".java", ".xml", ".json", ".yml", ".yaml", ".toml", ".ini", ".md", ".sh", ".gradle", ".properties"}
+INCLUDE = {".py", ".pyi", ".html", ".htm", ".jinja", ".j2", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte", ".css", ".scss", ".sass", ".less", ".kt", ".kts", ".java", ".xml", ".json", ".jsonc", ".yml", ".yaml", ".toml", ".ini", ".md", ".sh", ".bash", ".zsh", ".gradle", ".properties", ".dart", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".go", ".rs", ".sql", ".graphql", ".gql", ".proto", ".tf", ".dockerignore", ".conf"}
 EXCLUDE_PARTS = {".git", ".venv", "venv", "node_modules", "build", "dist", "__pycache__", ".gradle", "reports", "data", "logs", "secrets", "credentials"}
-MAX_FILES = 450
+MAX_FILES = 0  # 0 means no file-count cap; audit every eligible repository file
 CHUNK_CHARS = 8500
 
 def call(prompt: str, timeout: int = 900) -> str:
@@ -40,7 +40,10 @@ for p in ROOT.rglob("*"):
     if any(part in EXCLUDE_PARTS for part in p.parts): continue
     if p.stat().st_size > 1_000_000: continue
     files.append(p)
-files=sorted(files, key=lambda p: (0 if any(x in str(p).lower() for x in ("main.py", "professional_terminal", "dashboard", "signals.py", "specialist", "ollama", "qwen", "chief", "audit", "android", "manifest", "workflow")) else 1, str(p)))[:MAX_FILES]
+files=sorted(files, key=lambda p: (0 if any(x in str(p).lower() for x in ("main.py", "professional_terminal", "dashboard", "signals.py", "specialist", "ollama", "qwen", "chief", "audit", "android", "manifest", "workflow")) else 1, str(p)))
+if MAX_FILES: files=files[:MAX_FILES]
+CHARTER_PATH = ROOT / "independent_market_intelligence" / "docs" / "IMI-CHARTER-2026-001.md"
+CHARTER_TEXT = CHARTER_PATH.read_text(encoding="utf-8", errors="replace") if CHARTER_PATH.is_file() else "ERROR: approved charter file not found in audited checkout."
 manifest="\n".join(f"- {p.relative_to(ROOT)} ({p.stat().st_size} bytes)" for p in files)
 chunks=[]
 for p in files:
@@ -57,8 +60,8 @@ for i,(path,part,content) in enumerate(chunks,1):
       "Identify concrete bugs/security risks/data integrity faults/unsafe trading or signal behavior/UI integration gaps/missing tests. "
       "Respect this organizational contract and note mismatches. Do not claim execution or inspect unseen files. If no issue, state 'No concrete finding in this chunk'. "
       "For each finding provide severity (CRITICAL/HIGH/MEDIUM/LOW), file and line/range if inferable, impact, evidence snippet or symbol, and minimal remediation. "
-      "Check fail-closed handling of stale/no-market data, no synthetic signals, Chief approval, Ollama AI family and Qwen's Chief-only audit role.\n\n"
-      f"ORG CONTRACT: {ROLE_CONTRACT}\n\nFILE: {path} (chunk {part})\n```\n{content}\n```\n")
+      "Check fail-closed handling of stale/no-market data, no synthetic signals, Chief approval, QWEN+Ollama together as family five, and the separate external AI evaluator. Treat Qwen's current audit assignment as temporary only. Use the complete approved charter included in the report as the governing source.\n\n"
+      f"ORG CONTRACT: {ROLE_CONTRACT}\n\nAPPROVED CHARTER: {CHARTER_TEXT}\n\nFILE: {path} (chunk {part})\n```\n{content}\n```\n")
     try:
         answer=call(prompt)
     except Exception as exc:
@@ -70,7 +73,7 @@ for i,(path,part,content) in enumerate(chunks,1):
 
 synthesis_prompt=("Act as Qwen, independent Chief Advisor and full-system auditor. Synthesize only the findings provided below. "
   "Prioritize actionable, evidence-based defects; deduplicate; flag missing evidence and untested areas. Include: executive verdict, critical/high blockers, "
-  "architecture and organizational-role correctness, data freshness/market-closed handling, signal validation/Chief gate, AI provider/model configuration, "
+  "architecture and organizational-role correctness against IMI-CHARTER-2026-001, data freshness/market-closed handling, signal validation/Chief gate, AI provider/model configuration, "
   "security/secrets/API access, persistence/database consistency, Android/WebView cold-start/blank-screen risks, UI-to-API wiring, paper ledger, observability/backups, "
   "test coverage, ordered remediation plan, and a Chief approval checklist. Distinguish source-level review from actual runtime/device verification. "
   "Never claim the app is complete, deployed, or bug-free based solely on code. Explicitly say Qwen did not edit code.\n\n"

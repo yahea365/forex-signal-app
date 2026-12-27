@@ -145,27 +145,46 @@ jobs:
             echo "=== AUTHENTICATED HISTORICAL OHLC API PROBES (READ-ONLY) ==="
             (
               cd "$HOME/imi-runtime"
-              "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+              python3 - <<'PY'
           import json
           from pathlib import Path
           from urllib.error import HTTPError, URLError
           from urllib.request import Request, urlopen
 
-          env_path = Path.home() / ".config/imi/runtime.env"
           token = ""
-          if env_path.is_file():
-              for raw in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
-                  line = raw.strip()
-                  if not line or line.startswith("#"):
-                      continue
-                  if line.startswith("export "):
-                      line = line[7:].lstrip()
-                  key, sep, value = line.partition("=")
-                  if sep and key.strip() == "IMI_API_TOKEN":
-                      token = value.strip().strip('"').strip("'")
-                      break
+          for candidate in (Path.home() / ".config/imi/runtime.env",
+                            Path.home() / ".config/imi/connection.txt"):
+              if not candidate.is_file():
+                  continue
+              raw_text = candidate.read_text(encoding="utf-8", errors="replace").strip()
+              if raw_text.startswith("{"):
+                  try:
+                      data = json.loads(raw_text)
+                      if isinstance(data, dict):
+                          for key in ("IMI_API_TOKEN", "API_TOKEN", "TOKEN"):
+                              value = data.get(key)
+                              if isinstance(value, str) and value.strip():
+                                  token = value.strip()
+                                  break
+                  except ValueError:
+                      pass
+              if not token:
+                  for raw in raw_text.splitlines():
+                      line = raw.strip()
+                      if not line or line.startswith("#"):
+                          continue
+                      if line.startswith("export "):
+                          line = line[7:].lstrip()
+                      key, sep, value = line.partition("=")
+                      if sep and key.strip().upper() in ("IMI_API_TOKEN", "API_TOKEN", "TOKEN"):
+                          token = value.strip().strip('"').strip("'")
+                          if token:
+                              break
+              if token:
+                  break
+
           if not token:
-              print("OHLC_API_PROBE=SKIPPED_TOKEN_NOT_CONFIGURED")
+              print("OHLC_API_PROBE=SKIPPED_NO_LOCAL_API_TOKEN")
           else:
               checks = [("EURUSD", "M5"), ("EURUSD", "M15"), ("EURUSD", "H1"),
                         ("EURUSD", "D1"), ("GBPUSD", "M15"), ("USDJPY", "M15")]
@@ -183,14 +202,13 @@ jobs:
                                and payload.get("timeframe") == timeframe
                                and payload.get("provider_id") == "BIQUOTE_PUBLIC_MT5_FEED"
                                and len(candles) >= 120)
-                      print("OHLC_API", symbol, timeframe,
-                            "HTTP=200", "COUNT=" + str(len(candles)),
-                            "LATEST=" + str(latest),
+                      print("OHLC_API", symbol, timeframe, "HTTP=200",
+                            "COUNT=" + str(len(candles)), "LATEST=" + str(latest),
                             "VALID=" + ("YES" if valid else "NO"))
                   except HTTPError as exc:
                       print("OHLC_API", symbol, timeframe, "HTTP=" + str(exc.code),
                             "ERROR_TYPE=HTTPError")
-                  except (URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+                  except Exception as exc:
                       print("OHLC_API", symbol, timeframe, "HTTP=NO_RESPONSE",
                             "ERROR_TYPE=" + type(exc).__name__)
           PY

@@ -36,8 +36,6 @@ jobs:
       - name: Install or update isolated shadow runtime
         env:
           IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          IMI_INDEPENDENT_AI_API_KEY: ${{ secrets.IMI_INDEPENDENT_AI_API_KEY }}
         run: |
           set -euo pipefail
           runtime_env="$HOME/.config/imi/runtime.env"
@@ -70,51 +68,32 @@ jobs:
           set_runtime_var IMI_DEPLOYED_BRANCH "$GITHUB_REF_NAME"
           set_runtime_var IMI_DEPLOYED_AT_UTC "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-          # Preserve any existing operator-managed AI settings. A dedicated Groq
-          # Actions secret can provide the standard OpenAI-compatible preset.
-          if [[ -n "${GROQ_API_KEY:-}" ]]; then
-            set_runtime_var GROQ_API_KEY "$GROQ_API_KEY"
-            if ! grep -Eq '^IMI_SPECIALIST_GATEWAY_URL=.+$' "$runtime_env"; then
-              set_runtime_var IMI_APPROVED_SPECIALIST_PROVIDERS GROQ
-              set_runtime_var IMI_SPECIALIST_GATEWAY_PROVIDER_ID GROQ
-              set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_ID openai/gpt-oss-120b
-              set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_VERSION UNPINNED_GROQ_MODEL_REVISION
-              set_runtime_var IMI_SPECIALIST_GATEWAY_PROTOCOL openai-compatible
-              set_runtime_var IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS api.groq.com
-            fi
-          fi
+          # External specialist calls remain disabled until a separately approved cost
+          # budget exists. The fifth-family candidate generator uses only local Qwen.
+          set_runtime_var IMI_ENABLE_EXTERNAL_AI false
+          set_runtime_var IMI_EXTERNAL_AI_COST_APPROVED false
+          set_runtime_var IMI_APPROVED_SPECIALIST_PROVIDERS ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_URL ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_TOKEN ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_PROVIDER_ID ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_ID ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_MODEL_VERSION ""
+          set_runtime_var IMI_SPECIALIST_ROLE_ROUTES_JSON ""
+          set_runtime_var IMI_SPECIALIST_ROLE_ROUTES ""
+          set_runtime_var IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS ""
+          set_runtime_var IMI_SPECIALIST_GATEWAY_PROTOCOL ""
+          set_runtime_var IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL ""
+          set_runtime_var GROQ_API_KEY ""
 
-          # The fifth-family generator uses local Qwen/Ollama by default. The separate
-          # specialist gateway may continue using Groq. Migrate only the previous
-          # implicit Groq default; preserve any explicitly selected non-Groq provider.
-          legacy_groq_default=false
-          if grep -Fxq 'IMI_INDEPENDENT_AI_PROVIDER_ID=GROQ' "$runtime_env" && \
-             grep -Fxq 'IMI_INDEPENDENT_AI_BASE_URL=https://api.groq.com/openai/v1' "$runtime_env" && \
-             ! grep -Fxq 'IMI_KEEP_EXTERNAL_INDEPENDENT_AI_PROVIDER=true' "$runtime_env"; then
-            legacy_groq_default=true
-          fi
-          no_independent_provider=false
-          if ! grep -Eq '^IMI_INDEPENDENT_AI_BASE_URL=.+$' "$runtime_env" && \
-             ! grep -Eq '^IMI_INDEPENDENT_AI_PROVIDER_ID=.+$' "$runtime_env" && \
-             ! grep -Eq '^IMI_INDEPENDENT_AI_API_KEY=.+$' "$runtime_env" && \
-             [[ -z "${IMI_INDEPENDENT_AI_API_KEY:-}" ]]; then
-            no_independent_provider=true
-          fi
-          if [[ "$legacy_groq_default" == true || "$no_independent_provider" == true ]]; then
-            curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
-              python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
-            set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID OLLAMA
-            set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID qwen2.5-coder:3b
-            set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION qwen2.5-coder:3b
-            set_runtime_var IMI_INDEPENDENT_AI_BASE_URL http://127.0.0.1:11434/v1
-            set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS 127.0.0.1
-            set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS OLLAMA
-            set_runtime_var IMI_INDEPENDENT_AI_API_KEY ollama-local-no-auth-token
-          fi
-          if [[ -n "${IMI_INDEPENDENT_AI_API_KEY:-}" ]] && ! grep -Fxq 'IMI_INDEPENDENT_AI_PROVIDER_ID=OLLAMA' "$runtime_env"; then
-            set_runtime_var IMI_INDEPENDENT_AI_API_KEY "$IMI_INDEPENDENT_AI_API_KEY"
-          fi
-          set_runtime_var IMI_ENABLE_EXTERNAL_AI true
+          curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
+            python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
+          set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID OLLAMA
+          set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID qwen2.5-coder:3b
+          set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION qwen2.5-coder:3b
+          set_runtime_var IMI_INDEPENDENT_AI_BASE_URL http://127.0.0.1:11434/v1
+          set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS 127.0.0.1
+          set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS OLLAMA
+          set_runtime_var IMI_INDEPENDENT_AI_API_KEY ollama-local-no-auth-token
           set_runtime_var IMI_INDEPENDENT_AI_GENERATOR_ENABLED true
           chmod 600 "$runtime_env"
           grep -qx 'IMI_ENV=production' "$runtime_env"
@@ -129,8 +108,7 @@ jobs:
           RUNTIME_ENV="$HOME/.config/imi/runtime.env" python3 - <<'PY'
           import os
           from pathlib import Path
-          from app.research.specialist_contract import ROLES, FAMILIES
-          from app.research.specialist_provider_client import SpecialistGatewayConfig
+          from app.research.specialist_provider_client import SpecialistGatewayConfig, SpecialistGatewayNotConfigured
           from app.research.independent_ai_generator import _configuration
 
           path = Path(os.environ["RUNTIME_ENV"])
@@ -144,23 +122,22 @@ jobs:
                   value = value[1:-1]
               os.environ[key.strip()] = value
 
-          if os.environ.get("IMI_ENABLE_EXTERNAL_AI", "").lower() != "true":
-              raise SystemExit("External AI adviser was not enabled.")
-          if os.environ.get("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "").lower() != "true":
-              raise SystemExit("Independent AI fifth-family generator was not enabled.")
-
-          specialist = SpecialistGatewayConfig.from_env()
-          coverage = [(family, role, specialist.route_for(role, family))
-                      for family in FAMILIES for role in ROLES]
-          if len(coverage) != len(FAMILIES) * len(ROLES):
-              raise SystemExit("External AI role/family coverage is incomplete.")
+          if os.environ.get("IMI_ENABLE_EXTERNAL_AI", "").lower() != "false":
+              raise SystemExit("External AI must remain disabled.")
+          if os.environ.get("IMI_EXTERNAL_AI_COST_APPROVED", "false").lower() != "false":
+              raise SystemExit("External AI cost approval must remain false.")
+          try:
+              SpecialistGatewayConfig.from_env()
+          except SpecialistGatewayNotConfigured:
+              print("EXTERNAL_SPECIALIST_STATUS=DISABLED")
+          else:
+              raise SystemExit("An external specialist gateway is unexpectedly configured.")
 
           family_ai = _configuration()
-          print("EXTERNAL_AI_SPECIALIST_STATUS=CONFIGURED")
-          print(f"EXTERNAL_AI_ROLE_COVERAGE={len(ROLES)}/{len(ROLES)}")
-          print(f"EXTERNAL_AI_FAMILY_COVERAGE={len(FAMILIES)}/{len(FAMILIES)}")
-          print(f"EXTERNAL_AI_PROVIDER={specialist.route_for('ADVERSARIAL_AUDITOR', 'SCALP').provider_id}")
-          print(f"EXTERNAL_AI_ROUTING_MODE={specialist.routing_mode}")
+          if family_ai["provider_id"] != "OLLAMA" or not family_ai["local_provider"]:
+              raise SystemExit("Fifth-family AI must use local Ollama.")
+          if family_ai["model_id"] != "qwen2.5-coder:3b":
+              raise SystemExit("Unexpected local Qwen model.")
           print("INDEPENDENT_AI_FIFTH_FAMILY_STATUS=CONFIGURED")
           print(f"INDEPENDENT_AI_PROVIDER={family_ai['provider_id']}")
           print(f"INDEPENDENT_AI_MODEL={family_ai['model_id']}")

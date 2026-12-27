@@ -9,7 +9,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from app.research.paper_simulator import (
     ExecutionCosts, SimulationInputError, simulate_sequence,
 )
 from app.data.snapshot_registry import SnapshotRegistry
+from app.research.chief_decision_registry import ChiefDecisionRegistry
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -26,6 +27,48 @@ DB_PATH = DATA_DIR / "paper_trading.sqlite3"
 
 class PaperReplayInput(BaseModel):
     trades: list[dict[str, Any]] = Field(min_length=1, max_length=500)
+
+
+class ChiefDecisionInput(BaseModel):
+    signal_id: str = Field(min_length=1, max_length=160)
+    decision: Literal["APPROVE", "REJECT", "REQUEST_EVIDENCE"]
+    rationale: str = Field(min_length=1, max_length=4000)
+    evidence_refs: list[str] = Field(min_length=1, max_length=20)
+
+
+def _chief_registry() -> ChiefDecisionRegistry:
+    return ChiefDecisionRegistry(str(DATA_DIR / "chief_decisions.sqlite3"))
+
+
+def _registered_signal(signal_id: str) -> dict[str, Any] | None:
+    # Read the research Director store first, then the separate BiQuote signal ledger.
+    try:
+        from app.main import STORE
+        signal = STORE.get(signal_id)
+        if signal is not None:
+            return signal
+    except Exception:
+        pass
+    try:
+        from app.research.trading_signal_api import DB as ACTIVE_SIGNAL_DB
+        if ACTIVE_SIGNAL_DB.exists():
+            with sqlite3.connect(ACTIVE_SIGNAL_DB) as db:
+                row = db.execute("SELECT payload FROM signals WHERE signal_id=?", (signal_id,)).fetchone()
+            if row:
+                payload = json.loads(row[0])
+                return payload if isinstance(payload, dict) else None
+    except (sqlite3.Error, OSError, ValueError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def _require_chief_approval(signal_id: str, signal: dict[str, Any]) -> dict[str, Any]:
+    decision = _chief_registry().latest(signal_id)
+    if decision is None or decision.get("decision") != "APPROVE":
+        raise SimulationInputError("Chief approval is required before paper replay")
+    if decision.get("origin_family") != str(signal.get("family", "")).upper():
+        raise SimulationInputError("Chief approval origin family does not match the stored signal")
+    return decision
 
 
 def _aware_timestamp(value: Any, label: str) -> datetime:
@@ -109,9 +152,36 @@ def create_paper_replay(body: PaperReplayInput, authorization: str | None = Head
             data = dict(item)
             if "candles" in data:
                 raise SimulationInputError("caller-supplied candles are forbidden; reference a stored, provenance-checked snapshot_id")
+            signal_id = data.pop("signal_id", None)
+            if not isinstance(signal_id, str) or not signal_id.strip():
+                raise SimulationInputError(f"trade {index} must reference a stored Chief-reviewed signal_id")
+            signal = _registered_signal(signal_id)
+            if signal is None:
+                raise SimulationInputError(f"trade {index} references an unknown signal")
+            if signal.get("status") not in {"ACTIVE", "ACTIVE_RULE_BASED_SIGNAL"} or signal.get("direction") not in {"BUY", "SELL"}:
+                raise SimulationInputError(f"trade {index} signal is not a directional research candidate")
+            _require_chief_approval(signal_id, signal)
             snapshot_id = data.pop("snapshot_id", None)
             if not isinstance(snapshot_id, str) or not snapshot_id.strip():
                 raise SimulationInputError(f"trade {index} must reference a stored snapshot_id")
+            if snapshot_id != signal.get("snapshot_id"):
+                raise SimulationInputError(f"trade {index} snapshot_id does not match the Chief-reviewed signal")
+            expected_entry = signal.get("entry", signal.get("reference_price"))
+            expected_targets = signal.get("take_profits") or signal.get("targets") or []
+            try:
+                matches = (
+                    str(data.get("symbol", "")).upper() == str(signal.get("symbol", "")).upper()
+                    and data.get("direction") == signal.get("direction")
+                    and abs(float(data.get("entry_price")) - float(expected_entry)) <= 1e-8
+                    and abs(float(data.get("stop_loss")) - float(signal.get("stop_loss"))) <= 1e-8
+                    and bool(expected_targets)
+                    and abs(float(data.get("take_profit")) - float(expected_targets[0])) <= 1e-8
+                    and data.get("issued_at") == signal.get("created_at")
+                )
+            except (TypeError, ValueError):
+                matches = False
+            if not matches:
+                raise SimulationInputError(f"trade {index} prices, direction, symbol or issue time do not match the approved signal")
             snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(snapshot_id)
             if snapshot is None:
                 raise SimulationInputError(f"trade {index} references an unknown market snapshot")
@@ -171,9 +241,50 @@ class SignalPortfolioReplayInput(BaseModel):
 
 
 def _stored_signal(signal_id: str) -> dict[str, Any] | None:
-    # Lazy import avoids the main-app/router import cycle.
-    from app.main import STORE
-    return STORE.get(signal_id)
+    return _registered_signal(signal_id)
+
+
+def record_chief_signal_decision(body: ChiefDecisionInput,
+                                 authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    signal = _registered_signal(body.signal_id)
+    if signal is None:
+        raise HTTPException(status_code=404, detail="Signal not found")
+    family = str(signal.get("family", "")).upper()
+    if family not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}:
+        raise HTTPException(status_code=422, detail="Only one of the four research families can be reviewed; AI cannot originate signals")
+    if signal.get("status") not in {"ACTIVE", "ACTIVE_RULE_BASED_SIGNAL"} or signal.get("direction") not in {"BUY", "SELL"}:
+        raise HTTPException(status_code=409, detail="Signal is not an eligible directional research candidate")
+    snapshot_id = signal.get("snapshot_id")
+    snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(snapshot_id) if snapshot_id else None
+    if snapshot is None or snapshot.get("symbol") != str(signal.get("symbol", "")).upper():
+        raise HTTPException(status_code=409, detail="Verified source snapshot is missing or does not match the signal")
+    required_refs = {
+        str(snapshot_id), str(snapshot.get("checksum_sha256") or ""),
+        str(snapshot.get("source_license_ref") or ""),
+        str(snapshot.get("provider_dataset_id") or ""),
+    }
+    if "" in required_refs or not required_refs.issubset(set(body.evidence_refs)):
+        raise HTTPException(status_code=422, detail="Decision evidence must include snapshot ID, checksum, licence and dataset references")
+    try:
+        return _chief_registry().append(
+            signal_id=body.signal_id, origin_family=family, decision=body.decision,
+            rationale=body.rationale, evidence_refs=body.evidence_refs,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/api/chief/signal-decisions")
+def list_chief_signal_decisions(signal_id: str | None = Query(default=None, max_length=160),
+                                limit: int = Query(default=100, ge=1, le=2000),
+                                authorization: str | None = Header(default=None)):
+    _authorize(authorization)
+    items = _chief_registry().list(limit)
+    if signal_id:
+        items = [item for item in items if item["signal_id"] == signal_id]
+    return {"items": items, "authority": "CHIEF_DECISION_ENGINEER",
+            "signal_emission": "DISABLED", "broker_execution": "DISABLED"}
 
 
 def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
@@ -188,10 +299,11 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
     signal = _stored_signal(signal_id)
     if signal is None:
         raise SimulationInputError(f"trade {index} references an unknown signal")
-    if signal.get("direction") not in {"BUY", "SELL"} or signal.get("status") != "ACTIVE":
+    if signal.get("direction") not in {"BUY", "SELL"} or signal.get("status") not in {"ACTIVE", "ACTIVE_RULE_BASED_SIGNAL"}:
         raise SimulationInputError(f"trade {index} is not an active directional signal")
-    if signal.get("data_status") != "VALID" or not signal.get("snapshot_id"):
+    if signal.get("data_status") not in {"VALID", None} or not signal.get("snapshot_id"):
         raise SimulationInputError(f"trade {index} does not have verified signal data provenance")
+    _require_chief_approval(signal_id, signal)
     initial_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(signal["snapshot_id"])
     outcome_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(outcome_snapshot_id)
     if initial_snapshot is None or outcome_snapshot is None:

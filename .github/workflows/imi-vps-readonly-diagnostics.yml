@@ -142,6 +142,59 @@ jobs:
             echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
             curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
               python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
+            echo "=== AUTHENTICATED HISTORICAL OHLC API PROBES (READ-ONLY) ==="
+            (
+              cd "$HOME/imi-runtime"
+              "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          import json
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          env_path = Path.home() / ".config/imi/runtime.env"
+          token = ""
+          if env_path.is_file():
+              for raw in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  line = raw.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  if line.startswith("export "):
+                      line = line[7:].lstrip()
+                  key, sep, value = line.partition("=")
+                  if sep and key.strip() == "IMI_API_TOKEN":
+                      token = value.strip().strip('"').strip("'")
+                      break
+          if not token:
+              print("OHLC_API_PROBE=SKIPPED_TOKEN_NOT_CONFIGURED")
+          else:
+              checks = [("EURUSD", "M5"), ("EURUSD", "M15"), ("EURUSD", "H1"),
+                        ("EURUSD", "D1"), ("GBPUSD", "M15"), ("USDJPY", "M15")]
+              for symbol, timeframe in checks:
+                  url = ("http://127.0.0.1:8018/api/data/free/biquote-ohlc"
+                         f"?symbol={symbol}&timeframe={timeframe}")
+                  request = Request(url, headers={"Authorization": "Bearer " + token,
+                                                   "Accept": "application/json"})
+                  try:
+                      with urlopen(request, timeout=20) as response:
+                          payload = json.loads(response.read())
+                      candles = payload.get("candles", [])
+                      latest = candles[-1].get("timestamp") if candles else "NONE"
+                      valid = (payload.get("symbol") == symbol
+                               and payload.get("timeframe") == timeframe
+                               and payload.get("provider_id") == "BIQUOTE_PUBLIC_MT5_FEED"
+                               and len(candles) >= 120)
+                      print("OHLC_API", symbol, timeframe,
+                            "HTTP=200", "COUNT=" + str(len(candles)),
+                            "LATEST=" + str(latest),
+                            "VALID=" + ("YES" if valid else "NO"))
+                  except HTTPError as exc:
+                      print("OHLC_API", symbol, timeframe, "HTTP=" + str(exc.code),
+                            "ERROR_TYPE=HTTPError")
+                  except (URLError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+                      print("OHLC_API", symbol, timeframe, "HTTP=NO_RESPONSE",
+                            "ERROR_TYPE=" + type(exc).__name__)
+          PY
+            ) || echo "OHLC_API_PROBE=FAILED"
             echo "=== PUBLIC MARKET DATA AND CONTEXT SMOKE PROBES (READ-ONLY) ==="
             (
               cd "$HOME/imi-runtime"

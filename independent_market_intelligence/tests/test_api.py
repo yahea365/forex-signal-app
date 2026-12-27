@@ -13,13 +13,13 @@ def test_health_exposes_deployed_revision_metadata_without_secrets(monkeypatch):
     monkeypatch.setenv("IMI_DEPLOYED_GIT_SHA", "abc123def456")
     monkeypatch.setenv("IMI_DEPLOYED_BRANCH", "independent-market-intelligence/bootstrap")
     monkeypatch.setenv("IMI_DEPLOYED_AT_UTC", "2026-12-27T06:00:00Z")
-    monkeypatch.setenv("IMI_API_TOKEN", "DO_NOT_EXPOSE_THIS_TOKEN")
+    monkeypatch.setenv("IMI_API_TOKEN", "NON_SECRET_SENTINEL")
     result = TestClient(app).get("/health").json()
     assert result["build_version"] == "IMI-test-build"
     assert result["build_commit"] == "abc123def456"
     assert result["deployment_branch"] == "independent-market-intelligence/bootstrap"
     assert result["deployed_at_utc"] == "2026-12-27T06:00:00Z"
-    assert "DO_NOT_EXPOSE_THIS_TOKEN" not in str(result)
+    assert "NON_SECRET_SENTINEL" not in str(result)
 
 
 def test_operations_readiness_api_is_diagnostic_and_fail_closed(monkeypatch):

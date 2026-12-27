@@ -55,12 +55,18 @@ jobs:
               raise SystemExit(f"Expected exactly one backup cron entry; found {len(matches)}. No change made.")
           i = matches[0]
           tokens = lines[i].split()
-          if len(tokens) < 7 or tokens[6] != target:
+          if len(tokens) < 6:
               raise SystemExit("Unexpected backup command shape; no change made.")
+          if tokens[5] == target:
+              invocation = "DIRECT_SCRIPT"
+          elif len(tokens) >= 7 and tokens[5] == "/bin/bash" and tokens[6] == target:
+              invocation = "EXPLICIT_BASH"
+          else:
+              raise SystemExit("Backup command is not the exact known script invocation; no change made.")
           if tokens[:5] not in (["30", "22", "*", "*", "*"], ["15", "3", "*", "*", "*"]):
               raise SystemExit("Backup schedule is neither the known 22:30 entry nor the target 03:15 entry; no change made.")
-          if tokens[5] != "/bin/bash":
-              raise SystemExit("Backup command is not already using the verified Bash invocation; no change made.")
+          if invocation == "DIRECT_SCRIPT":
+              tokens.insert(5, "/bin/bash")
           tokens[:5] = ["15", "3", "*", "*", "*"]
           lines[i] = " ".join(tokens)
           after.write_text("\n".join(lines) + "\n")
@@ -84,13 +90,19 @@ jobs:
           prefix, suffix = expected[i].split(target, 1)
           tokens = expected[i].split()
           current_tokens = new[i].split()
-          if len(tokens) < 7 or tokens[6] != target or tokens[5] != "/bin/bash":
+          if len(tokens) < 6:
               raise SystemExit("Original backup command shape changed.")
+          if tokens[5] == target:
+              tokens.insert(5, "/bin/bash")
+          elif len(tokens) < 7 or tokens[5] != "/bin/bash" or tokens[6] != target:
+              raise SystemExit("Original backup command is not the expected script invocation.")
           if tokens[:5] not in (["30", "22", "*", "*", "*"], ["15", "3", "*", "*", "*"]):
               raise SystemExit("Original backup schedule is not recognized.")
           tokens[:5] = ["15", "3", "*", "*", "*"]
           expected[i] = " ".join(tokens)
-          if new != expected or current_tokens[:5] != ["15", "3", "*", "*", "*"]:
+          if (new != expected or current_tokens[:5] != ["15", "3", "*", "*", "*"]
+                  or len(current_tokens) < 7 or current_tokens[5] != "/bin/bash"
+                  or current_tokens[6] != target):
               raise SystemExit("Unexpected crontab diff.")
           print("CRON_BACKUP_ENTRY=VERIFIED")
           print("CRON_SCHEDULE_SET=15 3 * * *")

@@ -141,8 +141,8 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
     monkeypatch.setattr(api, "build_signal", lambda snapshot, family: {
         "signal_id": f"signal-{family}", "status": "ACTIVE_RULE_BASED_SIGNAL",
         "family": family, "symbol": "EURUSD", "timeframe": snapshot["timeframe"],
-        "direction": "BUY", "entry": 1.0790, "stop_loss": 1.0774,
-        "take_profits": [1.0814, 1.0830, 1.0846], "risk_distance": 0.0016,
+        "direction": "BUY", "entry": 1.0800, "stop_loss": 1.0784,
+        "take_profits": [1.0824, 1.0840, 1.0856], "risk_distance": 0.0016,
         "market_timestamp": now.isoformat(), "created_at": now.isoformat(),
         "snapshot_id": "snapshot-1", "snapshot_sha256": "a" * 64,
         "source": "YAHOO_TEST", "validation_status": "NOT_YET_FORWARD_VALIDATED",

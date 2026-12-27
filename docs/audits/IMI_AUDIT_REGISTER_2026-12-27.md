@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Latest PR full-history Gitleaks scan `52075591833` examined 3,828 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | A | Latest PR full-history Gitleaks scan `52075860153` examined 3,830 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -632,3 +632,12 @@ Latest completed PR validation set on the code-equivalent head before the final 
 - Read-only VPS diagnostics: run `52075591875` — succeeded, including AI provider metadata and SQLite schema inventory.
 - Backup/restore drill: run `52073593963` — local archive verified, 36 SQLite copies restored with zero integrity errors, PostgreSQL dump restored into temporary cluster with zero application tables.
 - Current PR #76 remains Draft/open/unmerged. Latest documentation-only head: `34e20d59d88ca85b1973fc23a5f35c3299ba067b`. No production deployment or merge.
+
+
+## Current final validation — 2026-12-27 07:36 UTC
+
+- PR run `52075860113`: Python tests **1,127 passed, 1 warning, 0 failures**; dependency audit, workflow syntax, and source-package/container smoke all succeeded.
+- PR run `52075860163`: Android debug build and WebView Playwright succeeded; no signed APK or release.
+- PR run `52075860153`: full-history Gitleaks scan examined 3,830 commits and reported no leaks.
+- PR run `52075860161`: read-only VPS diagnostics and SQLite schema inventory succeeded.
+- PR #76 remains Draft/open/unmerged at head `2205e68b0bd7657415dc8da0824b7501711bfb18`; no production deployment or merge.

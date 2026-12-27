@@ -206,9 +206,12 @@ def simulate_trade(
         executable_entry = entry - half_spread - costs.slippage_price_per_side
         executable_exit = exit_price + half_spread + costs.slippage_price_per_side
     units = lot * contract
-    gross_quote = units * (executable_exit - executable_entry) * side
-    gross_usd = gross_quote * conversion
-    net = gross_usd - costs.commission_usd_round_turn - costs.swap_usd
+    mid_gross_quote = units * (exit_price - entry) * side
+    executable_gross_quote = units * (executable_exit - executable_entry) * side
+    gross_usd = mid_gross_quote * conversion
+    spread_cost_usd = units * costs.spread_price * conversion
+    slippage_cost_usd = units * 2.0 * costs.slippage_price_per_side * conversion
+    net = gross_usd - spread_cost_usd - slippage_cost_usd - costs.commission_usd_round_turn - costs.swap_usd
     ending = equity + net
     return {
         "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
@@ -222,9 +225,13 @@ def simulate_trade(
         "executable_exit_price": executable_exit, "exit_reason": exit_reason,
         "exit_time": exit_time, "quote_to_usd_rate_at_exit": conversion,
         "gross_pnl_usd": round(gross_usd, 8),
+        "executable_pnl_after_spread_slippage_usd": round(executable_gross_quote * conversion, 8),
         "costs_usd": {
-            "spread_and_slippage": round((gross_quote - units * (exit_price - entry) * side) * conversion, 8),
-            "commission": costs.commission_usd_round_turn, "swap": costs.swap_usd,
+            "spread": round(spread_cost_usd, 8),
+            "slippage": round(slippage_cost_usd, 8),
+            "spread_and_slippage": round(spread_cost_usd + slippage_cost_usd, 8),
+            "commission": round(costs.commission_usd_round_turn, 8),
+            "swap": round(costs.swap_usd, 8),
         },
         "net_pnl_usd": round(net, 8),
         "return_on_starting_equity_pct": round(net / equity * 100.0, 8),

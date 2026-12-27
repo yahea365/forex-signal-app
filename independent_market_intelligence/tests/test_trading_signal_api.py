@@ -241,7 +241,9 @@ def test_turning_point_family_uses_confirmed_reversal_candidate_not_ema_breakout
         "diagnostic_bias":"SELL",
         "turning_point_diagnostic":{"candidates":[candidate]},
     })
-    result=api.build_signal(_snapshot("up"),"FUTURE_TURNING_POINT")
+    snapshot=_snapshot("up")
+    snapshot["timeframe"]="M15"
+    result=api.build_signal(snapshot,"FUTURE_TURNING_POINT")
     assert result["status"]=="ACTIVE_RULE_BASED_SIGNAL"
     assert result["direction"]=="SELL"
     assert result["turning_point_candidate"]==candidate

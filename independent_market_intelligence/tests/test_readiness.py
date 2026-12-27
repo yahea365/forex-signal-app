@@ -272,3 +272,46 @@ def test_readiness_rejects_non_loopback_or_unapproved_local_ai_adviser():
     result = operational_readiness(env)
     assert result["configured"]["local_ai_advisory_provider_configured"] is False
     assert any("No operator-approved local AI advisory provider" in item for item in result["blockers"])
+
+
+
+def test_readiness_recognizes_allowlisted_biquote_and_free_public_context_for_shadow_research():
+    env = {
+        "IMI_ENV": "production",
+        "IMI_API_TOKEN": "x" * 40,
+        "IMI_APPROVED_DATA_SOURCES": "BIQUOTE_PUBLIC_MT5_FEED",
+        "IMI_MARKET_DATA_PROVIDER": "biquote",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD,GBPUSD,USDJPY",
+        "IMI_MARKET_SCAN_INTERVAL_MINUTES": "15",
+        "IMI_FREE_CONTEXT_ENABLED": "true",
+        "IMI_ENABLE_EXTERNAL_AI": "false",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+    }
+    result = operational_readiness(env)
+    configured = result["configured"]
+    assert configured["generic_market_data_adapter_configured"] is False
+    assert configured["public_market_data_adapter_configured"] is True
+    assert configured["public_market_data_provider"] == "BIQUOTE"
+    assert configured["scheduled_market_scan_provider_approved"] is True
+    assert configured["scheduled_market_scan_status"] == "PUBLIC_BIQUOTE_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
+    assert configured["free_public_context_enabled"] is True
+    assert result["live_market_data"] == "PUBLIC_BIQUOTE_ADAPTER_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
+    assert result["economic_news"] == "FREE_PUBLIC_CONTEXT_ENABLED_REQUIRES_FETCH_VERIFICATION"
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert result["trading"] == "DISABLED"
+    assert any("licensed market-data source" in item for item in result["blockers"])
+    assert not any("Generic HTTPS market-data adapter" in item for item in result["blockers"])
+    assert not any("Generic HTTPS news/macro adapter" in item for item in result["blockers"])
+
+
+def test_readiness_does_not_accept_biquote_without_explicit_source_allowlist():
+    env = {
+        "IMI_MARKET_DATA_PROVIDER": "biquote",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD",
+        "IMI_APPROVED_DATA_SOURCES": "",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["public_market_data_adapter_configured"] is False
+    assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_PROVIDER_CONFIGURATION_OR_SOURCE_ALLOWLIST"

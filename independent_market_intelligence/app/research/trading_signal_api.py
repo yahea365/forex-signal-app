@@ -25,6 +25,7 @@ from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
 from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
+from app.data.biquote_context import fetch_biquote_economic_calendar
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -55,6 +56,54 @@ def _expected_market_data_block_reason(exc: Exception) -> str | None:
         return "INSUFFICIENT_FRESH_CLOSED_BARS"
     return None
 
+
+
+def _economic_calendar_context(symbol: str, payload: dict | None,
+                               now: datetime | None = None) -> dict:
+    if not payload:
+        return {
+            "status":"UNAVAILABLE_RISK_UNKNOWN","matched_events":[],
+            "block_new_signal":False,
+            "warning":"Economic calendar feed unavailable; Chief must review macro/news risk manually.",
+        }
+    current=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    currencies={symbol[:3].upper(),symbol[3:].upper()}
+    matched=[]
+    blocked=[]
+    for event in payload.get("items",[]):
+        if str(event.get("currency","")).upper() not in currencies:
+            continue
+        mode=str(event.get("time_mode") or event.get("timeMode") or "tentative").lower()
+        stamp=event.get("timestamp") or event.get("time")
+        try:
+            event_time=datetime.fromisoformat(str(stamp).replace("Z","+00:00")).astimezone(timezone.utc)
+        except (TypeError,ValueError):
+            continue
+        minutes=(event_time-current).total_seconds()/60.0
+        event_item={
+            "event_id":event.get("event_id") or event.get("eventId"),
+            "title":event.get("name") or event.get("title"),
+            "currency":event.get("currency"),
+            "importance":str(event.get("importance","")).lower(),
+            "timestamp":event_time.isoformat(),"time_mode":mode,
+            "minutes_to_event":round(minutes,1),
+            "actual":event.get("actual"),"forecast":event.get("forecast"),
+            "previous":event.get("previous"),"source_url":event.get("source_url") or event.get("sourceUrl"),
+        }
+        if -15 <= minutes <= 1440:
+            matched.append(event_item)
+        if (event_item["importance"]=="high" and mode=="exact" and -15 <= minutes <= 30):
+            blocked.append(event_item)
+    return {
+        "status":"AVAILABLE_PROVIDER_COVERAGE_NOT_INDEPENDENTLY_AUDITED",
+        "provider_id":payload.get("provider_id","BIQUOTE_PUBLIC_ECONOMIC_CALENDAR"),
+        "retrieved_at":payload.get("retrieved_at"),
+        "feed_completeness":"NOT_INDEPENDENTLY_VERIFIED",
+        "matched_events":matched,
+        "high_impact_event_window":blocked,
+        "block_new_signal":bool(blocked),
+        "warning":None if matched else "No matching provider event returned; calendar coverage is not independently complete.",
+    }
 
 
 def _auth(value: str | None) -> None:
@@ -233,6 +282,12 @@ def generate_signals(authorization: str | None = Header(default=None),
     ):
         raise HTTPException(status_code=422, detail="Signal generation currently requires live BiQuote coverage: EURUSD, GBPUSD, USDJPY")
     items, failures = [], []
+    try:
+        calendar_payload=fetch_biquote_economic_calendar(limit=200,importance="high")
+        calendar_status="AVAILABLE"
+    except Exception as exc:
+        calendar_payload=None
+        calendar_status=f"UNAVAILABLE:{type(exc).__name__}"
     registry = SnapshotRegistry(str(BASE / "data" / "snapshots.sqlite3"))
     for symbol in requested:
         try:
@@ -254,6 +309,15 @@ def generate_signals(authorization: str | None = Header(default=None),
                 else:
                     failures.append(record)
             continue
+        calendar_context=_economic_calendar_context(symbol,calendar_payload)
+        if calendar_context["block_new_signal"]:
+            for family,timeframe in FAMILY_TF.items():
+                items.append({
+                    "status":"NO_SIGNAL","reason":"HIGH_IMPACT_EVENT_WINDOW",
+                    "symbol":symbol,"family":family,"timeframe":timeframe,
+                    "economic_calendar_context":calendar_context,
+                })
+            continue
         for family, timeframe in FAMILY_TF.items():
             verified = None
             try:
@@ -267,6 +331,9 @@ def generate_signals(authorization: str | None = Header(default=None),
                     source_timestamp=verified["source_timestamp"], snapshot_id=verified["snapshot_id"], status="VALID")
                 snapshot.validate(min_bars=MIN_BARS)
                 result = build_signal(verified, family)
+                result["economic_calendar_context"]=calendar_context
+                if calendar_status != "AVAILABLE":
+                    result["chief_review_warning"]="ECONOMIC_CALENDAR_UNAVAILABLE_RISK_UNKNOWN"
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
                     # Use current provider Bid/Ask for the actual entry, never the last
                     # historical candle close. Re-anchor all risk levels to that quote.
@@ -338,6 +405,7 @@ def generate_signals(authorization: str | None = Header(default=None),
             "active_signals": sum(x.get("status") == "ACTIVE_RULE_BASED_SIGNAL" for x in items),
             "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),
             "signals": items, "provider_failures": failures,
+            "economic_calendar_status": calendar_status,
             "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
             "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
 

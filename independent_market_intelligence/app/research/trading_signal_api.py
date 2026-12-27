@@ -24,6 +24,7 @@ from app.data.contracts import MarketSnapshot
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
+from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -92,7 +93,10 @@ def _rsi(closes: list[float], period: int = 14) -> float:
 
 
 def build_signal(snapshot: dict, family: str) -> dict:
+    family = str(family).strip().upper()
     candles = snapshot.get("candles")
+    if family not in FAMILY_TF:
+        return {"status": "NO_SIGNAL", "reason": "UNSUPPORTED_FAMILY", "family": family}
     if not isinstance(candles, list) or len(candles) < MIN_BARS:
         return {"status": "NO_SIGNAL", "reason": "INSUFFICIENT_VALIDATED_CANDLES", "family": family}
     closes = [float(c["close"]) for c in candles]
@@ -103,29 +107,74 @@ def build_signal(snapshot: dict, family: str) -> dict:
     atr = _atr(candles)
     if not math.isfinite(atr) or atr <= 0:
         return {"status": "NO_SIGNAL", "reason": "ATR_UNAVAILABLE", "family": family}
-    fast, slow = _ema(closes[-100:], 20), _ema(closes[-100:], 50)
-    rsi = _rsi(closes)
-    recent = candles[-21:-1]
-    prior_high = max(float(x["high"]) for x in recent)
-    prior_low = min(float(x["low"]) for x in recent)
-    bullish = entry > fast > slow and 52 <= rsi <= 72 and entry > prior_high
-    bearish = entry < fast < slow and 28 <= rsi <= 48 and entry < prior_low
-    if bullish == bearish:
-        return {"status": "NO_SIGNAL", "reason": "SETUP_NOT_CONFIRMED_OR_CONFLICTING", "family": family,
-                "snapshot_id": snapshot.get("snapshot_id"), "market_timestamp": last.get("timestamp")}
-    direction = "BUY" if bullish else "SELL"
-    risk = atr * 1.6
-    sl = entry - risk if bullish else entry + risk
-    tps = [entry + risk * r if bullish else entry - risk * r for r in (1.5, 2.5, 3.5)]
+
+    # Each family must pass its own dedicated horizon engine. OHLC-only proxies
+    # are retained as evidence and are never described as true order flow.
+    try:
+        diagnostic_snapshot = MarketSnapshot(
+            symbol=snapshot["symbol"], timeframe=snapshot["timeframe"],
+            candles=tuple(candles), source=snapshot.get("source","UNKNOWN"),
+            source_timestamp=snapshot.get("source_timestamp") or last.get("timestamp"),
+            snapshot_id=snapshot.get("snapshot_id","UNREGISTERED-SNAPSHOT"),
+            status="VALID",
+        )
+        family_evidence = run_family_engine(diagnostic_snapshot, family)
+    except Exception as exc:
+        return {"status":"NO_SIGNAL","reason":"FAMILY_ENGINE_VALIDATION_FAILED",
+                "reason_detail":type(exc).__name__,"family":family,
+                "snapshot_id":snapshot.get("snapshot_id")}
+
+    if family == "FUTURE_TURNING_POINT":
+        candidates=(family_evidence.get("turning_point_diagnostic") or {}).get("candidates") or []
+        if not candidates:
+            return {"status":"NO_SIGNAL","reason":"NO_CONFIRMED_TURNING_POINT",
+                    "family":family,"snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        direction=candidates[0]["direction"]
+        bullish=direction=="BUY"
+        bearish=direction=="SELL"
+        rsi=_rsi(closes)
+        fast=_ema(closes[-100:],20)
+        slow=_ema(closes[-100:],50)
+        risk=atr*1.6
+        turning_point_candidate=candidates[0]
+    else:
+        fast, slow = _ema(closes[-100:], 20), _ema(closes[-100:], 50)
+        rsi = _rsi(closes)
+        recent = candles[-21:-1]
+        prior_high = max(float(x["high"]) for x in recent)
+        prior_low = min(float(x["low"]) for x in recent)
+        bullish = entry > fast > slow and 52 <= rsi <= 72 and entry > prior_high
+        bearish = entry < fast < slow and 28 <= rsi <= 48 and entry < prior_low
+        if bullish == bearish:
+            return {"status":"NO_SIGNAL","reason":"SETUP_NOT_CONFIRMED_OR_CONFLICTING",
+                    "family":family,"snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        direction="BUY" if bullish else "SELL"
+        if family_evidence.get("diagnostic_bias") != direction:
+            return {"status":"NO_SIGNAL","reason":"FAMILY_ENGINE_DISAGREEMENT",
+                    "family":family,"directional_setup":direction,
+                    "family_diagnostic_bias":family_evidence.get("diagnostic_bias"),
+                    "snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        risk=atr*1.6
+        turning_point_candidate=None
+
+    sign=1.0 if bullish else -1.0
+    sl=entry-sign*risk
+    tps=[entry+sign*risk*r for r in (1.5,2.5,3.5)]
+    if not math.isfinite(entry) or entry<=0 or not math.isfinite(sl) or sl<=0:
+        return {"status":"NO_SIGNAL","reason":"PRICE_LEVEL_VALIDATION_FAILED","family":family}
     if (bullish and not sl < entry < tps[0] < tps[1] < tps[2]) or (bearish and not tps[2] < tps[1] < tps[0] < entry < sl):
-        return {"status": "NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
+        return {"status":"NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
+    engine_version=ENGINE_VERSIONS[family]
     return {
-        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:atr-breakout-v1")),
+        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:{engine_version}")),
         "status": "ACTIVE_RULE_BASED_SIGNAL",
         "candidate_state": "PENDING_CHIEF_REVIEW",
         "chief_decision_required": True,
         "organization_output": "PENDING_CHIEF_APPROVAL",
-        "signal_type": "REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
+        "signal_type": "REAL_MARKET_DATA_FAMILY_ENGINE_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
         "family": family, "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],
         "direction": direction, "entry": round(entry, 8), "stop_loss": round(sl, 8),
         "take_profits": [round(x, 8) for x in tps],
@@ -135,9 +184,17 @@ def build_signal(snapshot: dict, family: str) -> dict:
         "snapshot_id": snapshot["snapshot_id"], "snapshot_sha256": snapshot.get("checksum_sha256"),
         "source": snapshot.get("source"), "source_license_ref": snapshot.get("source_license_ref"),
         "provider_dataset_id": snapshot.get("provider_dataset_id"),
-        "strategy_version": "imi-ema20-ema50-rsi14-20bar-breakout-atr16-v1",
+        "strategy_version": engine_version,
+        "family_engine_evidence": family_evidence,
+        "turning_point_candidate": turning_point_candidate,
         "score_semantics": "RULE_CONDITION_COUNT_NOT_PROBABILITY",
-        "setup_checks": {"ema_trend": True, "rsi_filter": True, "20_bar_breakout": True, "atr_risk_levels": True},
+        "setup_checks": {
+            "ema_trend": bool(family!="FUTURE_TURNING_POINT"),
+            "rsi_filter": bool(family!="FUTURE_TURNING_POINT"),
+            "20_bar_breakout": bool(family!="FUTURE_TURNING_POINT"),
+            "family_specific_engine": True,
+            "atr_risk_levels": True,
+        },
         "validation_status": "NOT_YET_FORWARD_VALIDATED",
         "trading": "NOT_EXECUTED",
     }

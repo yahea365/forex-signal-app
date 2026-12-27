@@ -511,7 +511,7 @@ A bounded, read-only job on `azar.win2612211` ran as `imi-runner`. No production
 - PostgreSQL accepted connections on `127.0.0.1:5432`; Redis returned `PONG`. Redis reports AOF disabled and RDB save rules `900 1 300 10 60 10000`; application queue ownership/durability is still unproven.
 - Grafana, Prometheus, Node Exporter and Ollama loopback endpoints returned HTTP 200. Prometheus targets `prometheus` and `imi-vps` both reported `up=1`.
 - `imi-prometheus.service` and `imi-node-exporter.service` are active. Legacy `prometheus.service` and `prometheus-node-exporter.service` remain failed; no restart/cleanup was attempted because the IMI-prefixed services are healthy.
-- Ollama is active and the installed model tag is `qwen2.5-coder:3b`. No inference was run. Latest probe: 5.8 GiB RAM total, about 2.6 GiB free, 2.0 GiB swap used with about 14 MiB free, load `0.21 / 0.28 / 0.19`. The weekly Qwen resource guard must defer inference at this swap level.
+- Ollama is active and the installed model tag is `qwen2.5-coder:3b`. No inference was run. Latest probe: 5.8 GiB RAM total, about 2.6 GiB free, 2.0 GiB swap used with about 17 MiB free, load `0.21 / 0.28 / 0.19`. The weekly Qwen resource guard must defer inference at this swap level.
 - Runtime reports `IMI_ENV=production`, external AI and independent generator flags enabled, scheduler and market scan enabled. Build/deployed commit/branch/timestamp metadata are unset; therefore the remediation branch is not proven deployed.
 - 36 SQLite databases remain in the runtime data directory. PostgreSQL service readiness does not mean the app has migrated to PostgreSQL.
 
@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Latest PR full-history Gitleaks scan `52075860153` examined 3,830 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | A | Latest PR full-history Gitleaks scan `52076241806` examined 3,833 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -641,3 +641,11 @@ Latest completed PR validation set on the code-equivalent head before the final 
 - PR run `52075860153`: full-history Gitleaks scan examined 3,830 commits and reported no leaks.
 - PR run `52075860161`: read-only VPS diagnostics and SQLite schema inventory succeeded.
 - PR #76 remains Draft/open/unmerged at head `2205e68b0bd7657415dc8da0824b7501711bfb18`; no production deployment or merge.
+
+
+## Latest privacy-safe runtime probe — 2026-12-27 07:39 UTC
+
+- Read-only diagnostics run `52076241863` succeeded. Secret metadata now emits only a boolean/count; it does not print secret variable names or values.
+- Current VPS snapshot: load `0.19 / 0.18 / 0.20`, RAM 5.8 GiB total / 2.6 GiB free, swap 2.0 GiB total / 17 MiB free. Ollama remains HTTP 200 with `qwen2.5-coder:3b`; no inference was run.
+- External AI and independent generator flags remain true in the existing runtime; Groq remains the configured provider and model revision remains unpinned. The branch cost gate is not deployed.
+- The latest full-history Gitleaks run `52076241806` scanned 3,833 commits and found no leaks.

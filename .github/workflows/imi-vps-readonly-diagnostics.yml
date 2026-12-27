@@ -119,6 +119,27 @@ jobs:
               journalctl -u cron --since "48 hours ago" -o short-iso --no-pager 2>/dev/null |
                 grep -F "run_imi_backup.sh" | tail -10 || true
             fi
+            echo "=== SQLITE SCHEMA INVENTORY (READ-ONLY; NO ROW CONTENT) ==="
+            python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          root = Path.home() / "imi-runtime" / "data"
+          files = sorted(root.glob("*.sqlite3"))
+          print(f"SQLITE_DATABASE_COUNT={len(files)}")
+          for path in files:
+              try:
+                  connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+                  integrity = connection.execute("PRAGMA quick_check").fetchone()[0]
+                  tables = [row[0] for row in connection.execute(
+                      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                  ).fetchall()]
+                  print(f"SQLITE_SCHEMA db={path.name} bytes={path.stat().st_size} tables={len(tables)} quick_check={integrity}")
+                  for table in tables:
+                      print(f"SQLITE_TABLE db={path.name} name={table}")
+                  connection.close()
+              except Exception as exc:
+                  print(f"SQLITE_SCHEMA_ERROR db={path.name} error={type(exc).__name__}")
+          PY
             echo "=== DATABASE / CACHE READ-ONLY PROBES ==="
             if command -v pg_isready >/dev/null 2>&1; then
               pg_isready -h 127.0.0.1 -p 5432 2>&1 || true

@@ -90,5 +90,6 @@ test('native API token requests require explicit exact-host approval and disable
   expect(source).toContain('InetAddress.getAllByName(host)');
   expect(source).toContain('requirePublicDnsTarget(host)');
   expect(source).toContain('API token destination is not the user-approved IMI host');
+  expect(source).toContain('path.equals("/api/chief/signal-decisions")');
   expect(source).toContain('setInstanceFollowRedirects(false)');
 });

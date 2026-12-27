@@ -153,11 +153,13 @@ def _live_quote(symbol: str) -> dict[str, Any]:
     return quote
 
 
-def _costs(raw: dict[str, Any], symbol: str) -> ExecutionCosts:
+def _costs(raw: dict[str, Any], symbol: str, entry_spread: float | None = None) -> ExecutionCosts:
     try:
         quote=_live_quote(symbol)
+        live_spread=float(quote["spread"])
+        effective_spread=live_spread if entry_spread is None else (float(entry_spread)+live_spread)/2.0
         costs=ExecutionCosts(
-            spread_price=float(quote["spread"]),
+            spread_price=effective_spread,
             slippage_price_per_side=raw["slippage_price_per_side"],
             commission_usd_round_turn=raw["commission_usd_round_turn"],
             swap_usd=raw["swap_usd"],
@@ -295,7 +297,7 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
         "direction":direction,"entry_price":entry,"stop_loss":stop,"take_profit":target,
         "lot_size":FIXED_LOT,"contract_units":FIXED_LOT*100000,
         "quote_to_usd_rate_at_open":conversion,"conversion_source_at_open":body.conversion_source,
-        "entry_bid":quote["bid"],"entry_ask":quote["ask"],"entry_quote_timestamp":quote["timestamp"],
+        "entry_bid":quote["bid"],"entry_ask":quote["ask"],"entry_quote_timestamp":quote["timestamp"],"entry_spread":quote["spread"],
         "entry_quote_source":quote["upstream_source"],"entry_quote_age_seconds":quote["quote_age_seconds"],
         "costs_at_open":costs.__dict__,"signal_snapshot_sha256":snap["checksum_sha256"],
         "chief_decision_id":_require_chief_approval(body.signal_id,signal)["decision_id"],
@@ -316,7 +318,7 @@ def mark_paper_position(position_id: str, body: PositionSnapshotInput, authoriza
     if _aware_timestamp(snap["source_timestamp"],"mark timestamp") <= _aware_timestamp(opened["event_at"],"position opened_at"):
         raise HTTPException(status_code=409,detail="Mark snapshot must be later than position opening")
     mark=_last_close(snap)
-    costs=_costs(body.costs,opened["symbol"])
+    costs=_costs(body.costs,opened["symbol"],float(opened["entry_spread"]))
     conversion=_conversion(body.quote_to_usd_rate,body.conversion_source)
     result=mark_to_market(entry_price=opened["entry_price"],mark_price=mark,direction=opened["direction"],
         quote_to_usd_rate=conversion,costs=costs,lot_size=FIXED_LOT)

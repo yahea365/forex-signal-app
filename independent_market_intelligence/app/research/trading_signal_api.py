@@ -23,6 +23,7 @@ from app.data.snapshot_registry import SnapshotRegistry
 from app.data.contracts import MarketSnapshot
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 from app.research.family_contract import FAMILY_TIMEFRAMES
+from app.research.chief_decision_registry import ChiefDecisionRegistry
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -276,6 +277,22 @@ def active_signals(limit: int = Query(default=100, ge=1, le=500),
     _init()
     with sqlite3.connect(DB) as con:
         rows = con.execute("SELECT payload FROM signals ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"items": [json.loads(row[0]) for row in rows], "count": len(rows),
+    decision_db = BASE / "data" / "chief_decisions.sqlite3"
+    decisions = {}
+    if decision_db.exists():
+        registry = ChiefDecisionRegistry(str(decision_db))
+        decisions = {item["signal_id"]: item for item in registry.list(limit=2000)}
+    items = []
+    for row in rows:
+        signal = json.loads(row[0])
+        decision = decisions.get(signal.get("signal_id"))
+        signal["chief_decision_status"] = decision.get("decision") if decision else "PENDING"
+        signal["chief_decision_id"] = decision.get("decision_id") if decision else None
+        signal["chief_approval_id"] = decision.get("decision_id") if decision and decision.get("decision") == "APPROVE" else None
+        signal["chief_approved_at"] = decision.get("decided_at") if decision and decision.get("decision") == "APPROVE" else None
+        signal["paper_trading_eligible"] = bool(decision and decision.get("decision") == "APPROVE")
+        items.append(signal)
+    return {"items": items, "count": len(items),
             "ledger": "LOCAL_SQLITE_APPEND_ONLY_BY_SIGNAL_ID",
+            "decision_authority": "CHIEF_DECISION_ENGINEER",
             "performance_claim": "NOT_FORWARD_VALIDATED"}

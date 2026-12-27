@@ -65,6 +65,10 @@ jobs:
           set_runtime_var IMI_APPROVED_DATA_SOURCES BIQUOTE_PUBLIC_MT5_FEED
           set_runtime_var IMI_MARKET_SCAN_SYMBOLS EURUSD,GBPUSD,USDJPY
           set_runtime_var IMI_MARKET_SCAN_INTERVAL_MINUTES 15
+          set_runtime_var IMI_BUILD_VERSION "IMI-${GITHUB_SHA:0:12}"
+          set_runtime_var IMI_DEPLOYED_GIT_SHA "$GITHUB_SHA"
+          set_runtime_var IMI_DEPLOYED_BRANCH "$GITHUB_REF_NAME"
+          set_runtime_var IMI_DEPLOYED_AT_UTC "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
           # Preserve any existing operator-managed AI settings. A dedicated Groq
           # Actions secret can provide the standard OpenAI-compatible preset.
@@ -202,15 +206,56 @@ jobs:
             echo "::warning::Could not install a persistent runner watchdog; the runner may disconnect when the SSH session closes."
           fi
 
-      - name: Verify shadow service and fail-closed readiness
+      - name: Verify deployed version, commit, fail-closed health and readiness
+        shell: bash
         run: |
-          curl --fail --silent --show-error http://127.0.0.1:8018/health
-          echo "Protected readiness diagnostic remains separate; shadow trading stays disabled."
-          pgrep -u "$(id -u)" -f "[u]vicorn app.main:app" >/dev/null
+          set -euo pipefail
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
-          curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest
+          health_file="$RUNNER_TEMP/imi-post-deploy-health.json"
+          readiness_file="$RUNNER_TEMP/imi-post-deploy-readiness.json"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health -o "$health_file"; then
+              break
+            fi
+            sleep 2
+          done
+          test -s "$health_file"
+          python3 - "$health_file" "$GITHUB_SHA" "$GITHUB_REF_NAME" <<'PY'
+          import json,sys
+          path,expected_sha,expected_branch=sys.argv[1:]
+          data=json.load(open(path,encoding="utf-8"))
+          required={
+              "status":"ok","mode":"shadow_research","trading":"DISABLED",
+              "signal_emission":"DISABLED","build_commit":expected_sha,
+              "deployment_branch":expected_branch,
+          }
+          for key,value in required.items():
+              actual=data.get(key)
+              print(f"POST_DEPLOY_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Post-deploy invariant failed for {key}")
+          if not data.get("build_version") or data["build_version"] == "UNVERSIONED":
+              raise SystemExit("Build version metadata is missing")
+          if not data.get("deployed_at_utc") or data["deployed_at_utc"] == "UNKNOWN":
+              raise SystemExit("Deployment timestamp metadata is missing")
+          print("POST_DEPLOY_RUNTIME_HEALTH=PASS")
+          PY
+          code="$(curl --silent --show-error --max-time 10 -H "Authorization: Bearer $IMI_API_TOKEN" -o "$readiness_file" -w '%{http_code}' http://127.0.0.1:8018/api/operations/readiness || true)"
+          test "$code" = "200"
+          python3 - "$readiness_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          if not isinstance(data.get("status"),str):
+              raise SystemExit("Readiness status is missing")
+          print("POST_DEPLOY_READINESS_STATUS="+data["status"])
+          print("POST_DEPLOY_READINESS_BLOCKERS="+str(len(data.get("blockers",[]))))
+          print("POST_DEPLOY_READINESS_WARNINGS="+str(len(data.get("warnings",[]))))
+          print("READINESS_IS_DIAGNOSTIC_ONLY=true")
+          PY
+          pgrep -u "$(id -u)" -f "[u]vicorn app.main:app" >/dev/null
+          curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest >/dev/null
           curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "MARKET INTELLIGENCE"
           curl --fail --silent --show-error http://127.0.0.1:8018/legacy | grep -q "page-candidates"
-          echo "IMI professional terminal, preserved research dashboard, and candidate API smoke checks passed."
+          echo "IMI professional terminal, preserved research dashboard, candidate API and post-deploy checks passed."

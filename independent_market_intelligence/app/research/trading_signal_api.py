@@ -277,6 +277,17 @@ def generate_signals(authorization: str | None = Header(default=None),
                         raise ValueError("invalid live quote geometry")
                     if risk <= 0 or spread > risk * 0.10:
                         raise ValueError("live spread is too large relative to the setup risk")
+                    reference_entry=float(result["entry"])
+                    entry_tolerance=max(spread*2.0,risk*0.20)
+                    if abs(entry-reference_entry)>entry_tolerance:
+                        items.append({
+                            "status":"NO_SIGNAL","reason":"ENTRY_DRIFT_EXCEEDED",
+                            "symbol":symbol,"family":family,"timeframe":timeframe,
+                            "snapshot_id":result.get("snapshot_id"),
+                            "reference_entry":reference_entry,"live_entry":entry,
+                            "maximum_drift":entry_tolerance,
+                        })
+                        continue
                     sign = 1.0 if result["direction"] == "BUY" else -1.0
                     result["entry"] = round(entry, 8)
                     result["stop_loss"] = round(entry - sign * risk, 8)

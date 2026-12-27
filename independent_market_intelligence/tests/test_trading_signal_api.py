@@ -194,6 +194,7 @@ def test_active_signal_reads_the_same_chief_ledger_used_by_approval_api(tmp_path
         "symbol": "EURUSD", "family": "SCALP", "timeframe": "M5",
         "direction": "BUY", "status": "ACTIVE_RULE_BASED_SIGNAL",
         "created_at": "2026-12-27T10:00:00+00:00",
+        "market_timestamp": "2026-12-27T09:55:00+00:00",
         "snapshot_id": "snapshot-chief-001", "snapshot_sha256": "a" * 64,
         "entry": 1.1, "stop_loss": 1.099, "take_profits": [1.101, 1.102, 1.103],
     }

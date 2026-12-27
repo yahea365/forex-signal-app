@@ -587,3 +587,13 @@ This is a code/configuration correction only. It is not active on the current VP
 ### Approval needed
 
 - **IMI-009 / IMI-011 — B:** authorize one of (a) disabling the current external Groq provider and restarting only the IMI API under a reviewed change window, or (b) explicitly approving a provider budget/cost ceiling and the associated positive per-call estimate. No action was taken pending approval.
+
+
+## External-provider and CI smoke-probe safety follow-up — 2026-12-27
+
+- The external specialist gateway no longer auto-approves Groq because a `GROQ_API_KEY` exists. Both external specialist calls and independent-AI generator calls now fail closed unless `IMI_EXTERNAL_AI_COST_APPROVED=true`, the provider is explicitly allowlisted, and a positive operator-supplied per-call cost estimate is configured. The default in `.env.example` is false/empty. Local loopback Ollama remains exempt from this external-cost flag.
+- New tests cover key-only non-authorization, missing cost approval, missing/non-positive estimates, and local Ollama operation without external approval.
+- The CI-only OVH anonymous smoke probe is now opt-in behind both repository variables `IMI_EXTERNAL_AI_SMOKE_APPROVED=true` and `IMI_EXTERNAL_AI_COST_APPROVED=true`; the script itself also checks both flags and records a no-network skip otherwise. Default behavior is skip.
+- Historical CI run `52074259814` executed one generic anonymous OVH connectivity probe before this gate was added. The receipt recorded `auth_mode=NONE`, `payload_scope=GENERIC_CONNECTIVITY_TEST_ONLY`, no market/user data, no trading instruction, and no provider request ID. No billing/charge evidence was available; no claim is made that the request was free or billed. Subsequent CI run `52074618949` skipped the external probe because explicit repository approval was absent.
+- Run `52074618949` completed **1,124 tests passed, 1 warning, 0 failures**; workflow syntax and dependency audit passed. The one warning is Starlette's deprecation notice for the current httpx/TestClient combination. Latest branch head `de8371d3f0d8699ff489706db10b06b6843a1c52` adds a second guard requiring both smoke approval and cost approval; its new CI run is pending.
+- The current VPS Groq configuration remains untouched and is not protected by this branch-only code until approved deployment. The runtime has not been restarted and no provider call was made by this assistant.

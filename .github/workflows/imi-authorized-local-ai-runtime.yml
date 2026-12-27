@@ -6,6 +6,9 @@ on:
       - "imi/remediation-2026-12-27"
     paths:
       - ".github/workflows/imi-authorized-local-ai-runtime.yml"
+      - "independent_market_intelligence/app/core/**"
+      - "independent_market_intelligence/app/research/**"
+      - "independent_market_intelligence/deploy/**"
 
 permissions:
   contents: read

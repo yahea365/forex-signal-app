@@ -160,8 +160,8 @@ def _fetch_range(from_date: str, to_date: str, countries: str | None,
 
 @router.get("/api/economic-calendar")
 def get_economic_calendar(
-    from_date: str = Query(default_factory=lambda:(date.today()-timedelta(days=1)).isoformat(),max_length=10),
-    to_date: str = Query(default_factory=lambda:(date.today()+timedelta(days=7)).isoformat(),max_length=10),
+    from_date: str | None = Query(default=None,max_length=10),
+    to_date: str | None = Query(default=None,max_length=10),
     countries: str | None = Query(default=None,max_length=200),
     importance: str | None = Query(default=None,max_length=10),
     event_type: str | None = Query(default=None,alias="type",max_length=12),
@@ -169,7 +169,10 @@ def get_economic_calendar(
     authorization: str | None = Header(default=None),
 ):
     _authorize(authorization)
-    return _fetch_range(from_date,to_date,countries,importance,event_type,limit)
+    today=datetime.now(timezone.utc).date()
+    return _fetch_range(from_date or (today-timedelta(days=1)).isoformat(),
+                        to_date or (today+timedelta(days=7)).isoformat(),
+                        countries,importance,event_type,limit)
 
 
 @router.get("/api/economic-calendar/countries")

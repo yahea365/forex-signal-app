@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | B | Gitleaks scan passed with no findings, but reported 30-commit scope must be reconciled with the 112-commit PR ancestry before closure. |
+| IMI-021 | A | Full-history Gitleaks scan `52075526461` examined 3,827 reachable commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -608,3 +608,10 @@ This is a code/configuration correction only. It is not active on the current VP
 - `paper_trading.sqlite3` contains only the append-only `paper_replays` table with columns `run_id`, `created_at`, `trade_count`, `starting_capital_usd`, `ending_equity_usd`, `checksum_sha256`, and `result_json`. There is no open-position, position-event, or central transaction table in this runtime.
 - `chief_signal_decisions.sqlite3` contains the append-only `chief_signal_decisions` table with decision ID, signal ID, origin family, decision, rationale, evidence refs, decision timestamp and payload checksum. `family_manager_signal_decisions.sqlite3` remains a separate manager-decision ledger. The branch code uses the Chief ledger as the single Chief source of truth for both organization and Paper Trading APIs.
 - The schema inventory reinforces IMI-013, IMI-022 and IMI-024 as B items: a populated PostgreSQL migration, durable paper-position ledger and open-position monitoring are not present in the current runtime.
+
+
+## Full-history secret scan closure — 2026-12-27 07:32 UTC
+
+- Gitleaks full-history run `52075526461` completed successfully. Git reported 3,872 reachable commits; Gitleaks scanned 3,827 commits and reported **no leaks**.
+- The previous six `generic-api-key` matches were confirmed as documented 40-character Git commit IDs in `docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA.md`, not credentials. The allowlist is limited to the exact two commit IDs and that exact file path. No broad rule or whole-file suppression was added.
+- IMI-021 is therefore classified **A — corrected and tested**. Secret values were never emitted; no actual secret rotation was indicated by this scan.

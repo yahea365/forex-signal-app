@@ -1,0 +1,204 @@
+name: IMI authorized local-AI runtime hardening
+
+on:
+  push:
+    branches:
+      - "imi/remediation-2026-12-27"
+    paths:
+      - ".github/workflows/imi-authorized-local-ai-runtime.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-authorized-local-ai-runtime
+  cancel-in-progress: false
+
+jobs:
+  harden-runtime:
+    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/imi/remediation-2026-12-27'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 8
+    steps:
+      - name: Verify the exact dedicated IMI VPS runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test -f "$HOME/.config/imi/runtime.env"
+          test -x "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+          echo "IMI_RUNNER_IDENTITY=VERIFIED"
+          echo "IMI_RUNTIME_ENV=FOUND"
+          echo "IMI_SERVICE_SUPERVISOR=FOUND"
+
+      - name: Verify local Qwen is installed without running inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
+            python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
+          echo "OLLAMA_API=AVAILABLE"
+          echo "QWEN_MODEL=qwen2.5-coder:3b"
+          echo "INFERENCE_EXECUTED=false"
+
+      - name: Back up and enforce local-only AI provider configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$HOME/.config/imi/runtime.env"
+          backup="$HOME/.config/imi/runtime.env.pre-local-ai-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp --preserve=mode,ownership "$env_file" "$backup"
+          chmod 600 "$backup"
+          export IMI_RUNTIME_ENV_FILE="$env_file"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import tempfile
+
+          path = Path(os.environ["IMI_RUNTIME_ENV_FILE"])
+          managed = {
+              "IMI_ENABLE_EXTERNAL_AI": "false",
+              "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+              "IMI_APPROVED_SPECIALIST_PROVIDERS": "",
+              "IMI_SPECIALIST_GATEWAY_URL": "",
+              "IMI_SPECIALIST_GATEWAY_TOKEN": "",
+              "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "",
+              "IMI_SPECIALIST_GATEWAY_MODEL_ID": "",
+              "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "",
+              "IMI_SPECIALIST_ROLE_ROUTES_JSON": "",
+              "IMI_SPECIALIST_ROLE_ROUTES": "",
+              "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "",
+              "IMI_SPECIALIST_GATEWAY_PROTOCOL": "",
+              "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "",
+              "GROQ_API_KEY": "",
+              "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+              "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+              "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+              "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_MODEL_VERSION": "qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_BASE_URL": "http://127.0.0.1:11434/v1",
+              "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "127.0.0.1",
+              "IMI_INDEPENDENT_AI_API_KEY": "ollama-local-no-auth-token",
+              "IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL": "",
+          }
+          lines = path.read_text(encoding="utf-8").splitlines()
+          kept = []
+          for line in lines:
+              stripped = line.strip()
+              if not stripped or stripped.startswith("#") or "=" not in line:
+                  kept.append(line)
+                  continue
+              key = line.split("=", 1)[0].strip()
+              if key not in managed:
+                  kept.append(line)
+          kept.extend(f"{key}={value}" for key, value in managed.items())
+          fd, temp_name = tempfile.mkstemp(prefix=".runtime.env.", dir=path.parent, text=True)
+          try:
+              with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                  handle.write("\n".join(kept) + "\n")
+                  handle.flush()
+                  os.fsync(handle.fileno())
+              os.chmod(temp_name, 0o600)
+              os.replace(temp_name, path)
+          finally:
+              if os.path.exists(temp_name):
+                  os.unlink(temp_name)
+          print("EXTERNAL_SPECIALIST_PROVIDER=DISABLED")
+          print("EXTERNAL_AI_COST_APPROVAL=FALSE")
+          print("FIFTH_FAMILY_PROVIDER=OLLAMA")
+          print("FIFTH_FAMILY_MODEL=qwen2.5-coder:3b")
+          print("RUNTIME_ENV_BACKUP=CREATED")
+          print("SECRET_VALUES=NOT_PRINTED")
+          PY
+          chmod 600 "$env_file"
+
+      - name: Restart only the IMI user service and verify fail-closed runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$HOME/.config/imi/runtime.env"
+          backup="$(find "$HOME/.config/imi" -maxdepth 1 -type f -name 'runtime.env.pre-local-ai-*' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+          test -n "$backup"
+
+          restart_imi() {
+            if systemctl --user cat imi-shadow.service >/dev/null 2>&1; then
+              systemctl --user daemon-reload
+              systemctl --user restart imi-shadow.service
+            else
+              pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
+              for _ in $(seq 1 20); do
+                if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              if pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+                echo "IMI process did not stop gracefully; refusing forced termination." >&2
+                return 1
+              fi
+              /bin/bash "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+            fi
+          }
+
+          wait_health() {
+            for _ in $(seq 1 60); do
+              if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health -o "$RUNNER_TEMP/imi-health.json"; then
+                python3 - "$RUNNER_TEMP/imi-health.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert data.get("status") == "ok", "health status is not ok"
+          assert data.get("trading") == "DISABLED", "trading must remain disabled"
+          assert data.get("signal_emission") == "DISABLED", "signal emission must remain disabled"
+          print("IMI_HEALTH=OK")
+          print("LIVE_TRADING=DISABLED")
+          print("SIGNAL_EMISSION=DISABLED")
+          PY
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+
+          if ! restart_imi || ! wait_health; then
+            echo "New local-only configuration failed health verification; restoring previous environment." >&2
+            cp --preserve=mode,ownership "$backup" "$env_file"
+            chmod 600 "$env_file"
+            restart_imi || true
+            exit 1
+          fi
+
+          token="$(python3 - "$env_file" <<'PY'
+          import sys
+          from pathlib import Path
+          values={}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1)
+                  values[key.strip()]=value.strip().strip('"').strip("'")
+          print(values.get("IMI_API_TOKEN",""))
+          PY
+          )"
+          test "${#token}" -ge 32
+          curl --fail --silent --show-error --max-time 8 \
+            -H "Authorization: Bearer $token" \
+            http://127.0.0.1:8018/api/research/independent-ai/generator/status \
+            -o "$RUNNER_TEMP/imi-local-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          required={
+              "provider_id":"OLLAMA",
+              "model_id":"qwen2.5-coder:3b",
+              "local_provider":True,
+              "signal_emission":"DISABLED",
+              "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+              "trading":"DISABLED",
+          }
+          for key,value in required.items():
+              actual=data.get(key)
+              print(f"LOCAL_AI_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Local AI runtime invariant failed: {key}")
+          print("LOCAL_AI_RUNTIME=VERIFIED_WITHOUT_INFERENCE")
+          PY
+          unset token

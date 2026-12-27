@@ -17,6 +17,8 @@ FAMILY_DISPATCH_PRIORITY = {
     "FUTURE_TURNING_POINT": 3,
 }
 
+# These are supplementary context frames for analysis, not primary family
+# execution timeframes. Primary mapping is owned by family_contract.FAMILY_TIMEFRAMES.
 FAMILY_CONTEXT_TIMEFRAMES = {
     "SCALP": ("M15", "H1"),
     "SWING": ("M15", "H4", "D1"),

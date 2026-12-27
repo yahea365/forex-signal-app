@@ -272,3 +272,50 @@
 | IMI-005 تا IMI-029 | طبق بخش‌های بالا | ثبت‌شده، اصلاح‌نشده | برنامه مرحله‌ای و تست پذیرش |
 
 **وضعیت نهایی سند:** تمام یافته‌های قابل بازیابی از ممیزی‌های امروز در این دفتر تجمیع شده‌اند. مواردی که هنوز با بررسی خط‌به‌خط یا آزمون زنده تأیید نشده‌اند صریحاً به‌عنوان «اثبات‌نشده/نیازمند بررسی» برچسب خورده‌اند؛ آنها نباید به‌عنوان نقص قطعی یا قابلیت موجود بیش از حد تفسیر شوند.
+
+
+---
+
+## Remediation progress log — 2026-12-27
+
+**Working branch:** `imi/remediation-2026-12-27`  
+**Audit baseline:** `0ec993f274763dfbf08922e58903894deea1d5a4`  
+**Base branch at remediation start:** `independent-market-intelligence/bootstrap`  
+**No merge to the base branch has been performed.**
+
+This log records implementation evidence only. A code change is not considered resolved until its focused tests and relevant CI checks pass.
+
+### Implemented; validation pending
+
+| Audit ID | Progress state | Evidence / remaining acceptance |
+|---|---|---|
+| IMI-001 | PARTIAL — local Android path changed | Local Android candidates now carry `PENDING_CHIEF_REVIEW`, `chief_decision_required=true`, and `PENDING_CHIEF_APPROVAL`. Legacy local active-rule entries are reclassified as pending on read. Central API and all Paper Trading entry points still require independent gate verification. |
+| IMI-002 | PARTIAL — Android native destination pin added | A native Android confirmation dialog approves one exact HTTPS host/port; token requests require that stored exact host. API redirects remain disabled. DNS/IP egress restrictions and negative security tests remain open. |
+| IMI-003 | PARTIAL — backend and local Android checks added | BiQuote rejects timestamps more than 120 seconds in the future; small tolerated skew is exposed as `clock_skew_seconds`. MarketSnapshot rejects future source timestamps beyond the same tolerance. Android local quote/candle paths reject out-of-tolerance future timestamps. Additional providers and update paths remain to be checked. |
+| IMI-005 | IMPLEMENTED IN CODE — tests pending | A shared `app/research/family_contract.py` contract now defines SCALP=M5, SWING=H1, MULTI_DAY=D1, FUTURE_TURNING_POINT=M15. Director, organizational specs, scheduled scan, signal API, and local Android routing consume the canonical mapping. |
+| IMI-006 | PARTIAL — local Android status corrected | Local scan output now reports measured requested/completed/failed counts and derives COMPLETED/PARTIAL/FAILED. Unknown job IDs return NOT_FOUND. Full UI/runtime and server scan lifecycle verification remains open. |
+
+### Files changed on the remediation branch
+
+- `independent_market_intelligence/app/research/family_contract.py`
+- `independent_market_intelligence/app/research/director.py`
+- `independent_market_intelligence/app/research/organizational.py`
+- `independent_market_intelligence/app/research/scheduled_market_scan.py`
+- `independent_market_intelligence/app/research/trading_signal_api.py`
+- `independent_market_intelligence/app/data/biquote_live.py`
+- `independent_market_intelligence/app/data/contracts.py`
+- `independent_market_intelligence/tests/test_trading_signal_api.py`
+- `independent_market_intelligence/tests/test_biquote_live.py`
+- `independent_market_intelligence/tests/test_temporal_contract.py`
+- `imi-android/app/src/main/assets/index.html`
+- `imi-android/app/src/main/java/app/imi/terminal/MainActivity.java`
+- `imi-android/qa/tests/webview-terminal.spec.cjs`
+- `.github/workflows/imi-android-source-validation.yml`
+
+### Validation evidence and caveats
+
+- The research CI caught six failures caused by serializing a `MappingProxyType`; the canonical mapping was changed to a JSON-compatible dictionary. A later run is required to establish the corrected test result.
+- Android JavaScript syntax validation caught a duplicate local variable name; the collision was corrected. A later run is required to establish the corrected result.
+- Research test run 3287 and Android source validation run 1 were observed in progress at the time of this log update.
+- No Qwen full audit was restarted. No Ollama shutdown, VPS service restart, database migration, firewall change, secret rotation, external spend, APK release, or live-trading activation was performed.
+- All other audit IDs remain open until inspected and supported by code/test/runtime evidence. This progress log does not mark untested items as resolved.

@@ -144,7 +144,7 @@ def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(
         "open": 1.1, "high": 1.103 if i == 59 else 1.1005,
         "low": 1.0995, "close": 1.102 if i == 59 else 1.1,
     } for i in range(120)]
-    registry.save({
+    initial_saved = registry.save({
         **provenance, "snapshot_id": "SIGNAL-SNAPSHOT-001",
         "source_timestamp": (base + timedelta(minutes=119)).isoformat(), "candles": before,
     })
@@ -166,6 +166,12 @@ def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(
             return signal if signal_id == "SIGNAL-001" else None
 
     monkeypatch.setattr("app.main.STORE", FakeStore())
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+        signal_id="SIGNAL-001", origin_family="SCALP", decision="APPROVE",
+        rationale="Chief reviewed the immutable signal evidence; research-only replay.",
+        evidence_refs=["SIGNAL-SNAPSHOT-001", initial_saved["checksum_sha256"], "licence-ref-001", "dataset-001"],
+    )
     request = SignalPortfolioReplayInput(trades=[{
         "signal_id": "SIGNAL-001", "outcome_snapshot_id": "OUTCOME-SNAPSHOT-001",
         "quote_to_usd_rate_at_exit": 1.0,
@@ -200,7 +206,7 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
             "timestamp": (base + timedelta(minutes=offset+i)).isoformat(),
             "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
         } for i in range(120)]
-    registry.save({
+    initial_saved = registry.save({
         "snapshot_id": "SOURCE-001", "symbol": "EURUSD", "timeframe": "M5",
         "source": "provider-a", "source_license_ref": "licence-a",
         "provider_dataset_id": "dataset-a",
@@ -223,6 +229,12 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
     class FakeStore:
         def get(self, signal_id): return signal
     monkeypatch.setattr("app.main.STORE", FakeStore())
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+        signal_id="SIGNAL-002", origin_family="SCALP", decision="APPROVE",
+        rationale="Chief reviewed the signal source snapshot; test of provenance mismatch.",
+        evidence_refs=["SOURCE-001", initial_saved["checksum_sha256"], "licence-a", "dataset-a"],
+    )
     request = SignalPortfolioReplayInput(trades=[{
         "signal_id": "SIGNAL-002", "outcome_snapshot_id": "OUTCOME-001",
         "quote_to_usd_rate_at_exit": 1.0,

@@ -319,3 +319,13 @@ def test_external_generator_requires_positive_cost_estimate(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0")
     with pytest.raises(Exception, match="positive operator-supplied estimate"):
         _configuration()
+
+def test_external_generator_requires_explicit_provider_allowlist(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.delenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", raising=False)
+    with pytest.raises(Exception, match="not allowlisted"):
+        _configuration()

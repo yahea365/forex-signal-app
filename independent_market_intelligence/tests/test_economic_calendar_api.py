@@ -30,13 +30,14 @@ def test_economic_calendar_fetch_persists_source_values_and_nulls(tmp_path, monk
     monkeypatch.setattr(api,"_request_json",fake_request)
 
     result=api.get_economic_calendar(
-        from_date="2026-12-27",to_date="2026-12-31",countries="US,EU",
+        from_date="2026-12-27",to_date="2026-12-31",countries="US,EU",currencies="USD",
         importance="high",event_type="indicator",limit=20,authorization=None,
     )
 
     assert captured["path"]=="/api/calendar"
     assert captured["params"]["countries"]=="US,EU"
     assert result["count"]==1
+    assert result["requested_currencies"] == ["USD"]
     item=result["items"][0]
     assert item["actual"] is None
     assert item["forecast"]==2.7

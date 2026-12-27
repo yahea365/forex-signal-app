@@ -83,6 +83,7 @@ jobs:
         if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED == 'true' }}
         continue-on-error: true
         env:
+          IMI_EXTERNAL_AI_SMOKE_APPROVED: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED }}
           IMI_EXTERNAL_AI_RECEIPT_PATH: test-results/external_ai_evidence_ledger.jsonl
         run: python scripts/probe_ovh_ai.py
       - name: Skip external AI smoke test without explicit approval

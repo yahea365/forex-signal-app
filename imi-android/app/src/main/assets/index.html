@@ -260,7 +260,7 @@ async function biquoteQuotes(){
   const rawAge=q.quoteAgeSeconds??q.quote_age_seconds,stamp=q.timestamp||q.time;
   const stampMs=Date.parse(stamp),rawAge=(now-stampMs)/1000;
   const clockSkew=Number.isFinite(rawAge)?Math.max(0,-rawAge):Infinity;
-  const reportedAge=Number(rawAgeValue=q.quoteAgeSeconds??q.quote_age_seconds);
+  const reportedAge=Number(q.quoteAgeSeconds??q.quote_age_seconds);
   const age=Number.isFinite(reportedAge)&&reportedAge>=0?Math.max(Math.max(0,rawAge),reportedAge):Math.max(0,rawAge);
   const state=String(q.marketState||q.market_state||'unknown').toLowerCase();
   const futureTimestampValid=Number.isFinite(stampMs)&&rawAge>=-120;

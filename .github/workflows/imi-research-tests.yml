@@ -80,14 +80,15 @@ jobs:
       - name: Run tests and retain detailed JUnit diagnostics
         run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
       - name: Optional external AI smoke test (requires explicit repository approval)
-        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED == 'true' }}
+        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED == 'true' && vars.IMI_EXTERNAL_AI_COST_APPROVED == 'true' }}
         continue-on-error: true
         env:
           IMI_EXTERNAL_AI_SMOKE_APPROVED: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED }}
+          IMI_EXTERNAL_AI_COST_APPROVED: ${{ vars.IMI_EXTERNAL_AI_COST_APPROVED }}
           IMI_EXTERNAL_AI_RECEIPT_PATH: test-results/external_ai_evidence_ledger.jsonl
         run: python scripts/probe_ovh_ai.py
       - name: Skip external AI smoke test without explicit approval
-        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED != 'true' }}
+        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED != 'true' || vars.IMI_EXTERNAL_AI_COST_APPROVED != 'true' }}
         run: echo "IMI_EXTERNAL_AI_SMOKE=SKIPPED_NO_EXPLICIT_APPROVAL"
       - name: Upload test diagnostics
         if: always()

@@ -19,6 +19,8 @@ from app.research.paper_simulator import (
 )
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.chief_decision_registry import ChiefDecisionRegistry
+from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
+from app.research.organizational import FAMILY_SPECS
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -37,7 +39,30 @@ class ChiefDecisionInput(BaseModel):
 
 
 def _chief_registry() -> ChiefDecisionRegistry:
-    return ChiefDecisionRegistry(str(DATA_DIR / "chief_decisions.sqlite3"))
+    # One authoritative Chief ledger shared with organizational_api.
+    return ChiefDecisionRegistry(str(DATA_DIR / "chief_signal_decisions.sqlite3"))
+
+
+def _family_manager_registry() -> FamilyManagerDecisionRegistry:
+    return FamilyManagerDecisionRegistry(str(DATA_DIR / "family_manager_signal_decisions.sqlite3"))
+
+
+def _require_family_manager_approval(signal_id: str, signal: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
+    family = str(signal.get("family", "")).upper()
+    spec = FAMILY_SPECS.get(family)
+    if spec is None:
+        raise SimulationInputError("Signal does not belong to one of the four manager-led families")
+    decision = _family_manager_registry().latest_for_signal(signal_id)
+    if (
+        decision is None
+        or decision.get("decision") != "APPROVE"
+        or decision.get("family") != family
+        or decision.get("manager_role_id") != spec["manager_id"]
+        or decision.get("snapshot_id") != signal.get("snapshot_id")
+        or decision.get("snapshot_sha256") != snapshot.get("checksum_sha256")
+    ):
+        raise SimulationInputError("Candidate-specific approval from the matching family manager is required before Chief review or Paper Trading")
+    return decision
 
 
 def _registered_signal(signal_id: str) -> dict[str, Any] | None:
@@ -214,6 +239,10 @@ def record_chief_signal_decision(body: ChiefDecisionInput,
         raise HTTPException(status_code=409, detail="Verified source snapshot is missing or does not match the signal")
     if signal.get("snapshot_sha256") and signal["snapshot_sha256"] != snapshot.get("checksum_sha256"):
         raise HTTPException(status_code=409, detail="Signal snapshot checksum does not match the immutable registry")
+    try:
+        _require_family_manager_approval(body.signal_id, signal, snapshot)
+    except SimulationInputError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     required_refs = {
         str(snapshot_id), str(snapshot.get("checksum_sha256") or ""),
         str(snapshot.get("source_license_ref") or ""),
@@ -258,13 +287,14 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
         raise SimulationInputError(f"trade {index} is not an active directional signal")
     if signal.get("data_status") not in {"VALID", None} or not signal.get("snapshot_id"):
         raise SimulationInputError(f"trade {index} does not have verified signal data provenance")
-    _require_chief_approval(signal_id, signal)
     initial_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(signal["snapshot_id"])
     outcome_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(outcome_snapshot_id)
     if initial_snapshot is None or outcome_snapshot is None:
         raise SimulationInputError(f"trade {index} references a missing immutable snapshot")
     if signal.get("snapshot_sha256") and signal["snapshot_sha256"] != initial_snapshot.get("checksum_sha256"):
         raise SimulationInputError(f"trade {index} signal snapshot checksum does not match the stored immutable snapshot")
+    _require_family_manager_approval(signal_id, signal, initial_snapshot)
+    _require_chief_approval(signal_id, signal)
     for snapshot, label in ((initial_snapshot, "signal"), (outcome_snapshot, "outcome")):
         for key in ("source", "source_license_ref", "provider_dataset_id"):
             if not snapshot.get(key):

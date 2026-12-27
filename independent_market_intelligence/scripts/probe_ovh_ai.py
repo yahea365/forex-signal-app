@@ -30,6 +30,25 @@ def _write_receipt(receipt: dict) -> str:
 
 
 def main() -> int:
+    if os.getenv("IMI_EXTERNAL_AI_SMOKE_APPROVED", "false").strip().lower() != "true":
+        receipt = {
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "provider_id": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+            "model_id": MODEL,
+            "endpoint_host": "oai.endpoints.kepler.ai.cloud.ovh.net",
+            "auth_mode": "NONE",
+            "payload_scope": "NONE",
+            "market_data_sent": False,
+            "user_data_sent": False,
+            "trading_instruction_sent": False,
+            "status": "SKIPPED_NO_EXPLICIT_APPROVAL",
+            "http_response_received": False,
+            "response_contract_valid": False,
+        }
+        path = _write_receipt(receipt)
+        print(f"IMI_EXTERNAL_AI_SMOKE status=SKIPPED_NO_EXPLICIT_APPROVAL receipt_path={path}")
+        return 0
+
     payload = {
         "model": MODEL,
         "temperature": 0,

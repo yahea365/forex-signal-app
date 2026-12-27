@@ -327,5 +327,5 @@ def test_external_generator_requires_explicit_provider_allowlist(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
     monkeypatch.delenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", raising=False)
-    with pytest.raises(Exception, match="not allowlisted"):
+    with pytest.raises(Exception, match="not explicitly allowlisted"):
         _configuration()

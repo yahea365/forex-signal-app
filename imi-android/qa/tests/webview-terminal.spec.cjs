@@ -194,6 +194,7 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
   };
   await renderSignalFixture(page, fixture, { showReview: true });
   await expect(page.locator('#imi-qa-card-host .signal-card__price.entry .signal-card__price-value')).toHaveText('1.10000');
+  await expect(page.locator('#imi-qa-card-host .signal-card__price.target .signal-card__price-value')).toHaveText(['1.10200', '1.10400', '1.10600']);
 
   await expect(page.locator('.imi-bottom-nav')).toBeVisible();
   await expect(page.locator('.imi-bottom-nav button')).toHaveCount(5);

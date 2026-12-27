@@ -343,3 +343,40 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - The weekly Qwen script now defers without invoking the model when free swap is below 512 MiB, available RAM below 1.5 GiB, or 1-minute load exceeds 1.5. This guard is important because the observed VPS swap was effectively full.
 - The exact Ollama model tag and Prometheus scrape-target state still need confirmation from the corrected diagnostics.
 - GitHub scheduled workflows run only from the repository default branch (`main`). This PR targets `independent-market-intelligence/bootstrap`; therefore the weekly schedule is prepared but will not become active until the workflow is separately integrated into the default branch with explicit approval. No such merge has occurred.
+
+
+### Additional governance, Chief-gate and security findings — 2026-12-27
+
+**Chief approval / paper replay (IMI-001, IMI-022, IMI-023):**
+- Added an append-only latest-decision query to the Chief decision registry.
+- Added authenticated `POST/GET /api/chief/signal-decisions` endpoints. Decisions require a signal from one of the four research families, a stored matching source snapshot, its checksum, licence reference, dataset reference, and a non-empty Chief rationale.
+- The signal API now exposes the latest Chief decision and an explicit `paper_trading_eligible` flag. The Android and professional terminal UIs expose approve/reject/request-evidence controls.
+- Both UIs now refuse new paper entries unless a Chief APPROVE record exists, the exact approved signal provenance is present, and the live price remains within a small tolerance of the approved entry. The local offline signal path remains pending and cannot create new paper trades.
+- Both local paper accounts are explicitly labelled `LOCAL_DEVICE_ONLY`; their P&L basis is gross before commission, swap, and slippage. This is not a central open-position ledger. IMI-022 remains partial until server-side position persistence/synchronization is implemented; IMI-024 remains open until a persistent server-side monitor exists.
+- The server-side replay API now routes through the same Chief approval and later-snapshot validation path. It cannot replay arbitrary caller-supplied candles or unapproved signals. The replay engine already requires explicit spread, slippage, commission, swap, and conversion assumptions. Local-device P&L remains gross-only; do not describe it as net.
+
+**AI authority / role and cost reporting (IMI-009, IMI-010, IMI-011):**
+- The external AI family mandate now explicitly has `can_submit_signal=false` and `advisory_only=true`; AI remains a candidate/advisory source, not a signal publisher or approver.
+- The organization manifest now separates specialist-role count, configured provider-ID count, verified model-instance count, and model-instance verification status. A role count is not presented as a model count.
+- External model cost is explicitly reported as `NOT_CONFIGURED` with no fabricated dollar value. Local Qwen is reported as available but not yet connected to the family workflow.
+
+**Security Office (IMI-018):**
+- Added IMI-SECURITY-OFFICE-001 to the governance contract, central role manifest, organization operating model, and official charter.
+- It reports directly to Chief and owns data classification, least privilege, access audit, DLP/egress monitoring, secret-exposure detection, incident containment/evidence preservation, and update/supply-chain integrity review.
+- It cannot approve signals/tools, publish signals, modify strategy code, or trade. Secret values are metadata-only by default; AI receives sanitized minimum-necessary context.
+- This is an organizational mandate and code manifest, not proof that host-level DLP/egress enforcement is deployed. IMI-019 and runtime DLP remain open.
+
+**Secret-history scan (IMI-021):**
+- Gitleaks full-history scan completed successfully on the remediation branch with 30 commits / approximately 41.77 KB scanned and no findings reported. The report was redacted. No secret values were printed, rotated, or modified. A later scan after subsequent commits is still required.
+
+**Monitoring / Redis (IMI-013, IMI-015, IMI-017):**
+- The IMI-prefixed Prometheus and Node Exporter units are active; their loopback endpoints returned HTTP 200. Prometheus reported its Prometheus and IMI VPS scrape targets as `up=1`.
+- Legacy `prometheus.service` and `prometheus-node-exporter.service` remain failed, but the IMI-prefixed services are the active endpoints. No restart or cleanup was attempted.
+- PostgreSQL readiness and Redis PONG were confirmed. Redis reports RDB snapshot rules configured and AOF disabled. No application Redis queue consumer was confirmed; do not claim durable queue semantics or change persistence until queue ownership is established.
+- The application still has its SQLite ledgers. PostgreSQL/Redis service readiness does not establish a completed application migration. IMI-013 remains open pending an additive, non-destructive migration plan.
+
+**Backup status (IMI-014, IMI-016):**
+- Three local backup archives were found under `/home/imi-runner/backups/imi`, each about 40 MB and dated 2026-12-25. The newest archive passed `gzip -t` and `tar -tzf` integrity checks; this is not a restore drill.
+- Offsite configuration was not present at the checked rclone path.
+- The 22:30 cron entry invokes `run_imi_backup.sh` directly, but `backup-cron.log` records `Permission denied` for that script on 2026-12-26. The scheduled backup is therefore not verified as successful after 2026-12-25. The script's permission/syntax are being checked read-only; no chmod, crontab edit, or backup execution has been performed.
+- IMI-016 restore drill remains unperformed. Restoring production data or changing the backup schedule is held until a safe scope and authorization are confirmed.

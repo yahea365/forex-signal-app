@@ -615,3 +615,8 @@ This is a code/configuration correction only. It is not active on the current VP
 - Gitleaks full-history run `52075526461` completed successfully. Git reported 3,872 reachable commits; Gitleaks scanned 3,827 commits and reported **no leaks**.
 - The previous six `generic-api-key` matches were confirmed as documented 40-character Git commit IDs in `docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA.md`, not credentials. The allowlist is limited to the exact two commit IDs and that exact file path. No broad rule or whole-file suppression was added.
 - IMI-021 is therefore classified **A — corrected and tested**. Secret values were never emitted; no actual secret rotation was indicated by this scan.
+
+
+## GitHub default-branch scheduling constraint — 2026-12-27
+
+The repository metadata reports GitHub default branch `main`, while PR #76 targets `independent-market-intelligence/bootstrap`. GitHub scheduled Actions workflows run from the repository default branch, not merely from the PR base branch. Therefore the weekly Qwen review workflow in this PR is present and syntax-tested but its scheduled trigger is dormant until an approved integration places it on `main`. No default-branch change or merge was performed. An alternative VPS weekly timer would require separate authorization and must remain guarded by the current low-swap resource check.

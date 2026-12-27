@@ -1,17 +1,11 @@
 name: IMI Qwen full independent software audit
 on:
-  push:
-    branches:
-      - "independent-market-intelligence/bootstrap"
-    paths:
-      - "independent_market_intelligence/**"
-      - ".github/workflows/imi-qwen-full-audit.yml"
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: imi-qwen-full-audit
+  group: imi-qwen-audit
   cancel-in-progress: true
 jobs:
   qwen-audit:

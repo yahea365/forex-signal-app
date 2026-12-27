@@ -257,7 +257,7 @@ def test_chief_decision_endpoint_records_only_evidence_bound_four_family_decisio
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
     stored = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3")).save({
         "snapshot_id": "CHIEF-SNAPSHOT-001", "symbol": "EURUSD", "timeframe": "M5",
-        "source": "provider-a", "source_timestamp": base.isoformat(),
+        "source": "provider-a", "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
         "source_license_ref": "licence-a", "provider_dataset_id": "dataset-a",
         "candles": [{
             "timestamp": (base + timedelta(minutes=i)).isoformat(),

@@ -87,5 +87,7 @@ def test_economic_calendar_ui_uses_persisted_source_labelled_backend():
         assert "calendarTo" in document
         assert "calendarCountries" in document
         assert "calendarCurrencies" in document
+        assert "toLocaleString()" in document
+        assert "resolvedOptions().timeZone" in document
         assert "actual" in document and "forecast" in document and "previous" in document
         assert "مقدار فرضی نمایش داده نمی‌شود" in document or "مقدار فرضی" in document

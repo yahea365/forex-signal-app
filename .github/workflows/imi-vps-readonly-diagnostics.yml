@@ -145,6 +145,7 @@ jobs:
             echo "=== PUBLIC MARKET DATA AND CONTEXT SMOKE PROBES (READ-ONLY) ==="
             (
               cd "$HOME/imi-runtime"
+              export LD_LIBRARY_PATH="$HOME/imi-runtime/.runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
               timeout 45 "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
           from app.data.biquote_live import fetch_biquote_live_quotes
           from app.data.free_public_adapters import fetch_free_context_bundle

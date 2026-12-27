@@ -57,7 +57,7 @@ jobs:
           line = lines[i]
           prefix, suffix = line.split(target, 1)
           if prefix.rstrip().endswith("/bin/bash"):
-              after.write_text("\\n".join(lines) + "\\n")
+              after.write_text("\n".join(lines) + "\n")
               print("CRON_BACKUP_ENTRY=ALREADY_CONFIGURED")
               raise SystemExit(0)
           if not prefix.strip():

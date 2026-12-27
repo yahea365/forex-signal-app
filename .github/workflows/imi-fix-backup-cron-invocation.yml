@@ -46,7 +46,9 @@ jobs:
           python3 - "$before" "$after" "$script" <<'PY'
           import sys
           from pathlib import Path
-          before, after, target = map(Path, sys.argv[1:]) if False else (Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+          before = Path(sys.argv[1])
+          after = Path(sys.argv[2])
+          target = sys.argv[3]
           lines = before.read_text().splitlines()
           matches = [i for i, line in enumerate(lines) if target in line]
           if len(matches) != 1:
@@ -63,7 +65,7 @@ jobs:
           PY
           crontab "$after"
           crontab -l > "$verified"
-          python3 - "$before" "$verified" "$script" <<'PY'
+          if ! python3 - "$before" "$verified" "$script" <<'PY'
           import sys
           from pathlib import Path
           before, verified, target = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
@@ -72,20 +74,25 @@ jobs:
           old_matches = [i for i, line in enumerate(old) if target in line]
           new_matches = [i for i, line in enumerate(new) if target in line]
           if len(old_matches) != 1 or len(new_matches) != 1:
-              raise SystemExit("Post-update verification failed; restoring original crontab.")
+              raise SystemExit("Post-update verification failed.")
           if len(old) != len(new):
-              raise SystemExit("Unexpected crontab line-count change; restoring original crontab.")
+              raise SystemExit("Unexpected crontab line-count change.")
           i = old_matches[0]
           expected = old.copy()
           prefix, suffix = expected[i].split(target, 1)
           expected[i] = prefix.rstrip() + " /bin/bash " + target + suffix
           if new != expected or "/bin/bash " + target not in new[new_matches[0]]:
-              raise SystemExit("Unexpected crontab diff; restoring original crontab.")
+              raise SystemExit("Unexpected crontab diff.")
           print("CRON_BACKUP_ENTRY=UPDATED")
           print("CRON_SCHEDULE_PRESERVED=" + " ".join(new[new_matches[0]].split()[:5]))
           print("BACKUP_SCRIPT_INVOCATION=/bin/bash")
           print("CRONTAB_OTHER_LINES=UNCHANGED")
           PY
+          then
+            crontab "$before"
+            echo "CRONTAB_ROLLBACK=RESTORED"
+            exit 1
+          fi
       - name: Confirm no backup execution or other operational changes
         shell: bash
         run: |

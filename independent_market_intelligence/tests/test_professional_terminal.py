@@ -38,8 +38,32 @@ def test_paper_account_uses_fixed_capital_real_quotes_and_no_broker_orders():
         assert "starting_capital_usd:100,balance_usd:100" in document
         assert "lot_size:.01" in document
         assert "/api/data/free/biquote-live" in document
-        assert "data_status==='VALID'" in document
+        assert "chief_decision_status!=='APPROVE'" in document
+        assert "paper_trading_eligible!==true" in document
+        assert "chief_approval_id" in document
+        assert "GROSS_BEFORE_COMMISSION_SWAP_SLIPPAGE" in document
         assert "TAKE_PROFIT_1" in document
         assert "MANUAL_PAPER_CLOSE" in document
         assert "کمیسیون، Swap و لغزش کسر نشده‌اند" in document
         assert "هیچ سفارشی به بروکر ارسال نمی‌شود" in document
+
+
+def test_android_local_scan_counts_are_real_and_all_candidates_wait_for_chief():
+    from pathlib import Path
+    html = (Path(__file__).parents[2] / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
+    assert "completed_scans:completedScans" in html
+    assert "failed_scans:failedScans" in html
+    assert "status:scanStatus" in html
+    assert "PENDING_CHIEF_REVIEW" in html
+    assert "active_signals:active" in html
+    assert "completed_scans:12" not in html
+
+
+def test_android_family_primary_timeframes_match_shared_contract():
+    from pathlib import Path
+    from app.research.family_contract import FAMILY_TIMEFRAMES
+    html = (Path(__file__).parents[2] / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
+    assert FAMILY_TIMEFRAMES == {
+        "SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "FUTURE_TURNING_POINT": "M15",
+    }
+    assert "const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']]" in html

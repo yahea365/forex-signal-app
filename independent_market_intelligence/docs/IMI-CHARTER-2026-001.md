@@ -225,3 +225,45 @@ QWEN و Ollama با هم یک خانواده پنجم هستند، نه دو خ�
 تمام اجزای IMI باید در خدمت مأموریت سازمان و تابع این ساختار باشند. هر ممیزی، اصلاح کد، طراحی رابط کاربری، افزودن ابزار، تغییر گردش داده یا توسعه قابلیت جدید ابتدا باید با این منشور تطبیق داده شود.
 
 **این سند مرجع پایه و ثابت سازمان است؛ هیچ اصلاحی نباید آن را نادیده بگیرد یا خودسرانه تغییر دهد.**
+
+
+## Cross-Organization Security Office and Information Protection
+
+The organization establishes an independent **Security Office (IMI-SECURITY-OFFICE-001)** as a cross-organization control unit reporting directly to the Chief Decision Engineer. It is not a fifth signal family and does not replace the four research-family managers.
+
+### Mandate
+- Classify organizational information and enforce least-privilege access.
+- Audit authentication, authorization, privileged actions, data access, exports, and changes to security-sensitive configuration.
+- Detect and prevent data leakage through DLP controls, outbound-host allowlists, egress monitoring, and review of unusual data transfers.
+- Protect API tokens, signing keys, provider credentials, private research data, and user data. Security logs must never contain secret values.
+- Review software supply-chain, dependency, Android update, manifest-signature, and release-integrity controls.
+- Triage incidents, contain or quarantine suspected leakage, preserve audit evidence, and report findings directly to the Chief.
+- Provide sanitized security context to the AI advisory family only when necessary and authorized.
+
+### Information handling
+Use four minimum classification levels: PUBLIC, INTERNAL, CONFIDENTIAL, and RESTRICTED_SECRET. Access must be role-based, scoped, logged, and reviewed. External AI providers receive only the minimum sanitized context needed for a specific advisory task; credentials, signing keys, private customer data, and unrestricted database exports are prohibited from AI prompts and model logs.
+
+### Authority boundaries
+The Security Office may inspect security metadata, flag or quarantine suspected leaks, request access reviews, and recommend containment or credential rotation. It may not:
+- approve or reject trading signals;
+- publish signals or authorize broker actions;
+- approve, promote, or deploy research tools;
+- modify strategy code, signal parameters, or trading policy;
+- execute or authorize live or paper trades.
+
+Credential rotation, firewall policy changes, destructive containment, and production configuration changes require separate Chief/user authorization unless a separately approved incident-response runbook explicitly grants a narrow emergency action.
+
+### AI family boundary
+Qwen/Ollama and any external AI remain advisory-only. They may submit evidence-linked recommendations to the Chief, but cannot publish signals, approve signals, approve tools, alter code, access secret values, or trade. The Chief remains the final authority for every official signal and every promoted tool.
+
+
+## External AI Cost-Approval and Provider Activation Gate
+
+This additive control supplements the advisory-only boundary above and does not change the Chief's authority.
+
+- External model calls are disabled by default. The presence of an API key, an enabled scheduler, an allowlisted hostname, or an enabled AI generator is not consent to incur provider charges.
+- Every external AI request requires all of the following: explicit operator approval through `IMI_EXTERNAL_AI_COST_APPROVED=true`, an explicit provider ID in the applicable provider allowlist, and a positive operator-supplied per-call cost estimate.
+- Missing approval or cost estimate must fail closed before any outbound request. No fallback may silently enable Groq or another hosted provider merely because a credential exists.
+- The independent local Ollama endpoint is not an external provider and does not require the external-cost approval flag; it remains subject to loopback-only routing, the VPS resource guard, and the AI family's advisory-only authority.
+- Provider cost approval authorizes only the explicitly configured external model calls. It does not grant any authority to publish signals, approve tools, change code, or execute trades.
+- Cost estimates are audit metadata, not proof of actual billing. Actual provider usage and billing must be independently reconciled before any claim of cost accuracy.

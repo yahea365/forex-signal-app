@@ -161,6 +161,7 @@ def fetch_biquote_snapshot(
     *,
     client: httpx.Client | None = None,
     now=None,
+    require_fresh: bool = True,
 ) -> dict:
     """Build an immutable snapshot from BiQuote's documented OHLC endpoint.
 
@@ -239,8 +240,10 @@ def fetch_biquote_snapshot(
         # checked against the most recent completed bar's close time.
         latest_open = datetime.fromisoformat(candles[-1]["timestamp"].replace("Z", "+00:00"))
         age = (current - (latest_open + timedelta(seconds=seconds))).total_seconds()
-        if age < -seconds or age > max(seconds * 3, 900):
-            raise ProviderNotConfigured("BiQuote latest completed candle is stale or has an invalid future timestamp")
+        if age < -seconds:
+            raise ProviderNotConfigured("BiQuote latest completed candle has an invalid future timestamp")
+        if require_fresh and age > max(seconds * 3, 900):
+            raise ProviderNotConfigured("BiQuote latest completed candle is stale; fresh data is required for signal generation")
         dataset_id = f"BIQUOTE:{symbol}:{interval}:CLOSED_NON_BACKFILLED"
         identity = json.dumps(
             {"symbol": symbol, "timeframe": timeframe, "dataset_id": dataset_id,

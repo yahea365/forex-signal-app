@@ -63,7 +63,7 @@ def biquote_ohlc(symbol: str = Query("EURUSD", min_length=3, max_length=6),
     _authorize(authorization)
     try:
         with httpx.Client(timeout=15.0, follow_redirects=False) as client:
-            snapshot = fetch_biquote_snapshot(symbol, timeframe, client=client)
+            snapshot = fetch_biquote_snapshot(symbol, timeframe, client=client, require_fresh=False)
     except ProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ProviderContractError as exc:

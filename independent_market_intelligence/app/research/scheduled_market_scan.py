@@ -19,18 +19,13 @@ from app.data.contracts import MarketSnapshot
 from app.data.provider_client import fetch_provider_snapshot
 from app.data.snapshot_registry import SnapshotRegistry
 from app.research.opportunity_intelligence import discover_opportunities
+from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
 from app.research.signal_delivery import send_research_candidate
 from app.research.technical_signal_engine import build_technical_signal
 from app.data.biquote_live import fetch_biquote_live_quotes, LIVE_SYMBOLS
 
-FAMILY_TIMEFRAMES = {
-    "SCALP": "M5",
-    "SWING": "M15",
-    "MULTI_DAY": "H1",
-    "FUTURE_TURNING_POINT": "D1",
-}
 _SYMBOL = re.compile(r"^[A-Z]{6}$")
 
 

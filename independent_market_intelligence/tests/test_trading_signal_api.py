@@ -38,13 +38,21 @@ def test_live_spread_safety_rejection_is_a_no_signal_not_a_provider_failure():
 
 
 def test_signal_family_timeframes_match_the_approved_horizon_contract():
-    assert FAMILY_TF == {
+    expected = {
         "SCALP": "M5",
-        "SWING": "M15",
-        "MULTI_DAY": "H1",
-        "FUTURE_TURNING_POINT": "D1",
+        "SWING": "H1",
+        "MULTI_DAY": "D1",
+        "FUTURE_TURNING_POINT": "M15",
     }
-    assert FAMILY_TIMEFRAMES == FAMILY_TF
+    assert dict(FAMILY_TF) == expected
+    assert dict(FAMILY_TIMEFRAMES) == expected
+
+    from app.research.director import FAMILY_TIMEFRAMES as director_timeframes
+    from app.research.organizational import FAMILY_SPECS
+    from app.research.scheduled_market_scan import FAMILY_TIMEFRAMES as scan_timeframes
+
+    assert FAMILY_TF is FAMILY_TIMEFRAMES is director_timeframes is scan_timeframes
+    assert {family: spec["primary_timeframe"] for family, spec in FAMILY_SPECS.items()} == expected
 
 def test_signal_plan_contains_ordered_levels_and_real_provenance_fields():
     # Pure function contract test using an explicitly synthetic fixture, not a market signal.

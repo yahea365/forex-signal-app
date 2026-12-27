@@ -18,6 +18,8 @@ ENV = {
     "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
     "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "research-gateway.example.com",
     "IMI_APPROVED_SPECIALIST_PROVIDERS": "approved-gateway",
+    "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+    "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.01",
 }
 
 
@@ -227,6 +229,8 @@ def test_ovhcloud_anonymous_openai_compatible_gateway_omits_auth_header():
         "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "anonymous-tier-2026-12",
         "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "oai.endpoints.kepler.ai.cloud.ovh.net",
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.001",
     }
     config = SpecialistGatewayConfig.from_env(configured)
     manifest = {
@@ -263,15 +267,26 @@ def test_anonymous_mode_is_not_available_for_arbitrary_hosts():
         "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "v1",
         "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "attacker.example.net",
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "untrusted",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.001",
     }
     with pytest.raises(SpecialistGatewayNotConfigured, match="at least 32 characters"):
         SpecialistGatewayConfig.from_env(configured)
 
-def test_groq_api_key_auto_configures_openai_compatible_specialist_provider():
+def test_groq_key_alone_never_authorizes_external_specialist_calls():
     configured = {
         "GROQ_API_KEY": "gsk_" + "a" * 52,
         "IMI_GROQ_MODEL_ID": "openai/gpt-oss-120b",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "GROQ",
     }
+    with pytest.raises(SpecialistGatewayNotConfigured, match="cost approval"):
+        SpecialistGatewayConfig.from_env(configured)
+
+    configured.update({
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "GROQ",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.02",
+    })
     config = SpecialistGatewayConfig.from_env(configured)
     assert config.protocol == "openai-compatible"
     assert config.base_url == "https://api.groq.com/openai/v1"
@@ -317,3 +332,33 @@ def test_groq_api_key_auto_configures_openai_compatible_specialist_provider():
     assert result["provider_id"] == "GROQ"
     assert result["assessment"] == "ABSTAIN"
 
+def test_specialist_gateway_requires_explicit_cost_approval():
+    configured = dict(ENV)
+    configured["IMI_EXTERNAL_AI_COST_APPROVED"] = "false"
+    with pytest.raises(SpecialistGatewayNotConfigured, match="cost approval"):
+        SpecialistGatewayConfig.from_env(configured)
+
+
+def test_specialist_gateway_requires_positive_operator_cost_estimate():
+    configured = dict(ENV, IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL="0")
+    with pytest.raises(SpecialistGatewayNotConfigured, match="positive operator-supplied estimate"):
+        SpecialistGatewayConfig.from_env(configured)
+
+def test_groq_key_alone_does_not_auto_allowlist_provider():
+    configured = {
+        "GROQ_API_KEY": "gsk_" + "a" * 52,
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.02",
+    }
+    with pytest.raises(SpecialistGatewayNotConfigured, match="approve at least one provider"):
+        SpecialistGatewayConfig.from_env(configured)
+
+
+def test_external_specialist_cost_gate_precedes_blank_optional_cost_estimate():
+    configured = dict(
+        ENV,
+        IMI_EXTERNAL_AI_COST_APPROVED="false",
+        IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL="",
+    )
+    with pytest.raises(SpecialistGatewayNotConfigured, match="cost approval"):
+        SpecialistGatewayConfig.from_env(configured)

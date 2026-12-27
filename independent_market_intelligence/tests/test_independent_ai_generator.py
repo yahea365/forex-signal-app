@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from app.research.independent_ai_generator import (
-    OUTPUT_KEYS, _build_candidate, _configuration, _feature_bundle, _flatten_feature_paths, _response_schema, _system_prompt,
+    OUTPUT_KEYS, _build_candidate, _configuration, _feature_bundle, _flatten_feature_paths, _ollama_resource_guard, _response_schema, _system_prompt,
 )
 
 
@@ -58,6 +58,8 @@ def _config():
 
 def test_generator_configuration_keeps_unknown_costs_null(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
     monkeypatch.delenv("IMI_INDEPENDENT_AI_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
@@ -191,6 +193,8 @@ def test_candidate_builder_rejects_wrong_family_timeframe():
 
 def test_generator_supports_operator_approved_openai_compatible_provider(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
@@ -218,6 +222,8 @@ def test_generator_supports_operator_approved_openai_compatible_provider(monkeyp
 
 def test_generator_rejects_unapproved_generic_provider(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "UNAPPROVED")
@@ -232,6 +238,8 @@ def test_generator_rejects_unapproved_generic_provider(monkeypatch):
 
 def test_generator_does_not_accept_http_provider_endpoint(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
@@ -241,4 +249,83 @@ def test_generator_does_not_accept_http_provider_endpoint(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_BASE_URL", "http://ai.example.org/v1")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "ai.example.org")
     with pytest.raises(Exception, match="HTTPS"):
+        _configuration()
+
+
+def test_ollama_provider_is_loopback_only_and_needs_no_external_api_secret(monkeypatch):
+    from app.research.independent_ai_generator import _configuration
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "false")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "OLLAMA")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "OLLAMA")
+    for name in (
+        "IMI_INDEPENDENT_AI_API_KEY", "GROQ_API_KEY",
+        "IMI_INDEPENDENT_AI_MODEL_ID", "IMI_INDEPENDENT_AI_MODEL_VERSION",
+        "IMI_INDEPENDENT_AI_BASE_URL", "IMI_INDEPENDENT_AI_ALLOWED_HOSTS",
+        "IMI_INDEPENDENT_AI_SPREAD_BPS", "IMI_INDEPENDENT_AI_COMMISSION_BPS",
+        "IMI_INDEPENDENT_AI_SLIPPAGE_BPS", "IMI_INDEPENDENT_AI_SWAP_BPS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    config = _configuration()
+    assert config["provider_id"] == "OLLAMA"
+    assert config["model_id"] == "qwen2.5-coder:3b"
+    assert config["model_version"] == "qwen2.5-coder:3b"
+    assert config["base_url"] == "http://127.0.0.1:11434/v1"
+    assert config["hosts"] == ("127.0.0.1",)
+    assert config["key"] == "ollama-local-no-auth-token"
+    assert config["local_provider"] is True
+    assert config["provider_compute_cost_status"] == "LOCAL_RESOURCE_COST_UNMONETIZED"
+
+
+def test_ollama_rejects_non_loopback_or_noncanonical_endpoint(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "OLLAMA")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "OLLAMA")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_BASE_URL", "http://example.org:11434/v1")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "example.org")
+    with pytest.raises(HTTPException, match="egress policy rejected endpoint"):
+        _configuration()
+
+
+def test_ollama_resource_guard_defers_when_swap_is_low_or_load_is_high():
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException, match="inference deferred"):
+        _ollama_resource_guard(mem_available_kb=2 * 1024 * 1024,
+                               swap_free_kb=128 * 1024, load_1m=0.2)
+    with pytest.raises(HTTPException, match="inference deferred"):
+        _ollama_resource_guard(mem_available_kb=2 * 1024 * 1024,
+                               swap_free_kb=768 * 1024, load_1m=1.6)
+    assert _ollama_resource_guard(mem_available_kb=2 * 1024 * 1024,
+                                  swap_free_kb=768 * 1024, load_1m=1.0) is None
+
+def test_external_generator_requires_explicit_cost_approval(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "false")
+    with pytest.raises(Exception, match="cost approval"):
+        _configuration()
+
+
+def test_external_generator_requires_positive_cost_estimate(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0")
+    with pytest.raises(Exception, match="positive operator-supplied estimate"):
+        _configuration()
+
+def test_external_generator_requires_explicit_provider_allowlist(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.delenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", raising=False)
+    with pytest.raises(Exception, match="not explicitly allowlisted"):
         _configuration()

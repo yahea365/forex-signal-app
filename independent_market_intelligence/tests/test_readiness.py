@@ -122,6 +122,8 @@ def test_readiness_reports_configured_specialist_gateway_without_claiming_connec
         "IMI_CONTEXT_PROVIDER_DATASET_ID": "context-dataset",
         "IMI_ALLOWED_CONTEXT_PROVIDER_HOSTS": "context.example.com",
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "approved-gateway",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.01",
         "IMI_SPECIALIST_GATEWAY_URL": "https://specialist.example.com",
         "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-gateway-test-token-0123456789abcdef0123456789",
         "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "approved-gateway",
@@ -143,6 +145,8 @@ def test_readiness_reports_role_specific_specialist_routes_without_claiming_conn
         "IMI_ENV": "production",
         "IMI_API_TOKEN": "x" * 40,
         "IMI_APPROVED_SPECIALIST_PROVIDERS": "provider-news,provider-macro",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.01",
         "IMI_SPECIALIST_GATEWAY_URL": "https://gateway.example.com",
         "IMI_SPECIALIST_GATEWAY_TOKEN": "specialist-gateway-test-token-0123456789abcdef0123456789",
         "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "gateway.example.com",
@@ -232,3 +236,82 @@ def test_readiness_reports_invalid_market_scan_universe():
     })
     assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_INVALID_CONFIGURATION"
     assert "six-letter" in result["configured"]["scheduled_market_scan_configuration_error"]
+
+
+def test_loopback_qwen_adviser_satisfies_local_ai_presence_without_external_cost_approval():
+    env = {
+        "IMI_ENABLE_EXTERNAL_AI": "false",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+        "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+        "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+        "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+        "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+        "IMI_INDEPENDENT_AI_BASE_URL": "http://127.0.0.1:11434/v1",
+        "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "127.0.0.1",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["local_ai_advisory_provider_configured"] is True
+    assert result["configured"]["local_ai_advisory_provider_id"] == "OLLAMA"
+    assert result["configured"]["local_ai_advisory_model_id"] == "qwen2.5-coder:3b"
+    assert result["configured"]["local_ai_inference_status"] == "NOT_VERIFIED_BY_READINESS_CHECK"
+    assert result["external_ai_specialists"] == "LOCAL_QWEN_ADVISORY_CONFIGURED_EXTERNAL_GATEWAY_DISABLED"
+    assert not any("No operator-approved local AI advisory provider" in item for item in result["blockers"])
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert result["trading"] == "DISABLED"
+
+
+def test_readiness_rejects_non_loopback_or_unapproved_local_ai_adviser():
+    env = {
+        "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+        "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+        "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+        "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+        "IMI_INDEPENDENT_AI_BASE_URL": "http://192.168.1.10:11434/v1",
+        "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "192.168.1.10",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["local_ai_advisory_provider_configured"] is False
+    assert any("No operator-approved local AI advisory provider" in item for item in result["blockers"])
+
+
+
+def test_readiness_recognizes_allowlisted_biquote_and_free_public_context_for_shadow_research():
+    env = {
+        "IMI_ENV": "production",
+        "IMI_API_TOKEN": "x" * 40,
+        "IMI_APPROVED_DATA_SOURCES": "BIQUOTE_PUBLIC_MT5_FEED",
+        "IMI_MARKET_DATA_PROVIDER": "biquote",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD,GBPUSD,USDJPY",
+        "IMI_MARKET_SCAN_INTERVAL_MINUTES": "15",
+        "IMI_FREE_CONTEXT_ENABLED": "true",
+        "IMI_ENABLE_EXTERNAL_AI": "false",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+    }
+    result = operational_readiness(env)
+    configured = result["configured"]
+    assert configured["generic_market_data_adapter_configured"] is False
+    assert configured["public_market_data_adapter_configured"] is True
+    assert configured["public_market_data_provider"] == "BIQUOTE"
+    assert configured["scheduled_market_scan_provider_approved"] is True
+    assert configured["scheduled_market_scan_status"] == "PUBLIC_BIQUOTE_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
+    assert configured["free_public_context_enabled"] is True
+    assert result["live_market_data"] == "PUBLIC_BIQUOTE_ADAPTER_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
+    assert result["economic_news"] == "FREE_PUBLIC_CONTEXT_ENABLED_REQUIRES_FETCH_VERIFICATION"
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert result["trading"] == "DISABLED"
+    assert any("licensed market-data source" in item for item in result["blockers"])
+    assert not any("Generic HTTPS market-data adapter" in item for item in result["blockers"])
+    assert not any("Generic HTTPS news/macro adapter" in item for item in result["blockers"])
+
+
+def test_readiness_does_not_accept_biquote_without_explicit_source_allowlist():
+    env = {
+        "IMI_MARKET_DATA_PROVIDER": "biquote",
+        "IMI_MARKET_SCAN_ENABLED": "true",
+        "IMI_MARKET_SCAN_SYMBOLS": "EURUSD",
+        "IMI_APPROVED_DATA_SOURCES": "",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["public_market_data_adapter_configured"] is False
+    assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_PROVIDER_CONFIGURATION_OR_SOURCE_ALLOWLIST"

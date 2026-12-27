@@ -206,9 +206,12 @@ def simulate_trade(
         executable_entry = entry - half_spread - costs.slippage_price_per_side
         executable_exit = exit_price + half_spread + costs.slippage_price_per_side
     units = lot * contract
-    gross_quote = units * (executable_exit - executable_entry) * side
-    gross_usd = gross_quote * conversion
-    net = gross_usd - costs.commission_usd_round_turn - costs.swap_usd
+    mid_gross_quote = units * (exit_price - entry) * side
+    executable_gross_quote = units * (executable_exit - executable_entry) * side
+    gross_usd = mid_gross_quote * conversion
+    spread_cost_usd = units * costs.spread_price * conversion
+    slippage_cost_usd = units * 2.0 * costs.slippage_price_per_side * conversion
+    net = gross_usd - spread_cost_usd - slippage_cost_usd - costs.commission_usd_round_turn - costs.swap_usd
     ending = equity + net
     return {
         "simulator_id": SIMULATOR_ID, "trade_id": trade_id, "symbol": symbol.upper(),
@@ -222,9 +225,13 @@ def simulate_trade(
         "executable_exit_price": executable_exit, "exit_reason": exit_reason,
         "exit_time": exit_time, "quote_to_usd_rate_at_exit": conversion,
         "gross_pnl_usd": round(gross_usd, 8),
+        "executable_pnl_after_spread_slippage_usd": round(executable_gross_quote * conversion, 8),
         "costs_usd": {
-            "spread_and_slippage": round((gross_quote - units * (exit_price - entry) * side) * conversion, 8),
-            "commission": costs.commission_usd_round_turn, "swap": costs.swap_usd,
+            "spread": round(spread_cost_usd, 8),
+            "slippage": round(slippage_cost_usd, 8),
+            "spread_and_slippage": round(spread_cost_usd + slippage_cost_usd, 8),
+            "commission": round(costs.commission_usd_round_turn, 8),
+            "swap": round(costs.swap_usd, 8),
         },
         "net_pnl_usd": round(net, 8),
         "return_on_starting_equity_pct": round(net / equity * 100.0, 8),
@@ -236,6 +243,65 @@ def simulate_trade(
             "quote_to_usd_rate_at_exit must be a sourced conversion; no FX conversion is guessed.",
             "No margin/leverage check: broker leverage, stop-out and margin rules are not configured.",
         ],
+    }
+
+
+def mark_to_market(
+    *,
+    entry_price: float,
+    mark_price: float,
+    direction: str,
+    quote_to_usd_rate: float,
+    costs: ExecutionCosts,
+    lot_size: float = FIXED_LOT,
+    contract_units_per_lot: float = STANDARD_CONTRACT_UNITS,
+) -> dict[str, Any]:
+    """Return explicit estimated net liquidation P&L for one open fixed-lot position.
+
+    This is a mark only: it never changes account balance or closes a position.
+    Commission and swap are the caller-supplied round-turn/accrued amounts.
+    """
+    if direction not in {"BUY", "SELL"}:
+        raise SimulationInputError("direction must be BUY or SELL")
+    entry = _number(entry_price, "entry_price", positive=True)
+    mark = _number(mark_price, "mark_price", positive=True)
+    conversion = _number(quote_to_usd_rate, "quote_to_usd_rate", positive=True)
+    lot = _number(lot_size, "lot_size", positive=True)
+    contract = _number(contract_units_per_lot, "contract_units_per_lot", positive=True)
+    if lot != FIXED_LOT:
+        raise SimulationInputError("This research configuration is fixed at 0.01 lot per trade")
+    costs.validate()
+    side = 1.0 if direction == "BUY" else -1.0
+    half_spread = costs.spread_price / 2.0
+    if direction == "BUY":
+        executable_entry = entry + half_spread + costs.slippage_price_per_side
+        executable_exit = mark - half_spread - costs.slippage_price_per_side
+    else:
+        executable_entry = entry - half_spread - costs.slippage_price_per_side
+        executable_exit = mark + half_spread + costs.slippage_price_per_side
+    units = lot * contract
+    gross = units * (mark - entry) * side * conversion
+    spread_cost = units * costs.spread_price * conversion
+    slippage_cost = units * 2.0 * costs.slippage_price_per_side * conversion
+    net = gross - spread_cost - slippage_cost - costs.commission_usd_round_turn - costs.swap_usd
+    return {
+        "direction": direction,
+        "lot_size": FIXED_LOT,
+        "contract_units": units,
+        "entry_price": entry,
+        "mark_price": mark,
+        "executable_entry_price": executable_entry,
+        "executable_liquidation_price": executable_exit,
+        "quote_to_usd_rate": conversion,
+        "gross_unrealized_pnl_usd": round(gross, 8),
+        "estimated_liquidation_costs_usd": {
+            "spread": round(spread_cost, 8),
+            "slippage": round(slippage_cost, 8),
+            "commission": round(costs.commission_usd_round_turn, 8),
+            "swap": round(costs.swap_usd, 8),
+        },
+        "estimated_net_liquidation_pnl_usd": round(net, 8),
+        "assumption": "No partial TP allocation or margin model; explicit costs and conversion only.",
     }
 
 

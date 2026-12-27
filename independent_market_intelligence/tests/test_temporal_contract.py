@@ -93,3 +93,21 @@ def test_snapshot_manifest_rejects_a_forged_checksum():
     snapshot["checksum_sha256"] = "b" * 64
     with pytest.raises(ValueError, match="checksum does not match"):
         snapshot_feature_manifest(snapshot)
+
+
+def test_market_snapshot_rejects_source_timestamp_beyond_future_tolerance():
+    from datetime import datetime, timedelta, timezone
+    import pytest
+    from app.data.contracts import MarketSnapshot
+
+    now = datetime(2026, 12, 27, 12, 0, tzinfo=timezone.utc)
+    snapshot = MarketSnapshot(
+        symbol="EURUSD", timeframe="M5", candles=tuple({
+            "timestamp": f"2026-12-26T{i:02d}:00:00+00:00",
+            "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.1,
+        } for i in range(30)),
+        source="TEST", source_timestamp=(now + timedelta(seconds=121)).isoformat(),
+        snapshot_id="future-source-test", status="VALID",
+    )
+    with pytest.raises(ValueError, match="too far in the future"):
+        snapshot.validate(now=now)

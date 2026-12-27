@@ -81,6 +81,17 @@ class ChiefDecisionRegistry:
                 "signal_output": "DISABLED_RESEARCH_ONLY",
                 "broker_execution": "DISABLED"}
 
+    def latest(self, signal_id: str) -> dict[str, Any] | None:
+        if not isinstance(signal_id, str) or not signal_id.strip():
+            raise ValueError("signal_id is required")
+        with sqlite3.connect(self.path) as db:
+            row = db.execute(
+                "SELECT decision_id,signal_id,origin_family,decision,rationale,evidence_refs_json,decided_at,payload_sha256 "
+                "FROM chief_signal_decisions WHERE signal_id=? ORDER BY decided_at DESC, rowid DESC LIMIT 1",
+                (signal_id.strip(),),
+            ).fetchone()
+        return self._row(row) if row is not None else None
+
     def list(self, limit: int = 100) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 2000:
             raise ValueError("limit must be between 1 and 2000")

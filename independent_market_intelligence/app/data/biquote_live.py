@@ -44,6 +44,7 @@ def fetch_biquote_live_quotes(
     client: httpx.Client | None = None,
     now: datetime | None = None,
     max_fresh_seconds: int = 180,
+    max_future_skew_seconds: int = 120,
 ) -> dict[str, Any]:
     """Fetch allowlisted live quotes; stale/closed values remain visible but ineligible."""
     requested = tuple(dict.fromkeys(str(s).upper().strip() for s in symbols))
@@ -51,6 +52,8 @@ def fetch_biquote_live_quotes(
         raise ValueError("symbols must be selected from EURUSD, GBPUSD, USDJPY, DXY")
     if isinstance(max_fresh_seconds, bool) or not 1 <= max_fresh_seconds <= 900:
         raise ValueError("max_fresh_seconds must be between 1 and 900")
+    if isinstance(max_future_skew_seconds, bool) or not 0 <= max_future_skew_seconds <= 300:
+        raise ValueError("max_future_skew_seconds must be between 0 and 300")
 
     owned = client is None
     http = client or httpx.Client(timeout=12.0, follow_redirects=False)
@@ -74,11 +77,17 @@ def fetch_biquote_live_quotes(
                 if not all(math.isfinite(v) and v > 0 for v in (bid, ask, mid)) or bid > ask:
                     raise BiQuoteContractError("invalid bid/ask/mid values")
                 stamp = _utc_timestamp(raw.get("timestamp"))
-                age = max(0.0, (current - stamp).total_seconds())
+                raw_age = (current - stamp).total_seconds()
+                if raw_age < -max_future_skew_seconds:
+                    raise BiQuoteContractError("quote timestamp is too far in the future")
+                age = max(0.0, raw_age)
                 reported_age = raw.get("quoteAgeSeconds")
                 if reported_age is not None:
                     try:
-                        age = max(age, float(reported_age))
+                        reported_age_value = float(reported_age)
+                        if not math.isfinite(reported_age_value) or reported_age_value < 0:
+                            raise ValueError("quoteAgeSeconds must be finite and non-negative")
+                        age = max(age, reported_age_value)
                     except (TypeError, ValueError):
                         raise BiQuoteContractError("invalid quoteAgeSeconds")
                 market_state = str(raw.get("marketState", "unknown")).strip().lower()
@@ -88,6 +97,7 @@ def fetch_biquote_live_quotes(
                     "symbol": symbol, "description": str(raw.get("description", symbol)),
                     "bid": bid, "ask": ask, "mid": mid, "spread": ask - bid,
                     "timestamp": stamp.isoformat(), "quote_age_seconds": round(age, 2),
+                    "clock_skew_seconds": round(max(0.0, -raw_age), 2),
                     "market_state": market_state, "provider_stale": provider_stale,
                     "freshness": "FRESH" if fresh else ("CLOSED" if market_state == "closed" else "STALE"),
                     "signal_eligible": False,

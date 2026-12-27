@@ -1,6 +1,6 @@
 # Independent Market Intelligence — Autonomous Quantitative Research Lab
 
-Standalone research application code under `independent_market_intelligence/`. **Repository isolation is not yet complete:** this folder and its branch still live inside `yahea365/forex-signal-app`, rather than a separate GitHub repository. The code changes are scoped to this folder and its dedicated CI workflow; no ELIA QUANT or ELIA98 application files or Railway services are changed. Do not merge or deploy this branch.
+Standalone research application code under `independent_market_intelligence/`. The user has elected to continue within the existing `yahea365/forex-signal-app` repository; do not create a replacement repository and do not modify ELIA QUANT, ELIA98, or YK65. IMI is deployed only as a dedicated **shadow-research** runtime: live signal publication, broker execution, and real-money trading remain disabled. Repository-level isolation is a documented live-operation security limitation, not permission to change adjacent applications.
 
 ## Operational readiness check
 

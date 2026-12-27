@@ -7,6 +7,8 @@ uses append-only evidence and deliberately does not emit signals or authorize tr
 """
 from __future__ import annotations
 
+import os
+
 import hashlib
 import json
 import math
@@ -16,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from app.research.risk_exit_engine import build_risk_exit_plan
+from app.research.family_contract import FAMILY_TIMEFRAMES
+from app.research.organization_governance import SECURITY_OFFICE
 from app.research.scanner_suite import run_specialist_scanners
 
 ORGANIZATION_ID = "IMI-FIVE-FAMILY-ORGANIZATION-001"
@@ -80,7 +84,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "SCALP-RISK-EXIT-001",
         "exit_policy_version": "SCALP-EXIT-POLICY-0.1.1",
-        "primary_timeframe": "M5",
+        "primary_timeframe": FAMILY_TIMEFRAMES["SCALP"],
         "analysis_mode": "LOW_LATENCY_TIME_AWARE",
         "dispatch_profile": {
             "priority": "HIGHEST",
@@ -102,7 +106,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "SWING-RISK-EXIT-001",
         "exit_policy_version": "SWING-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "H1",
+        "primary_timeframe": FAMILY_TIMEFRAMES["SWING"],
         "analysis_mode": "BALANCED_MULTI_STAGE",
         "dispatch_profile": {
             "priority": "HIGH",
@@ -124,7 +128,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "MULTI-DAY-RISK-EXIT-001",
         "exit_policy_version": "MULTI-DAY-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "D1",
+        "primary_timeframe": FAMILY_TIMEFRAMES["MULTI_DAY"],
         "analysis_mode": "DEEP_STRUCTURAL_AND_MACRO",
         "dispatch_profile": {
             "priority": "NORMAL",
@@ -146,7 +150,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "TURNING-POINT-RISK-EXIT-001",
         "exit_policy_version": "TURNING-POINT-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "M15",
+        "primary_timeframe": FAMILY_TIMEFRAMES["FUTURE_TURNING_POINT"],
         "analysis_mode": "DEEP_TURNING_POINT_RESEARCH",
         "dispatch_profile": {
             "priority": "NORMAL",
@@ -169,6 +173,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
 CENTRAL_ROLES = (
     {"role_id": "ORG-SUPERVISOR-001", "title": "سرپرست کل سازمان", "scope": "ORGANIZATION", "authority": "COORDINATION_ONLY"},
     {"role_id": "CHIEF-DECISION-ENGINEER-001", "title": "ابرمهندس / مدیر عالی تصمیم‌گیری", "scope": "ORGANIZATION", "authority": "FINAL_SHADOW_RESEARCH_ARBITRATION"},
+    {"role_id": SECURITY_OFFICE.role_id, "title": SECURITY_OFFICE.display_title, "scope": "CROSS_ORGANIZATION", "authority": "INFORMATION_PROTECTION_AND_INCIDENT_RESPONSE_ONLY", "independent": True},
     {"role_id": "SUPER-TRADER-SYNTHESIZER-001", "title": "ابر‌تریدر تصمیم‌یار و ترکیب‌کننده فرصت", "scope": "CROSS_FAMILY", "authority": "SCENARIO_SYNTHESIS_ONLY"},
     {"role_id": "DATA-STEWARD-001", "title": "مدیر کیفیت و منشأ داده", "scope": "CENTRAL", "authority": "DATA_QUALITY_ADVISORY"},
     {"role_id": "NEWS-INTELLIGENCE-001", "title": "مفسر اخبار و رویدادها", "scope": "CENTRAL", "authority": "CONTEXT_ADVISORY"},
@@ -222,7 +227,13 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
     """Describe the independent team and honestly report provider connectivity."""
     key = str(family).strip().upper()
     if key == INDEPENDENT_AI_FAMILY_ID:
-        configured = sorted(set(configured_provider_ids or ()))
+        configured_set = set(configured_provider_ids or ())
+        if configured_provider_ids is None:
+            provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
+            approved = {x.strip().upper() for x in os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",") if x.strip()}
+            if provider and provider in approved:
+                configured_set.add(provider)
+        configured = sorted(configured_set)
         return {
             "organization_id": ORGANIZATION_ID, "family": INDEPENDENT_AI_FAMILY_ID,
             "family_id": "FAMILY-INDEPENDENT-AI-001",
@@ -233,6 +244,13 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
                  "provider_ids": configured, "authority": "ADVISORY_CANDIDATE_ONLY_NO_VOTE_NO_VETO"}
                 for role in INDEPENDENT_AI_FAMILY_ROLES
             ],
+            "specialist_role_count": len(INDEPENDENT_AI_FAMILY_ROLES),
+            "configured_provider_ids": configured,
+            "configured_provider_id_count": len(configured),
+            "verified_model_instance_count": 0,
+            "model_instance_count_status": "NOT_VERIFIED",
+            "external_model_cost_status": "NOT_CONFIGURED",
+            "external_model_cost_usd": None,
             "scopes": [{"scope_id": scope, "horizon": horizon} for scope, horizon in INDEPENDENT_AI_SCOPES.items()],
             "evidence_isolation": "AI_FAMILY_AND_SNAPSHOT_SCOPED", "candidate_ledger": "APPEND_ONLY",
             "chief_review": "SEPARATE_AUTHENTICATED_SHADOW_REVIEW",
@@ -263,6 +281,12 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
             }
             for role in FAMILY_AI_ROLE_ASSIGNMENTS[key]
         ],
+        "ai_specialist_role_count": len(FAMILY_AI_ROLE_ASSIGNMENTS[key]),
+        "configured_provider_id_count": len(configured),
+        "verified_model_instance_count": 0,
+        "model_instance_count_status": "NOT_VERIFIED",
+        "external_model_cost_status": "NOT_CONFIGURED",
+        "external_model_cost_usd": None,
         "central_support": [
             "NEWS", "MACRO", "CROSS_ASSET", "QUANT_STATISTICIAN",
             "RISK_EXECUTION", "ADVERSARIAL_AUDITOR",
@@ -276,6 +300,10 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
 
 
 def build_organization_manifest() -> dict[str, Any]:
+    configured_ai_provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
+    approved_ai_providers = {x.strip().upper() for x in os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",") if x.strip()}
+    ai_provider_configured = bool(configured_ai_provider and configured_ai_provider in approved_ai_providers)
+    ai_provider_ids = [configured_ai_provider] if ai_provider_configured else []
     families: dict[str, Any] = {}
     for family in FAMILIES:
         spec = FAMILY_SPECS[family]
@@ -310,12 +338,21 @@ def build_organization_manifest() -> dict[str, Any]:
         "family_type": "INDEPENDENT_AI_CANDIDATE_FAMILY",
         "manager": {"role_id": "INDEPENDENT-AI-FAMILY-LEAD-001", "authority": "INDEPENDENT_CANDIDATE_RESEARCH_ONLY"},
         "scopes": [{"scope_id": scope, "horizon": horizon} for scope, horizon in INDEPENDENT_AI_SCOPES.items()],
-        "specialists": list(INDEPENDENT_AI_FAMILY_ROLES), "candidate_ledger": "APPEND_ONLY",
+        "specialists": list(INDEPENDENT_AI_FAMILY_ROLES),
+        "specialist_role_count": len(INDEPENDENT_AI_FAMILY_ROLES),
+        "configured_provider_ids": ai_provider_ids,
+        "configured_provider_id_count": len(ai_provider_ids),
+        "verified_model_instance_count": 0,
+        "model_instance_count_status": "CONFIGURED_NOT_RUNTIME_VERIFIED" if ai_provider_configured else "NOT_VERIFIED",
+        "external_model_cost_status": "NOT_APPLICABLE_LOCAL_PROVIDER" if configured_ai_provider == "OLLAMA" else "NOT_CONFIGURED",
+        "external_model_cost_usd": None,
+        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if configured_ai_provider == "OLLAMA" else "EXTERNAL_PROVIDER_COST_NOT_CONFIGURED",
+        "provider_status": "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED" if ai_provider_configured else "NOT_CONNECTED_UNLESS_OPERATOR_ALLOWLIST_AND_SMOKE_TEST",
+        "candidate_ledger": "APPEND_ONLY",
         "chief_review": "SEPARATE_AUTHENTICATED_SHADOW_REVIEW",
         "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
         "risk_exit_unit": None, "evidence_scope": "AI_FAMILY_AND_SNAPSHOT_SPECIFIC",
         "cross_family_evidence_borrowing": "FORBIDDEN",
-        "provider_status": "NOT_CONNECTED_UNLESS_OPERATOR_ALLOWLIST_AND_SMOKE_TEST",
         "signal_emission": "DISABLED", "trading": "DISABLED",
     }
     return {
@@ -356,12 +393,27 @@ def build_organization_manifest() -> dict[str, Any]:
             },
         },
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
+        "control_units": {
+            "SECURITY_OFFICE": {
+                "role_id": SECURITY_OFFICE.role_id,
+                "display_title": SECURITY_OFFICE.display_title,
+                "reports_to": SECURITY_OFFICE.reports_to,
+                "independent_of_signal_families": SECURITY_OFFICE.independent_of_signal_families,
+                "responsibilities": list(SECURITY_OFFICE.responsibilities),
+                "authorities": list(SECURITY_OFFICE.authorities),
+                "prohibited_authorities": list(SECURITY_OFFICE.prohibited_authorities),
+                "secret_handling": "METADATA_ONLY_UNLESS_CHIEF_AUTHORIZES_A_SCOPED_INCIDENT_RESPONSE",
+                "ai_data_policy": "SANITIZED_MINIMUM_NECESSARY_CONTEXT_ONLY",
+            }
+        },
         "governance": {
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
             "family_manager_authority": "REVIEW_AND_REPORT_ONLY",
             "super_trader_authority": "SCENARIO_SYNTHESIS_ONLY",
             "signal_emission": "DISABLED",
+            "external_ai_signal_submission": "FORBIDDEN_ADVISORY_ONLY",
             "broker_and_order_routing": "DISABLED",
+            "security_office_authority": "INFORMATION_PROTECTION_AND_INCIDENT_RESPONSE_ONLY",
             "automatic_parameter_promotion": "FORBIDDEN",
             "human_approval_required_for_promotion": True,
             "family_evidence_must_remain_separate": True,
@@ -445,6 +497,8 @@ def build_organization_manifest() -> dict[str, Any]:
             "family_exit_ledgers": "DEDICATED_APPEND_ONLY_PER_FAMILY_DATABASE",
             "super_trader_synthesizer": "IMPLEMENTED_NON_VOTING_SCENARIO_MAP",
             "external_specialist_models": "NOT_CONNECTED",
+            "local_qwen": "CONFIGURED_NOT_RUNTIME_VERIFIED" if configured_ai_provider == "OLLAMA" and ai_provider_configured else "SUPPORTED_LOOPBACK_PROVIDER_AWAITING_APPROVED_DEPLOYMENT",
+            "external_model_cost_tracking": "NOT_CONFIGURED",
             "live_market_provider": "CONFIGURATION_DEPENDENT",
             "automated_trading": "DISABLED",
         },

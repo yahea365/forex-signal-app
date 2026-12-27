@@ -505,7 +505,12 @@ def health():
         independent_ai_provider=None
         independent_ai_model=None
     return {"status":"ok","mode":"shadow_research","trading":"DISABLED",
-            "signal_emission":"DISABLED","market_data_provider":provider,
+            "signal_emission":"DISABLED",
+            "build_version":os.getenv("IMI_BUILD_VERSION","UNVERSIONED"),
+            "build_commit":os.getenv("IMI_DEPLOYED_GIT_SHA","UNKNOWN"),
+            "deployment_branch":os.getenv("IMI_DEPLOYED_BRANCH","UNKNOWN"),
+            "deployed_at_utc":os.getenv("IMI_DEPLOYED_AT_UTC","UNKNOWN"),
+            "market_data_provider":provider,
             "live_quote_provider":"BIQUOTE_READ_ONLY",
             "external_ai_reviewer":specialist_status,
             "external_ai_role_family_routes":specialist_roles_covered,

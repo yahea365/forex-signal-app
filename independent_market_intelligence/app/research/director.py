@@ -1,5 +1,6 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
+from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.decision_council import ChiefDecisionEngineer
 import math
 import time
@@ -9,13 +10,6 @@ from app.research.organizational import (
 )
 
 
-FAMILY_TIMEFRAMES = {
-    "SCALP": "M5",
-    "SWING": "H1",
-    "MULTI_DAY": "D1",
-    "FUTURE_TURNING_POINT": "M15",
-}
-
 FAMILY_DISPATCH_PRIORITY = {
     "SCALP": 0,
     "SWING": 1,
@@ -23,6 +17,8 @@ FAMILY_DISPATCH_PRIORITY = {
     "FUTURE_TURNING_POINT": 3,
 }
 
+# These are supplementary context frames for analysis, not primary family
+# execution timeframes. Primary mapping is owned by family_contract.FAMILY_TIMEFRAMES.
 FAMILY_CONTEXT_TIMEFRAMES = {
     "SCALP": ("M15", "H1"),
     "SWING": ("M15", "H4", "D1"),

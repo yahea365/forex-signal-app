@@ -9,8 +9,10 @@ on:
       - "imi-android/**"
       - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
+      - ".github/workflows/imi-*.yml"
       - ".github/workflows/imi-android-apk.yml"
       - ".github/workflows/imi-vps-runner-validation.yml"
+      - ".github/workflows/imi-*.yml"
   push:
     branches:
       - "independent-market-intelligence/**"
@@ -25,7 +27,21 @@ on:
 permissions:
   contents: read
 
+# Serialize build/deploy/verify as one release transaction. A later push must
+# never replace the runtime while an earlier post-deploy persistence check runs.
+concurrency:
+  group: imi-release-transaction-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  workflow-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every GitHub Actions workflow as YAML
+        run: |
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |path| YAML.parse_file(path); puts "YAML_OK=#{path}" }'
+
   test:
     runs-on: ubuntu-latest
     defaults:
@@ -69,12 +85,17 @@ jobs:
           node --check /tmp/imi-android-terminal.js
       - name: Run tests and retain detailed JUnit diagnostics
         run: pytest -q tests --tb=short -rA --junitxml=test-results.xml
-      - name: Probe anonymous external AI and record a redacted CI evidence receipt
-        if: always()
+      - name: Optional external AI smoke test (requires explicit repository approval)
+        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED == 'true' && vars.IMI_EXTERNAL_AI_COST_APPROVED == 'true' }}
         continue-on-error: true
         env:
+          IMI_EXTERNAL_AI_SMOKE_APPROVED: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED }}
+          IMI_EXTERNAL_AI_COST_APPROVED: ${{ vars.IMI_EXTERNAL_AI_COST_APPROVED }}
           IMI_EXTERNAL_AI_RECEIPT_PATH: test-results/external_ai_evidence_ledger.jsonl
         run: python scripts/probe_ovh_ai.py
+      - name: Skip external AI smoke test without explicit approval
+        if: ${{ vars.IMI_EXTERNAL_AI_SMOKE_APPROVED != 'true' || vars.IMI_EXTERNAL_AI_COST_APPROVED != 'true' }}
+        run: echo "IMI_EXTERNAL_AI_SMOKE=SKIPPED_NO_EXPLICIT_APPROVAL"
       - name: Upload test diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -234,3 +255,310 @@ jobs:
           path: imi-research-source.zip
           if-no-files-found: error
           retention-days: 14
+
+
+  deploy-authorized-shadow-runtime:
+    if: github.event_name == 'push' && github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/imi/remediation-2026-12-27'
+    needs: [test, dependency-audit, source-package]
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the tested remediation branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          clean: true
+      - name: Provide Python 3.11 for the isolated IMI runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify the dedicated VPS and prepare rollback snapshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test -f "$HOME/.config/imi/runtime.env"
+          test -f "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/install-vps-user-service.sh"
+          mkdir -p "$HOME/backups/imi/deploy"
+          available_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+          echo "HOME_AVAILABLE_KB=$available_kb"
+          test "$available_kb" -gt 524288
+          code_backup="$HOME/backups/imi/deploy/imi-code-predeploy-$GITHUB_SHA.tar.gz"
+          env_backup="$HOME/backups/imi/deploy/runtime-env-predeploy-$GITHUB_SHA"
+          cp --preserve=mode,ownership "$HOME/.config/imi/runtime.env" "$env_backup"
+          chmod 600 "$env_backup"
+          backup_items=(app deploy requirements-runtime.txt)
+          for optional in requirements.txt README.md; do
+            if [[ -e "$HOME/imi-runtime/$optional" ]]; then backup_items+=("$optional"); fi
+          done
+          tar -czf "$code_backup" -C "$HOME/imi-runtime" "${backup_items[@]}"
+          gzip -t "$code_backup"
+          tar -tzf "$code_backup" > "$RUNNER_TEMP/imi-code-backup-list.txt"
+          grep -Fq 'app/main.py' "$RUNNER_TEMP/imi-code-backup-list.txt"
+          echo "PREDEPLOY_CODE_BACKUP=$(basename "$code_backup")"
+          echo "PREDEPLOY_ENV_BACKUP=$(basename "$env_backup")"
+          echo "PREDEPLOY_BACKUP_VALID=YES"
+          free -h
+          df -h "$HOME"
+      - name: Enforce safe production and local-only AI runtime metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IMI_RUNTIME_ENV_FILE="$HOME/.config/imi/runtime.env"
+          export IMI_DEPLOY_SHA="$GITHUB_SHA"
+          export IMI_DEPLOY_BRANCH="$GITHUB_REF_NAME"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import tempfile
+          from datetime import datetime, timezone
+          path=Path(os.environ["IMI_RUNTIME_ENV_FILE"])
+          managed={
+              "IMI_ENV":"production",
+              "IMI_BUILD_VERSION":"IMI-"+os.environ["IMI_DEPLOY_SHA"][:12],
+              "IMI_DEPLOYED_GIT_SHA":os.environ["IMI_DEPLOY_SHA"],
+              "IMI_DEPLOYED_BRANCH":os.environ["IMI_DEPLOY_BRANCH"],
+              "IMI_DEPLOYED_AT_UTC":datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "IMI_ENABLE_SCHEDULER":"true",
+              "IMI_ENABLE_EXTERNAL_AI":"false",
+              "IMI_EXTERNAL_AI_COST_APPROVED":"false",
+              "IMI_APPROVED_SPECIALIST_PROVIDERS":"",
+              "IMI_SPECIALIST_GATEWAY_URL":"",
+              "IMI_SPECIALIST_GATEWAY_TOKEN":"",
+              "IMI_SPECIALIST_GATEWAY_PROVIDER_ID":"",
+              "IMI_SPECIALIST_GATEWAY_MODEL_ID":"",
+              "IMI_SPECIALIST_GATEWAY_MODEL_VERSION":"",
+              "IMI_SPECIALIST_ROLE_ROUTES_JSON":"",
+              "IMI_SPECIALIST_ROLE_ROUTES":"",
+              "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS":"",
+              "IMI_SPECIALIST_GATEWAY_PROTOCOL":"",
+              "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL":"",
+              "GROQ_API_KEY":"",
+              "IMI_INDEPENDENT_AI_GENERATOR_ENABLED":"true",
+              "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS":"OLLAMA",
+              "IMI_INDEPENDENT_AI_PROVIDER_ID":"OLLAMA",
+              "IMI_INDEPENDENT_AI_MODEL_ID":"qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_MODEL_VERSION":"qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_BASE_URL":"http://127.0.0.1:11434/v1",
+              "IMI_INDEPENDENT_AI_ALLOWED_HOSTS":"127.0.0.1",
+              "IMI_INDEPENDENT_AI_API_KEY":"ollama-local-no-auth-token",
+              "IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL":"",
+          }
+          lines=path.read_text(encoding="utf-8").splitlines()
+          kept=[]
+          for line in lines:
+              stripped=line.strip()
+              if not stripped or stripped.startswith("#") or "=" not in line:
+                  kept.append(line)
+                  continue
+              if line.split("=",1)[0].strip() not in managed:
+                  kept.append(line)
+          kept.extend(f"{key}={value}" for key,value in managed.items())
+          values={}
+          for line in kept:
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1); values[key.strip()]=value.strip()
+          if len(values.get("IMI_API_TOKEN",""))<32:
+              raise SystemExit("Existing IMI_API_TOKEN is missing or shorter than 32 characters")
+          fd,temp_name=tempfile.mkstemp(prefix=".runtime.env.",dir=path.parent,text=True)
+          try:
+              with os.fdopen(fd,"w",encoding="utf-8") as handle:
+                  handle.write("\n".join(kept)+"\n")
+                  handle.flush(); os.fsync(handle.fileno())
+              os.chmod(temp_name,0o600); os.replace(temp_name,path)
+          finally:
+              if os.path.exists(temp_name): os.unlink(temp_name)
+          print("PRODUCTION_MODE=SET")
+          print("NIGHTLY_CHIEF_SCHEDULER=ENABLED")
+          print("EXTERNAL_AI_AND_GROQ=DISABLED")
+          print("FIFTH_FAMILY=LOCAL_OLLAMA_QWEN")
+          print("LIVE_TRADING=DISABLED")
+          print("API_TOKEN_VALUE=NOT_PRINTED")
+          PY
+          chmod 600 "$HOME/.config/imi/runtime.env"
+          sudo -n loginctl enable-linger imi-runner || echo "::warning::User lingering could not be changed; installer will use the dedicated-user cron fallback."
+      - name: Install tested IMI branch and restart the dedicated service
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/install-vps-user-service.sh" "$GITHUB_WORKSPACE/independent_market_intelligence"
+      - name: Verify deployed commit, local Qwen policy, preserved dashboards and fail-closed trading
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$HOME/.config/imi/runtime.env"
+          token="$(python3 - "$env_file" <<'PY'
+          import sys
+          from pathlib import Path
+          values={}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1); values[key.strip()]=value.strip().strip('"').strip("'")
+          print(values.get("IMI_API_TOKEN",""))
+          PY
+          )"
+          test "${#token}" -ge 32
+          health_file="$RUNNER_TEMP/imi-post-deploy-health.json"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health -o "$health_file"; then break; fi
+            sleep 2
+          done
+          test -s "$health_file"
+          python3 - "$health_file" "$GITHUB_SHA" "$GITHUB_REF_NAME" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          expected_sha,expected_branch=sys.argv[2:]
+          required={
+              "status":"ok","mode":"shadow_research","trading":"DISABLED",
+              "signal_emission":"DISABLED","build_commit":expected_sha,
+              "deployment_branch":expected_branch,
+          }
+          for key,value in required.items():
+              actual=data.get(key); print(f"POST_DEPLOY_{key.upper()}={actual}")
+              if actual != value: raise SystemExit(f"Post-deploy invariant failed: {key}")
+          if not data.get("build_version") or data["build_version"]=="UNVERSIONED":
+              raise SystemExit("Build version metadata missing")
+          print("POST_DEPLOY_RUNTIME_HEALTH=PASS")
+          PY
+          curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $token" http://127.0.0.1:8018/api/research/independent-ai/generator/status -o "$RUNNER_TEMP/imi-local-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          required={"provider_id":"OLLAMA","model_id":"qwen2.5-coder:3b","local_provider":True,
+                    "signal_emission":"DISABLED","decision_authority":"RESEARCH_CANDIDATE_ONLY","trading":"DISABLED"}
+          for key,value in required.items():
+              actual=data.get(key); print(f"LOCAL_AI_{key.upper()}={actual}")
+              if actual!=value: raise SystemExit(f"Local AI invariant failed: {key}")
+          if data.get("status") not in {"CONFIGURED_TESTED","CONFIGURED_NOT_TESTED"}:
+              raise SystemExit("Local Qwen status is not configured")
+          print("LOCAL_AI_RUNTIME=VERIFIED")
+          print("LOCAL_AI_INFERENCE_EXECUTED=false")
+          PY
+          readiness_file="$RUNNER_TEMP/imi-readiness.json"
+          readiness_code="$(curl --silent --show-error --max-time 10 -H "Authorization: Bearer $token" -o "$readiness_file" -w '%{http_code}' http://127.0.0.1:8018/api/operations/readiness || true)"
+          if [[ "$readiness_code" == "200" ]]; then
+            python3 - "$readiness_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          blockers=data.get("blockers",[])
+          warnings=data.get("warnings",[])
+          print("READINESS_STATUS="+str(data.get("status")))
+          print("READINESS_BLOCKERS="+str(len(blockers)))
+          print("READINESS_WARNINGS="+str(len(warnings)))
+          for item in blockers:
+              if isinstance(item,dict):
+                  value=item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"
+              else:
+                  value=item
+              print("READINESS_BLOCKER="+str(value)[:220])
+          for item in warnings:
+              if isinstance(item,dict):
+                  value=item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"
+              else:
+                  value=item
+              print("READINESS_WARNING="+str(value)[:220])
+          PY
+          else
+            echo "READINESS_DIAGNOSTIC_HTTP=$readiness_code"
+          fi
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/ -o "$RUNNER_TEMP/imi-root-dashboard.html"
+          grep -Fq "MARKET INTELLIGENCE" "$RUNNER_TEMP/imi-root-dashboard.html"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/legacy -o "$RUNNER_TEMP/imi-legacy-dashboard.html"
+          grep -Fq "page-candidates" "$RUNNER_TEMP/imi-legacy-dashboard.html"
+          pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null
+          unset token
+          echo "DEPLOYED_GIT_SHA=$GITHUB_SHA"
+          echo "DASHBOARDS_AND_API=VERIFIED"
+          echo "LIVE_TRADING=DISABLED"
+      - name: Roll back source and environment if deployment or verification fails
+        if: failure()
+        shell: bash
+        run: |
+          set +e
+          code_backup="$HOME/backups/imi/deploy/imi-code-predeploy-$GITHUB_SHA.tar.gz"
+          env_backup="$HOME/backups/imi/deploy/runtime-env-predeploy-$GITHUB_SHA"
+          if [[ -s "$code_backup" && -s "$env_backup" ]]; then
+            maintenance_lock="$HOME/imi-runtime/.maintenance.lock"
+            install -m 600 /dev/null "$maintenance_lock"
+            if tar -xzf "$code_backup" -C "$HOME/imi-runtime" && cp --preserve=mode,ownership "$env_backup" "$HOME/.config/imi/runtime.env"; then
+              chmod 600 "$HOME/.config/imi/runtime.env"
+              pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
+              for _ in $(seq 1 30); do
+                if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+                rm -f "$maintenance_lock"
+                /bin/bash "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+                echo "DEPLOY_ROLLBACK=RESTORED"
+              else
+                rm -f "$maintenance_lock"
+                echo "DEPLOY_ROLLBACK=FILES_RESTORED_OLD_PROCESS_LEFT_RUNNING"
+              fi
+            else
+              echo "DEPLOY_ROLLBACK=RESTORE_FAILED_MAINTENANCE_LOCK_RETAINED"
+            fi
+          else
+            echo "DEPLOY_ROLLBACK=BACKUP_NOT_AVAILABLE"
+          fi
+
+
+  verify-runtime-persistence:
+    if: github.event_name == 'push' && github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/imi/remediation-2026-12-27'
+    needs: deploy-authorized-shadow-runtime
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Allow the session-independent supervisor one full interval
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          sleep 70
+          echo "POST_JOB_CLEANUP_WAIT_SECONDS=70"
+
+      - name: Verify the deployed service survived runner cleanup and remained fail-closed
+        shell: bash
+        run: |
+          set -euo pipefail
+          health_file="$RUNNER_TEMP/imi-persistence-health.json"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/health -o "$health_file"
+          python3 - "$health_file" "$GITHUB_SHA" "$GITHUB_REF_NAME" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          expected_sha,expected_branch=sys.argv[2:]
+          required={"status":"ok","trading":"DISABLED","signal_emission":"DISABLED",
+                    "build_commit":expected_sha,"deployment_branch":expected_branch}
+          for key,value in required.items():
+              actual=data.get(key)
+              print(f"PERSISTENCE_{key.upper()}={actual}")
+              if actual!=value: raise SystemExit(f"Post-cleanup runtime invariant failed: {key}")
+          print("POST_CLEANUP_BACKEND=HEALTHY")
+          PY
+          token="$(python3 - "$HOME/.config/imi/runtime.env" <<'PY'
+          import sys
+          from pathlib import Path
+          values={}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1); values[key.strip()]=value.strip().strip('"').strip("'")
+          print(values.get("IMI_API_TOKEN",""))
+          PY
+          )"
+          test "${#token}" -ge 32
+          curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $token" http://127.0.0.1:8018/api/research/independent-ai/generator/status -o "$RUNNER_TEMP/imi-persistence-ai.json"
+          python3 - "$RUNNER_TEMP/imi-persistence-ai.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert data.get("provider_id")=="OLLAMA"
+          assert data.get("model_id")=="qwen2.5-coder:3b"
+          assert data.get("local_provider") is True
+          assert data.get("trading")=="DISABLED"
+          assert data.get("signal_emission")=="DISABLED"
+          print("POST_CLEANUP_LOCAL_QWEN=VERIFIED")
+          print("POST_CLEANUP_INFERENCE_EXECUTED=false")
+          PY
+          unset token
+          echo "POST_CLEANUP_PERSISTENCE=PASS"

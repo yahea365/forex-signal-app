@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "independent-market-intelligence/bootstrap"
+      - "imi/remediation-2026-12-27"
     paths:
       - ".github/workflows/imi-cloudflare-quick-tunnel.yml"
   workflow_dispatch:
@@ -24,7 +25,7 @@ jobs:
       - name: Checkout approved IMI runtime
         uses: actions/checkout@v4
         with:
-          ref: independent-market-intelligence/bootstrap
+          ref: ${{ github.ref }}
           clean: true
 
       - name: Prepare Python runtime
@@ -43,13 +44,16 @@ jobs:
             {
               printf 'IMI_ENV=production\n'
               printf 'IMI_API_TOKEN=%s\n' "$(openssl rand -hex 32)"
-              printf 'IMI_ENABLE_SCHEDULER=false\n'
+              printf 'IMI_ENABLE_SCHEDULER=true\n'
+              printf 'IMI_ENABLE_EXTERNAL_AI=false\n'
+              printf 'IMI_EXTERNAL_AI_COST_APPROVED=false\n'
               printf 'IMI_MARKET_SCAN_ENABLED=true\n'
               printf 'IMI_FREE_CONTEXT_ENABLED=true\n'
               printf 'IMI_RESEARCH_ALERTS_ENABLED=false\n'
-              printf 'IMI_MARKET_DATA_PROVIDER=yahoo\n'
+              printf 'IMI_MARKET_DATA_PROVIDER=biquote\n'
+              printf 'IMI_APPROVED_DATA_SOURCES=BIQUOTE_PUBLIC_MT5_FEED\n'
               printf 'IMI_MARKET_SCAN_SYMBOLS=EURUSD,GBPUSD,USDJPY\n'
-              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=60\n'
+              printf 'IMI_MARKET_SCAN_INTERVAL_MINUTES=15\n'
             } > "$HOME/.config/imi/runtime.env"
           fi
           chmod 600 "$HOME/.config/imi/runtime.env"
@@ -57,18 +61,12 @@ jobs:
           grep -Eq '^IMI_API_TOKEN=.{32,}$' "$HOME/.config/imi/runtime.env"
           sudo -n loginctl enable-linger imi-runner || true
 
-      - name: Probe and configure optional external AI reviewer
+      - name: Keep external AI disabled pending explicit cost approval
         shell: bash
-        continue-on-error: true
         run: |
           set -euo pipefail
-          if grep -q '^IMI_SPECIALIST_GATEWAY_URL=' "$HOME/.config/imi/runtime.env"; then
-            echo "External AI gateway already configured; skipping a redundant provider probe."
-          elif python3 independent_market_intelligence/scripts/probe_ovh_ai.py; then
-            python3 independent_market_intelligence/scripts/configure_ovh_ai_env.py
-          else
-            echo "External AI endpoint unavailable; no model output will be fabricated or promoted."
-          fi
+          echo "IMI_EXTERNAL_AI_PROBE=SKIPPED_NO_EXPLICIT_COST_APPROVAL"
+          echo "Local Ollama/Qwen remains the only configured AI provider."
 
       - name: Ensure IMI research service is healthy without disrupting persistent processes
         shell: bash
@@ -223,6 +221,37 @@ jobs:
           done
           echo "Public HTTPS health check failed." >&2
           exit 1
+
+      - name: Verify authenticated IMI API through public HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+          API_TOKEN="$(sed -n 's/^API_TOKEN=//p' "$HOME/.config/imi/connection.txt" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $API_TOKEN" \
+            "$URL/api/research/independent-ai/generator/status" \
+            -o "$RUNNER_TEMP/imi-public-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-public-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          expected={
+              "provider_id":"OLLAMA",
+              "model_id":"qwen2.5-coder:3b",
+              "local_provider":True,
+              "signal_emission":"DISABLED",
+              "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+              "trading":"DISABLED",
+          }
+          for key,value in expected.items():
+              actual=data.get(key)
+              print(f"PUBLIC_API_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Public API invariant failed: {key}")
+          print("PUBLIC_AUTHENTICATED_API=PASS")
+          PY
+          unset API_TOKEN
 
       - name: Stage non-secret server origin for Android setup
         shell: bash

@@ -42,52 +42,75 @@ class GenerateInput(BaseModel):
 def _configuration() -> dict:
     explicit_key = os.getenv("IMI_INDEPENDENT_AI_API_KEY", "").strip()
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    key = explicit_key or groq_key
-    enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
-    enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(key)
-    if not enabled:
-        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
-    if len(key) < 32:
-        raise HTTPException(status_code=503, detail="No valid server-side independent AI credential is configured")
-
-    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip()
+    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
     if not provider:
         provider = "GROQ" if groq_key and not explicit_key else ""
     if not provider:
-        raise HTTPException(status_code=503, detail="IMI_INDEPENDENT_AI_PROVIDER_ID is required for a non-Groq provider")
+        raise HTTPException(status_code=503, detail="IMI_INDEPENDENT_AI_PROVIDER_ID is required")
+
+    enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
+    enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(explicit_key or groq_key or provider == "OLLAMA")
+    if not enabled:
+        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
+
+    local_provider = provider == "OLLAMA"
+    if not local_provider and os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() != "true":
+        raise HTTPException(
+            status_code=503,
+            detail="External independent-AI calls are disabled pending explicit cost approval; set IMI_EXTERNAL_AI_COST_APPROVED=true only after approval",
+        )
+    if provider == "OLLAMA":
+        key = explicit_key or "ollama-local-no-auth-token"
+    else:
+        key = explicit_key or groq_key
+        if len(key) < 32:
+            raise HTTPException(status_code=503, detail="No valid server-side independent AI credential is configured")
 
     approved_raw = os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").strip()
-    approved = {x.strip() for x in approved_raw.split(",") if x.strip()}
-    if not approved and provider == "GROQ" and groq_key:
-        approved = {"GROQ"}
+    approved = {x.strip().upper() for x in approved_raw.split(",") if x.strip()}
     if not approved or provider not in approved:
         raise HTTPException(status_code=503, detail="Independent-AI provider is not explicitly allowlisted")
 
     model = os.getenv("IMI_INDEPENDENT_AI_MODEL_ID", "").strip()
     if not model and provider == "GROQ":
         model = os.getenv("IMI_GROQ_MODEL_ID", "openai/gpt-oss-120b").strip()
+    if not model and provider == "OLLAMA":
+        model = "qwen2.5-coder:3b"
     version = os.getenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "").strip()
     if not version and provider == "GROQ":
         version = os.getenv("IMI_GROQ_MODEL_VERSION", "UNPINNED_GROQ_MODEL_REVISION").strip()
+    if not version and provider == "OLLAMA":
+        version = model
     base_url = os.getenv("IMI_INDEPENDENT_AI_BASE_URL", "").strip().rstrip("/")
     if not base_url and provider == "GROQ":
         base_url = "https://api.groq.com/openai/v1"
+    if not base_url and provider == "OLLAMA":
+        base_url = "http://127.0.0.1:11434/v1"
     host_value = os.getenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "").strip()
     if not host_value and provider == "GROQ":
         host_value = "api.groq.com"
-    hosts = tuple(x.strip() for x in host_value.split(",") if x.strip())
+    if not host_value and provider == "OLLAMA":
+        host_value = "127.0.0.1"
+    hosts = tuple(x.strip().lower() for x in host_value.split(",") if x.strip())
     if not model or not version or not base_url or not hosts:
-        raise HTTPException(status_code=503, detail="Independent-AI model, revision, HTTPS endpoint and allowed host are required")
+        raise HTTPException(status_code=503, detail="Independent-AI model, revision, endpoint and allowed host are required")
     try:
         parsed = urlsplit(base_url)
-        if parsed.query or parsed.fragment or not parsed.netloc:
+        if parsed.query or parsed.fragment or not parsed.netloc or parsed.username or parsed.password:
             raise ValueError("invalid endpoint URL")
         path_segments = [part for part in parsed.path.split("/") if part]
         if any(part in {".", ".."} for part in path_segments):
             raise ValueError("base URL path contains a traversal segment")
-        validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
+        if provider == "OLLAMA":
+            if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
+                    or parsed.port != 11434 or parsed.path != "/v1"
+                    or hosts != ("127.0.0.1",)):
+                raise ValueError("Ollama is restricted to http://127.0.0.1:11434/v1 with a literal loopback allowlist")
+        else:
+            validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"Independent-AI egress policy rejected endpoint: {exc}") from exc
+
     costs = {}
     configured = 0
     for key_name, env_name in (
@@ -109,11 +132,54 @@ def _configuration() -> dict:
         costs[key_name] = value
         configured += 1
     cost_status = "NOT_CONFIGURED" if configured == 0 else ("CONFIGURED" if configured == 4 else "PARTIAL")
+    estimated_cost = None
+    if not local_provider:
+        raw_estimated_cost = os.getenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "").strip()
+        try:
+            estimated_cost = float(raw_estimated_cost)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=503,
+                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate",
+            )
+        if not __import__("math").isfinite(estimated_cost) or estimated_cost <= 0 or estimated_cost > 100:
+            raise HTTPException(
+                status_code=503,
+                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate greater than 0 and no more than 100 USD",
+            )
     return {
         "key": key, "provider_id": provider, "model_id": model,
         "model_version": version, "base_url": base_url, "hosts": hosts,
+        "local_provider": local_provider,
+        "external_cost_approved": bool(local_provider or os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() == "true"),
+        "estimated_cost_usd_per_call": estimated_cost,
+        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if local_provider else "EXTERNAL_PROVIDER_COST_ESTIMATE_CONFIGURED",
         "costs": {**costs, "status": cost_status}, "cost_model_status": cost_status,
     }
+
+
+def _ollama_resource_guard(mem_available_kb: int | None = None,
+                           swap_free_kb: int | None = None,
+                           load_1m: float | None = None) -> None:
+    try:
+        if mem_available_kb is None or swap_free_kb is None:
+            values = {}
+            with open("/proc/meminfo", "r", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith(("MemAvailable:", "SwapFree:")):
+                        name, raw = line.split(":", 1)
+                        values[name] = int(raw.strip().split()[0])
+            mem_available_kb = values["MemAvailable"]
+            swap_free_kb = values["SwapFree"]
+        if load_1m is None:
+            load_1m = os.getloadavg()[0]
+    except (OSError, KeyError, ValueError, IndexError) as exc:
+        raise HTTPException(status_code=503, detail="Ollama resource state could not be verified; inference deferred") from exc
+    if mem_available_kb < 1536 * 1024 or swap_free_kb < 512 * 1024 or load_1m > 1.5:
+        raise HTTPException(
+            status_code=503,
+            detail="Ollama inference deferred by VPS resource guard (requires >=1.5 GiB available RAM, >=512 MiB free swap, and load1 <=1.5)",
+        )
 
 
 def _feature_bundle(snapshot: dict) -> dict:
@@ -396,6 +462,8 @@ def independent_ai_generator_status(authorization: str | None = Header(default=N
             "connection_test":"MODEL_CALL_SUCCEEDED" if tested else "NOT_PROBED",
             "provider_id":config["provider_id"], "model_id":config["model_id"],
             "model_version":config["model_version"], "cost_model":config["cost_model_status"],
+            "provider_compute_cost_status":config["provider_compute_cost_status"],
+            "local_provider":config["local_provider"],
             "last_candidate_id":verified.get("candidate_id") if verified else None,
             "last_candidate_at":verified.get("created_at") if verified else None,
             "signal_emission":"DISABLED", "decision_authority":"RESEARCH_CANDIDATE_ONLY",
@@ -423,42 +491,53 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
         raise HTTPException(status_code=503, detail="Verified snapshot has no scalar research features")
     family = FAMILIES[body.scope_id][0]
     prompt = _system_prompt(family, allowed_feature_paths)
+    if config["local_provider"]:
+        _ollama_resource_guard()
     request_payload = {
-        "model":config["model_id"],"temperature":0,"max_tokens":1600,"reasoning_effort":"low",
-        "response_format":{"type":"json_schema","json_schema":_response_schema(allowed_feature_paths)},
-        "messages":[
-            {"role":"system","content":prompt},
-            {"role":"user","content":json.dumps({
-                "family":family,"features":features,"allowed_feature_paths":allowed_feature_paths
-            },sort_keys=True,ensure_ascii=False)},
+        "model": config["model_id"],
+        "temperature": 0,
+        "max_tokens": 800 if config["local_provider"] else 1600,
+        "response_format": {"type": "json_object"} if config["local_provider"] else {
+            "type": "json_schema", "json_schema": _response_schema(allowed_feature_paths)
+        },
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps({
+                "family": family, "features": features, "allowed_feature_paths": allowed_feature_paths
+            }, sort_keys=True, ensure_ascii=False)},
         ],
     }
+    if not config["local_provider"]:
+        request_payload["reasoning_effort"] = "low"
     body_json = None
-    for attempt in range(2):
+    attempts = 1 if config["local_provider"] else 2
+    for attempt in range(attempts):
         try:
-            with httpx.Client(timeout=90, follow_redirects=False) as client:
-                response=client.post(
-                    config["base_url"]+"/chat/completions",
-                    headers={"Authorization":"Bearer "+config["key"],"Accept":"application/json","Content-Type":"application/json"},
+            with httpx.Client(timeout=180 if config["local_provider"] else 90,
+                              follow_redirects=False, trust_env=False) as client:
+                response = client.post(
+                    config["base_url"] + "/chat/completions",
+                    headers={"Authorization": "Bearer " + config["key"],
+                             "Accept": "application/json", "Content-Type": "application/json"},
                     json=request_payload,
                 )
                 response.raise_for_status()
-                body_json=response.json()
+                body_json = response.json()
             break
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            if attempt == 0 and status in {429, 500, 502, 503, 504}:
+            if not config["local_provider"] and attempt == 0 and status in {429, 500, 502, 503, 504}:
                 time.sleep(1)
                 continue
             raise HTTPException(
-                status_code=502, detail=f"Groq provider returned HTTP {status}"
+                status_code=502, detail=f"{config['provider_id']} provider returned HTTP {status}"
             ) from exc
         except httpx.TransportError as exc:
-            if attempt == 0:
+            if not config["local_provider"] and attempt == 0:
                 time.sleep(1)
                 continue
             raise HTTPException(
-                status_code=504, detail="Independent-AI provider transport timed out after one bounded retry"
+                status_code=504, detail="Independent-AI provider transport timed out; no automatic retry for local Ollama"
             ) from exc
         except ValueError as exc:
             raise HTTPException(

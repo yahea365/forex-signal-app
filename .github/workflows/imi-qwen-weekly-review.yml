@@ -1,0 +1,54 @@
+name: IMI weekly Qwen advisory review
+
+on:
+  schedule:
+    - cron: "30 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-qwen-audit
+  cancel-in-progress: false
+
+jobs:
+  weekly-qwen-review:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the audited IMI revision
+        uses: actions/checkout@v4
+        with:
+          clean: true
+      - name: Verify the dedicated runner and exact local Qwen model
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(whoami)" = "imi-runner"
+          curl --fail --silent --show-error --max-time 15 http://127.0.0.1:11434/api/tags > "$RUNNER_TEMP/imi-ollama-tags.json"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          data=json.loads(Path(os.environ["RUNNER_TEMP"] + "/imi-ollama-tags.json").read_text())
+          names=[item.get("name","") for item in data.get("models",[])]
+          print("OLLAMA_MODELS", ",".join(names))
+          if "qwen2.5-coder:3b" not in names:
+              raise SystemExit("Exact qwen2.5-coder:3b model unavailable; no fallback and no model pull.")
+          PY
+      - name: Run bounded read-only weekly Qwen review
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://127.0.0.1:11434
+          IMI_QWEN_WEEKLY_DIR: ${{ runner.temp }}/imi-qwen-weekly
+        run: |
+          set -euo pipefail
+          python3 independent_market_intelligence/scripts/qwen_weekly_review.py
+          test -s "$IMI_QWEN_WEEKLY_DIR"/QWEN_WEEKLY_IMI_REVIEW_*.md
+      - name: Upload weekly advisory report
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-qwen-weekly-review-${{ github.sha }}
+          path: ${{ runner.temp }}/imi-qwen-weekly/*.md
+          if-no-files-found: error
+          retention-days: 90

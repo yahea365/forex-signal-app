@@ -124,3 +124,17 @@ def test_no_post_signal_candles_remains_unresolved():
     result = simulate_trade(**trade(candles=rows, issued_at="2026-01-02T00:00:00+00:00"))
     assert result["status"] == "OPEN_UNRESOLVED"
     assert result["exit_reason"] == "NO_POST_SIGNAL_CANDLES"
+
+
+def test_gross_net_pnl_and_execution_costs_are_separately_accounted():
+    result = simulate_trade(**trade())
+    costs = result["costs_usd"]
+    assert costs["spread"] > 0
+    assert costs["slippage"] > 0
+    assert result["gross_pnl_usd"] > result["executable_pnl_after_spread_slippage_usd"]
+    expected_net = (
+        result["gross_pnl_usd"] - costs["spread"] - costs["slippage"]
+        - costs["commission"] - costs["swap"]
+    )
+    assert result["net_pnl_usd"] == pytest.approx(expected_net)
+    assert result["ending_equity_usd"] == pytest.approx(100.0 + expected_net)

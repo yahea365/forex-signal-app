@@ -75,6 +75,29 @@ jobs:
             echo "=== IMI PROCESS SUPERVISION (READ-ONLY) ==="
             pgrep -a -u "$(id -u)" -f '[u]vicorn app.main:app' || true
             ps -eo user,pid,ppid,stat,etime,args | grep -E '[u]vicorn app.main:app' || true
+            echo "=== IMI SERVICE SCRIPT METADATA ==="
+            for script in "$HOME/imi-runtime/deploy/ensure_shadow_service.sh" "$HOME/imi-runtime/deploy/install-vps-user-service.sh"; do
+              if [ -f "$script" ]; then
+                stat -c 'SCRIPT=%n MODE=%a OWNER=%U:%G' "$script" 2>/dev/null || true
+                bash -n "$script" 2>/dev/null && echo "SCRIPT_SYNTAX=PASS name=$(basename "$script")" || echo "SCRIPT_SYNTAX=FAIL name=$(basename "$script")"
+              else
+                echo "SCRIPT_NOT_FOUND=$(basename "$script")"
+              fi
+            done
+            echo "=== IMI SERVICE LOG (REDACTED) ==="
+            if [ -f "$HOME/imi-runtime/logs/service.log" ]; then
+              tail -80 "$HOME/imi-runtime/logs/service.log" |
+                sed -E 's#(postgres(ql)?://)[^[:space:]]+#\\1[REDACTED]#g; s/((password|token|secret|authorization)[=: ]+)[^[:space:]]+/\\1[REDACTED]/Ig'
+            else
+              echo "SERVICE_LOG=NOT_PRESENT"
+            fi
+            echo "=== RESTRICTED ADMIN CAPABILITIES (READ-ONLY) ==="
+            sudo -n -l 2>&1 || true
+            if [ -e /usr/local/sbin/imi-admin ]; then
+              stat -c 'IMI_ADMIN_MODE=%a OWNER=%U:%G' /usr/local/sbin/imi-admin 2>/dev/null || true
+            else
+              echo "IMI_ADMIN_WRAPPER=NOT_FOUND"
+            fi
             echo "=== USER UNIT STATE (READ-ONLY) ==="
             systemctl --user show imi-shadow.service -p LoadState -p ActiveState -p SubState -p MainPID -p ExecStart -p EnvironmentFiles -p FragmentPath 2>&1 || true
             echo "=== USER CRON SUPERVISION (SCHEDULES ONLY) ==="

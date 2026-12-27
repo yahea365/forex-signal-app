@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   read-only-diagnostics:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'imi/remediation-2026-12-27' && github.event.pull_request.head.repo.full_name == 'yahea365/forex-signal-app')
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/imi/remediation-2026-12-27') || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'imi/remediation-2026-12-27' && github.event.pull_request.head.repo.full_name == 'yahea365/forex-signal-app') }}
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 6
     steps:

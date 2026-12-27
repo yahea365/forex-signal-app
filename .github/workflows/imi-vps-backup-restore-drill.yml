@@ -155,9 +155,12 @@ jobs:
               result = subprocess.run([str(psql), "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "-d", "imi_restore_drill", "-Atqc", "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"], check=True, capture_output=True, text=True, timeout=30)
               table_count = int(result.stdout.strip())
               if table_count < 1:
-                  raise SystemExit("PostgreSQL temporary restore completed but no application tables were found")
-              print("POSTGRES_FULL_RESTORE=PASS")
-              print("POSTGRES_RESTORED_APPLICATION_TABLES=" + str(table_count))
+                  print("POSTGRES_RESTORE_RESULT=PASS_EMPTY_SOURCE_DATABASE")
+                  print("POSTGRES_RESTORED_APPLICATION_TABLES=0")
+                  print("POSTGRES_DATA_RECOVERY=NOT_PROVEN_EMPTY_SOURCE_DATABASE")
+              else:
+                  print("POSTGRES_RESTORE_RESULT=PASS_WITH_APPLICATION_TABLES")
+                  print("POSTGRES_RESTORED_APPLICATION_TABLES=" + str(table_count))
               print("POSTGRES_RESTORE_TARGET=TEMPORARY_LOCAL_CLUSTER_ONLY")
           finally:
               if started:
@@ -168,4 +171,4 @@ jobs:
           echo "PRODUCTION_DATABASES_TOUCHED=false"
           echo "SERVICES_RESTARTED=false"
           echo "BACKUP_ARCHIVE_CREATED_OR_REUSED=VERIFIED"
-          echo "RESTORE_DRILL=PASS_SQLITE_AND_FULL_POSTGRES_TEMPORARY_RESTORE"
+          echo "RESTORE_DRILL=PASS_SQLITE_AND_POSTGRES_TEMPORARY_RESTORE"

@@ -656,3 +656,10 @@ Latest completed PR validation set on the code-equivalent head before the final 
 - Full-history Gitleaks PR run `52076333950`: 3,834 commits scanned, no leaks.
 - Latest read-only diagnostics run `52076333912`: success; secret configuration output is now limited to presence/count only and does not print secret variable names or values.
 - The repository is public. PR descriptions, audit files and GitHub Actions logs are therefore public. No secret values were emitted; earlier diagnostic logs did expose secret variable names and presence only. Future diagnostics no longer do so. No repository visibility change was made.
+
+
+### A/B/C totals at this checkpoint
+
+- **A — 9 items:** corrected and tested with evidence.
+- **B — 20 items:** require explicit approval, missing external data/licence, scheduled validation, or additional runtime/deployment proof.
+- **C — 0 items:** no item has been proven technically impossible; none is silently abandoned.

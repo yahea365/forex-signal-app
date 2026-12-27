@@ -43,6 +43,8 @@ def test_scheduler_runs_nightly_by_default(monkeypatch):
     assert result.timezone == "Europe/Berlin"
     assert result.jobs[0][2]["id"] == "imi-nightly-research-audit"
     assert result.jobs[1][2]["id"] == "imi-weekly-quality-office"
+    assert result.jobs[2][2]["id"] == "imi-paper-position-monitor"
+    assert result.jobs[2][2]["max_instances"] == 1
 
 
 def test_scheduler_can_be_disabled_explicitly(monkeypatch):
@@ -93,7 +95,7 @@ def test_scheduler_start_is_idempotent(monkeypatch):
     first = scheduler.start_daily_audit(object())
     second = scheduler.start_daily_audit(object())
     assert second is first
-    assert len(first.jobs) == 2
+    assert len(first.jobs) == 3
 
 
 def test_stop_scheduler_shuts_down_running_scheduler(monkeypatch):

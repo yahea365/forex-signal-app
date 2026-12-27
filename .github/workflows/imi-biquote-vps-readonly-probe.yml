@@ -1,0 +1,108 @@
+name: IMI BiQuote and VPS read-only provider probe
+
+on:
+  push:
+    branches:
+      - "imi/paper-portfolio-lifecycle-20261227"
+    paths:
+      - ".github/workflows/imi-biquote-vps-readonly-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-biquote-vps-readonly-probe
+  cancel-in-progress: false
+
+jobs:
+  provider-probe:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Verify the dedicated VPS runner identity and bounded resources
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          echo "RUNNER_IDENTITY=VERIFIED"
+          echo "UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          uptime
+          free -h
+          swapon --show || true
+          df -h /
+      - name: Probe BiQuote health, calendar, and real quote freshness without changing the host
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json, time, urllib.error, urllib.parse, urllib.request
+          from datetime import datetime, timezone
+
+          BASE = "https://biquote.io"
+          def get(path):
+              req = urllib.request.Request(BASE + path, headers={"Accept":"application/json","Cache-Control":"no-cache","User-Agent":"IMI-readonly-provider-probe/1.0"})
+              try:
+                  with urllib.request.urlopen(req, timeout=12) as response:
+                      raw=response.read()
+                      return response.status, json.loads(raw.decode("utf-8"))
+              except urllib.error.HTTPError as exc:
+                  return exc.code, {"http_error": exc.code, "retry_after": exc.headers.get("Retry-After")}
+          status, health = get("/health")
+          print("BIQUOTE_HEALTH_HTTP",status)
+          if status == 200 and isinstance(health,dict):
+              print("BIQUOTE_HEALTH_STATUS",health.get("status","UNSPECIFIED"))
+          else:
+              print("BIQUOTE_HEALTH=UNAVAILABLE")
+          required=("id","eventId","time","countryCode","currency","name","importance","type")
+          def validate_events(events,label):
+              if not isinstance(events,list): raise SystemExit(label+"_NOT_ARRAY")
+              for i,event in enumerate(events):
+                  if not isinstance(event,dict) or any(not isinstance(event.get(k),str) or not event[k] for k in required):
+                      raise SystemExit(f"{label}_SCHEMA_FAILED row={i}")
+                  stamp=datetime.fromisoformat(event["time"].replace("Z","+00:00"))
+                  if stamp.tzinfo is None: raise SystemExit(f"{label}_TIMEZONE_FAILED row={i}")
+                  for key in ("actual","forecast","previous"):
+                      if event.get(key) is not None and (isinstance(event[key],bool) or not isinstance(event[key],(int,float))):
+                          raise SystemExit(f"{label}_VALUE_SCHEMA_FAILED row={i} field={key}")
+          status, events = get("/api/calendar/upcoming?limit=10&importance=high")
+          print("CALENDAR_UPCOMING_HTTP",status)
+          if status != 200: raise SystemExit("CALENDAR_UPCOMING_PROBE_FAILED")
+          validate_events(events,"CALENDAR_UPCOMING")
+          print("CALENDAR_UPCOMING_SCHEMA=PASS","EVENTS",len(events))
+          today=datetime.now(timezone.utc).date()
+          query=urllib.parse.urlencode({"from":today.isoformat(),"to":(today+__import__("datetime").timedelta(days=7)).isoformat(),
+                                       "countries":"US,GB,DE","importance":"high","limit":10})
+          status, range_events = get("/api/calendar?"+query)
+          print("CALENDAR_RANGE_HTTP",status)
+          if status != 200: raise SystemExit("CALENDAR_RANGE_PROBE_FAILED")
+          validate_events(range_events,"CALENDAR_RANGE")
+          print("CALENDAR_RANGE_SCHEMA=PASS","EVENTS",len(range_events))
+          status, countries=get("/api/calendar/countries")
+          print("CALENDAR_COUNTRIES_HTTP",status)
+          if status != 200 or not isinstance(countries,list): raise SystemExit("CALENDAR_COUNTRIES_PROBE_FAILED")
+          print("CALENDAR_COUNTRIES",len(countries))
+          print("CALENDAR_NULL_POLICY=UNPUBLISHED_VALUES_REMAIN_NULL")
+          status, quote = get("/api/EURUSD?allowStale=false")
+          print("EURUSD_STRICT_QUOTE_HTTP",status)
+          if status == 200 and isinstance(quote,dict):
+              print("EURUSD_STRICT_QUOTE=AVAILABLE")
+              print("EURUSD_MARKET_STATE",quote.get("marketState"))
+              print("EURUSD_STALE",quote.get("stale"))
+              print("EURUSD_QUOTE_AGE_SECONDS",quote.get("quoteAgeSeconds"))
+          elif status == 404:
+              print("EURUSD_STRICT_QUOTE=BLOCKED_MARKET_CLOSED_OR_STALE")
+          elif status in (429,503):
+              print("EURUSD_STRICT_QUOTE=BLOCKED_PROVIDER_LIMIT_OR_OUTAGE")
+          else:
+              raise SystemExit(f"UNEXPECTED_QUOTE_STATUS={status}")
+          status, quote = get("/api/EURUSD")
+          if status == 200 and isinstance(quote,dict):
+              print("EURUSD_LAST_KNOWN_MARKET_STATE",quote.get("marketState"))
+              print("EURUSD_LAST_KNOWN_STALE",quote.get("stale"))
+              print("EURUSD_LAST_KNOWN_TIMESTAMP",quote.get("timestamp"))
+          else:
+              print("EURUSD_LAST_KNOWN=UNAVAILABLE")
+          print("PROBE_COMPLETED=YES")
+          PY

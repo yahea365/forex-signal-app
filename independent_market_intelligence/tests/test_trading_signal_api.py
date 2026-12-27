@@ -126,6 +126,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
 
     monkeypatch.setenv("IMI_ENV", "test")
     monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
     monkeypatch.setattr(api, "SnapshotRegistry", FakeRegistry)
     monkeypatch.setattr(api, "MarketSnapshot", FakeMarketSnapshot)
     monkeypatch.setattr(api, "fetch_provider_snapshot",
@@ -141,8 +142,8 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
     monkeypatch.setattr(api, "build_signal", lambda snapshot, family: {
         "signal_id": f"signal-{family}", "status": "ACTIVE_RULE_BASED_SIGNAL",
         "family": family, "symbol": "EURUSD", "timeframe": snapshot["timeframe"],
-        "direction": "BUY", "entry": 1.0790, "stop_loss": 1.0774,
-        "take_profits": [1.0814, 1.0830, 1.0846], "risk_distance": 0.0016,
+        "direction": "BUY", "entry": 1.0800, "stop_loss": 1.0784,
+        "take_profits": [1.0824, 1.0840, 1.0856], "risk_distance": 0.0016,
         "market_timestamp": now.isoformat(), "created_at": now.isoformat(),
         "snapshot_id": "snapshot-1", "snapshot_sha256": "a" * 64,
         "source": "YAHOO_TEST", "validation_status": "NOT_YET_FORWARD_VALIDATED",
@@ -167,6 +168,7 @@ def test_generation_blocks_stale_biquote_before_requesting_candles(monkeypatch):
     import app.research.trading_signal_api as api
 
     monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
     monkeypatch.setattr(api, "fetch_biquote_live_quotes", lambda symbols: {
         "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
         "quotes": [{"symbol": "EURUSD", "freshness": "STALE"}],
@@ -214,3 +216,119 @@ def test_active_signal_reads_the_same_chief_ledger_used_by_approval_api(tmp_path
     assert item["chief_approval_id"]
     assert item["paper_trading_eligible"] is True
     assert not (tmp_path / "data" / "chief_decisions.sqlite3").exists()
+
+
+def test_family_engine_disagreement_blocks_shared_directional_setup(monkeypatch):
+    import app.research.trading_signal_api as api
+    monkeypatch.setattr(api,"run_family_engine",lambda snapshot,family:{
+        "family":family,"engine_version":"test-engine","diagnostic_bias":"SELL",
+    })
+    result=api.build_signal(_snapshot("up"),"SCALP")
+    assert result["status"]=="NO_SIGNAL"
+    assert result["reason"]=="FAMILY_ENGINE_DISAGREEMENT"
+    assert result["directional_setup"]=="BUY"
+    assert result["family_diagnostic_bias"]=="SELL"
+
+
+def test_turning_point_family_uses_confirmed_reversal_candidate_not_ema_breakout(monkeypatch):
+    import app.research.trading_signal_api as api
+    candidate={
+        "direction":"SELL","turning_point_location":"CEILING",
+        "status":"CONFIRMED_RESEARCH_CANDIDATE",
+        "pivot":{"price":1.1040,"zone_low":1.1030,"zone_high":1.1040},
+        "distance_from_pivot_atr":0.4,
+    }
+    monkeypatch.setattr(api,"run_family_engine",lambda snapshot,family:{
+        "family":family,"engine_version":"test-turning-engine",
+        "diagnostic_bias":"SELL",
+        "turning_point_diagnostic":{"candidates":[candidate]},
+    })
+    snapshot=_snapshot("up")
+    snapshot["timeframe"]="M15"
+    start=datetime(2026,1,1,tzinfo=timezone.utc)
+    for index,candle in enumerate(snapshot["candles"]):
+        candle["timestamp"]=(start+timedelta(minutes=15*index)).isoformat()
+    result=api.build_signal(snapshot,"FUTURE_TURNING_POINT")
+    assert result["status"]=="ACTIVE_RULE_BASED_SIGNAL"
+    assert result["direction"]=="SELL"
+    assert result["turning_point_candidate"]==candidate
+    assert result["setup_checks"]["family_specific_engine"] is True
+    assert result["score_semantics"]=="RULE_CONDITION_COUNT_NOT_PROBABILITY"
+
+
+def test_generation_blocks_live_quote_drift_beyond_family_setup_tolerance(monkeypatch):
+    import app.research.trading_signal_api as api
+    now=datetime.now(timezone.utc)
+    payload=_snapshot("up")
+    payload["timeframe"]="M5"
+    payload["source_timestamp"]=now.isoformat()
+    payload["checksum_sha256"]="b"*64
+
+    class FakeRegistry:
+        def __init__(self,path): pass
+        def save(self,snapshot): return {"checksum_sha256":snapshot["checksum_sha256"]}
+        def get(self,snapshot_id): return payload
+
+    class FakeMarketSnapshot:
+        def __init__(self,**kwargs): self.__dict__.update(kwargs)
+        def validate(self,min_bars): assert min_bars==120
+
+    monkeypatch.setattr(api,"_auth",lambda value:None)
+    monkeypatch.setattr(api,"fetch_biquote_economic_calendar",lambda **kwargs:{"items":[],"provider_id":"TEST_CALENDAR"})
+    monkeypatch.setattr(api,"FAMILY_TF",{"SCALP":"M5"})
+    monkeypatch.setattr(api,"SnapshotRegistry",FakeRegistry)
+    monkeypatch.setattr(api,"MarketSnapshot",FakeMarketSnapshot)
+    monkeypatch.setattr(api,"fetch_provider_snapshot",lambda symbol,timeframe:{**payload,"timeframe":timeframe})
+    monkeypatch.setattr(api,"fetch_biquote_live_quotes",lambda symbols:{
+        "provider_id":"BIQUOTE_PUBLIC_MT5_FEED",
+        "quotes":[{"symbol":"EURUSD","bid":1.0800,"ask":1.0801,"mid":1.08005,
+                   "spread":0.0001,"timestamp":now.isoformat(),"quote_age_seconds":1,
+                   "freshness":"FRESH"}],
+    })
+    monkeypatch.setattr(api,"build_signal",lambda snapshot,family:{
+        "signal_id":"drifted-signal","status":"ACTIVE_RULE_BASED_SIGNAL",
+        "family":family,"symbol":"EURUSD","timeframe":"M5","direction":"BUY",
+        "entry":1.0700,"stop_loss":1.0684,"take_profits":[1.0724,1.0740,1.0756],
+        "risk_distance":0.0016,"market_timestamp":now.isoformat(),"created_at":now.isoformat(),
+        "snapshot_id":"snapshot-1","snapshot_sha256":"b"*64,"source":"TEST",
+    })
+    saved=[]
+    monkeypatch.setattr(api,"_save",saved.append)
+    result=api.generate_signals(authorization="Bearer test",symbols="EURUSD")
+    assert result["active_signals"]==0
+    assert result["no_signal"]==1
+    assert result["provider_failures"]==[]
+    assert result["signals"][0]["reason"]=="ENTRY_DRIFT_EXCEEDED"
+    assert saved==[]
+
+
+def test_calendar_context_blocks_only_exact_high_impact_events_near_release():
+    from app.research.trading_signal_api import _economic_calendar_context
+    now=datetime(2026,12,27,12,0,tzinfo=timezone.utc)
+    payload={
+        "provider_id":"BIQUOTE_PUBLIC_ECONOMIC_CALENDAR",
+        "retrieved_at":now.isoformat(),
+        "items":[
+            {"event_id":"high-exact","name":"FOMC Rate Decision","currency":"USD",
+             "importance":"high","timestamp":(now+timedelta(minutes=10)).isoformat(),
+             "time_mode":"exact","actual":None,"forecast":None,"previous":None},
+            {"event_id":"high-tentative","name":"CPI","currency":"EUR",
+             "importance":"high","timestamp":(now+timedelta(minutes=5)).isoformat(),
+             "time_mode":"tentative","actual":None,"forecast":None,"previous":None},
+            {"event_id":"medium-exact","name":"PMI","currency":"EUR",
+             "importance":"medium","timestamp":(now+timedelta(minutes=10)).isoformat(),
+             "time_mode":"exact","actual":None,"forecast":None,"previous":None},
+        ],
+    }
+    result=_economic_calendar_context("EURUSD",payload,now)
+    assert result["block_new_signal"] is True
+    assert [x["event_id"] for x in result["high_impact_event_window"]]==["high-exact"]
+    assert result["feed_completeness"]=="NOT_INDEPENDENTLY_VERIFIED"
+
+
+def test_calendar_unavailable_is_a_chief_warning_not_a_fake_no_event_claim():
+    from app.research.trading_signal_api import _economic_calendar_context
+    result=_economic_calendar_context("EURUSD",None)
+    assert result["status"]=="UNAVAILABLE_RISK_UNKNOWN"
+    assert result["block_new_signal"] is False
+    assert "manually" in result["warning"]

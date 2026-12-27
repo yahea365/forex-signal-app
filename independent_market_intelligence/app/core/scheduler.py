@@ -319,6 +319,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])
+
     _scheduler.add_job(
         nightly_cycle,
         CronTrigger(
@@ -349,6 +350,20 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         coalesce=True,
         max_instances=1,
         misfire_grace_time=6 * 3600,
+    )
+
+    def monitor_paper_positions():
+        from app.research.paper_portfolio_api import monitor_open_paper_positions
+        return monitor_open_paper_positions()
+
+    _scheduler.add_job(
+        monitor_paper_positions,
+        IntervalTrigger(seconds=300),
+        id="imi-paper-position-monitor",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
     )
 
     # Market polling is opt-in and never prevents the independent nightly audits.

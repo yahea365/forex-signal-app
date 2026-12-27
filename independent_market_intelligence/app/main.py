@@ -81,6 +81,8 @@ from app.research.specialist_evidence_registry import SpecialistEvidenceRegistry
 from app.research.outcome_api import (router as outcome_router, register_discovery_candidates,
     register_family_manager_candidate, LEDGER as OUTCOME_LEDGER)
 from app.research.paper_trading_api import router as paper_trading_router
+from app.research.paper_portfolio_api import router as paper_portfolio_router
+from app.research.economic_calendar_api import router as economic_calendar_router
 from app.research.independent_ai_family import router as independent_ai_router
 from app.research.independent_ai_generator import router as independent_ai_generator_router
 from app.research.scheduled_market_scan import market_scan_config, run_scheduled_market_scan
@@ -232,6 +234,8 @@ app.include_router(tool_specialization_router)
 app.include_router(organizational_router)
 app.include_router(outcome_router)
 app.include_router(paper_trading_router)
+app.include_router(paper_portfolio_router)
+app.include_router(economic_calendar_router)
 app.include_router(independent_ai_router)
 app.include_router(independent_ai_generator_router)
 app.include_router(free_public_data_router)

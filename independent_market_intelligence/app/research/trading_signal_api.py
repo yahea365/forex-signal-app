@@ -24,6 +24,8 @@ from app.data.contracts import MarketSnapshot
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
+from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
+from app.data.biquote_context import fetch_biquote_economic_calendar
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -54,6 +56,54 @@ def _expected_market_data_block_reason(exc: Exception) -> str | None:
         return "INSUFFICIENT_FRESH_CLOSED_BARS"
     return None
 
+
+
+def _economic_calendar_context(symbol: str, payload: dict | None,
+                               now: datetime | None = None) -> dict:
+    if not payload:
+        return {
+            "status":"UNAVAILABLE_RISK_UNKNOWN","matched_events":[],
+            "block_new_signal":False,
+            "warning":"Economic calendar feed unavailable; Chief must review macro/news risk manually.",
+        }
+    current=(now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    currencies={symbol[:3].upper(),symbol[3:].upper()}
+    matched=[]
+    blocked=[]
+    for event in payload.get("items",[]):
+        if str(event.get("currency","")).upper() not in currencies:
+            continue
+        mode=str(event.get("time_mode") or event.get("timeMode") or "tentative").lower()
+        stamp=event.get("timestamp") or event.get("time")
+        try:
+            event_time=datetime.fromisoformat(str(stamp).replace("Z","+00:00")).astimezone(timezone.utc)
+        except (TypeError,ValueError):
+            continue
+        minutes=(event_time-current).total_seconds()/60.0
+        event_item={
+            "event_id":event.get("event_id") or event.get("eventId"),
+            "title":event.get("name") or event.get("title"),
+            "currency":event.get("currency"),
+            "importance":str(event.get("importance","")).lower(),
+            "timestamp":event_time.isoformat(),"time_mode":mode,
+            "minutes_to_event":round(minutes,1),
+            "actual":event.get("actual"),"forecast":event.get("forecast"),
+            "previous":event.get("previous"),"source_url":event.get("source_url") or event.get("sourceUrl"),
+        }
+        if -15 <= minutes <= 1440:
+            matched.append(event_item)
+        if (event_item["importance"]=="high" and mode=="exact" and -15 <= minutes <= 30):
+            blocked.append(event_item)
+    return {
+        "status":"AVAILABLE_PROVIDER_COVERAGE_NOT_INDEPENDENTLY_AUDITED",
+        "provider_id":payload.get("provider_id","BIQUOTE_PUBLIC_ECONOMIC_CALENDAR"),
+        "retrieved_at":payload.get("retrieved_at"),
+        "feed_completeness":"NOT_INDEPENDENTLY_VERIFIED",
+        "matched_events":matched,
+        "high_impact_event_window":blocked,
+        "block_new_signal":bool(blocked),
+        "warning":None if matched else "No matching provider event returned; calendar coverage is not independently complete.",
+    }
 
 
 def _auth(value: str | None) -> None:
@@ -92,7 +142,14 @@ def _rsi(closes: list[float], period: int = 14) -> float:
 
 
 def build_signal(snapshot: dict, family: str) -> dict:
+    family = str(family).strip().upper()
     candles = snapshot.get("candles")
+    if family not in FAMILY_TF:
+        return {"status": "NO_SIGNAL", "reason": "UNSUPPORTED_FAMILY", "family": family}
+    if snapshot.get("timeframe") != FAMILY_TF[family]:
+        return {"status": "NO_SIGNAL", "reason": "FAMILY_TIMEFRAME_MISMATCH",
+                "family": family, "required_timeframe": FAMILY_TF[family],
+                "received_timeframe": snapshot.get("timeframe")}
     if not isinstance(candles, list) or len(candles) < MIN_BARS:
         return {"status": "NO_SIGNAL", "reason": "INSUFFICIENT_VALIDATED_CANDLES", "family": family}
     closes = [float(c["close"]) for c in candles]
@@ -103,29 +160,74 @@ def build_signal(snapshot: dict, family: str) -> dict:
     atr = _atr(candles)
     if not math.isfinite(atr) or atr <= 0:
         return {"status": "NO_SIGNAL", "reason": "ATR_UNAVAILABLE", "family": family}
-    fast, slow = _ema(closes[-100:], 20), _ema(closes[-100:], 50)
-    rsi = _rsi(closes)
-    recent = candles[-21:-1]
-    prior_high = max(float(x["high"]) for x in recent)
-    prior_low = min(float(x["low"]) for x in recent)
-    bullish = entry > fast > slow and 52 <= rsi <= 72 and entry > prior_high
-    bearish = entry < fast < slow and 28 <= rsi <= 48 and entry < prior_low
-    if bullish == bearish:
-        return {"status": "NO_SIGNAL", "reason": "SETUP_NOT_CONFIRMED_OR_CONFLICTING", "family": family,
-                "snapshot_id": snapshot.get("snapshot_id"), "market_timestamp": last.get("timestamp")}
-    direction = "BUY" if bullish else "SELL"
-    risk = atr * 1.6
-    sl = entry - risk if bullish else entry + risk
-    tps = [entry + risk * r if bullish else entry - risk * r for r in (1.5, 2.5, 3.5)]
+
+    # Each family must pass its own dedicated horizon engine. OHLC-only proxies
+    # are retained as evidence and are never described as true order flow.
+    try:
+        diagnostic_snapshot = MarketSnapshot(
+            symbol=snapshot["symbol"], timeframe=snapshot["timeframe"],
+            candles=tuple(candles), source=snapshot.get("source","UNKNOWN"),
+            source_timestamp=snapshot.get("source_timestamp") or last.get("timestamp"),
+            snapshot_id=snapshot.get("snapshot_id","UNREGISTERED-SNAPSHOT"),
+            status="VALID",
+        )
+        family_evidence = run_family_engine(diagnostic_snapshot, family)
+    except Exception as exc:
+        return {"status":"NO_SIGNAL","reason":"FAMILY_ENGINE_VALIDATION_FAILED",
+                "reason_detail":type(exc).__name__,"family":family,
+                "snapshot_id":snapshot.get("snapshot_id")}
+
+    if family == "FUTURE_TURNING_POINT":
+        candidates=(family_evidence.get("turning_point_diagnostic") or {}).get("candidates") or []
+        if not candidates:
+            return {"status":"NO_SIGNAL","reason":"NO_CONFIRMED_TURNING_POINT",
+                    "family":family,"snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        direction=candidates[0]["direction"]
+        bullish=direction=="BUY"
+        bearish=direction=="SELL"
+        rsi=_rsi(closes)
+        fast=_ema(closes[-100:],20)
+        slow=_ema(closes[-100:],50)
+        risk=atr*1.6
+        turning_point_candidate=candidates[0]
+    else:
+        fast, slow = _ema(closes[-100:], 20), _ema(closes[-100:], 50)
+        rsi = _rsi(closes)
+        recent = candles[-21:-1]
+        prior_high = max(float(x["high"]) for x in recent)
+        prior_low = min(float(x["low"]) for x in recent)
+        bullish = entry > fast > slow and 52 <= rsi <= 72 and entry > prior_high
+        bearish = entry < fast < slow and 28 <= rsi <= 48 and entry < prior_low
+        if bullish == bearish:
+            return {"status":"NO_SIGNAL","reason":"SETUP_NOT_CONFIRMED_OR_CONFLICTING",
+                    "family":family,"snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        direction="BUY" if bullish else "SELL"
+        if family_evidence.get("diagnostic_bias") != direction:
+            return {"status":"NO_SIGNAL","reason":"FAMILY_ENGINE_DISAGREEMENT",
+                    "family":family,"directional_setup":direction,
+                    "family_diagnostic_bias":family_evidence.get("diagnostic_bias"),
+                    "snapshot_id":snapshot.get("snapshot_id"),
+                    "family_engine_evidence":family_evidence}
+        risk=atr*1.6
+        turning_point_candidate=None
+
+    sign=1.0 if bullish else -1.0
+    sl=entry-sign*risk
+    tps=[entry+sign*risk*r for r in (1.5,2.5,3.5)]
+    if not math.isfinite(entry) or entry<=0 or not math.isfinite(sl) or sl<=0:
+        return {"status":"NO_SIGNAL","reason":"PRICE_LEVEL_VALIDATION_FAILED","family":family}
     if (bullish and not sl < entry < tps[0] < tps[1] < tps[2]) or (bearish and not tps[2] < tps[1] < tps[0] < entry < sl):
-        return {"status": "NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
+        return {"status":"NO_SIGNAL", "reason": "PRICE_LEVEL_VALIDATION_FAILED", "family": family}
+    engine_version=ENGINE_VERSIONS[family]
     return {
-        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:atr-breakout-v1")),
+        "signal_id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"imi-signal:{snapshot['symbol']}:{snapshot['timeframe']}:{family}:{direction}:{last['timestamp']}:{engine_version}")),
         "status": "ACTIVE_RULE_BASED_SIGNAL",
         "candidate_state": "PENDING_CHIEF_REVIEW",
         "chief_decision_required": True,
         "organization_output": "PENDING_CHIEF_APPROVAL",
-        "signal_type": "REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
+        "signal_type": "REAL_MARKET_DATA_FAMILY_ENGINE_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED",
         "family": family, "symbol": snapshot["symbol"], "timeframe": snapshot["timeframe"],
         "direction": direction, "entry": round(entry, 8), "stop_loss": round(sl, 8),
         "take_profits": [round(x, 8) for x in tps],
@@ -135,9 +237,17 @@ def build_signal(snapshot: dict, family: str) -> dict:
         "snapshot_id": snapshot["snapshot_id"], "snapshot_sha256": snapshot.get("checksum_sha256"),
         "source": snapshot.get("source"), "source_license_ref": snapshot.get("source_license_ref"),
         "provider_dataset_id": snapshot.get("provider_dataset_id"),
-        "strategy_version": "imi-ema20-ema50-rsi14-20bar-breakout-atr16-v1",
+        "strategy_version": engine_version,
+        "family_engine_evidence": family_evidence,
+        "turning_point_candidate": turning_point_candidate,
         "score_semantics": "RULE_CONDITION_COUNT_NOT_PROBABILITY",
-        "setup_checks": {"ema_trend": True, "rsi_filter": True, "20_bar_breakout": True, "atr_risk_levels": True},
+        "setup_checks": {
+            "ema_trend": bool(family!="FUTURE_TURNING_POINT"),
+            "rsi_filter": bool(family!="FUTURE_TURNING_POINT"),
+            "20_bar_breakout": bool(family!="FUTURE_TURNING_POINT"),
+            "family_specific_engine": True,
+            "atr_risk_levels": True,
+        },
         "validation_status": "NOT_YET_FORWARD_VALIDATED",
         "trading": "NOT_EXECUTED",
     }
@@ -172,6 +282,12 @@ def generate_signals(authorization: str | None = Header(default=None),
     ):
         raise HTTPException(status_code=422, detail="Signal generation currently requires live BiQuote coverage: EURUSD, GBPUSD, USDJPY")
     items, failures = [], []
+    try:
+        calendar_payload=fetch_biquote_economic_calendar(limit=200,importance="high")
+        calendar_status="AVAILABLE"
+    except Exception as exc:
+        calendar_payload=None
+        calendar_status=f"UNAVAILABLE:{type(exc).__name__}"
     registry = SnapshotRegistry(str(BASE / "data" / "snapshots.sqlite3"))
     for symbol in requested:
         try:
@@ -193,6 +309,15 @@ def generate_signals(authorization: str | None = Header(default=None),
                 else:
                     failures.append(record)
             continue
+        calendar_context=_economic_calendar_context(symbol,calendar_payload)
+        if calendar_context["block_new_signal"]:
+            for family,timeframe in FAMILY_TF.items():
+                items.append({
+                    "status":"NO_SIGNAL","reason":"HIGH_IMPACT_EVENT_WINDOW",
+                    "symbol":symbol,"family":family,"timeframe":timeframe,
+                    "economic_calendar_context":calendar_context,
+                })
+            continue
         for family, timeframe in FAMILY_TF.items():
             verified = None
             try:
@@ -206,6 +331,9 @@ def generate_signals(authorization: str | None = Header(default=None),
                     source_timestamp=verified["source_timestamp"], snapshot_id=verified["snapshot_id"], status="VALID")
                 snapshot.validate(min_bars=MIN_BARS)
                 result = build_signal(verified, family)
+                result["economic_calendar_context"]=calendar_context
+                if calendar_status != "AVAILABLE":
+                    result["chief_review_warning"]="ECONOMIC_CALENDAR_UNAVAILABLE_RISK_UNKNOWN"
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
                     # Use current provider Bid/Ask for the actual entry, never the last
                     # historical candle close. Re-anchor all risk levels to that quote.
@@ -216,6 +344,17 @@ def generate_signals(authorization: str | None = Header(default=None),
                         raise ValueError("invalid live quote geometry")
                     if risk <= 0 or spread > risk * 0.10:
                         raise ValueError("live spread is too large relative to the setup risk")
+                    reference_entry=float(result["entry"])
+                    entry_tolerance=max(spread*2.0,risk*0.20)
+                    if abs(entry-reference_entry)>entry_tolerance:
+                        items.append({
+                            "status":"NO_SIGNAL","reason":"ENTRY_DRIFT_EXCEEDED",
+                            "symbol":symbol,"family":family,"timeframe":timeframe,
+                            "snapshot_id":result.get("snapshot_id"),
+                            "reference_entry":reference_entry,"live_entry":entry,
+                            "maximum_drift":entry_tolerance,
+                        })
+                        continue
                     sign = 1.0 if result["direction"] == "BUY" else -1.0
                     result["entry"] = round(entry, 8)
                     result["stop_loss"] = round(entry - sign * risk, 8)
@@ -266,6 +405,7 @@ def generate_signals(authorization: str | None = Header(default=None),
             "active_signals": sum(x.get("status") == "ACTIVE_RULE_BASED_SIGNAL" for x in items),
             "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),
             "signals": items, "provider_failures": failures,
+            "economic_calendar_status": calendar_status,
             "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
             "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
 

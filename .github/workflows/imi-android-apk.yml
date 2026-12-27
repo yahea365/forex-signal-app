@@ -5,6 +5,7 @@ on:
     branches:
       - "independent-market-intelligence/bootstrap"
       - "imi-complete-subframe-terminal-20261226"
+      - "imi/remediation-2026-12-27"
     paths:
       - "imi-android/**"
       - "independent_market_intelligence/app/professional_terminal.html"
@@ -57,25 +58,17 @@ jobs:
           PASSWORD_FILE="$SIGNING_DIR/password"
           install -d -m 700 "$SIGNING_DIR"
 
-          if [ ! -s "$KEYSTORE" ]; then
-            umask 077
-            openssl rand -hex 32 > "$PASSWORD_FILE"
-            PASSWORD="$(cat "$PASSWORD_FILE")"
-            keytool -genkeypair -noprompt -v \
-              -keystore "$KEYSTORE" -storetype PKCS12 \
-              -alias imi-release -keyalg RSA -keysize 3072 -validity 10000 \
-              -dname "CN=IMI Android Release,O=Independent Market Intelligence,C=DE" \
-              -storepass "$PASSWORD" -keypass "$PASSWORD"
-            chmod 600 "$KEYSTORE" "$PASSWORD_FILE"
-            echo "IMI_RELEASE_SIGNING_KEY_CREATED=YES"
-          elif [ ! -s "$PASSWORD_FILE" ]; then
-            echo "Signing keystore exists but its local password file is missing." >&2
+          if [ ! -s "$KEYSTORE" ] || [ ! -s "$PASSWORD_FILE" ]; then
+            echo "Persistent IMI release signing identity is missing; refusing to generate a replacement." >&2
             exit 1
           fi
 
-          test -s "$KEYSTORE"
-          test -s "$PASSWORD_FILE"
-          echo "IMI_RELEASE_SIGNING_KEY_READY=YES"
+          test "$(stat -c %a "$SIGNING_DIR")" = "700"
+          test "$(stat -c %a "$KEYSTORE")" = "600"
+          test "$(stat -c %a "$PASSWORD_FILE")" = "600"
+          keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
+            -storepass "$(cat "$PASSWORD_FILE")" -alias imi-release >/dev/null
+          echo "IMI_RELEASE_SIGNING_KEY_READY=EXISTING_VERIFIED"
 
       - name: Validate embedded IMI JavaScript
         shell: bash

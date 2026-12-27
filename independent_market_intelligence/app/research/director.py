@@ -1,5 +1,6 @@
 from app.data.providers.disabled import DisabledMarketDataProvider
 from app.research.engines import ENGINES
+from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.decision_council import ChiefDecisionEngineer
 import math
 import time
@@ -8,13 +9,6 @@ from app.research.organizational import (
     FamilyManager, FAMILIES, OpportunitySynthesizer, arbitrate_family_reports,
 )
 
-
-FAMILY_TIMEFRAMES = {
-    "SCALP": "M5",
-    "SWING": "H1",
-    "MULTI_DAY": "D1",
-    "FUTURE_TURNING_POINT": "M15",
-}
 
 FAMILY_DISPATCH_PRIORITY = {
     "SCALP": 0,

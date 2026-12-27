@@ -40,7 +40,7 @@ def test_android_terminal_can_pair_with_authenticated_backend_without_persisting
 def test_android_terminal_uses_approved_family_timeframes_in_local_mode():
     root = Path(__file__).resolve().parents[2]
     html = (root / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
-    assert "const families=[['SCALP','M5'],['SWING','M15'],['MULTI_DAY','H1'],['FUTURE_TURNING_POINT','D1']]" in html
+    assert "const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']]" in html
 
 
 def test_android_signal_families_use_distinct_strategy_branches():

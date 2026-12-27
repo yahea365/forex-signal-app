@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - independent-market-intelligence/bootstrap
+      - imi/remediation-2026-12-27
     paths:
       - .github/workflows/imi-vps-final-readonly-audit.yml
 
@@ -17,6 +18,7 @@ concurrency:
 
 jobs:
   audit:
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/imi/remediation-2026-12-27'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 8
     steps:
@@ -84,12 +86,21 @@ jobs:
           systemctl --user --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|shadow' || true
           systemctl --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|cloudflared|actions.runner|grafana|prometheus|postgres|redis' || true
           systemctl is-active actions.runner.yahea365-forex-signal-app.IMI-RUNNER.service || true
+          systemctl is-active ollama || true
+          echo "OLLAMA_MODELS (names only):"
+          curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
+            python3 -c 'import json,sys; print(",".join(x.get("name","") for x in json.load(sys.stdin).get("models",[])))' ||
+            echo "OLLAMA_TAGS=UNAVAILABLE"
+          echo "PROMETHEUS_HEALTH:"
+          curl --silent --show-error --max-time 3 -o /dev/null -w 'HTTP=%{http_code}\n' http://127.0.0.1:9090/-/healthy || true
+          echo "GRAFANA_HEALTH:"
+          curl --silent --show-error --max-time 3 -o /dev/null -w 'HTTP=%{http_code}\n' http://127.0.0.1:3000/api/health || true
           echo "===== RESOURCES ====="
           df -h / /opt/imi /home/imi-runner 2>/dev/null | tail -n +1
           free -h
           uptime
-          echo "===== CRON ====="
-          crontab -l 2>/dev/null || true
+          echo "===== CRON METADATA (NO COMMAND ARGUMENTS) ====="
+          (crontab -l 2>/dev/null | awk 'NF && $1 !~ /^#/ {n=split($6,a,"/"); print "CRON_ENTRY schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
           echo "===== BACKUP FILES AND ARCHIVE INTEGRITY ====="
           BACKUP_DIR="$HOME/backups/imi"
           if [[ -d "$BACKUP_DIR" ]]; then

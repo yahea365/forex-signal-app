@@ -1,0 +1,11 @@
+title = "IMI Gitleaks allowlist"
+
+[allowlist]
+description = "Exact Git commit IDs documented in the IMI continuation log; these are repository identifiers, not credentials. The path restriction and exact regexes prevent broad suppression."
+paths = [
+  '''^docs/AUTONOMOUS_IMI_CONTINUATION_2026-12-20_FA\.md$'''
+]
+regexes = [
+  '''013f71ba0546fc2d16b8703ead1a66c530676782''',
+  '''77192c26e3aa1da3bbc6e0a10b9886a836ed947f'''
+]

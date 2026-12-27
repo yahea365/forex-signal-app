@@ -14,6 +14,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
+from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
 from app.research.paper_simulator import ExecutionCosts, SimulationInputError, mark_to_market
 from app.research.paper_trading_api import (
     _authorize, _stored_signal, _require_family_manager_approval,
@@ -141,13 +142,32 @@ def _snapshot(snapshot_id: str, symbol: str, source_identity: dict[str, Any] | N
     return snap
 
 
-def _costs(raw: dict[str, Any]) -> ExecutionCosts:
+def _live_quote(symbol: str) -> dict[str, Any]:
     try:
-        costs=ExecutionCosts(**raw)
+        payload=fetch_biquote_live_quotes(symbols=(symbol,))
+    except (BiQuoteUnavailable,ValueError) as exc:
+        raise HTTPException(status_code=503,detail="Fresh BiQuote quote unavailable; paper operation blocked") from exc
+    quote=next((item for item in payload.get("quotes",[]) if item.get("symbol")==symbol),None)
+    if quote is None or quote.get("freshness")!="FRESH":
+        raise HTTPException(status_code=409,detail="Paper operation requires a fresh, open-market Bid/Ask quote")
+    return quote
+
+
+def _costs(raw: dict[str, Any], symbol: str) -> ExecutionCosts:
+    try:
+        quote=_live_quote(symbol)
+        costs=ExecutionCosts(
+            spread_price=float(quote["spread"]),
+            slippage_price_per_side=raw["slippage_price_per_side"],
+            commission_usd_round_turn=raw["commission_usd_round_turn"],
+            swap_usd=raw["swap_usd"],
+        )
         costs.validate()
         return costs
-    except (TypeError, ValueError, SimulationInputError) as exc:
-        raise HTTPException(status_code=422, detail=f"Explicit spread, slippage, commission and swap costs are required: {exc}") from exc
+    except HTTPException:
+        raise
+    except (TypeError, ValueError, KeyError, SimulationInputError) as exc:
+        raise HTTPException(status_code=422, detail=f"Explicit slippage, round-turn commission and accrued swap costs are required; spread is read from the live provider: {exc}") from exc
 
 
 def _conversion(value: float, source: str) -> float:
@@ -245,19 +265,28 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
         _require_chief_approval(body.signal_id,signal)
     except SimulationInputError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    entry=signal.get("entry",signal.get("reference_price"))
-    if entry is None and signal.get("entry_low") is not None and signal.get("entry_high") is not None:
-        entry=(float(signal["entry_low"])+float(signal["entry_high"]))/2
-    try: entry=float(entry)
-    except (TypeError,ValueError) as exc: raise HTTPException(status_code=422,detail="Signal entry price is missing") from exc
+    quote=_live_quote(str(signal.get("symbol","")).upper())
+    entry=float(quote["mid"])
+    planned=signal.get("entry",signal.get("reference_price"))
+    if planned is None and signal.get("entry_low") is not None and signal.get("entry_high") is not None:
+        low_zone=float(signal["entry_low"]); high_zone=float(signal["entry_high"])
+        if not low_zone <= entry <= high_zone:
+            raise HTTPException(status_code=409,detail="Fresh mid quote is outside the approved signal entry zone")
+    elif planned is not None:
+        planned=float(planned)
+        stop=float(signal.get("stop_loss") or 0)
+        risk=abs(planned-stop)
+        tolerance=max(float(quote["spread"])*2.0,risk*0.02)
+        if abs(entry-planned)>tolerance:
+            raise HTTPException(status_code=409,detail="Fresh mid quote has moved outside the approved entry tolerance")
     stop=float(signal.get("stop_loss") or 0)
     targets=signal.get("targets") or signal.get("take_profits") or []
     if not targets: raise HTTPException(status_code=422,detail="Signal take-profit target is missing")
     target=float(targets[0])
     direction=signal["direction"]
     if not math.isfinite(entry) or entry<=0 or not math.isfinite(stop) or not math.isfinite(target) or (direction=="BUY" and not stop<entry<target) or (direction=="SELL" and not target<entry<stop):
-        raise HTTPException(status_code=422,detail="Signal entry, stop and target levels are invalid")
-    costs=_costs(body.costs)
+        raise HTTPException(status_code=422,detail="Fresh quote is not between the approved stop and target")
+    costs=_costs(body.costs,str(signal["symbol"]).upper())
     conversion=_conversion(body.quote_to_usd_rate,body.conversion_source)
     position_id="PAPER-POSITION-"+hashlib.sha256(body.signal_id.encode()).hexdigest()[:24].upper()
     existing=_state(position_id)
@@ -266,6 +295,8 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
         "direction":direction,"entry_price":entry,"stop_loss":stop,"take_profit":target,
         "lot_size":FIXED_LOT,"contract_units":FIXED_LOT*100000,
         "quote_to_usd_rate_at_open":conversion,"conversion_source_at_open":body.conversion_source,
+        "entry_bid":quote["bid"],"entry_ask":quote["ask"],"entry_quote_timestamp":quote["timestamp"],
+        "entry_quote_source":quote["upstream_source"],"entry_quote_age_seconds":quote["quote_age_seconds"],
         "costs_at_open":costs.__dict__,"signal_snapshot_sha256":snap["checksum_sha256"],
         "chief_decision_id":_require_chief_approval(body.signal_id,signal)["decision_id"],
         "family_manager_decision_id":_require_family_manager_approval(body.signal_id,signal,snap)["decision_id"],
@@ -285,7 +316,7 @@ def mark_paper_position(position_id: str, body: PositionSnapshotInput, authoriza
     if _aware_timestamp(snap["source_timestamp"],"mark timestamp") <= _aware_timestamp(opened["event_at"],"position opened_at"):
         raise HTTPException(status_code=409,detail="Mark snapshot must be later than position opening")
     mark=_last_close(snap)
-    costs=_costs(body.costs)
+    costs=_costs(body.costs,opened["symbol"])
     conversion=_conversion(body.quote_to_usd_rate,body.conversion_source)
     result=mark_to_market(entry_price=opened["entry_price"],mark_price=mark,direction=opened["direction"],
         quote_to_usd_rate=conversion,costs=costs,lot_size=FIXED_LOT)

@@ -142,27 +142,11 @@ jobs:
             echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
             curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
               python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
-            echo "=== ONE-TIME LOW-TOKEN LOCAL QWEN INFERENCE SMOKE ==="
-            MEM_AVAILABLE_KB="$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)"
-            if [ "$MEM_AVAILABLE_KB" -ge 3000000 ]; then
-              QWEN_RESPONSE="$(curl --fail --silent --show-error --max-time 90 \
-                -H 'Content-Type: application/json' \
-                -d '{"model":"qwen2.5-coder:3b","prompt":"Respond with exactly QWEN_READY and nothing else.","stream":false,"keep_alive":"30s","options":{"temperature":0,"num_predict":8,"num_ctx":512}}' \
-                http://127.0.0.1:11434/api/generate)" || QWEN_RESPONSE=""
-              if printf '%s' "$QWEN_RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); raise SystemExit(0 if "QWEN_READY" in d.get("response","") else 1)' 2>/dev/null; then
-                echo "QWEN_INFERENCE_SMOKE=PASS"
-              else
-                echo "QWEN_INFERENCE_SMOKE=FAILED_OR_UNAVAILABLE"
-              fi
-              unset QWEN_RESPONSE
-            else
-              echo "QWEN_INFERENCE_SMOKE=SKIPPED_LOW_MEMORY"
-            fi
             echo "=== PUBLIC MARKET DATA AND CONTEXT SMOKE PROBES (READ-ONLY) ==="
             (
               cd "$HOME/imi-runtime"
               export LD_LIBRARY_PATH="$HOME/imi-runtime/.runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-              timeout 45 "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+              timeout 90 "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
           from app.data.biquote_live import fetch_biquote_live_quotes
           from app.data.free_public_adapters import fetch_free_context_bundle
           try:
@@ -181,7 +165,14 @@ jobs:
               bundle = fetch_free_context_bundle()
               print("FREE_CONTEXT_AVAILABLE_SOURCE_COUNT=" + str(bundle.get("available_source_count", 0)))
               for name, item in bundle.get("sources", {}).items():
-                  print("FREE_CONTEXT_SOURCE", name, item.get("status"), "count=" + str(item.get("count", 0)))
+                  print("FREE_CONTEXT_SOURCE", name, item.get("status"),
+                        "count=" + str(item.get("count", 0)),
+                        "error_type=" + str(item.get("error_type", "")))
+                  data = item.get("data", {}) if isinstance(item.get("data", {}), dict) else {}
+                  for feed_name, feed in data.get("feed_status", {}).items():
+                      print("OFFICIAL_RSS_FEED", feed_name, feed.get("status"),
+                            "count=" + str(feed.get("count", 0)),
+                            "error_type=" + str(feed.get("error_type", "")))
           except Exception as exc:
               print("FREE_CONTEXT_STATUS=UNAVAILABLE")
               print("FREE_CONTEXT_ERROR_TYPE=" + type(exc).__name__)

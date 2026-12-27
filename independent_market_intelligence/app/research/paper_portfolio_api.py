@@ -178,6 +178,31 @@ def _position_view(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@router.get("/api/paper-trading/market-snapshot")
+def refresh_paper_market_snapshot(
+    symbol: str = "EURUSD", timeframe: str = "M5",
+    authorization: str | None = Header(default=None),
+):
+    """Fetch and persist a fresh, source-labelled BiQuote OHLC snapshot for paper marking."""
+    _authorize(authorization)
+    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
+    try:
+        snapshot=fetch_biquote_snapshot(symbol,timeframe,require_fresh=True)
+        receipt=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3")).save(snapshot)
+        return {
+            "snapshot_id":receipt["snapshot_id"],"checksum_sha256":receipt["checksum_sha256"],
+            "symbol":snapshot["symbol"],"timeframe":snapshot["timeframe"],
+            "source":snapshot["source"],"source_timestamp":snapshot["source_timestamp"],
+            "source_license_ref":snapshot["source_license_ref"],
+            "provider_dataset_id":snapshot["provider_dataset_id"],
+            "candle_count":receipt["candle_count"],"status":"FRESH_SNAPSHOT_PERSISTED",
+        }
+    except ProviderNotConfigured as exc:
+        raise HTTPException(status_code=503,detail="BiQuote market snapshot unavailable") from exc
+    except ProviderContractError as exc:
+        raise HTTPException(status_code=502,detail="BiQuote market snapshot failed validation") from exc
+
+
 @router.get("/api/paper-trading/account")
 def paper_account(authorization: str | None = Header(default=None)):
     _authorize(authorization)
@@ -264,9 +289,34 @@ def mark_paper_position(position_id: str, body: PositionSnapshotInput, authoriza
     conversion=_conversion(body.quote_to_usd_rate,body.conversion_source)
     result=mark_to_market(entry_price=opened["entry_price"],mark_price=mark,direction=opened["direction"],
         quote_to_usd_rate=conversion,costs=costs,lot_size=FIXED_LOT)
-    return _append(position_id,opened["signal_id"],"MARK",body.snapshot_id,
+    candle=snap["candles"][-1]
+    high=float(candle["high"]); low=float(candle["low"]); candle_open=float(candle["open"])
+    if opened["direction"]=="BUY":
+        stop_hit=low<=float(opened["stop_loss"]); target_hit=high>=float(opened["take_profit"])
+        exit_reason="STOP_LOSS" if stop_hit else ("TAKE_PROFIT_1" if target_hit else None)
+        exit_price=(min(candle_open,float(opened["stop_loss"])) if stop_hit else
+                    max(candle_open,float(opened["take_profit"])) if target_hit else None)
+    else:
+        stop_hit=high>=float(opened["stop_loss"]); target_hit=low<=float(opened["take_profit"])
+        exit_reason="STOP_LOSS" if stop_hit else ("TAKE_PROFIT_1" if target_hit else None)
+        exit_price=(max(candle_open,float(opened["stop_loss"])) if stop_hit else
+                    min(candle_open,float(opened["take_profit"])) if target_hit else None)
+    marked=_append(position_id,opened["signal_id"],"MARK",body.snapshot_id,
         {"mark_price":mark,"mark":result,"conversion_source":body.conversion_source,
          "source":snap["source"],"snapshot_sha256":snap["checksum_sha256"]})
+    if exit_price is not None:
+        exit_result=mark_to_market(entry_price=opened["entry_price"],mark_price=exit_price,
+            direction=opened["direction"],quote_to_usd_rate=conversion,costs=costs,lot_size=FIXED_LOT)
+        close_payload={"exit_price":exit_price,"exit_reason":exit_reason,
+            "net_pnl_usd":exit_result["estimated_net_liquidation_pnl_usd"],
+            "gross_unrealized_pnl_usd":exit_result["gross_unrealized_pnl_usd"],
+            "costs_usd":exit_result["estimated_liquidation_costs_usd"],
+            "quote_to_usd_rate":conversion,"conversion_source":body.conversion_source,
+            "mark":exit_result,"source":snap["source"],"source_license_ref":snap["source_license_ref"],
+            "provider_dataset_id":snap["provider_dataset_id"],"snapshot_sha256":snap["checksum_sha256"]}
+        close_event=_append(position_id,opened["signal_id"],"CLOSE",body.snapshot_id,close_payload)
+        return {"mark_event":marked,"automatic_close":close_event}
+    return marked
 
 
 @router.post("/api/paper-trading/positions/{position_id}/close")

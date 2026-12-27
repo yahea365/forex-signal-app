@@ -38,7 +38,10 @@ def test_paper_account_uses_fixed_capital_real_quotes_and_no_broker_orders():
         assert "starting_capital_usd:100,balance_usd:100" in document
         assert "lot_size:.01" in document
         assert "/api/data/free/biquote-live" in document
-        assert "data_status==='VALID'" in document
+        assert "chief_decision_status!=='APPROVE'" in document
+        assert "paper_trading_eligible!==true" in document
+        assert "chief_approval_id" in document
+        assert "GROSS_BEFORE_COMMISSION_SWAP_SLIPPAGE" in document
         assert "TAKE_PROFIT_1" in document
         assert "MANUAL_PAPER_CLOSE" in document
         assert "کمیسیون، Swap و لغزش کسر نشده‌اند" in document

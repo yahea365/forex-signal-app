@@ -352,7 +352,6 @@ def build_organization_manifest() -> dict[str, Any]:
         "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
         "risk_exit_unit": None, "evidence_scope": "AI_FAMILY_AND_SNAPSHOT_SPECIFIC",
         "cross_family_evidence_borrowing": "FORBIDDEN",
-        "provider_status": "NOT_CONNECTED_UNLESS_OPERATOR_ALLOWLIST_AND_SMOKE_TEST",
         "signal_emission": "DISABLED", "trading": "DISABLED",
     }
     return {

@@ -154,7 +154,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <section id="families" class="page"><div class="section-head"><div><h2>چهار موتور مستقل تولید سیگنال</h2><p>هر خانواده افق، تایم‌فریم، قواعد و دفتر ارزیابی مختص خود را دارد</p></div><button onclick="scanNow(this)">اجرای اسکن چهار خانواده</button></div><div id="familyEngines" class="grid"></div><div class="panel"><h3>قواعد صدور</h3><p class="small">سیگنال فقط با quote تازه، کندل بسته و معتبر، کنترل spread و تأیید قواعد خانواده صادر می‌شود. در صورت نبود داده یا تعارض شواهد، نتیجه NO_SIGNAL است. چهار خانواده با یکدیگر ادغام یا برای تکمیل سهمیه مجبور به صدور نمی‌شوند.</p></div></section>
 <section id="inventor" class="page"><div class="section-head"><div><h2>مخترع خودمختار و آزمایشگاه ابداع</h2><p>ثبت فرضیه، اجرای آزمایش تاریخی محدود، مقایسه و نگهداری سابقه پژوهش</p></div><div class="toolbar"><select id="inventorSymbol"><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option></select><button onclick="runInventorExperiment(this)">اجرای آزمایش پژوهشی</button></div></div><div class="disclaimer">این نسخه می‌تواند آزمایش‌های قاعده‌محور را روی تاریخچه واقعی اجرا و ثبت کند؛ خروجی خام تاریخی پس از هزینه‌ها نیست و مجوز ارتقای ابزار محسوب نمی‌شود.</div><div class="panel"><h3>مشاور هوش خارجی برای آزمایشگاه اختراع</h3><p class="small">تحلیل داده، ساختار، برگشت، آمار و ممیزی خصمانه روی snapshot واقعی؛ ارتقای ابزار همچنان فقط با ارزیاب مستقل و تصویب رئیس.</p><button class="secondary" onclick="runAndroidInventorAI(this)">مشاوره AI برای آزمایشگاه اختراع</button><div id="androidInventorAIOutput" class="news"></div></div><div id="inventorStatus" class="panel">در انتظار اجرای آزمایش. هیچ پارامتری به موتور سیگنال عملیاتی منتقل نمی‌شود.</div><div id="inventorResults" class="grid"></div><div class="panel"><h3>دفتر فرضیه‌ها و آزمایش‌ها</h3><div id="inventorLedger" class="news"></div></div></section><div class="small" style="margin-top:22px">IMI • Independent Market Intelligence • Data source attribution required • Broker execution: disabled</div></main>
 <script>
-const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];let backendBase='',backendToken='',backendConnected=false,backendReadiness=null,backendHealth=null;let biquoteFailureCount=0,biquoteBackoffUntil=0;
+const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];let backendBase='',backendToken='',backendConnected=false,backendReadiness=null,backendHealth=null;let biquoteFailureCount=0,biquoteBackoffUntil=0;let localScanStatus=null,localScanReport=null;
 window.imiCallbacks=window.imiCallbacks||{};
 window.imiNativeResult=function(id,result){const cb=window.imiCallbacks[id];if(cb)cb(result)};
 function nativeApiRequest(base,path,token,method='GET',body=''){
@@ -223,7 +223,11 @@ function nativeMarketGet(path){
  });
 }
 function readLocalLedger(){
- try{const x=JSON.parse(localStorage.getItem('imi_signal_ledger')||'[]');return Array.isArray(x)?x:[]}catch(e){return localLedger}
+ try{
+  const x=JSON.parse(localStorage.getItem('imi_signal_ledger')||'[]');
+  if(!Array.isArray(x))return [];
+  return x.map(row=>row&&row.status==='ACTIVE_RULE_BASED_SIGNAL'?{...row,legacy_status:row.legacy_status||row.status,status:'PENDING_CHIEF_REVIEW',candidate_state:'PENDING_CHIEF_REVIEW',chief_decision_required:true,organization_output:'PENDING_CHIEF_APPROVAL'}:row);
+ }catch(e){return localLedger}
 }
 function writeLocalLedger(items){
  localLedger=items.slice(-1000);
@@ -244,10 +248,14 @@ async function biquoteQuotes(){
  const now=Date.now();
  const quotes=values.filter(Boolean).map(q=>{
   const rawAge=q.quoteAgeSeconds??q.quote_age_seconds,stamp=q.timestamp||q.time;
-  const age=Number.isFinite(Number(rawAge))?Number(rawAge):Math.max(0,(now-Date.parse(stamp))/1000);
+  const stampMs=Date.parse(stamp),rawAge=(now-stampMs)/1000;
+  const clockSkew=Number.isFinite(rawAge)?Math.max(0,-rawAge):Infinity;
+  const reportedAge=Number(rawAgeValue=q.quoteAgeSeconds??q.quote_age_seconds);
+  const age=Number.isFinite(reportedAge)&&reportedAge>=0?Math.max(Math.max(0,rawAge),reportedAge):Math.max(0,rawAge);
   const state=String(q.marketState||q.market_state||'unknown').toLowerCase();
-  const fresh=q.stale!==true&&q.isStale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
-  return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:stamp,quote_age_seconds:age,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',upstream_source:q.source||'BiQuote MT5 feed'};
+  const futureTimestampValid=Number.isFinite(stampMs)&&rawAge>=-120;
+  const fresh=futureTimestampValid&&q.stale!==true&&q.isStale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
+  return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:stamp,quote_age_seconds:age,clock_skew_seconds:Number.isFinite(clockSkew)?clockSkew:null,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',eligibility_reason:!futureTimestampValid?'INVALID_FUTURE_OR_MISSING_TIMESTAMP':undefined,upstream_source:q.source||'BiQuote MT5 feed'};
  }).filter(q=>q.symbol);
  return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',provider_url:'https://biquote.io',retrieved_at:new Date(now).toISOString(),quote_count:quotes.length,fresh_count:quotes.filter(q=>q.freshness==='FRESH').length,status:quotes.some(q=>q.freshness==='FRESH')?'LIVE':'NO_FRESH_QUOTES',quotes,failures:[]};
 }
@@ -264,7 +272,8 @@ async function biquoteCandles(symbol,timeframe){
  if(candles.length<120)throw Error('کمتر از ۱۲۰ کندل بسته و معتبر دریافت شد');
  for(let i=1;i<candles.length;i++)if(candles[i].timestamp<=candles[i-1].timestamp)throw Error('ترتیب زمانی کندل‌ها معتبر نیست');
  const age=(Date.now()-(Date.parse(candles[candles.length-1].timestamp)+spec.seconds*1000))/1000;
- if(age< -spec.seconds||age>Math.max(spec.seconds*3,900))throw Error('آخرین کندل بسته کهنه است؛ سیگنال مسدود شد');
+ if(age< -120)throw Error('timestamp آخرین کندل بسته بیش از تلورانس ۱۲۰ ثانیه در آینده است؛ اسکن مسدود شد');
+ if(age>Math.max(spec.seconds*3,900))throw Error('آخرین کندل بسته کهنه است؛ سیگنال مسدود شد');
  return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',dataset_id:'BIQUOTE:'+symbol+':'+spec.interval+':CLOSED_NON_BACKFILLED',symbol,timeframe,source_timestamp:new Date().toISOString(),count:candles.length,candles,data_type:'CLOSED_NON_BACKFILLED_BIQUOTE_OHLC'};
 }
 function ema(values,period){
@@ -286,7 +295,7 @@ function atr14(candles){
  return total/14;
 }
 async function generateLocalSignals(){
- const families=[['SCALP','M5'],['SWING','M15'],['MULTI_DAY','H1'],['FUTURE_TURNING_POINT','D1']];
+ const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']];
  const symbols=['EURUSD','GBPUSD','USDJPY'];
  const jobs=symbols.flatMap(symbol=>families.map(([family,timeframe])=>({symbol,family,timeframe})));
  const ledger=readLocalLedger().slice(),items=[],failures=[],diagnostics=[];
@@ -295,7 +304,7 @@ async function generateLocalSignals(){
  catch(e){
   const reason='PROVIDER_UNREACHABLE: '+String(e.message||e).slice(0,160);
   const blocked=jobs.map(job=>({...job,status:'NO_SIGNAL',reason}));
-  return {generated_at:new Date().toISOString(),count:jobs.length,active_signals:ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length,no_signal:jobs.length,signals:[],diagnostics:blocked,provider_failures:blocked,provider_error:reason,execution:'DISABLED',performance_claim:'NONE; forward validation required'};
+  return {generated_at:new Date().toISOString(),count:jobs.length,requested_scans:jobs.length,completed_scans:0,failed_scans:jobs.length,status:'FAILED',active_signals:0,no_signal:jobs.length,signals:[],diagnostics:blocked,provider_failures:blocked,provider_error:reason,execution:'DISABLED',signal_emission:'DISABLED',trading:'DISABLED',performance_claim:'NONE; forward validation required'};
  }
  const quoteMap=Object.fromEntries(quoteData.quotes.map(q=>[q.symbol,q]));
  const results=await Promise.all(jobs.map(async job=>{
@@ -306,12 +315,13 @@ async function generateLocalSignals(){
   try{return {...job,status:'READY',quote,data:await biquoteCandles(job.symbol,job.timeframe)}}
   catch(e){return {...job,status:'NO_SIGNAL',reason:String(e.message||e).slice(0,180)}}
  }));
- let noSignal=0;
+ let noSignal=0,completedScans=0,failedScans=0;
  for(const result of results){
   if(result.status!=='READY'){
-   noSignal++;const item={symbol:result.symbol,family:result.family,timeframe:result.timeframe,status:'NO_SIGNAL',reason:result.reason};
+   failedScans++;noSignal++;const item={symbol:result.symbol,family:result.family,timeframe:result.timeframe,status:'NO_SIGNAL',reason:result.reason};
    diagnostics.push(item);failures.push(item);items.push(item);continue;
   }
+  completedScans++;
   const {symbol,family,timeframe,quote,data}=result;
   const candles=data.candles,closes=candles.map(x=>x.close),last=candles[candles.length-1];
   const closesNow=closes.slice(-260),price=last.close,atr=atr14(candles),rsi=rsi14(closes),previousRsi=rsi14(closes.slice(0,-1));
@@ -350,19 +360,20 @@ async function generateLocalSignals(){
   }
   const entry=direction==='BUY'?quote.ask:quote.bid,sign=direction==='BUY'?1:-1;
   const signalId=[symbol,family,direction,last.timestamp].join(':');
-  const signal={signal_id:signalId,status:'ACTIVE_RULE_BASED_SIGNAL',signal_type:'REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED',symbol,family,timeframe,direction,entry:Number(entry.toFixed(8)),stop_loss:Number((entry-sign*risk).toFixed(8)),take_profits:[1.5,2.5,3.5].map(r=>Number((entry+sign*risk*r).toFixed(8))),risk_distance:Number(risk.toFixed(8)),atr14:Number(atr.toFixed(8)),rsi14:Number(rsi.toFixed(4)),ema20:Number(fast.toFixed(8)),ema50:Number(slow.toFixed(8)),market_timestamp:last.timestamp,created_at:new Date().toISOString(),snapshot_id:'biquote-'+symbol+'-'+timeframe+'-'+last.timestamp,source:'BIQUOTE_PUBLIC_MT5_FEED',source_license_ref:'BIQUOTE_PUBLIC_API_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED',provider_dataset_id:data.dataset_id,strategy_version:strategyVersion,score_semantics:'RULE_CONDITION_COUNT_NOT_PROBABILITY',setup_checks:{...checks,atr_risk_levels:true},live_quote:{provider_id:quoteData.provider_id,bid:quote.bid,ask:quote.ask,spread, timestamp:quote.timestamp,age_seconds:quote.quote_age_seconds,freshness:quote.freshness,entry_side:direction==='BUY'?'ASK':'BID'},entry_basis:'CURRENT_BIQUOTE_ASK_BID',validation_status:'NOT_YET_FORWARD_VALIDATED',trading:'NOT_EXECUTED',broker_execution:'DISABLED',auto_trading:'DISABLED'};
-  const oldIndex=ledger.findIndex(x=>x.symbol===symbol&&x.family===family&&x.status==='ACTIVE_RULE_BASED_SIGNAL');
+  const signal={signal_id:signalId,status:'PENDING_CHIEF_REVIEW',candidate_state:'PENDING_CHIEF_REVIEW',chief_decision_required:true,organization_output:'PENDING_CHIEF_APPROVAL',signal_type:'REAL_MARKET_DATA_RULE_BASED_TRADE_PLAN_NOT_PERFORMANCE_VALIDATED',symbol,family,timeframe,direction,entry:Number(entry.toFixed(8)),stop_loss:Number((entry-sign*risk).toFixed(8)),take_profits:[1.5,2.5,3.5].map(r=>Number((entry+sign*risk*r).toFixed(8))),risk_distance:Number(risk.toFixed(8)),atr14:Number(atr.toFixed(8)),rsi14:Number(rsi.toFixed(4)),ema20:Number(fast.toFixed(8)),ema50:Number(slow.toFixed(8)),market_timestamp:last.timestamp,created_at:new Date().toISOString(),snapshot_id:'biquote-'+symbol+'-'+timeframe+'-'+last.timestamp,source:'BIQUOTE_PUBLIC_MT5_FEED',source_license_ref:'BIQUOTE_PUBLIC_API_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED',provider_dataset_id:data.dataset_id,strategy_version:strategyVersion,score_semantics:'RULE_CONDITION_COUNT_NOT_PROBABILITY',setup_checks:{...checks,atr_risk_levels:true},live_quote:{provider_id:quoteData.provider_id,bid:quote.bid,ask:quote.ask,spread, timestamp:quote.timestamp,age_seconds:quote.quote_age_seconds,freshness:quote.freshness,entry_side:direction==='BUY'?'ASK':'BID'},entry_basis:'CURRENT_BIQUOTE_ASK_BID',validation_status:'NOT_YET_FORWARD_VALIDATED',trading:'NOT_EXECUTED',broker_execution:'DISABLED',auto_trading:'DISABLED'};
+  const oldIndex=ledger.findIndex(x=>x.symbol===symbol&&x.family===family&&['ACTIVE_RULE_BASED_SIGNAL','PENDING_CHIEF_REVIEW'].includes(x.status));
   if(oldIndex>=0&&ledger[oldIndex].signal_id!==signalId)ledger[oldIndex]={...ledger[oldIndex],status:'SUPERSEDED',superseded_at:signal.created_at,superseded_by:signalId};
   let saved=ledger.find(x=>x.signal_id===signalId);
   if(!saved){ledger.push(signal);saved=signal}
   items.push(saved);diagnostics.push({...saved,status:'ACTIVE_RULE_BASED_SIGNAL',reason:'SETUP_CONFIRMED'});
  }
- const active=ledger.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL').length;
+ const active=ledger.filter(x=>x.status==='APPROVED'&&x.chief_approval_id).length;
+ const scanStatus=failedScans===0?'COMPLETED':completedScans===0?'FAILED':'PARTIAL';
  writeLocalLedger(ledger);
  const summary=buildLocalAudit(),history=readAuditHistory();
  history.unshift({audit_date:new Date().toISOString().slice(0,10),created_at:new Date().toISOString(),report_type:'SIGNAL_GENERATION_CYCLE',signals_reviewed:items.length,active_signals:active,per_family:summary.per_family});
  writeAuditHistory(history);
- return {generated_at:new Date().toISOString(),count:items.length,active_signals:active,no_signal:noSignal,signals:items,diagnostics,provider_failures:failures,execution:'DISABLED',performance_claim:'NONE; forward validation required'};
+ return {generated_at:new Date().toISOString(),count:items.length,requested_scans:jobs.length,completed_scans:completedScans,failed_scans:failedScans,status:scanStatus,active_signals:active,no_signal:noSignal,signals:items,diagnostics,provider_failures:failures,execution:'DISABLED',signal_emission:'DISABLED',trading:'DISABLED',performance_claim:'NONE; forward validation required'};
 }
 async function evaluateSignalOutcomes(){
  const ledger=readLocalLedger(),groups={};
@@ -411,10 +422,24 @@ async function api(url,options={}){
   return {items:rows.map(x=>({headline:x.headline||x.title||x.name||'Market news',url:x.url||x.link||'',source_domain:x.source||x.publisher||'BiQuote',published_at:x.publishedAt||x.published_at||x.time||'—',language:x.language||'—'})),attribution:'BiQuote market news',license_note:'Provider attribution; verify source terms'};
  }
  if(path==='/api/signals/active')return {items:readLocalLedger().filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL'),count:readLocalLedger().length};
- if(path==='/api/signals/generate')return generateLocalSignals();
- if(path==='/api/research/candidates/scan-now'){const d=await generateLocalSignals();return {job_id:'local-signal-cycle',status:'COMPLETED',completed_scans:d.count,failed_scans:d.provider_failures.length,signal_result:d}}
- if(path.startsWith('/api/research/candidates/scan-status/'))return {status:'COMPLETED',completed_scans:12,failed_scans:0};
- if(path==='/api/research/candidates/latest')return {status:'SIGNAL_ONLY_LOCAL_MODE',items:[],scan_diagnostics:[]};
+ if(path==='/api/signals/generate'){
+  const d=await generateLocalSignals();
+  localScanReport=d;
+  localScanStatus={job_id:'local-signal-cycle-'+Date.now(),status:d.status,completed_scans:d.completed_scans,failed_scans:d.failed_scans,requested_scans:d.requested_scans};
+  return d;
+ }
+ if(path==='/api/research/candidates/scan-now'){
+  const d=await generateLocalSignals();
+  localScanReport=d;
+  localScanStatus={job_id:'local-signal-cycle-'+Date.now(),status:d.status,completed_scans:d.completed_scans,failed_scans:d.failed_scans,requested_scans:d.requested_scans};
+  return {...localScanStatus,signal_result:d};
+ }
+ if(path.startsWith('/api/research/candidates/scan-status/')){
+  const requestedJob=path.split('/').pop();
+  if(!localScanStatus||requestedJob!==localScanStatus.job_id)return {status:'NOT_FOUND',completed_scans:0,failed_scans:0,requested_scans:0};
+  return {...localScanStatus};
+ }
+ if(path==='/api/research/candidates/latest')return localScanReport?{status:localScanReport.status,items:localScanReport.signals||[],scan_diagnostics:localScanReport.diagnostics||[],signal_emission:'DISABLED',trading:'DISABLED'}:{status:'NOT_RUN',items:[],scan_diagnostics:[],signal_emission:'DISABLED',trading:'DISABLED'};
  if(path==='/api/research/inventions')return {items:[]};
  if(path==='/api/audit/latest')return buildLocalAudit();
  if(path==='/api/audit/history')return {items:readAuditHistory()};

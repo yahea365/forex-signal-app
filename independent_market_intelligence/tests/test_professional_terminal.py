@@ -82,5 +82,8 @@ def test_economic_calendar_ui_uses_persisted_source_labelled_backend():
         assert "time_is_exact" in document
         assert "/api/economic-calendar/alerts?window_minutes=120" in document
         assert "calendarAlerts" in document
+        assert "calendarFrom" in document
+        assert "calendarTo" in document
+        assert "calendarCountries" in document
         assert "actual" in document and "forecast" in document and "previous" in document
         assert "مقدار فرضی نمایش داده نمی‌شود" in document or "مقدار فرضی" in document

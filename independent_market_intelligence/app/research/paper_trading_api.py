@@ -143,70 +143,22 @@ def _load(run_id: str) -> dict[str, Any] | None:
 
 @router.post("/api/paper-trading/replays")
 def create_paper_replay(body: PaperReplayInput, authorization: str | None = Header(default=None)):
+    """Compatibility entry point; all replays now require a Chief-approved signal and later snapshot."""
     _authorize(authorization)
     prepared = []
     try:
         for index, item in enumerate(body.trades):
             if not isinstance(item, dict):
                 raise SimulationInputError(f"trade {index} must be an object")
+            if "candles" in item:
+                raise SimulationInputError("caller-supplied candles are forbidden; reference a later stored outcome_snapshot_id")
             data = dict(item)
-            if "candles" in data:
-                raise SimulationInputError("caller-supplied candles are forbidden; reference a stored, provenance-checked snapshot_id")
-            signal_id = data.pop("signal_id", None)
-            if not isinstance(signal_id, str) or not signal_id.strip():
-                raise SimulationInputError(f"trade {index} must reference a stored Chief-reviewed signal_id")
-            signal = _registered_signal(signal_id)
-            if signal is None:
-                raise SimulationInputError(f"trade {index} references an unknown signal")
-            if signal.get("status") not in {"ACTIVE", "ACTIVE_RULE_BASED_SIGNAL"} or signal.get("direction") not in {"BUY", "SELL"}:
-                raise SimulationInputError(f"trade {index} signal is not a directional research candidate")
-            _require_chief_approval(signal_id, signal)
-            snapshot_id = data.pop("snapshot_id", None)
-            if not isinstance(snapshot_id, str) or not snapshot_id.strip():
-                raise SimulationInputError(f"trade {index} must reference a stored snapshot_id")
-            if snapshot_id != signal.get("snapshot_id"):
-                raise SimulationInputError(f"trade {index} snapshot_id does not match the Chief-reviewed signal")
-            expected_entry = signal.get("entry", signal.get("reference_price"))
-            expected_targets = signal.get("take_profits") or signal.get("targets") or []
-            try:
-                matches = (
-                    str(data.get("symbol", "")).upper() == str(signal.get("symbol", "")).upper()
-                    and data.get("direction") == signal.get("direction")
-                    and abs(float(data.get("entry_price")) - float(expected_entry)) <= 1e-8
-                    and abs(float(data.get("stop_loss")) - float(signal.get("stop_loss"))) <= 1e-8
-                    and bool(expected_targets)
-                    and abs(float(data.get("take_profit")) - float(expected_targets[0])) <= 1e-8
-                    and data.get("issued_at") == signal.get("created_at")
-                )
-            except (TypeError, ValueError):
-                matches = False
-            if not matches:
-                raise SimulationInputError(f"trade {index} prices, direction, symbol or issue time do not match the approved signal")
-            snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(snapshot_id)
-            if snapshot is None:
-                raise SimulationInputError(f"trade {index} references an unknown market snapshot")
-            if str(data.get("symbol", "")).upper() != snapshot["symbol"]:
-                raise SimulationInputError(f"trade {index} symbol does not match the stored snapshot")
-            approved_sources = {value.strip().casefold() for value in
-                                os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",") if value.strip()}
-            if snapshot["source"].casefold() not in approved_sources:
-                raise SimulationInputError(f"trade {index} source is not on IMI_APPROVED_DATA_SOURCES allowlist")
-            for provenance_key in ("source_license_ref", "provider_dataset_id"):
-                if not snapshot.get(provenance_key):
-                    raise SimulationInputError(f"stored snapshot is missing required {provenance_key}")
-            data["source_snapshot_id"] = snapshot["snapshot_id"]
-            data["source"] = snapshot["source"]
-            data["source_license_ref"] = snapshot["source_license_ref"]
-            data["provider_dataset_id"] = snapshot["provider_dataset_id"]
-            data["candles"] = snapshot["candles"]
-            raw_costs = data.pop("costs", None)
-            if not isinstance(raw_costs, dict):
-                raise SimulationInputError(f"trade {index} must provide explicit spread/slippage/commission/swap costs")
-            data["costs"] = ExecutionCosts(**raw_costs)
-            prepared.append(data)
+            if "snapshot_id" in data and "outcome_snapshot_id" not in data:
+                data["outcome_snapshot_id"] = data.pop("snapshot_id")
+            prepared.append(_prepare_signal_replay(data, index))
         result = simulate_sequence(prepared)
         return _store(result)
-    except (SimulationInputError, TypeError, ValueError) as exc:
+    except (SimulationInputError, TypeError, ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

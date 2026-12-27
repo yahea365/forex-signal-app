@@ -418,3 +418,12 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - The backup cron entry is now `15 3 * * * /bin/bash /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh`.
 - The original 22:30 schedule would have overlapped the Chief's nightly review window. The backup has been moved back to 03:15 local time; all other crontab entries were verified unchanged.
 - The repair workflow confirmed the new schedule and Bash invocation, and confirmed the backup script was NOT executed during the change. The next scheduled backup at 03:15 is still pending verification.
+
+
+### Temporary backup restore drill — 2026-12-27
+
+- A temporary, non-production restore drill extracted the newest available local archive into a disposable runner directory.
+- All 35 SQLite database copies passed `PRAGMA integrity_check` (`ok`); zero SQLite integrity failures.
+- The PostgreSQL custom-format dump was recognized and its `pg_restore --list` manifest validated successfully.
+- No production database was created, modified, or restored; no service was restarted; the backup script was not executed. The temporary directory was removed after the check.
+- This is a meaningful archive/SQLite restore validation, but not a full PostgreSQL restore into a temporary server/database. IMI-016 is therefore PARTIALLY VERIFIED, not fully closed.

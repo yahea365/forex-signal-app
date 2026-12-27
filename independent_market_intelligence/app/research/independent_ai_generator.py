@@ -42,23 +42,27 @@ class GenerateInput(BaseModel):
 def _configuration() -> dict:
     explicit_key = os.getenv("IMI_INDEPENDENT_AI_API_KEY", "").strip()
     groq_key = os.getenv("GROQ_API_KEY", "").strip()
-    key = explicit_key or groq_key
-    enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
-    enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(key)
-    if not enabled:
-        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
-    if len(key) < 32:
-        raise HTTPException(status_code=503, detail="No valid server-side independent AI credential is configured")
-
-    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip()
+    provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
     if not provider:
         provider = "GROQ" if groq_key and not explicit_key else ""
     if not provider:
-        raise HTTPException(status_code=503, detail="IMI_INDEPENDENT_AI_PROVIDER_ID is required for a non-Groq provider")
+        raise HTTPException(status_code=503, detail="IMI_INDEPENDENT_AI_PROVIDER_ID is required")
+
+    enabled_raw = os.getenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED")
+    enabled = (enabled_raw.strip().lower() == "true") if enabled_raw is not None else bool(explicit_key or groq_key or provider == "OLLAMA")
+    if not enabled:
+        raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
+
+    if provider == "OLLAMA":
+        key = explicit_key or "ollama-local-no-auth-token"
+    else:
+        key = explicit_key or groq_key
+        if len(key) < 32:
+            raise HTTPException(status_code=503, detail="No valid server-side independent AI credential is configured")
 
     approved_raw = os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").strip()
-    approved = {x.strip() for x in approved_raw.split(",") if x.strip()}
-    if not approved and provider == "GROQ" and groq_key:
+    approved = {x.strip().upper() for x in approved_raw.split(",") if x.strip()}
+    if not approved and provider == "GROQ" and groq_key and not explicit_key:
         approved = {"GROQ"}
     if not approved or provider not in approved:
         raise HTTPException(status_code=503, detail="Independent-AI provider is not explicitly allowlisted")
@@ -66,28 +70,43 @@ def _configuration() -> dict:
     model = os.getenv("IMI_INDEPENDENT_AI_MODEL_ID", "").strip()
     if not model and provider == "GROQ":
         model = os.getenv("IMI_GROQ_MODEL_ID", "openai/gpt-oss-120b").strip()
+    if not model and provider == "OLLAMA":
+        model = "qwen2.5-coder:3b"
     version = os.getenv("IMI_INDEPENDENT_AI_MODEL_VERSION", "").strip()
     if not version and provider == "GROQ":
         version = os.getenv("IMI_GROQ_MODEL_VERSION", "UNPINNED_GROQ_MODEL_REVISION").strip()
+    if not version and provider == "OLLAMA":
+        version = model
     base_url = os.getenv("IMI_INDEPENDENT_AI_BASE_URL", "").strip().rstrip("/")
     if not base_url and provider == "GROQ":
         base_url = "https://api.groq.com/openai/v1"
+    if not base_url and provider == "OLLAMA":
+        base_url = "http://127.0.0.1:11434/v1"
     host_value = os.getenv("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "").strip()
     if not host_value and provider == "GROQ":
         host_value = "api.groq.com"
-    hosts = tuple(x.strip() for x in host_value.split(",") if x.strip())
+    if not host_value and provider == "OLLAMA":
+        host_value = "127.0.0.1"
+    hosts = tuple(x.strip().lower() for x in host_value.split(",") if x.strip())
     if not model or not version or not base_url or not hosts:
-        raise HTTPException(status_code=503, detail="Independent-AI model, revision, HTTPS endpoint and allowed host are required")
+        raise HTTPException(status_code=503, detail="Independent-AI model, revision, endpoint and allowed host are required")
     try:
         parsed = urlsplit(base_url)
-        if parsed.query or parsed.fragment or not parsed.netloc:
+        if parsed.query or parsed.fragment or not parsed.netloc or parsed.username or parsed.password:
             raise ValueError("invalid endpoint URL")
         path_segments = [part for part in parsed.path.split("/") if part]
         if any(part in {".", ".."} for part in path_segments):
             raise ValueError("base URL path contains a traversal segment")
-        validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
+        if provider == "OLLAMA":
+            if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1"
+                    or parsed.port != 11434 or parsed.path != "/v1"
+                    or hosts != ("127.0.0.1",)):
+                raise ValueError("Ollama is restricted to http://127.0.0.1:11434/v1 with a literal loopback allowlist")
+        else:
+            validate_https_provider_target(f"{parsed.scheme}://{parsed.netloc}", hosts, label="Independent AI provider")
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"Independent-AI egress policy rejected endpoint: {exc}") from exc
+
     costs = {}
     configured = 0
     for key_name, env_name in (
@@ -112,8 +131,34 @@ def _configuration() -> dict:
     return {
         "key": key, "provider_id": provider, "model_id": model,
         "model_version": version, "base_url": base_url, "hosts": hosts,
+        "local_provider": provider == "OLLAMA",
+        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if provider == "OLLAMA" else "EXTERNAL_PROVIDER_COST_NOT_CONFIGURED",
         "costs": {**costs, "status": cost_status}, "cost_model_status": cost_status,
     }
+
+
+def _ollama_resource_guard(mem_available_kb: int | None = None,
+                           swap_free_kb: int | None = None,
+                           load_1m: float | None = None) -> None:
+    try:
+        if mem_available_kb is None or swap_free_kb is None:
+            values = {}
+            with open("/proc/meminfo", "r", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.startswith(("MemAvailable:", "SwapFree:")):
+                        name, raw = line.split(":", 1)
+                        values[name] = int(raw.strip().split()[0])
+            mem_available_kb = values["MemAvailable"]
+            swap_free_kb = values["SwapFree"]
+        if load_1m is None:
+            load_1m = os.getloadavg()[0]
+    except (OSError, KeyError, ValueError, IndexError) as exc:
+        raise HTTPException(status_code=503, detail="Ollama resource state could not be verified; inference deferred") from exc
+    if mem_available_kb < 1536 * 1024 or swap_free_kb < 512 * 1024 or load_1m > 1.5:
+        raise HTTPException(
+            status_code=503,
+            detail="Ollama inference deferred by VPS resource guard (requires >=1.5 GiB available RAM, >=512 MiB free swap, and load1 <=1.5)",
+        )
 
 
 def _feature_bundle(snapshot: dict) -> dict:

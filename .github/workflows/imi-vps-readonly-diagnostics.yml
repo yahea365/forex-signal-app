@@ -39,8 +39,9 @@ jobs:
             echo "=== LOAD ==="
             uptime
             cat /proc/loadavg
-            echo "=== MEMORY ==="
+            echo "=== MEMORY / SWAP ==="
             free -h
+            swapon --show 2>/dev/null || true
             echo "=== DISK ==="
             df -h /
             df -ih /
@@ -55,6 +56,17 @@ jobs:
               code="$(curl --silent --show-error --max-time 2 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
               echo "ENDPOINT $name HTTP=${code:-NO_RESPONSE}"
             done
+            echo "=== LEGACY SERVICE UNIT DETAILS (NO RESTARTS) ==="
+            for unit in prometheus.service prometheus-node-exporter.service imi-prometheus.service imi-node-exporter.service; do
+              systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus -p FragmentPath 2>/dev/null |
+                sed "s/^/$unit /" || true
+            done
+            echo "=== PROMETHEUS TARGET HEALTH ==="
+            curl --silent --show-error --max-time 3 "http://127.0.0.1:9090/api/v1/query?query=up" 2>/dev/null |
+              python3 -c 'import json,sys; d=json.load(sys.stdin); [print("PROM_TARGET",x.get("metric",{}).get("job"),x.get("metric",{}).get("instance"),x.get("value",[None,None])[1]) for x in d.get("data",{}).get("result",[])]' 2>/dev/null || echo "PROMETHEUS_QUERY=UNAVAILABLE"
+            echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
+            curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
+              python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
             echo "=== DATABASE / CACHE READ-ONLY PROBES ==="
             if command -v pg_isready >/dev/null 2>&1; then
               pg_isready -h 127.0.0.1 -p 5432 2>&1 || true
@@ -63,17 +75,19 @@ jobs:
             fi
             if command -v redis-cli >/dev/null 2>&1; then
               redis-cli -h 127.0.0.1 ping 2>&1 || true
-              redis-cli -h 127.0.0.1 CONFIG GET appendonly save 2>&1 || true
+              redis-cli -h 127.0.0.1 CONFIG GET appendonly 2>&1 || true
+              redis-cli -h 127.0.0.1 CONFIG GET save 2>&1 || true
             else
               echo "redis-cli=NOT_INSTALLED"
             fi
             echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
-            BACKUP_DIR="$HOME/imi-runtime/backups"
-            if [ -d "$BACKUP_DIR" ]; then
-              find "$BACKUP_DIR" -maxdepth 1 -type f -printf '%f %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
-                sort -r | head -8
+            BACKUP_ROOT="$HOME/imi-runtime"
+            if [ -d "$BACKUP_ROOT" ]; then
+              find "$BACKUP_ROOT" -maxdepth 5 -type d \\( -iname '*backup*' -o -iname '*snapshot*' \\) -print 2>/dev/null | head -12
+              find "$BACKUP_ROOT" -maxdepth 6 -type f \\( -iname '*.dump' -o -iname '*.sql.gz' -o -iname '*.sqlite3.gz' -o -iname '*.tar.gz' -o -iname '*.zip' \\) -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+                sort -r | head -12
             else
-              echo "BACKUP_DIRECTORY=NOT_FOUND"
+              echo "BACKUP_ROOT=NOT_FOUND"
             fi
             if [ -s "$HOME/.config/rclone/rclone.conf" ]; then
               echo "OFFSITE_TOOL_CONFIG=PRESENT (contents intentionally not read)"

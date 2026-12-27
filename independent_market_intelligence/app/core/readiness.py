@@ -49,6 +49,32 @@ def _provider_configured(values: Mapping[str, str], keys: tuple[str, ...], label
         return False
 
 
+def _local_ai_advisory_configured(values: Mapping[str, str]) -> bool:
+    """Accept only the explicitly allowlisted, loopback-only Ollama adviser."""
+    enabled = values.get("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "").strip().lower() == "true"
+    provider = values.get("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
+    approved = {
+        item.strip().upper()
+        for item in values.get("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",")
+        if item.strip()
+    }
+    model = values.get("IMI_INDEPENDENT_AI_MODEL_ID", "").strip()
+    endpoint = values.get("IMI_INDEPENDENT_AI_BASE_URL", "").strip().rstrip("/")
+    hosts = tuple(
+        item.strip().lower()
+        for item in values.get("IMI_INDEPENDENT_AI_ALLOWED_HOSTS", "").split(",")
+        if item.strip()
+    )
+    return bool(
+        enabled
+        and provider == "OLLAMA"
+        and provider in approved
+        and model
+        and endpoint == "http://127.0.0.1:11434/v1"
+        and hosts == ("127.0.0.1",)
+    )
+
+
 def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     """Return a truthful fail-closed report; configuration is not vendor verification."""
     values = os.environ if env is None else env
@@ -95,6 +121,7 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     except (RuntimeError, TypeError, ValueError) as exc:
         specialist_gateway_error = str(exc)
     specialist_gateway_configured = specialist_gateway is not None
+    local_ai_advisory_configured = _local_ai_advisory_configured(values)
     specialist_routes = specialist_gateway.routes if specialist_gateway_configured else {}
     specialist_distinct_models = {
         (route.provider_id, route.model_id, route.model_version)
@@ -117,8 +144,8 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
 
     blockers.extend([
         "No vendor-specific market-data integration or independently verified vendor licence is recorded",
-        *([] if specialist_gateway_configured else [
-            "No operator-approved external AI specialist gateway is configured"
+        *([] if (specialist_gateway_configured or local_ai_advisory_configured) else [
+            "No operator-approved local AI advisory provider or external specialist gateway is configured"
         ]),
         "Repository is still shared with ELIA QUANT; separate repository isolation is incomplete",
         "No external independent scientific review or real licensed-data validation is recorded",
@@ -130,6 +157,9 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         "A configured endpoint is not evidence that the feed is complete, timely, accurate or suitable for a given instrument",
         "No broker, order routing, real-money execution, or automatic strategy promotion is implemented",
         "A configured specialist gateway is not proof of a successful model call, model quality or calibration",
+        *([] if not local_ai_advisory_configured else [
+            "Local Qwen is configured as an adviser, but this readiness check does not prove inference, model quality or delivery to every manager"
+        ]),
         "The app remains a shadow-research system; a successful health check does not imply live readiness",
     ])
 
@@ -163,12 +193,22 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "specialist_gateway_distinct_model_count": len(specialist_distinct_models),
             "specialist_gateway_distinct_provider_count": len(specialist_distinct_providers),
             "specialist_gateway_configuration_error": specialist_gateway_error,
+            "local_ai_advisory_provider_configured": local_ai_advisory_configured,
+            "local_ai_advisory_provider_id": values.get("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper() or None,
+            "local_ai_advisory_model_id": values.get("IMI_INDEPENDENT_AI_MODEL_ID", "").strip() or None,
+            "local_ai_inference_status": "NOT_VERIFIED_BY_READINESS_CHECK" if local_ai_advisory_configured else "NOT_CONFIGURED",
         },
         "research_core": "AVAILABLE",
         "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
         "economic_news": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
         "macro_cross_asset": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
-        "external_ai_specialists": "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED" if specialist_gateway_configured else "NOT_CONNECTED",
+        "external_ai_specialists": (
+            "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
+            if specialist_gateway_configured
+            else "LOCAL_QWEN_ADVISORY_CONFIGURED_EXTERNAL_GATEWAY_DISABLED"
+            if local_ai_advisory_configured
+            else "NOT_CONNECTED"
+        ),
         "broker_execution": "DISABLED",
         "blockers": blockers,
         "warnings": warnings,

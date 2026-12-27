@@ -81,14 +81,14 @@ jobs:
               echo "redis-cli=NOT_INSTALLED"
             fi
             echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
-            BACKUP_ROOT="$HOME/imi-runtime"
-            if [ -d "$BACKUP_ROOT" ]; then
-              find "$BACKUP_ROOT" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -print 2>/dev/null | head -12
-              find "$BACKUP_ROOT" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql.gz' -o -iname '*.sqlite3.gz' -o -iname '*.tar.gz' -o -iname '*.zip' \) -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
-                sort -r | head -12
-            else
-              echo "BACKUP_ROOT=NOT_FOUND"
-            fi
+            echo "BACKUP DIRECTORIES UNDER RUNNER HOME (EXCLUDING CHECKOUT)"
+            find "$HOME" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -not -path '*/actions-runner/*' -print 2>/dev/null | head -20
+            echo "DATABASE / ARCHIVE FILE METADATA UNDER RUNNER HOME"
+            find "$HOME" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql*' -o -iname '*.sqlite*' -o -iname '*.db' -o -iname '*.tar.gz' -o -iname '*.zip' \) -not -path '*/actions-runner/*' -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+              sort -r | head -20
+            echo "BACKUP SCHEDULE METADATA (TIMING ONLY)"
+            (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5}' || true)
+            systemctl list-timers --all --no-pager 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /backup|imi/ {print $1, $2, $3, $4}' | head -20
             if [ -s "$HOME/.config/rclone/rclone.conf" ]; then
               echo "OFFSITE_TOOL_CONFIG=PRESENT (contents intentionally not read)"
             else

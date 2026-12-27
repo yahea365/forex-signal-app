@@ -231,3 +231,27 @@ def test_server_paper_monitor_does_not_call_provider_without_open_positions(tmp_
     assert result["status"]=="NO_OPEN_POSITIONS"
     assert result["checked"]==0
     assert result["broker_execution"]=="DISABLED"
+
+
+def test_paper_entry_is_blocked_near_exact_high_impact_calendar_event(tmp_path, monkeypatch):
+    import app.research.paper_portfolio_api as api
+    _, signal = _approved_signal(tmp_path, monkeypatch)
+    now=datetime.now(timezone.utc)
+    monkeypatch.setattr(api,"fetch_biquote_economic_calendar",lambda **kwargs:{
+        "provider_id":"BIQUOTE_PUBLIC_ECONOMIC_CALENDAR",
+        "retrieved_at":now.isoformat(),
+        "items":[{
+            "event_id":"FOMC-TEST","name":"Federal Reserve Rate Decision",
+            "currency":"USD","importance":"high",
+            "timestamp":(now+timedelta(minutes=10)).isoformat(),
+            "time_mode":"exact","actual":None,"forecast":None,"previous":None,
+        }],
+    })
+    with pytest.raises(HTTPException) as exc:
+        open_paper_position(
+            OpenPositionInput(signal_id=signal["signal_id"],quote_to_usd_rate=1.0,
+                conversion_source="USD quote currency; conversion=1",costs=_costs()),
+            authorization=None,
+        )
+    assert exc.value.status_code==409
+    assert "economic event" in exc.value.detail.lower()

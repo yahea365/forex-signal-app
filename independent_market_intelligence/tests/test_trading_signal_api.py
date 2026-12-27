@@ -300,3 +300,35 @@ def test_generation_blocks_live_quote_drift_beyond_family_setup_tolerance(monkey
     assert result["provider_failures"]==[]
     assert result["signals"][0]["reason"]=="ENTRY_DRIFT_EXCEEDED"
     assert saved==[]
+
+
+def test_calendar_context_blocks_only_exact_high_impact_events_near_release():
+    from app.research.trading_signal_api import _economic_calendar_context
+    now=datetime(2026,12,27,12,0,tzinfo=timezone.utc)
+    payload={
+        "provider_id":"BIQUOTE_PUBLIC_ECONOMIC_CALENDAR",
+        "retrieved_at":now.isoformat(),
+        "items":[
+            {"event_id":"high-exact","name":"FOMC Rate Decision","currency":"USD",
+             "importance":"high","timestamp":(now+timedelta(minutes=10)).isoformat(),
+             "time_mode":"exact","actual":None,"forecast":None,"previous":None},
+            {"event_id":"high-tentative","name":"CPI","currency":"EUR",
+             "importance":"high","timestamp":(now+timedelta(minutes=5)).isoformat(),
+             "time_mode":"tentative","actual":None,"forecast":None,"previous":None},
+            {"event_id":"medium-exact","name":"PMI","currency":"EUR",
+             "importance":"medium","timestamp":(now+timedelta(minutes=10)).isoformat(),
+             "time_mode":"exact","actual":None,"forecast":None,"previous":None},
+        ],
+    }
+    result=_economic_calendar_context("EURUSD",payload,now)
+    assert result["block_new_signal"] is True
+    assert [x["event_id"] for x in result["high_impact_event_window"]]==["high-exact"]
+    assert result["feed_completeness"]=="NOT_INDEPENDENTLY_VERIFIED"
+
+
+def test_calendar_unavailable_is_a_chief_warning_not_a_fake_no_event_claim():
+    from app.research.trading_signal_api import _economic_calendar_context
+    result=_economic_calendar_context("EURUSD",None)
+    assert result["status"]=="UNAVAILABLE_RISK_UNKNOWN"
+    assert result["block_new_signal"] is False
+    assert "manually" in result["warning"]

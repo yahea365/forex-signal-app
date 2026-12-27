@@ -258,12 +258,12 @@ async function biquoteQuotes(){
  const now=Date.now();
  const quotes=values.filter(Boolean).map(q=>{
   const rawAge=q.quoteAgeSeconds??q.quote_age_seconds,stamp=q.timestamp||q.time;
-  const stampMs=Date.parse(stamp),rawAge=(now-stampMs)/1000;
-  const clockSkew=Number.isFinite(rawAge)?Math.max(0,-rawAge):Infinity;
+  const stampMs=Date.parse(stamp),computedAge=(now-stampMs)/1000;
+  const clockSkew=Number.isFinite(computedAge)?Math.max(0,-computedAge):Infinity;
   const reportedAge=Number(q.quoteAgeSeconds??q.quote_age_seconds);
-  const age=Number.isFinite(reportedAge)&&reportedAge>=0?Math.max(Math.max(0,rawAge),reportedAge):Math.max(0,rawAge);
+  const age=Number.isFinite(reportedAge)&&reportedAge>=0?Math.max(Math.max(0,computedAge),reportedAge):Math.max(0,computedAge);
   const state=String(q.marketState||q.market_state||'unknown').toLowerCase();
-  const futureTimestampValid=Number.isFinite(stampMs)&&rawAge>=-120;
+  const futureTimestampValid=Number.isFinite(stampMs)&&computedAge>=-120;
   const fresh=futureTimestampValid&&q.stale!==true&&q.isStale!==true&&Number.isFinite(age)&&age<=180&&state==='open';
   return {symbol:String(q.symbol||'').toUpperCase(),bid:Number(q.bid),ask:Number(q.ask),mid:Number(q.mid),spread:Number(q.spread),timestamp:stamp,quote_age_seconds:age,clock_skew_seconds:Number.isFinite(clockSkew)?clockSkew:null,market_state:state,freshness:fresh?'FRESH':state==='closed'?'CLOSED':'STALE',eligibility_reason:!futureTimestampValid?'INVALID_FUTURE_OR_MISSING_TIMESTAMP':undefined,upstream_source:q.source||'BiQuote MT5 feed'};
  }).filter(q=>q.symbol);

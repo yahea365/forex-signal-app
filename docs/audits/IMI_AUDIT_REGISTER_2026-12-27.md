@@ -540,7 +540,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-006 | A | Android scan counts/status derive from actual retrieval outcomes; local candidates remain pending Chief. |
 | IMI-007 | B | Sunday/closed-market observation is not sufficient; a weekday active-session provider check is still required. |
 | IMI-008 | B | Source-path audit is improved, but active-session validation and independently verified market-data provenance remain outstanding. |
-| IMI-009 | B | Ollama and `qwen2.5-coder:3b` are runtime-verified; branch integration is not deployed and inference is deferred by the low-free-swap guard. |
+| IMI-009 | B | Branch is deployed to the VPS; local `OLLAMA` provider and `qwen2.5-coder:3b` are verified through the API. Inference remains deferred with only 22 MiB free Swap; delivery to all managers is not yet proven. |
 | IMI-010 | A | Specialist roles, configured provider IDs and verified model instances are reported separately. |
 | IMI-011 | B | External billing telemetry and actual local compute-cost accounting are not configured; no cost is fabricated. |
 | IMI-012 | B | Heavy Qwen audit is manual-only and weekly review is bounded; scheduled activation requires approved workflow integration into the default branch. |
@@ -552,14 +552,14 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Latest PR full-history Gitleaks scan `52076607209` examined 3,838 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | B | PR run `52081239066` reports 3,870 commits scanned with no leaks; `git rev-list --all` reports 3,916 reachable commits. The 46-commit discrepancy requires reconciliation before closure. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
 | IMI-025 | B | GARCH/Kalman/regime/FFT/Wavelet remain research-only pending cost-adjusted out-of-sample validation on verified data. |
 | IMI-026 | B | LOB/depth/tick/OFI/Hawkes/adverse-selection capability requires a suitable licensed feed and independent validation. |
-| IMI-027 | A | Python suite reached 1,119 passing tests; workflow syntax and dependency audit passed. Latest Android validation was still running at this update. |
-| IMI-028 | B | Deployment metadata and fail-closed post-deploy verification are prepared in branch; production deployment is not authorized and runtime build metadata is unset. |
+| IMI-027 | A | Latest CI: 1,131 Python tests passed with 1 warning; workflow syntax, dependency audit and source package passed. Android Debug Build and WebView Playwright also passed. |
+| IMI-028 | A | Commit `f75ff481457968c7a94659014ddd8844e561b145` is deployed; Health, branch/build metadata, API, dashboards, local Qwen configuration and fail-closed state passed. A separate 70-second post-runner-cleanup persistence test also passed. |
 | IMI-029 | B | Heavy Qwen audit is manual-only and weekly review is resource-bounded; scheduled workflow remains dormant until approved default-branch integration. |
 
 **Operational conclusion:** IMI is not ready for live or production signal operation. The API and infrastructure services are reachable, but the readiness endpoint reports six blockers; PostgreSQL is not populated; offsite backup and the next scheduled backup are unverified; paper-position persistence is incomplete; provider/cost configuration and independent scientific validation are missing. Live trading remains disabled and no production deployment or merge has been performed.

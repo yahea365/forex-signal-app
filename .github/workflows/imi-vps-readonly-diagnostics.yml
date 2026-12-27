@@ -84,8 +84,10 @@ jobs:
             echo "=== USER UNIT STATE (READ-ONLY) ==="
             systemctl --user show imi-shadow.service -p LoadState -p ActiveState -p SubState -p MainPID -p ExecStart -p EnvironmentFiles -p FragmentPath 2>&1 || true
             echo "=== USER CRON SUPERVISION (SCHEDULES ONLY) ==="
-            crontab -l 2>/dev/null | sed -E 's#(.*)(run_imi_backup\.sh|run_free_context\.sh|ensure_shadow_service\.sh)(.*)#CRON_ENTRY \2#' | grep -E 'CRON_ENTRY|^            systemctl list-units --type=service --all --no-legend 2>/dev/null |
-              awk 'BEGIN{IGNORECASE=1} /imi|postgres|redis|prometheus|node_exporter|grafana|ollama|cloudflared/ {print $1, $3}' |
+            crontab -l 2>/dev/null | grep -E "run_imi_backup.sh|run_free_context.sh|ensure_shadow_service.sh" | sed "s#^#CRON_ENTRY #" || true
+            echo "=== MATCHING SERVICES (NAMES/ACTIVE STATE ONLY) ==="
+            systemctl list-units --type=service --all --no-legend 2>/dev/null |
+              awk "BEGIN{IGNORECASE=1} /imi|postgres|redis|prometheus|node_exporter|grafana|ollama|cloudflared/ {print \$1, \$3}" |
               head -40
             echo "=== LOOPBACK ENDPOINTS ==="
             for item in               "imi-api|http://127.0.0.1:8018/health"               "prometheus|http://127.0.0.1:9090/-/healthy"               "node-exporter|http://127.0.0.1:9100/metrics"               "grafana|http://127.0.0.1:3000/api/health"               "ollama|http://127.0.0.1:11434/api/tags"; do

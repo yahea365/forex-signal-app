@@ -441,6 +441,8 @@ def independent_ai_generator_status(authorization: str | None = Header(default=N
             "connection_test":"MODEL_CALL_SUCCEEDED" if tested else "NOT_PROBED",
             "provider_id":config["provider_id"], "model_id":config["model_id"],
             "model_version":config["model_version"], "cost_model":config["cost_model_status"],
+            "provider_compute_cost_status":config["provider_compute_cost_status"],
+            "local_provider":config["local_provider"],
             "last_candidate_id":verified.get("candidate_id") if verified else None,
             "last_candidate_at":verified.get("created_at") if verified else None,
             "signal_emission":"DISABLED", "decision_authority":"RESEARCH_CANDIDATE_ONLY",
@@ -468,42 +470,53 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
         raise HTTPException(status_code=503, detail="Verified snapshot has no scalar research features")
     family = FAMILIES[body.scope_id][0]
     prompt = _system_prompt(family, allowed_feature_paths)
+    if config["local_provider"]:
+        _ollama_resource_guard()
     request_payload = {
-        "model":config["model_id"],"temperature":0,"max_tokens":1600,"reasoning_effort":"low",
-        "response_format":{"type":"json_schema","json_schema":_response_schema(allowed_feature_paths)},
-        "messages":[
-            {"role":"system","content":prompt},
-            {"role":"user","content":json.dumps({
-                "family":family,"features":features,"allowed_feature_paths":allowed_feature_paths
-            },sort_keys=True,ensure_ascii=False)},
+        "model": config["model_id"],
+        "temperature": 0,
+        "max_tokens": 800 if config["local_provider"] else 1600,
+        "response_format": {"type": "json_object"} if config["local_provider"] else {
+            "type": "json_schema", "json_schema": _response_schema(allowed_feature_paths)
+        },
+        "messages": [
+            {"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps({
+                "family": family, "features": features, "allowed_feature_paths": allowed_feature_paths
+            }, sort_keys=True, ensure_ascii=False)},
         ],
     }
+    if not config["local_provider"]:
+        request_payload["reasoning_effort"] = "low"
     body_json = None
-    for attempt in range(2):
+    attempts = 1 if config["local_provider"] else 2
+    for attempt in range(attempts):
         try:
-            with httpx.Client(timeout=90, follow_redirects=False) as client:
-                response=client.post(
-                    config["base_url"]+"/chat/completions",
-                    headers={"Authorization":"Bearer "+config["key"],"Accept":"application/json","Content-Type":"application/json"},
+            with httpx.Client(timeout=180 if config["local_provider"] else 90,
+                              follow_redirects=False, trust_env=False) as client:
+                response = client.post(
+                    config["base_url"] + "/chat/completions",
+                    headers={"Authorization": "Bearer " + config["key"],
+                             "Accept": "application/json", "Content-Type": "application/json"},
                     json=request_payload,
                 )
                 response.raise_for_status()
-                body_json=response.json()
+                body_json = response.json()
             break
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            if attempt == 0 and status in {429, 500, 502, 503, 504}:
+            if not config["local_provider"] and attempt == 0 and status in {429, 500, 502, 503, 504}:
                 time.sleep(1)
                 continue
             raise HTTPException(
-                status_code=502, detail=f"Groq provider returned HTTP {status}"
+                status_code=502, detail=f"{config['provider_id']} provider returned HTTP {status}"
             ) from exc
         except httpx.TransportError as exc:
-            if attempt == 0:
+            if not config["local_provider"] and attempt == 0:
                 time.sleep(1)
                 continue
             raise HTTPException(
-                status_code=504, detail="Independent-AI provider transport timed out after one bounded retry"
+                status_code=504, detail="Independent-AI provider transport timed out; no automatic retry for local Ollama"
             ) from exc
         except ValueError as exc:
             raise HTTPException(

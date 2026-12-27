@@ -96,7 +96,7 @@ jobs:
           if failures: raise SystemExit("SQLite restore drill failed")
           PY
           python3 - "$restore_dir" <<'PY'
-          import gzip, shutil, socket, subprocess, sys
+          import gzip, shutil, socket, subprocess, sys, tempfile
           from pathlib import Path
           root = Path(sys.argv[1])
           candidates = []
@@ -137,12 +137,11 @@ jobs:
               sock.bind(("127.0.0.1", 0))
               port = sock.getsockname()[1]
           data_dir = root / "temporary-postgres-data"
-          socket_dir = root / "temporary-postgres-socket"
-          socket_dir.mkdir(mode=0o700)
+          socket_dir = Path(tempfile.mkdtemp(prefix="imi-pg-restore-"))
           log_file = root / "temporary-postgres.log"
-          subprocess.run([str(initdb), "-D", str(data_dir), "-U", "imi_restore", "--auth-local=trust", "--auth-host=trust", "--no-locale", "-E", "UTF8"], check=True, capture_output=True, text=True, timeout=90)
           started = False
           try:
+              subprocess.run([str(initdb), "-D", str(data_dir), "-U", "imi_restore", "--auth-local=trust", "--auth-host=trust", "--no-locale", "-E", "UTF8"], check=True, capture_output=True, text=True, timeout=90)
               try:
                   subprocess.run([str(pg_ctl), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port} -k {socket_dir}", "-w", "start"], check=True, capture_output=True, text=True, timeout=60)
               except subprocess.CalledProcessError as exc:
@@ -163,6 +162,7 @@ jobs:
           finally:
               if started:
                   subprocess.run([str(pg_ctl), "-D", str(data_dir), "-m", "fast", "-w", "stop"], check=False, capture_output=True, text=True, timeout=30)
+              shutil.rmtree(socket_dir, ignore_errors=True)
           PY
           echo "RESTORE_TARGET=TEMPORARY_DIRECTORY_ONLY"
           echo "PRODUCTION_DATABASES_TOUCHED=false"

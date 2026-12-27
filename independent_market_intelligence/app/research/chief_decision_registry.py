@@ -47,8 +47,8 @@ class ChiefDecisionRegistry:
         rationale = rationale.strip()
         if not signal_id or len(signal_id) > 160:
             raise ValueError("signal_id is required and must be <=160 characters")
-        if origin_family not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT"}:
-            raise ValueError("origin_family must be one of the four signal-producing research families; AI is advisory-only")
+        if origin_family not in {"SCALP", "SWING", "MULTI_DAY", "FUTURE_TURNING_POINT", "AI"}:
+            raise ValueError("origin_family must be one of the four research families or AI")
         if decision not in {"APPROVE", "REJECT", "REQUEST_EVIDENCE"}:
             raise ValueError("unsupported Chief decision")
         if not rationale or len(rationale) > 4000:

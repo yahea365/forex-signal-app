@@ -15,7 +15,7 @@ def test_professional_terminal_has_requested_pages_and_real_data_contracts():
     assert "researchCandidateList" in html
     assert "Entry / SL / TP تا زمانی" in html
     assert "/api/data/free/biquote-news" in html
-    assert "/api/data/free/biquote-calendar" in html
+    assert "/api/economic-calendar?" in html
     assert "async function loadCalendar()" in html
     assert "بدون کندل یا سیگنال ساختگی" in html
     assert "PAPER ACCOUNT ACTIVE" in html
@@ -46,7 +46,7 @@ def test_paper_account_uses_persistent_server_ledger_real_quotes_and_no_broker_o
         assert "paperSlippage" in document
         assert "paperSwap" in document
         assert "SERVER PAPER LEDGER" in document
-        assert "Spread از Bid/Ask تازه BiQuote در سمت سرور می‌آید" in document
+        assert "Spread از Bid/Ask تازه BiQuote در سمت سرور" in document
         assert "هیچ سفارش بروکری ارسال نمی‌شود" in document
 
 

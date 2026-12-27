@@ -32,10 +32,19 @@ jobs:
           gzip -t "$archive"
           listing="$RUNNER_TEMP/imi-backup-tar-list.txt"
           tar -tzf "$archive" > "$listing"
-          if grep -Eq '(^/|(^|/)\.\.(/|$))' "$listing"; then
-            echo "ARCHIVE_PATH_TRAVERSAL=REJECTED"
-            exit 1
-          fi
+          python3 - "$archive" <<'PY'
+          import sys, tarfile
+          from pathlib import PurePosixPath
+          archive = sys.argv[1]
+          with tarfile.open(archive, "r:gz") as bundle:
+              for member in bundle.getmembers():
+                  path = PurePosixPath(member.name)
+                  if path.is_absolute() or ".." in path.parts:
+                      raise SystemExit("ARCHIVE_PATH_TRAVERSAL=REJECTED")
+                  if member.issym() or member.islnk():
+                      raise SystemExit("ARCHIVE_LINK_ENTRY=REJECTED")
+          print("ARCHIVE_PATHS_AND_LINKS=SAFE")
+          PY
           restore_dir="$(mktemp -d "$RUNNER_TEMP/imi-restore-drill.XXXXXX")"
           trap 'rm -rf "$restore_dir" "$listing"' EXIT
           tar -xzf "$archive" -C "$restore_dir"

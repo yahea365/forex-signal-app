@@ -457,19 +457,25 @@ jobs:
           code_backup="$HOME/backups/imi/deploy/imi-code-predeploy-$GITHUB_SHA.tar.gz"
           env_backup="$HOME/backups/imi/deploy/runtime-env-predeploy-$GITHUB_SHA"
           if [[ -s "$code_backup" && -s "$env_backup" ]]; then
-            tar -xzf "$code_backup" -C "$HOME/imi-runtime"
-            cp --preserve=mode,ownership "$env_backup" "$HOME/.config/imi/runtime.env"
-            chmod 600 "$HOME/.config/imi/runtime.env"
-            pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
-            for _ in $(seq 1 30); do
-              if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
-              sleep 1
-            done
-            if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
-              /bin/bash "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
-              echo "DEPLOY_ROLLBACK=RESTORED"
+            maintenance_lock="$HOME/imi-runtime/.maintenance.lock"
+            install -m 600 /dev/null "$maintenance_lock"
+            if tar -xzf "$code_backup" -C "$HOME/imi-runtime" && cp --preserve=mode,ownership "$env_backup" "$HOME/.config/imi/runtime.env"; then
+              chmod 600 "$HOME/.config/imi/runtime.env"
+              pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
+              for _ in $(seq 1 30); do
+                if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+                rm -f "$maintenance_lock"
+                /bin/bash "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+                echo "DEPLOY_ROLLBACK=RESTORED"
+              else
+                rm -f "$maintenance_lock"
+                echo "DEPLOY_ROLLBACK=FILES_RESTORED_OLD_PROCESS_LEFT_RUNNING"
+              fi
             else
-              echo "DEPLOY_ROLLBACK=FILES_RESTORED_SERVICE_NOT_RESTARTED"
+              echo "DEPLOY_ROLLBACK=RESTORE_FAILED_MAINTENANCE_LOCK_RETAINED"
             fi
           else
             echo "DEPLOY_ROLLBACK=BACKUP_NOT_AVAILABLE"

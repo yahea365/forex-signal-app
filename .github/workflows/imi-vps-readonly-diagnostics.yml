@@ -1,6 +1,11 @@
 name: IMI VPS read-only infrastructure diagnostics
 
 on:
+  pull_request:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/imi-vps-readonly-diagnostics.yml"
   push:
     branches:
       - "imi/**"
@@ -17,6 +22,7 @@ concurrency:
 
 jobs:
   read-only-diagnostics:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.ref == 'imi/remediation-2026-12-27' && github.event.pull_request.head.repo.full_name == 'yahea365/forex-signal-app')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 6
     steps:

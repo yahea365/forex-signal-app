@@ -108,6 +108,16 @@ jobs:
             else
               echo "HOME_BACKUPS_DIRECTORY=NOT_FOUND"
             fi
+            echo "BACKUP SCRIPT EXECUTION METADATA (NO CONTENT READ)"
+            BACKUP_SCRIPT="$HOME/imi-runtime/deploy/run_imi_backup.sh"
+            if [ -f "$BACKUP_SCRIPT" ]; then
+              stat -c 'BACKUP_SCRIPT_MODE=%A (%a) OWNER=%U:%G' "$BACKUP_SCRIPT" 2>/dev/null || true
+              if [ -r "$BACKUP_SCRIPT" ]; then echo "BACKUP_SCRIPT_READABLE=true"; else echo "BACKUP_SCRIPT_READABLE=false"; fi
+              if [ -x "$BACKUP_SCRIPT" ]; then echo "BACKUP_SCRIPT_EXECUTABLE=true"; else echo "BACKUP_SCRIPT_EXECUTABLE=false"; fi
+              if [ -r "$BACKUP_SCRIPT" ] && bash -n "$BACKUP_SCRIPT" 2>/dev/null; then echo "BACKUP_SCRIPT_BASH_SYNTAX=PASS"; else echo "BACKUP_SCRIPT_BASH_SYNTAX=NOT_VERIFIED"; fi
+            else
+              echo "BACKUP_SCRIPT=NOT_FOUND"
+            fi
             echo "BACKUP SCHEDULE METADATA (TIMING AND COMMAND BASENAME ONLY)"
             (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {n=split($6,a,"/"); print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
             systemctl list-timers --all --no-pager 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /backup|imi/ {print $1, $2, $3, $4}' | head -20

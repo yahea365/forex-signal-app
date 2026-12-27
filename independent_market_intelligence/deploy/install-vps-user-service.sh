@@ -34,6 +34,14 @@ if [[ ! -f "$APP_SOURCE/app/main.py" || ! -f "$APP_SOURCE/requirements-runtime.t
 fi
 
 mkdir -p "$APP_HOME" "$UNIT_DIR" "$HOME/.config/imi" "$APP_HOME/logs" "$APP_HOME/deploy" "$APP_HOME/.runtime/lib"
+# Pause the minute-level cron supervisor while code and dependencies are staged.
+MAINTENANCE_LOCK="$APP_HOME/.maintenance.lock"
+install -m 600 /dev/null "$MAINTENANCE_LOCK"
+DEPLOY_SUCCESS=false
+cleanup_maintenance_lock() {
+  if [[ "$DEPLOY_SUCCESS" == true ]]; then rm -f "$MAINTENANCE_LOCK"; fi
+}
+trap cleanup_maintenance_lock EXIT
 # Preserve app/data: the former tar --exclude=data removed this required Python package.
 tar --exclude=.env --exclude=.venv -cf - -C "$APP_SOURCE" . | tar -xf - -C "$APP_HOME/"
 # setup-python uses a private Python build; ship its shared runtime library with this app.
@@ -118,6 +126,10 @@ set -a
 source "$ENV_SOURCE"
 set +a
 export LD_LIBRARY_PATH="$APP_HOME/.runtime/lib\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ -f "$APP_HOME/.maintenance.lock" ]]; then
+  echo "IMI maintenance lock active; supervisor defers restart."
+  exit 0
+fi
 if ! curl --fail --silent http://127.0.0.1:8018/health >/dev/null 2>&1; then
   cd "$APP_HOME"
   nohup "$APP_HOME/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port 8018 >> "$APP_HOME/logs/service.log" 2>&1 </dev/null &
@@ -166,37 +178,62 @@ configure_cron_supervisor() {
   } | crontab -
 }
 
-if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-shadow.service 2>/dev/null && systemctl --user restart imi-shadow.service 2>/dev/null; then
-  LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
-  if [[ "$LINGER_STATE" == "yes" ]]; then
-    if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
-      systemctl --user enable --now imi-market-scan.timer
-    else
-      systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
-    fi
-    echo "IMI user-systemd service and timer configured with lingering enabled."
-  else
-    systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
-    systemctl --user disable --now imi-shadow.service 2>/dev/null || true
+if systemctl --user daemon-reload 2>/dev/null && systemctl --user enable imi-shadow.service 2>/dev/null; then
+  if ! systemctl --user restart imi-shadow.service 2>/dev/null; then
+    echo "User-systemd restart unavailable; falling back to dedicated-user cron supervision."
+    systemctl --user disable --now imi-market-scan.timer imi-shadow.service 2>/dev/null || true
     configure_cron_supervisor
+    APP_UID="$(id -u)"
+    pkill -TERM -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
+    for _ in $(seq 1 30); do
+      if ! pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+      sleep 1
+    done
+    if pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+      echo "Existing IMI process did not stop gracefully; maintenance lock remains for rollback." >&2
+      exit 10
+    fi
+    rm -f "$MAINTENANCE_LOCK"
+    DEPLOY_SUCCESS=true
+    trap - EXIT
     /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
-    echo "User-systemd app disabled; dedicated-user cron now supervises the process independently of SSH login."
+  else
+    LINGER_STATE="$(loginctl show-user "$(whoami)" -p Linger --value 2>/dev/null || echo no)"
+    if [[ "$LINGER_STATE" == "yes" ]]; then
+      rm -f "$MAINTENANCE_LOCK"
+      DEPLOY_SUCCESS=true
+      trap - EXIT
+      if grep -Eq '^IMI_MARKET_SCAN_ENABLED=(1|true|yes)$|^IMI_FREE_CONTEXT_ENABLED=(1|true|yes)$' "$ENV_SOURCE"; then
+        systemctl --user enable --now imi-market-scan.timer
+      else
+        systemctl --user disable --now imi-market-scan.timer 2>/dev/null || true
+      fi
+      echo "IMI user-systemd service and timer configured with lingering enabled."
+    else
+      systemctl --user disable --now imi-market-scan.timer imi-shadow.service 2>/dev/null || true
+      configure_cron_supervisor
+      rm -f "$MAINTENANCE_LOCK"
+      DEPLOY_SUCCESS=true
+      trap - EXIT
+      /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
+      echo "User-systemd app disabled; dedicated-user cron now supervises the process independently of SSH login."
+    fi
   fi
 else
   configure_cron_supervisor
-  # Files were updated in place; restart the already-running process so it imports the new release.
   APP_UID="$(id -u)"
-  # Force the old process to exit before the new EnvironmentFile is loaded.
-  # A healthy old process must not be mistaken for the newly configured release.
   pkill -TERM -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
   for _ in $(seq 1 30); do
     if ! pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
     sleep 1
   done
   if pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
-    echo "Existing IMI process did not stop gracefully; refusing forced termination. New files remain staged and the previous process is left running." >&2
+    echo "Existing IMI process did not stop gracefully; maintenance lock remains for rollback." >&2
     exit 10
   fi
+  rm -f "$MAINTENANCE_LOCK"
+  DEPLOY_SUCCESS=true
+  trap - EXIT
   /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
   echo "IMI cron supervisor configured; previous app process was replaced."
 fi

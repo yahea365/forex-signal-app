@@ -13,6 +13,8 @@ import hashlib
 import io
 import math
 import os
+import xml.etree.ElementTree as ET
+from urllib.parse import urljoin, urlparse
 from datetime import datetime, timezone, date, timedelta
 from typing import Any
 import httpx
@@ -33,6 +35,126 @@ FRANKFURTER_HOST = "api.frankfurter.dev"
 ECB_HOST = "data-api.ecb.europa.eu"
 EUROSTAT_HOST = "ec.europa.eu"
 STOOQ_HOST = "stooq.com"
+FEDERAL_RESERVE_HOST = "www.federalreserve.gov"
+ECB_PRESS_HOST = "www.ecb.europa.eu"
+BANK_OF_ENGLAND_HOST = "www.bankofengland.co.uk"
+
+
+def _xml_local_name(tag: str) -> str:
+    return str(tag).rsplit("}", 1)[-1].lower()
+
+
+def _xml_child_text(element: ET.Element, names: set[str]) -> str:
+    for child in list(element):
+        if _xml_local_name(child.tag) in names:
+            if _xml_local_name(child.tag) == "link" and child.attrib.get("href"):
+                return str(child.attrib["href"]).strip()
+            return "".join(child.itertext()).strip()
+    return ""
+
+
+def fetch_official_macro_news(max_items: int = 50, *,
+                              client: httpx.Client | None = None) -> dict[str, Any]:
+    """Collect official central-bank press headlines as research-only context.
+
+    Only headline, source, timestamp and original HTTPS link are retained;
+    full article text is never copied. Each feed failure is isolated.
+    """
+    if not 1 <= max_items <= 150:
+        raise ValueError("max_items must be 1..150")
+    feeds = (
+        ("federal_reserve", FEDERAL_RESERVE_HOST,
+         f"https://{FEDERAL_RESERVE_HOST}/feeds/press_all.xml"),
+        ("ecb_press", ECB_PRESS_HOST,
+         f"https://{ECB_PRESS_HOST}/rss/press.html"),
+        ("bank_of_england", BANK_OF_ENGLAND_HOST,
+         f"https://{BANK_OF_ENGLAND_HOST}/rss/news"),
+    )
+    owned = client is None
+    http = client or httpx.Client(timeout=12.0, follow_redirects=False)
+    items: list[dict[str, Any]] = []
+    feed_status: dict[str, dict[str, Any]] = {}
+    try:
+        for feed_id, host, feed_url in feeds:
+            try:
+                validate_https_provider_target(
+                    f"https://{host}", (host,), label=f"Official macro RSS {feed_id}"
+                )
+                response = http.get(
+                    feed_url,
+                    headers={"Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml"},
+                )
+                response.raise_for_status()
+                if len(response.content) > 2_000_000:
+                    raise FreeSourceContractError("official RSS response exceeds 2 MB")
+                root = ET.fromstring(response.content)
+                entries = [
+                    node for node in root.iter()
+                    if _xml_local_name(node.tag) in {"item", "entry"}
+                ]
+                feed_items: list[dict[str, Any]] = []
+                for entry in entries:
+                    title = _xml_child_text(entry, {"title"})
+                    link = _xml_child_text(entry, {"link"})
+                    if not title or not link:
+                        continue
+                    article_url = urljoin(feed_url, link)
+                    parsed = urlparse(article_url)
+                    if parsed.scheme != "https" or parsed.hostname != host:
+                        continue
+                    published_at = _xml_child_text(
+                        entry, {"pubdate", "published", "updated", "date"}
+                    )
+                    news_id = "OFFICIAL-" + hashlib.sha256(
+                        (article_url + "|" + published_at).encode("utf-8")
+                    ).hexdigest()[:24].upper()
+                    feed_items.append({
+                        "news_id": news_id,
+                        "headline": title[:1000],
+                        "url": article_url,
+                        "source_domain": host,
+                        "published_at": published_at[:100],
+                        "provider_id": "OFFICIAL_CENTRAL_BANK_RSS",
+                        "source_id": feed_id.upper(),
+                    })
+                    if len(feed_items) >= max_items:
+                        break
+                items.extend(feed_items)
+                feed_status[feed_id] = {
+                    "status": "AVAILABLE" if feed_items else "AVAILABLE_EMPTY",
+                    "count": len(feed_items),
+                }
+            except Exception as exc:
+                feed_status[feed_id] = {
+                    "status": "UNAVAILABLE",
+                    "error_type": type(exc).__name__,
+                    "count": 0,
+                }
+        available_feeds = sum(
+            1 for value in feed_status.values()
+            if value.get("status") in {"AVAILABLE", "AVAILABLE_EMPTY"}
+        )
+        if available_feeds == 0:
+            raise FreeSourceUnavailable("all official central-bank RSS feeds are unavailable")
+        unique: dict[str, dict[str, Any]] = {}
+        for item in items:
+            unique.setdefault(item["url"], item)
+        final_items = list(unique.values())[:max_items]
+        return {
+            "provider_id": "OFFICIAL_CENTRAL_BANK_RSS",
+            "dataset_id": "CENTRAL_BANK_PRESS_HEADLINES",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "attribution": "Official public press feeds: Federal Reserve, European Central Bank, Bank of England.",
+            "license_note": "Headlines and original links only; respect each publisher's terms. Research context only.",
+            "content_type": "HEADLINES_AND_ORIGINAL_LINKS_ONLY",
+            "operational_eligibility": "RESEARCH_CONTEXT_ONLY",
+            "feed_status": feed_status,
+            "items": final_items,
+            "count": len(final_items),
+        }
+    finally:
+        if owned:
+            http.close()
 
 
 def _http(client: httpx.Client | None):
@@ -362,6 +484,8 @@ def fetch_free_context_bundle(*, env: dict[str, str] | None = None,
                 query=env.get("IMI_FREE_NEWS_QUERY", "forex OR currency OR central bank OR inflation"),
                 maxrecords=int(env.get("IMI_FREE_NEWS_MAXRECORDS", "50")),
                 timespan=env.get("IMI_FREE_NEWS_TIMESPAN", "24h"))
+        capture("official_macro_rss", fetch_official_macro_news,
+                max_items=int(env.get("IMI_OFFICIAL_RSS_MAX_ITEMS", "50")))
         capture("frankfurter_fx_reference", fetch_frankfurter_rates,
                 base=env.get("IMI_FREE_FX_BASE", "EUR"),
                 symbols=env.get("IMI_FREE_FX_QUOTES", "USD,GBP,JPY"))

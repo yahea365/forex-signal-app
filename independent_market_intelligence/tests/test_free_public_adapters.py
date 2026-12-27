@@ -2,7 +2,8 @@ import httpx
 import pytest
 from app.data.free_public_adapters import (
     fetch_gdelt_news, fetch_frankfurter_rates, fetch_ecb_reference_rates,
-    fetch_stooq_daily_fx, fetch_yahoo_daily_history, fetch_eurostat_dataset, fetch_free_context_bundle, FreeSourceContractError,
+    fetch_stooq_daily_fx, fetch_yahoo_daily_history, fetch_eurostat_dataset, fetch_free_context_bundle,
+    fetch_official_macro_news, FreeSourceContractError,
 )
 
 
@@ -246,3 +247,58 @@ def test_yahoo_adapter_excludes_isolated_bad_ohlc_row_and_reports_quality():
     c.close()
 
 
+
+
+
+def test_official_macro_rss_parses_rss_and_atom_and_keeps_only_same_host_links():
+    def handler(request):
+        if request.url.host == "www.federalreserve.gov":
+            return httpx.Response(
+                200,
+                text="""<rss><channel><item><title>Fed policy update</title><link>https://www.federalreserve.gov/newsevents/pressreleases/a.htm</link><pubDate>Sun, 27 Dec 2026 10:00:00 GMT</pubDate></item><item><title>Bad external link</title><link>https://other.example/a</link></item></channel></rss>""",
+                request=request,
+            )
+        if request.url.host == "www.ecb.europa.eu":
+            return httpx.Response(
+                200,
+                text="""<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>ECB monetary policy</title><link href="https://www.ecb.europa.eu/press/pr/date/2026/html/index.en.html"/><updated>2026-12-27T09:00:00Z</updated></entry></feed>""",
+                request=request,
+            )
+        return httpx.Response(503, text="unavailable", request=request)
+
+    c = httpx.Client(transport=httpx.MockTransport(handler))
+    result = fetch_official_macro_news(client=c)
+    assert result["provider_id"] == "OFFICIAL_CENTRAL_BANK_RSS"
+    assert result["count"] == 2
+    assert {item["source_domain"] for item in result["items"]} == {
+        "www.federalreserve.gov", "www.ecb.europa.eu"
+    }
+    assert all(item["operational_eligibility"] if "operational_eligibility" in item else True
+               for item in result["items"])
+    assert result["feed_status"]["bank_of_england"]["status"] == "UNAVAILABLE"
+    c.close()
+
+
+def test_free_context_bundle_uses_official_rss_when_gdelt_is_unavailable(monkeypatch):
+    from app.data import free_public_adapters as adapters
+
+    monkeypatch.setattr(
+        adapters, "fetch_gdelt_news",
+        lambda **kwargs: (_ for _ in ()).throw(adapters.FreeSourceUnavailable("offline")),
+    )
+    monkeypatch.setattr(
+        adapters, "fetch_official_macro_news",
+        lambda **kwargs: {"count": 3, "items": [], "provider_id": "OFFICIAL_CENTRAL_BANK_RSS"},
+    )
+    monkeypatch.setattr(
+        adapters, "fetch_frankfurter_rates",
+        lambda **kwargs: {"count": 1, "items": []},
+    )
+    monkeypatch.setattr(
+        adapters, "fetch_ecb_reference_rates",
+        lambda **kwargs: {"count": 1, "items": []},
+    )
+    bundle = adapters.fetch_free_context_bundle(env={}, client=make_client({}))
+    assert bundle["sources"]["gdelt_news"]["status"] == "UNAVAILABLE"
+    assert bundle["sources"]["official_macro_rss"]["status"] == "AVAILABLE"
+    assert bundle["available_source_count"] == 3

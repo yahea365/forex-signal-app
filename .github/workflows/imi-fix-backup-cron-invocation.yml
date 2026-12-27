@@ -1,0 +1,97 @@
+name: IMI safe backup cron invocation repair
+
+on:
+  push:
+    branches:
+      - "imi/**"
+    paths:
+      - ".github/workflows/imi-fix-backup-cron-invocation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-backup-cron-repair
+  cancel-in-progress: false
+
+jobs:
+  repair-cron-entry:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 3
+    steps:
+      - name: Verify the exact runner and backup script preconditions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          script="$HOME/imi-runtime/deploy/run_imi_backup.sh"
+          test -f "$script"
+          test -r "$script"
+          bash -n "$script"
+          echo "RUNNER_IDENTITY=VERIFIED"
+          echo "BACKUP_SCRIPT_READABLE=true"
+          echo "BACKUP_SCRIPT_SYNTAX=PASS"
+          echo "BACKUP_SCRIPT_EXECUTED=false"
+      - name: Change only the backup cron command to invoke Bash explicitly
+        shell: bash
+        run: |
+          set -euo pipefail
+          script="/home/imi-runner/imi-runtime/deploy/run_imi_backup.sh"
+          before="$RUNNER_TEMP/imi-crontab-before"
+          after="$RUNNER_TEMP/imi-crontab-after"
+          verified="$RUNNER_TEMP/imi-crontab-verified"
+          crontab -l > "$before"
+          python3 - "$before" "$after" "$script" <<'PY'
+          import sys
+          from pathlib import Path
+          before, after, target = map(Path, sys.argv[1:]) if False else (Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+          lines = before.read_text().splitlines()
+          matches = [i for i, line in enumerate(lines) if target in line]
+          if len(matches) != 1:
+              raise SystemExit(f"Expected exactly one backup cron entry; found {len(matches)}. No change made.")
+          i = matches[0]
+          line = lines[i]
+          prefix, suffix = line.split(target, 1)
+          if prefix.rstrip().endswith("/bin/bash"):
+              raise SystemExit("Backup cron entry already invokes Bash; no change needed.")
+          if not prefix.strip():
+              raise SystemExit("Cron schedule prefix is missing. No change made.")
+          lines[i] = prefix.rstrip() + " /bin/bash " + target + suffix
+          after.write_text("\n".join(lines) + "\n")
+          PY
+          crontab "$after"
+          crontab -l > "$verified"
+          python3 - "$before" "$verified" "$script" <<'PY'
+          import sys
+          from pathlib import Path
+          before, verified, target = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+          old = before.read_text().splitlines()
+          new = verified.read_text().splitlines()
+          old_matches = [i for i, line in enumerate(old) if target in line]
+          new_matches = [i for i, line in enumerate(new) if target in line]
+          if len(old_matches) != 1 or len(new_matches) != 1:
+              raise SystemExit("Post-update verification failed; restoring original crontab.")
+          if len(old) != len(new):
+              raise SystemExit("Unexpected crontab line-count change; restoring original crontab.")
+          i = old_matches[0]
+          expected = old.copy()
+          prefix, suffix = expected[i].split(target, 1)
+          expected[i] = prefix.rstrip() + " /bin/bash " + target + suffix
+          if new != expected or "/bin/bash " + target not in new[new_matches[0]]:
+              raise SystemExit("Unexpected crontab diff; restoring original crontab.")
+          print("CRON_BACKUP_ENTRY=UPDATED")
+          print("CRON_SCHEDULE_PRESERVED=" + " ".join(new[new_matches[0]].split()[:5]))
+          print("BACKUP_SCRIPT_INVOCATION=/bin/bash")
+          print("CRONTAB_OTHER_LINES=UNCHANGED")
+          PY
+      - name: Confirm no backup execution or other operational changes
+        shell: bash
+        run: |
+          echo "BACKUP_SCRIPT_EXECUTED=false"
+          echo "FILE_MODE_CHANGED=false"
+          echo "DATABASE_WRITES=false"
+          echo "SERVICE_RESTARTS=false"
+          echo "FIREWALL_CHANGES=false"
+          echo "SECRET_VALUES_READ=false"

@@ -21,3 +21,15 @@ def test_external_ai_smoke_probe_skips_without_explicit_approval(monkeypatch, tm
     assert receipt["http_response_received"] is False
     assert receipt["market_data_sent"] is False
     assert receipt["user_data_sent"] is False
+
+def test_external_ai_smoke_probe_requires_cost_approval_even_if_smoke_is_enabled(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("IMI_EXTERNAL_AI_SMOKE_APPROVED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "false")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_RECEIPT_PATH", str(tmp_path / "receipt.jsonl"))
+
+    def forbidden_network_call(*args, **kwargs):
+        raise AssertionError("external network call must not occur without cost approval")
+
+    monkeypatch.setattr(probe_ovh_ai, "urlopen", forbidden_network_call)
+    assert probe_ovh_ai.main() == 0
+    assert "SKIPPED_NO_EXPLICIT_APPROVAL" in capsys.readouterr().out

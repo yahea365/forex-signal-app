@@ -90,22 +90,36 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
     ]
     costs_configured = all(values.get(key, "").strip() for key in COST_ENV_KEYS)
     market_configured = _provider_configured(values, MARKET_PROVIDER_KEYS, "Market-data provider")
+    approved_source_ids = {item.casefold() for item in approved_sources}
+    market_provider_kind = values.get("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower()
+    # BiQuote is an explicitly selected, keyless public MT5-feed adapter. It is
+    # valid for shadow research only when its exact source ID is allowlisted.
+    public_biquote_configured = (
+        market_provider_kind == "biquote"
+        and "biquote_public_mt5_feed" in approved_source_ids
+    )
+    free_public_context_enabled = (
+        values.get("IMI_FREE_CONTEXT_ENABLED", "false").strip().lower()
+        in {"1", "true", "yes"}
+    )
     try:
         market_scan_settings = market_scan_config(dict(values))
         market_scan_config_error = None
     except (MarketScanConfigurationError, TypeError, ValueError) as exc:
         market_scan_settings = None
         market_scan_config_error = str(exc)
-    market_scan_provider_approved = (
-        values.get("IMI_PROVIDER_ID", "").strip().casefold()
-        in {item.casefold() for item in approved_sources}
+    market_scan_provider_approved = public_biquote_configured or (
+        values.get("IMI_PROVIDER_ID", "").strip().casefold() in approved_source_ids
     )
+    market_scan_provider_configured = market_configured or public_biquote_configured
     if market_scan_config_error:
         market_scan_status = "BLOCKED_INVALID_CONFIGURATION"
     elif market_scan_settings is None:
         market_scan_status = "DISABLED_BY_DEFAULT"
-    elif not market_configured or not market_scan_provider_approved:
+    elif not market_scan_provider_configured or not market_scan_provider_approved:
         market_scan_status = "BLOCKED_PROVIDER_CONFIGURATION_OR_SOURCE_ALLOWLIST"
+    elif public_biquote_configured:
+        market_scan_status = "PUBLIC_BIQUOTE_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
     else:
         market_scan_status = "CONFIGURED_REQUIRES_RUNNING_HOST"
     context_configured = _provider_configured(values, CONTEXT_PROVIDER_KEYS, "Context provider")
@@ -133,13 +147,17 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
         blockers.append("IMI_ENV must be production before network deployment")
     if len(token) < 32:
         blockers.append("IMI_API_TOKEN must be set to a strong secret of at least 32 characters")
-    if not approved_sources:
+    licensed_source_ids = [
+        item for item in approved_sources
+        if item.casefold() not in {"biquote_public_mt5_feed", "stooq_fx_history"}
+    ]
+    if not licensed_source_ids:
         blockers.append("No licensed market-data source identifier is allowlisted")
     if not costs_configured:
         blockers.append("All four transaction-cost settings must be configured")
-    if not market_configured:
+    if not market_configured and not public_biquote_configured:
         blockers.append("Generic HTTPS market-data adapter is available but its provider configuration is incomplete")
-    if not context_configured:
+    if not context_configured and not free_public_context_enabled:
         blockers.append("Generic HTTPS news/macro adapter is available but its provider configuration is incomplete")
 
     blockers.extend([
@@ -176,7 +194,10 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "allowlisted_market_sources": approved_sources,
             "all_transaction_costs_present": costs_configured,
             "generic_market_data_adapter_configured": market_configured,
+            "public_market_data_adapter_configured": public_biquote_configured,
+            "public_market_data_provider": "BIQUOTE" if public_biquote_configured else None,
             "generic_context_adapter_configured": context_configured,
+            "free_public_context_enabled": free_public_context_enabled,
             "scheduled_market_scan_status": market_scan_status,
             "scheduled_market_scan_symbols": market_scan_settings["symbols"] if market_scan_settings else [],
             "scheduled_market_scan_interval_minutes": market_scan_settings["interval_minutes"] if market_scan_settings else None,
@@ -199,9 +220,24 @@ def operational_readiness(env: Mapping[str, str] | None = None) -> dict:
             "local_ai_inference_status": "NOT_VERIFIED_BY_READINESS_CHECK" if local_ai_advisory_configured else "NOT_CONFIGURED",
         },
         "research_core": "AVAILABLE",
-        "live_market_data": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
-        "economic_news": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
-        "macro_cross_asset": "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED",
+        "live_market_data": (
+            "GENERIC_HTTPS_ADAPTER_CONFIGURED" if market_configured
+            else "PUBLIC_BIQUOTE_ADAPTER_CONFIGURED_REQUIRES_RUNTIME_VALIDATION"
+            if public_biquote_configured
+            else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED"
+        ),
+        "economic_news": (
+            "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured
+            else "FREE_PUBLIC_CONTEXT_ENABLED_REQUIRES_FETCH_VERIFICATION"
+            if free_public_context_enabled
+            else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED"
+        ),
+        "macro_cross_asset": (
+            "GENERIC_HTTPS_ADAPTER_CONFIGURED" if context_configured
+            else "FREE_PUBLIC_CONTEXT_ENABLED_REQUIRES_FETCH_VERIFICATION"
+            if free_public_context_enabled
+            else "GENERIC_HTTPS_ADAPTER_AVAILABLE_NOT_CONFIGURED"
+        ),
         "external_ai_specialists": (
             "GATEWAY_CONFIGURED_CONNECTION_NOT_VERIFIED"
             if specialist_gateway_configured

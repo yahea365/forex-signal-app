@@ -283,7 +283,7 @@ def generate_signals(authorization: str | None = Header(default=None),
         raise HTTPException(status_code=422, detail="Signal generation currently requires live BiQuote coverage: EURUSD, GBPUSD, USDJPY")
     items, failures = [], []
     try:
-        calendar_payload=fetch_biquote_economic_calendar(limit=200,importance="high")
+        calendar_payload=fetch_biquote_economic_calendar(limit=200,countries=None,importance="high")
         calendar_status="AVAILABLE"
     except Exception as exc:
         calendar_payload=None

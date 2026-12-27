@@ -319,3 +319,27 @@ This log records implementation evidence only. A code change is not considered r
 - Research test run 3287 and Android source validation run 1 were observed in progress at the time of this log update.
 - No Qwen full audit was restarted. No Ollama shutdown, VPS service restart, database migration, firewall change, secret rotation, external spend, APK release, or live-trading activation was performed.
 - All other audit IDs remain open until inspected and supported by code/test/runtime evidence. This progress log does not mark untested items as resolved.
+
+
+### VPS read-only evidence — 2026-12-27 06:13 UTC
+
+A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. It performed read-only probes only; it did not restart services, write to databases, inspect secret values, or change firewall settings.
+
+- Host identity: `azar.win2612211`; runner identity verified.
+- Load average: `0.30 / 0.12 / 0.20`.
+- RAM: 5.8 GiB total; 4.4 GiB available.
+- Swap: 2.0 GiB total, effectively full (about 7 MiB free). This is a material resource guard for CPU-only Qwen.
+- Root disk: 58 GiB total, 20 GiB used, 35 GiB available (36%); inode use 8%.
+- `ollama.service`, `postgresql.service`, `redis-server.service`, `grafana-server.service`, `imi-prometheus.service`, and `imi-node-exporter.service` reported active.
+- Legacy `prometheus.service` and `prometheus-node-exporter.service` reported failed, while the actual IMI-prefixed services were active.
+- Loopback HTTP probes returned 200 for IMI API :8018, Prometheus :9090, Node Exporter :9100, Grafana :3000, and Ollama :11434.
+- PostgreSQL accepted connections on 127.0.0.1:5432; Redis returned PONG.
+- The first Redis persistence probe used an invalid multi-key CONFIG GET syntax; a corrected read-only probe is pending.
+- The initially expected `~/imi-runtime/backups` directory was not found. A broader metadata-only search is pending; offsite rclone configuration was not present at the checked path.
+
+### Additional governance and resource safeguards
+
+- IMI-012 / IMI-029: the unbounded whole-repository Qwen audit workflow is now manual-only in this remediation branch. A separate bounded weekly advisory workflow and script were added; it reads at most six files and makes one model request.
+- The weekly Qwen script now defers without invoking the model when free swap is below 512 MiB, available RAM below 1.5 GiB, or 1-minute load exceeds 1.5. This guard is important because the observed VPS swap was effectively full.
+- The exact Ollama model tag and Prometheus scrape-target state still need confirmation from the corrected diagnostics.
+- GitHub scheduled workflows run only from the repository default branch (`main`). This PR targets `independent-market-intelligence/bootstrap`; therefore the weekly schedule is prepared but will not become active until the workflow is separately integrated into the default branch with explicit approval. No such merge has occurred.

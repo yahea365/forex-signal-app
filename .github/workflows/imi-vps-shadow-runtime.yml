@@ -84,25 +84,34 @@ jobs:
             fi
           fi
 
-          # The fifth-family generator uses local Qwen/Ollama by default; Groq remains
-          # the separate external specialist adviser. Preserve any explicit operator
-          # provider configuration and never pull/download a model during deployment.
-          if ! grep -Eq '^IMI_INDEPENDENT_AI_BASE_URL=.+$' "$runtime_env"; then
-            if ! grep -Eq '^IMI_INDEPENDENT_AI_PROVIDER_ID=.+$' "$runtime_env"; then
-              if ! grep -Eq '^IMI_INDEPENDENT_AI_API_KEY=.+$' "$runtime_env" && [[ -z "${IMI_INDEPENDENT_AI_API_KEY:-}" ]]; then
-                curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
-                  python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
-                set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID OLLAMA
-                set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID qwen2.5-coder:3b
-                set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION qwen2.5-coder:3b
-                set_runtime_var IMI_INDEPENDENT_AI_BASE_URL http://127.0.0.1:11434/v1
-                set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS 127.0.0.1
-                set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS OLLAMA
-                set_runtime_var IMI_INDEPENDENT_AI_API_KEY ollama-local-no-auth-token
-              fi
-            fi
+          # The fifth-family generator uses local Qwen/Ollama by default. The separate
+          # specialist gateway may continue using Groq. Migrate only the previous
+          # implicit Groq default; preserve any explicitly selected non-Groq provider.
+          legacy_groq_default=false
+          if grep -Fxq 'IMI_INDEPENDENT_AI_PROVIDER_ID=GROQ' "$runtime_env" && \
+             grep -Fxq 'IMI_INDEPENDENT_AI_BASE_URL=https://api.groq.com/openai/v1' "$runtime_env" && \
+             ! grep -Fxq 'IMI_KEEP_EXTERNAL_INDEPENDENT_AI_PROVIDER=true' "$runtime_env"; then
+            legacy_groq_default=true
           fi
-          if [[ -n "${IMI_INDEPENDENT_AI_API_KEY:-}" ]]; then
+          no_independent_provider=false
+          if ! grep -Eq '^IMI_INDEPENDENT_AI_BASE_URL=.+$' "$runtime_env" && \
+             ! grep -Eq '^IMI_INDEPENDENT_AI_PROVIDER_ID=.+$' "$runtime_env" && \
+             ! grep -Eq '^IMI_INDEPENDENT_AI_API_KEY=.+$' "$runtime_env" && \
+             [[ -z "${IMI_INDEPENDENT_AI_API_KEY:-}" ]]; then
+            no_independent_provider=true
+          fi
+          if [[ "$legacy_groq_default" == true || "$no_independent_provider" == true ]]; then
+            curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
+              python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
+            set_runtime_var IMI_INDEPENDENT_AI_PROVIDER_ID OLLAMA
+            set_runtime_var IMI_INDEPENDENT_AI_MODEL_ID qwen2.5-coder:3b
+            set_runtime_var IMI_INDEPENDENT_AI_MODEL_VERSION qwen2.5-coder:3b
+            set_runtime_var IMI_INDEPENDENT_AI_BASE_URL http://127.0.0.1:11434/v1
+            set_runtime_var IMI_INDEPENDENT_AI_ALLOWED_HOSTS 127.0.0.1
+            set_runtime_var IMI_APPROVED_INDEPENDENT_AI_PROVIDERS OLLAMA
+            set_runtime_var IMI_INDEPENDENT_AI_API_KEY ollama-local-no-auth-token
+          fi
+          if [[ -n "${IMI_INDEPENDENT_AI_API_KEY:-}" ]] && ! grep -Fxq 'IMI_INDEPENDENT_AI_PROVIDER_ID=OLLAMA' "$runtime_env"; then
             set_runtime_var IMI_INDEPENDENT_AI_API_KEY "$IMI_INDEPENDENT_AI_API_KEY"
           fi
           set_runtime_var IMI_ENABLE_EXTERNAL_AI true

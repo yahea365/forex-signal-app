@@ -435,15 +435,25 @@ jobs:
             python3 - "$readiness_file" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))
+          blockers=data.get("blockers",[])
+          warnings=data.get("warnings",[])
           print("READINESS_STATUS="+str(data.get("status")))
-          print("READINESS_BLOCKERS="+str(len(data.get("blockers",[]))))
-          print("READINESS_WARNINGS="+str(len(data.get("warnings",[]))))
+          print("READINESS_BLOCKERS="+str(len(blockers)))
+          print("READINESS_WARNINGS="+str(len(warnings)))
+          for item in blockers:
+              if isinstance(item,dict):
+                  print("READINESS_BLOCKER="+str(item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"))
+          for item in warnings:
+              if isinstance(item,dict):
+                  print("READINESS_WARNING="+str(item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"))
           PY
           else
             echo "READINESS_DIAGNOSTIC_HTTP=$readiness_code"
           fi
-          curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "MARKET INTELLIGENCE"
-          curl --fail --silent --show-error http://127.0.0.1:8018/legacy | grep -q "page-candidates"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/ -o "$RUNNER_TEMP/imi-root-dashboard.html"
+          grep -Fq "MARKET INTELLIGENCE" "$RUNNER_TEMP/imi-root-dashboard.html"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/legacy -o "$RUNNER_TEMP/imi-legacy-dashboard.html"
+          grep -Fq "page-candidates" "$RUNNER_TEMP/imi-legacy-dashboard.html"
           pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null
           unset token
           echo "DEPLOYED_GIT_SHA=$GITHUB_SHA"

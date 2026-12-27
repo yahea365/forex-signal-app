@@ -78,6 +78,450 @@ jobs:
             echo "=== DISK ==="
             df -h /
             df -ih /
+            echo "=== IMI PROCESS SUPERVISION (READ-ONLY) ==="
+            pgrep -a -u "$(id -u)" -f '[u]vicorn app.main:app' || true
+            ps -eo user,pid,ppid,stat,etime,args | grep -E '[u]vicorn app.main:app' || true
+            echo "=== USER UNIT STATE (READ-ONLY) ==="
+            systemctl --user show imi-shadow.service -p LoadState -p ActiveState -p SubState -p MainPID -p ExecStart -p EnvironmentFiles -p FragmentPath 2>&1 || true
+            echo "=== USER CRON SUPERVISION (SCHEDULES ONLY) ==="
+            crontab -l 2>/dev/null | sed -E 's#(.*)(run_imi_backup\.sh|run_free_context\.sh|ensure_shadow_service\.sh)(.*)#CRON_ENTRY \2#' | grep -E 'CRON_ENTRY|^            systemctl list-units --type=service --all --no-legend 2>/dev/null |
+              awk 'BEGIN{IGNORECASE=1} /imi|postgres|redis|prometheus|node_exporter|grafana|ollama|cloudflared/ {print $1, $3}' |
+              head -40
+            echo "=== LOOPBACK ENDPOINTS ==="
+            for item in               "imi-api|http://127.0.0.1:8018/health"               "prometheus|http://127.0.0.1:9090/-/healthy"               "node-exporter|http://127.0.0.1:9100/metrics"               "grafana|http://127.0.0.1:3000/api/health"               "ollama|http://127.0.0.1:11434/api/tags"; do
+              name="${item%%|*}"
+              url="${item#*|}"
+              code="$(curl --silent --show-error --max-time 2 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+              echo "ENDPOINT $name HTTP=${code:-NO_RESPONSE}"
+            done
+            echo "=== LEGACY SERVICE UNIT DETAILS (NO RESTARTS) ==="
+            for unit in prometheus.service prometheus-node-exporter.service imi-prometheus.service imi-node-exporter.service; do
+              systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus -p FragmentPath 2>/dev/null |
+                sed "s/^/$unit /" || true
+            done
+            echo "=== PROMETHEUS TARGET HEALTH ==="
+            curl --silent --show-error --max-time 3 "http://127.0.0.1:9090/api/v1/query?query=up" 2>/dev/null |
+              python3 -c 'import json,sys; d=json.load(sys.stdin); [print("PROM_TARGET",x.get("metric",{}).get("job"),x.get("metric",{}).get("instance"),x.get("value",[None,None])[1]) for x in d.get("data",{}).get("result",[])]' 2>/dev/null || echo "PROMETHEUS_QUERY=UNAVAILABLE"
+            echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
+            curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
+              python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
+            echo "=== CRON DAEMON / BACKUP EXECUTION LOG (REDACTED) ==="
+            systemctl is-active cron 2>/dev/null || true
+            systemctl is-enabled cron 2>/dev/null || true
+            if [ -f "$HOME/imi-runtime/logs/backup.log" ]; then
+              echo "BACKUP_LOG_PRESENT=true"
+              tail -20 "$HOME/imi-runtime/logs/backup.log" |
+                sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+            else
+              echo "BACKUP_LOG_PRESENT=false"
+            fi
+            if [ -f "$HOME/backups/imi/backup-cron.log" ]; then
+              echo "BACKUP_CRON_LOG_PRESENT=true"
+              tail -20 "$HOME/backups/imi/backup-cron.log" |
+                sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+            else
+              echo "BACKUP_CRON_LOG_PRESENT=false"
+            fi
+            if command -v journalctl >/dev/null 2>&1; then
+              journalctl -u cron --since "48 hours ago" -o short-iso --no-pager 2>/dev/null |
+                grep -F "run_imi_backup.sh" | tail -10 || true
+            fi
+            echo "=== SQLITE SCHEMA INVENTORY (READ-ONLY; NO ROW CONTENT) ==="
+            python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          root = Path.home() / "imi-runtime" / "data"
+          files = sorted(root.glob("*.sqlite3"))
+          print(f"SQLITE_DATABASE_COUNT={len(files)}")
+          for path in files:
+              try:
+                  connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+                  integrity = connection.execute("PRAGMA quick_check").fetchone()[0]
+                  tables = [row[0] for row in connection.execute(
+                      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+                  ).fetchall()]
+                  print(f"SQLITE_SCHEMA db={path.name} bytes={path.stat().st_size} tables={len(tables)} quick_check={integrity}")
+                  for table in tables:
+                      print(f"SQLITE_TABLE db={path.name} name={table}")
+                      quoted = '"' + table.replace('"', '""') + '"'
+                      columns = connection.execute(f"PRAGMA table_info({quoted})").fetchall()
+                      column_spec = ",".join(
+                          f"{column[1]}:{column[2] or 'UNSPECIFIED'}"
+                          + (" PK" if column[5] else "")
+                          + (" NOTNULL" if column[3] else "")
+                          for column in columns
+                      )
+                      print(f"SQLITE_COLUMNS db={path.name} table={table} columns={column_spec}")
+                  connection.close()
+              except Exception as exc:
+                  print(f"SQLITE_SCHEMA_ERROR db={path.name} error={type(exc).__name__}")
+          PY
+            echo "=== DATABASE / CACHE READ-ONLY PROBES ==="
+            if command -v pg_isready >/dev/null 2>&1; then
+              pg_isready -h 127.0.0.1 -p 5432 2>&1 || true
+            else
+              echo "pg_isready=NOT_INSTALLED"
+            fi
+            if command -v redis-cli >/dev/null 2>&1; then
+              redis-cli -h 127.0.0.1 ping 2>&1 || true
+              redis-cli -h 127.0.0.1 CONFIG GET appendonly 2>&1 || true
+              redis-cli -h 127.0.0.1 CONFIG GET save 2>&1 || true
+            else
+              echo "redis-cli=NOT_INSTALLED"
+            fi
+            echo "=== DEPLOY ROLLBACK SNAPSHOT PREFLIGHT (READ-ONLY) ==="
+            for item in "$HOME/imi-runtime/app" "$HOME/imi-runtime/deploy" "$HOME/imi-runtime/requirements-runtime.txt" "$HOME/backups/imi/deploy"; do
+              if [ -e "$item" ]; then
+                du -sh "$item" 2>/dev/null || true
+                stat -c 'PATH=%n TYPE=%F MODE=%a OWNER=%U:%G' "$item" 2>/dev/null || true
+              else
+                echo "PATH_NOT_FOUND=$item"
+              fi
+            done
+            df -h "$HOME/backups/imi/deploy" 2>/dev/null || true
+            df -i "$HOME/backups/imi/deploy" 2>/dev/null || true
+            ulimit -f
+            if command -v quota >/dev/null 2>&1; then quota -s 2>&1 | head -10; else echo "QUOTA_TOOL=NOT_INSTALLED"; fi
+            find "$HOME/imi-runtime/app" "$HOME/imi-runtime/deploy" -type f -size +50M -printf '%p %s bytes\n' 2>/dev/null | head -20
+            echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
+            echo "BACKUP DIRECTORIES UNDER RUNNER HOME (EXCLUDING CHECKOUT)"
+            find "$HOME" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -not -path '*/actions-runner/*' -print 2>/dev/null | head -20
+            echo "DATABASE / ARCHIVE FILE METADATA UNDER RUNNER HOME"
+            find "$HOME" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql*' -o -iname '*.sqlite*' -o -iname '*.db' -o -iname '*.tar.gz' -o -iname '*.zip' \) -not -path '*/actions-runner/*' -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+              sort -r | sed -n '1,20p'
+            echo "BACKUP DIRECTORY CONTENT METADATA"
+            if [ -d "$HOME/backups" ]; then
+              du -sh "$HOME/backups" 2>/dev/null || true
+              find "$HOME/backups" -maxdepth 3 -type f -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+                sort -r | sed -n '1,30p'
+              LATEST_BACKUP="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\n' 2>/dev/null | sort -r | head -1)"
+              if [ -n "$LATEST_BACKUP" ]; then
+                if gzip -t "$HOME/backups/imi/$LATEST_BACKUP" 2>/dev/null && tar -tzf "$HOME/backups/imi/$LATEST_BACKUP" >/dev/null 2>&1; then
+                  echo "LATEST_BACKUP_ARCHIVE_INTEGRITY=PASS file=$LATEST_BACKUP"
+                else
+                  echo "LATEST_BACKUP_ARCHIVE_INTEGRITY=FAIL file=$LATEST_BACKUP"
+                fi
+              else
+                echo "LATEST_BACKUP_ARCHIVE=NOT_FOUND"
+              fi
+              if [ -f "$HOME/imi-runtime/logs/backup.log" ]; then
+                echo "BACKUP_LOG_LAST_LINES"
+                tail -20 "$HOME/imi-runtime/logs/backup.log" |
+                  sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+              else
+                echo "BACKUP_LOG=NOT_PRESENT"
+              fi
+            else
+              echo "HOME_BACKUPS_DIRECTORY=NOT_FOUND"
+            fi
+            echo "BACKUP SCRIPT EXECUTION METADATA (NO CONTENT READ)"
+            BACKUP_SCRIPT="$HOME/imi-runtime/deploy/run_imi_backup.sh"
+            if [ -f "$BACKUP_SCRIPT" ]; then
+              stat -c 'BACKUP_SCRIPT_MODE=%A (%a) OWNER=%U:%G' "$BACKUP_SCRIPT" 2>/dev/null || true
+              if [ -r "$BACKUP_SCRIPT" ]; then echo "BACKUP_SCRIPT_READABLE=true"; else echo "BACKUP_SCRIPT_READABLE=false"; fi
+              if [ -x "$BACKUP_SCRIPT" ]; then echo "BACKUP_SCRIPT_EXECUTABLE=true"; else echo "BACKUP_SCRIPT_EXECUTABLE=false"; fi
+              if [ -r "$BACKUP_SCRIPT" ] && bash -n "$BACKUP_SCRIPT" 2>/dev/null; then echo "BACKUP_SCRIPT_BASH_SYNTAX=PASS"; else echo "BACKUP_SCRIPT_BASH_SYNTAX=NOT_VERIFIED"; fi
+            else
+              echo "BACKUP_SCRIPT=NOT_FOUND"
+            fi
+            echo "CRON SCHEDULE INVENTORY (TIMING AND COMMAND BASENAME ONLY)"
+            (crontab -l 2>/dev/null | awk 'NF && $1 !~ /^#/ && ($1 ~ /^[0-9*@]/) {cmd="UNKNOWN"; for(i=6;i<=NF;i++) if($i ~ /\.sh$/) {n=split($i,a,"/"); cmd=a[n]} print "CRON_ENTRY schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" cmd}' || true)
+            echo "BACKUP SCHEDULE METADATA (TIMING AND COMMAND BASENAME ONLY)"
+            (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {n=split($6,a,"/"); print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
+            systemctl list-timers --all --no-pager 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /backup|imi/ {print $1, $2, $3, $4}' | head -20
+            if [ -s "$HOME/.config/rclone/rclone.conf" ]; then
+              echo "OFFSITE_TOOL_CONFIG=PRESENT (contents intentionally not read)"
+            else
+              echo "OFFSITE_TOOL_CONFIG=NOT_PRESENT"
+            fi
+            echo "READ_ONLY=true"
+            echo "NO_RESTARTS=true"
+            echo "NO_DATABASE_WRITES=true"
+            echo "NO_FIREWALL_CHANGES=true"
+            echo "NO_SECRET_VALUES_READ=true"
+          } | tee "$REPORT"
+          echo "REPORT_PATH=$REPORT"
+      - name: Upload sanitized VPS diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-vps-readonly-diagnostics-${{ github.sha }}
+          path: ${{ runner.temp }}/imi-vps-readonly-report.txt
+          if-no-files-found: error
+          retention-days: 7
+
+
+  authorized-local-ai-runtime:
+    if: false # Retained as a reviewed procedure; current runtime requires diagnosis before another restart.
+    needs: read-only-diagnostics
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 8
+    steps:
+      - name: Verify the exact dedicated IMI VPS runner and Qwen installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test -f "$HOME/.config/imi/runtime.env"
+          test -x "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+          curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |
+            python3 -c 'import json,sys; names={m.get("name") for m in json.load(sys.stdin).get("models",[])}; sys.exit(0 if "qwen2.5-coder:3b" in names else 1)'
+          echo "IMI_RUNNER_IDENTITY=VERIFIED"
+          echo "QWEN_MODEL=qwen2.5-coder:3b"
+          echo "INFERENCE_EXECUTED=false"
+
+      - name: Back up and enforce local-only AI provider configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$HOME/.config/imi/runtime.env"
+          backup="$HOME/.config/imi/runtime.env.pre-local-ai-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp --preserve=mode,ownership "$env_file" "$backup"
+          chmod 600 "$backup"
+          export IMI_RUNTIME_ENV_FILE="$env_file"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import tempfile
+
+          path = Path(os.environ["IMI_RUNTIME_ENV_FILE"])
+          managed = {
+              "IMI_ENABLE_EXTERNAL_AI": "false",
+              "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+              "IMI_APPROVED_SPECIALIST_PROVIDERS": "",
+              "IMI_SPECIALIST_GATEWAY_URL": "",
+              "IMI_SPECIALIST_GATEWAY_TOKEN": "",
+              "IMI_SPECIALIST_GATEWAY_PROVIDER_ID": "",
+              "IMI_SPECIALIST_GATEWAY_MODEL_ID": "",
+              "IMI_SPECIALIST_GATEWAY_MODEL_VERSION": "",
+              "IMI_SPECIALIST_ROLE_ROUTES_JSON": "",
+              "IMI_SPECIALIST_ROLE_ROUTES": "",
+              "IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS": "",
+              "IMI_SPECIALIST_GATEWAY_PROTOCOL": "",
+              "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "",
+              "GROQ_API_KEY": "",
+              "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+              "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+              "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+              "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_MODEL_VERSION": "qwen2.5-coder:3b",
+              "IMI_INDEPENDENT_AI_BASE_URL": "http://127.0.0.1:11434/v1",
+              "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "127.0.0.1",
+              "IMI_INDEPENDENT_AI_API_KEY": "ollama-local-no-auth-token",
+              "IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL": "",
+          }
+          lines = path.read_text(encoding="utf-8").splitlines()
+          kept = []
+          for line in lines:
+              stripped = line.strip()
+              if not stripped or stripped.startswith("#") or "=" not in line:
+                  kept.append(line)
+                  continue
+              if line.split("=", 1)[0].strip() not in managed:
+                  kept.append(line)
+          kept.extend(f"{key}={value}" for key, value in managed.items())
+          fd, temp_name = tempfile.mkstemp(prefix=".runtime.env.", dir=path.parent, text=True)
+          try:
+              with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                  handle.write("\n".join(kept) + "\n")
+                  handle.flush()
+                  os.fsync(handle.fileno())
+              os.chmod(temp_name, 0o600)
+              os.replace(temp_name, path)
+          finally:
+              if os.path.exists(temp_name):
+                  os.unlink(temp_name)
+          print("EXTERNAL_SPECIALIST_PROVIDER=DISABLED")
+          print("EXTERNAL_AI_COST_APPROVAL=FALSE")
+          print("FIFTH_FAMILY_PROVIDER=OLLAMA")
+          print("FIFTH_FAMILY_MODEL=qwen2.5-coder:3b")
+          print("RUNTIME_ENV_BACKUP=CREATED")
+          print("SECRET_VALUES=NOT_PRINTED")
+          PY
+          chmod 600 "$env_file"
+
+      - name: Restart only IMI and verify health, local AI policy and fail-closed trading
+        shell: bash
+        run: |
+          set -euo pipefail
+          env_file="$HOME/.config/imi/runtime.env"
+          backup="$(find "$HOME/.config/imi" -maxdepth 1 -type f -name 'runtime.env.pre-local-ai-*' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+          test -n "$backup"
+
+          restart_imi() {
+            if systemctl --user cat imi-shadow.service >/dev/null 2>&1; then
+              systemctl --user daemon-reload
+              systemctl --user restart imi-shadow.service
+            else
+              pkill -TERM -u "$(id -u)" -f '[u]vicorn app.main:app' 2>/dev/null || true
+              for _ in $(seq 1 20); do
+                if ! pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
+                sleep 1
+              done
+              if pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+                echo "IMI process did not stop gracefully; refusing forced termination." >&2
+                return 1
+              fi
+              /bin/bash "$HOME/imi-runtime/deploy/ensure_shadow_service.sh"
+            fi
+          }
+
+          wait_health() {
+            for _ in $(seq 1 60); do
+              if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health -o "$RUNNER_TEMP/imi-health.json"; then
+                python3 - "$RUNNER_TEMP/imi-health.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert data.get("status") == "ok", "health status is not ok"
+          assert data.get("trading") == "DISABLED", "trading must remain disabled"
+          assert data.get("signal_emission") == "DISABLED", "signal emission must remain disabled"
+          print("IMI_HEALTH=OK")
+          print("LIVE_TRADING=DISABLED")
+          print("SIGNAL_EMISSION=DISABLED")
+          PY
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
+
+          if ! restart_imi || ! wait_health; then
+            echo "New local-only configuration failed health verification; restoring previous environment." >&2
+            cp --preserve=mode,ownership "$backup" "$env_file"
+            chmod 600 "$env_file"
+            restart_imi || true
+            exit 1
+          fi
+
+          app_pid="$(pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' | head -n1)"
+          test -n "$app_pid"
+          python3 - "$app_pid" <<'PY'
+          import sys
+          raw=open(f"/proc/{sys.argv[1]}/environ","rb").read().split(b"\\0")
+          values={}
+          for item in raw:
+              if b"=" in item:
+                  key,value=item.split(b"=",1)
+                  values[key.decode(errors="replace")]=value.decode(errors="replace")
+          for key in ("IMI_INDEPENDENT_AI_PROVIDER_ID","IMI_INDEPENDENT_AI_MODEL_ID",
+                      "IMI_INDEPENDENT_AI_GENERATOR_ENABLED","IMI_APPROVED_INDEPENDENT_AI_PROVIDERS",
+                      "IMI_ENABLE_EXTERNAL_AI","IMI_EXTERNAL_AI_COST_APPROVED"):
+              print(f"PROCESS_{key}={values.get(key,'UNSET')}")
+          print("PROCESS_API_TOKEN_PRESENT="+str(bool(values.get("IMI_API_TOKEN"))).lower())
+          PY
+          token="$(python3 - "$env_file" <<'PY'
+          import sys
+          from pathlib import Path
+          values={}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1)
+                  values[key.strip()]=value.strip().strip('"').strip("'")
+          print(values.get("IMI_API_TOKEN",""))
+          PY
+          )"
+          test "${#token}" -ge 32
+          curl --fail --silent --show-error --max-time 8 \
+            -H "Authorization: Bearer $token" \
+            http://127.0.0.1:8018/api/research/independent-ai/generator/status \
+            -o "$RUNNER_TEMP/imi-local-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          print("LOCAL_AI_STATUS="+str(data.get("status")))
+          if data.get("reason"):
+              print("LOCAL_AI_NOT_READY_REASON="+str(data.get("reason"))[:240])
+          required={
+              "provider_id":"OLLAMA",
+              "model_id":"qwen2.5-coder:3b",
+              "local_provider":True,
+              "signal_emission":"DISABLED",
+              "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+              "trading":"DISABLED",
+          }
+          for key,value in required.items():
+              actual=data.get(key)
+              print(f"LOCAL_AI_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Local AI runtime invariant failed: {key}")
+          if data.get("status") not in {"CONFIGURED_TESTED","CONFIGURED_NOT_TESTED"}:
+              raise SystemExit("Local AI status is not configured")
+          print("LOCAL_AI_RUNTIME=VERIFIED_WITHOUT_INFERENCE")
+          PY
+          unset token
+
+
+  inspect-local-ai-runtime:
+    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/imi/remediation-2026-12-27'
+    needs: read-only-diagnostics
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect IMI service unit and live process environment without changing runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          echo "=== USER SERVICE METADATA ==="
+          systemctl --user show imi-shadow.service -p LoadState -p ActiveState -p SubState -p MainPID -p ExecStart -p EnvironmentFiles -p FragmentPath 2>&1 || true
+          echo "=== USER SERVICE UNIT ENVIRONMENT DIRECTIVES ==="
+          systemctl --user cat imi-shadow.service 2>/dev/null | grep -E '^(\[|EnvironmentFile=|Environment=|WorkingDirectory=|ExecStart=)' || true
+          echo "=== LIVE SERVICE PROCESS ==="
+          pid="$(systemctl --user show imi-shadow.service -p MainPID --value 2>/dev/null || true)"
+          if [[ -z "$pid" || "$pid" == "0" ]]; then
+            pid="$(pgrep -u "$(id -u)" -f '[u]vicorn app.main:app' | head -n1 || true)"
+          fi
+          if [[ -n "$pid" && -r "/proc/$pid/environ" ]]; then
+            python3 - "$pid" <<'PY'
+          import sys
+          raw=open(f"/proc/{sys.argv[1]}/environ","rb").read().split(b"\0")
+          values={}
+          for item in raw:
+              if b"=" in item:
+                  key,value=item.split(b"=",1)
+                  values[key.decode(errors="replace")]=value.decode(errors="replace")
+          for key in ("IMI_INDEPENDENT_AI_PROVIDER_ID","IMI_INDEPENDENT_AI_MODEL_ID",
+                      "IMI_INDEPENDENT_AI_GENERATOR_ENABLED","IMI_APPROVED_INDEPENDENT_AI_PROVIDERS",
+                      "IMI_ENABLE_EXTERNAL_AI","IMI_EXTERNAL_AI_COST_APPROVED"):
+              print(f"PROCESS_{key}={values.get(key,'UNSET')}")
+          print("PROCESS_API_TOKEN_PRESENT="+str(bool(values.get("IMI_API_TOKEN"))).lower())
+          PY
+          else
+            echo "IMI_SERVICE_PROCESS=NOT_FOUND"
+          fi
+          echo "=== AUTHENTICATED GENERATOR STATUS (REDACTED) ==="
+          token="$(python3 - "$HOME/.config/imi/runtime.env" <<'PY'
+          import sys
+          from pathlib import Path
+          values={}
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+              if "=" in line and not line.lstrip().startswith("#"):
+                  key,value=line.split("=",1)
+                  values[key.strip()]=value.strip().strip('"').strip("'")
+          print(values.get("IMI_API_TOKEN",""))
+          PY
+          )"
+          if [[ "${#token}" -ge 32 ]] && curl --fail --silent --show-error --max-time 8 \
+              -H "Authorization: Bearer $token" \
+              http://127.0.0.1:8018/api/research/independent-ai/generator/status \
+              -o "$RUNNER_TEMP/imi-local-ai-status.json"; then
+            python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          for key in ("status","reason","provider_id","model_id","local_provider",
+                      "signal_emission","decision_authority","trading"):
+              if key in data:
+                  print(f"API_{key.upper()}={str(data[key])[:240]}")
+          PY
+          else
+            echo "API_GENERATOR_STATUS=UNAVAILABLE"
+          fi
+          unset token
+          echo "RUNTIME_MODIFIED=false"
+          echo "SERVICE_RESTARTED=false"
+ || true
             echo "=== MATCHING SERVICES (NAMES/ACTIVE STATE ONLY) ==="
             systemctl list-units --type=service --all --no-legend 2>/dev/null |
               awk 'BEGIN{IGNORECASE=1} /imi|postgres|redis|prometheus|node_exporter|grafana|ollama|cloudflared/ {print $1, $3}' |

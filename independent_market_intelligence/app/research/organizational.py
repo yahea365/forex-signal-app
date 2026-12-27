@@ -17,6 +17,7 @@ from typing import Any
 
 from app.research.risk_exit_engine import build_risk_exit_plan
 from app.research.family_contract import FAMILY_TIMEFRAMES
+from app.research.organization_governance import SECURITY_OFFICE
 from app.research.scanner_suite import run_specialist_scanners
 
 ORGANIZATION_ID = "IMI-FIVE-FAMILY-ORGANIZATION-001"
@@ -170,6 +171,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
 CENTRAL_ROLES = (
     {"role_id": "ORG-SUPERVISOR-001", "title": "سرپرست کل سازمان", "scope": "ORGANIZATION", "authority": "COORDINATION_ONLY"},
     {"role_id": "CHIEF-DECISION-ENGINEER-001", "title": "ابرمهندس / مدیر عالی تصمیم‌گیری", "scope": "ORGANIZATION", "authority": "FINAL_SHADOW_RESEARCH_ARBITRATION"},
+    {"role_id": SECURITY_OFFICE.role_id, "title": SECURITY_OFFICE.display_title, "scope": "CROSS_ORGANIZATION", "authority": "INFORMATION_PROTECTION_AND_INCIDENT_RESPONSE_ONLY", "independent": True},
     {"role_id": "SUPER-TRADER-SYNTHESIZER-001", "title": "ابر‌تریدر تصمیم‌یار و ترکیب‌کننده فرصت", "scope": "CROSS_FAMILY", "authority": "SCENARIO_SYNTHESIS_ONLY"},
     {"role_id": "DATA-STEWARD-001", "title": "مدیر کیفیت و منشأ داده", "scope": "CENTRAL", "authority": "DATA_QUALITY_ADVISORY"},
     {"role_id": "NEWS-INTELLIGENCE-001", "title": "مفسر اخبار و رویدادها", "scope": "CENTRAL", "authority": "CONTEXT_ADVISORY"},
@@ -378,29 +380,13 @@ def build_organization_manifest() -> dict[str, Any]:
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
         "control_units": {
             "SECURITY_OFFICE": {
-                "role_id": "IMI-SECURITY-OFFICE-001",
-                "display_title": "واحد حراست و حفاظت اطلاعات سازمان IMI",
-                "reports_to": "CHIEF-DECISION-ENGINEER-001",
-                "independent_of_signal_families": True,
-                "responsibilities": [
-                    "DATA_CLASSIFICATION_AND_LEAST_PRIVILEGE",
-                    "ACCESS_AUDIT_AND_PRIVILEGE_REVIEW",
-                    "DATA_LOSS_PREVENTION_AND_EGRESS_MONITORING",
-                    "SECRET_METADATA_AND_CREDENTIAL_EXPOSURE_DETECTION",
-                    "SECURITY_INCIDENT_TRIAGE_CONTAINMENT_AND_EVIDENCE_PRESERVATION",
-                    "SUPPLY_CHAIN_AND_UPDATE_INTEGRITY_REVIEW",
-                    "CONFIDENTIALITY_CONTROLS_FOR_AI_AND_EXTERNAL_PROVIDERS",
-                ],
-                "authorities": [
-                    "READ_SECURITY_AUDIT_METADATA", "FLAG_OR_QUARANTINE_SUSPECTED_LEAKS",
-                    "REQUEST_ACCESS_REVIEW", "RECOMMEND_CREDENTIAL_ROTATION_AND_CONTAINMENT",
-                    "REPORT_INCIDENTS_DIRECTLY_TO_CHIEF",
-                ],
-                "prohibited_authorities": [
-                    "APPROVE_OR_REJECT_TRADING_SIGNALS", "PUBLISH_SIGNALS",
-                    "APPROVE_OR_PROMOTE_RESEARCH_TOOLS", "MODIFY_STRATEGY_CODE_OR_MARKET_PARAMETERS",
-                    "EXECUTE_OR_AUTHORIZE_TRADES", "READ_SECRET_VALUES_BY_DEFAULT",
-                ],
+                "role_id": SECURITY_OFFICE.role_id,
+                "display_title": SECURITY_OFFICE.display_title,
+                "reports_to": SECURITY_OFFICE.reports_to,
+                "independent_of_signal_families": SECURITY_OFFICE.independent_of_signal_families,
+                "responsibilities": list(SECURITY_OFFICE.responsibilities),
+                "authorities": list(SECURITY_OFFICE.authorities),
+                "prohibited_authorities": list(SECURITY_OFFICE.prohibited_authorities),
                 "secret_handling": "METADATA_ONLY_UNLESS_CHIEF_AUTHORIZES_A_SCOPED_INCIDENT_RESPONSE",
                 "ai_data_policy": "SANITIZED_MINIMUM_NECESSARY_CONTEXT_ONLY",
             }

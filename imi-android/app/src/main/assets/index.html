@@ -737,7 +737,7 @@ async function generateIndependentAI(button){
  if(status)status.textContent='درخواست به مشاور محلی Qwen ارسال شد؛ پاسخ تا اعتبارسنجی قرارداد Candidate منتشر نمی‌شود.';
  try{
   const d=await api('/api/research/independent-ai/generate',{method:'POST',body:JSON.stringify({snapshot_id:select.value,scope_id:scope.value})});
-  if(status)status.textContent='Candidate ثبت شد: '+d.candidate_id+' · '+d.candidate.symbol+' · '+d.candidate.direction+' · وضعیت علمی '+d.scientific_status+' · صدور سیگنال و معامله خاموش.';
+  if(status)status.textContent='Candidate ثبت شد: '+d.candidate_id+' · '+d.candidate.symbol+' · '+d.candidate.direction+' · وضعیت علمی '+d.scientific_status+' · این خروجی صرفاً مشاوره است؛ مسیر چهار خانواده سیگنال مستقل از هوش مصنوعی است.';
   await loadIndependentAICandidates();
  }catch(e){if(status)status.textContent='تولید Candidate انجام نشد: '+e.message}
  finally{if(button){button.disabled=false;button.textContent='تولید فرضیه با Qwen محلی'}}
@@ -940,7 +940,7 @@ async function loadIndependentAI(){
    const c=record.candidate||record,f=Object.keys(IMI_AI_SCOPES).find(k=>IMI_AI_SCOPES[k]===c.scope_id)||c.horizon||'—',targets=c.target_hypotheses||[],dir=c.direction||'NEUTRAL';
    return '<article class="signal '+familyClass(f)+'"><div class="shead"><span class="tag">'+familyName(f)+'</span><span class="tag">NOT CERTIFIED</span><span class="tag">'+esc(c.model?.provider_id||'External AI')+'</span></div><div class="pair">'+esc(c.symbol)+' <span class="dir '+(dir==='BUY'?'buy':dir==='SELL'?'sell':'wait')+'">'+esc(dir)+'</span></div><div class="small">زمان snapshot: '+esc(c.as_of)+' · انقضا: '+esc(c.expires_at)+'</div><div class="prices"><div class="price entry"><small>Entry reference</small><b>'+esc(c.entry_hypothesis?.reference_level)+'</b></div><div class="price stop"><small>Invalidation / SL hypothesis</small><b>'+esc(c.invalidation?.reference_level)+'</b></div><div class="price tp targets"><small>اهداف محاسبه‌شده سرور</small><b>'+targets.map((t,i)=>'TP'+(i+1)+' '+esc(t.reference_level)).join(' · ')+'</b></div></div><p>'+esc(c.thesis)+'</p><div class="small">شواهد: '+esc((c.evidence||[]).map(e=>e.feature+' = '+e.observed_value).join(' · '))+'</div><div class="small">شواهد مخالف: '+esc((c.counter_evidence||[]).map(e=>e.feature+' = '+e.observed_value).join(' · '))+'</div><div class="small">شناسه: '+esc(record.candidate_id||c.candidate_id)+' · Snapshot: '+esc(c.snapshot_id)+' · عدم قطعیت: UNCALIBRATED</div></article>';
   }).join(''):'<div class="empty">هنوز Candidate مستقلی ثبت نشده است. ابتدا اسکن پژوهشی را اجرا کنید.</div>';
-  $('independentAIDetails').innerHTML='<div class="report"><b>وضعیت اتصال:</b> '+esc(status.connection_test)+' · <b>آخرین Candidate:</b> '+esc(status.last_candidate_id)+'<br><span class="small">هزینه: '+esc(status.cost_model)+' · صدور سیگنال: '+esc(status.signal_emission)+' · معامله: '+esc(status.trading)+'</span></div>';
+  $('independentAIDetails').innerHTML='<div class="report"><b>وضعیت اتصال:</b> '+esc(status.connection_test)+' · <b>آخرین Candidate:</b> '+esc(status.last_candidate_id)+'<br><span class="small">هزینه: '+esc(status.cost_model)+' · نقش مشاور: فقط توصیه · معاملات کاغذی: حساب مجازی ۱۰۰ دلار / ۰٫۰۱ لات+'</span></div>';
  }catch(e){metrics.innerHTML='<div class="card metric"><div class="label">وضعیت اتصال</div><div class="value error">NOT READY</div></div>';cards.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
 }
 async function generateAllIndependentAI(button){

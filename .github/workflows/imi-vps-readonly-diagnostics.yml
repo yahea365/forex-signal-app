@@ -73,6 +73,20 @@ jobs:
             echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
             curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
               python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
+            echo "=== CRON DAEMON / BACKUP EXECUTION LOG (REDACTED) ==="
+            systemctl is-active cron 2>/dev/null || true
+            systemctl is-enabled cron 2>/dev/null || true
+            if [ -f "$HOME/imi-runtime/logs/backup.log" ]; then
+              echo "BACKUP_LOG_PRESENT=true"
+              tail -20 "$HOME/imi-runtime/logs/backup.log" |
+                sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+            else
+              echo "BACKUP_LOG_PRESENT=false"
+            fi
+            if command -v journalctl >/dev/null 2>&1; then
+              journalctl -u cron --since "48 hours ago" -o short-iso --no-pager 2>/dev/null |
+                grep -F "run_imi_backup.sh" | tail -10 || true
+            fi
             echo "=== DATABASE / CACHE READ-ONLY PROBES ==="
             if command -v pg_isready >/dev/null 2>&1; then
               pg_isready -h 127.0.0.1 -p 5432 2>&1 || true
@@ -107,9 +121,12 @@ jobs:
               else
                 echo "LATEST_BACKUP_ARCHIVE=NOT_FOUND"
               fi
-              if [ -f "$HOME/backups/imi/backup-cron.log" ]; then
-                echo "BACKUP_CRON_LOG_LAST_LINES"
-                tail -5 "$HOME/backups/imi/backup-cron.log"
+              if [ -f "$HOME/imi-runtime/logs/backup.log" ]; then
+                echo "BACKUP_LOG_LAST_LINES"
+                tail -20 "$HOME/imi-runtime/logs/backup.log" |
+                  sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+              else
+                echo "BACKUP_LOG=NOT_PRESENT"
               fi
             else
               echo "HOME_BACKUPS_DIRECTORY=NOT_FOUND"

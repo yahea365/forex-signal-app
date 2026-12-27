@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Full-history Gitleaks scan `52075526461` examined 3,827 reachable commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | A | Latest PR full-history Gitleaks scan `52075591833` examined 3,828 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -620,3 +620,15 @@ This is a code/configuration correction only. It is not active on the current VP
 ## GitHub default-branch scheduling constraint — 2026-12-27
 
 The repository metadata reports GitHub default branch `main`, while PR #76 targets `independent-market-intelligence/bootstrap`. GitHub scheduled Actions workflows run from the repository default branch, not merely from the PR base branch. Therefore the weekly Qwen review workflow in this PR is present and syntax-tested but its scheduled trigger is dormant until an approved integration places it on `main`. No default-branch change or merge was performed. An alternative VPS weekly timer would require separate authorization and must remain guarded by the current low-swap resource check.
+
+
+## Final PR validation checkpoint — 2026-12-27 07:34 UTC
+
+Latest completed PR validation set on the code-equivalent head before the final documentation-only update:
+
+- Python / research tests and source package: run `52075591815` — **1,127 passed, 1 warning, 0 failures**; dependency audit, workflow syntax, and source-package/container smoke all succeeded.
+- Android source validation: run `52075591814` — Android debug build and WebView Playwright both succeeded; no signed/release APK.
+- Full-history secret scan: run `52075591833` — 3,828 commits scanned, no leaks; only the narrow exact-hash allowlist applies.
+- Read-only VPS diagnostics: run `52075591875` — succeeded, including AI provider metadata and SQLite schema inventory.
+- Backup/restore drill: run `52073593963` — local archive verified, 36 SQLite copies restored with zero integrity errors, PostgreSQL dump restored into temporary cluster with zero application tables.
+- Current PR #76 remains Draft/open/unmerged. Latest documentation-only head: `34e20d59d88ca85b1973fc23a5f35c3299ba067b`. No production deployment or merge.

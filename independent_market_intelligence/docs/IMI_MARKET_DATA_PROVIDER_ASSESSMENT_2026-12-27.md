@@ -19,7 +19,16 @@ At 2026-12-27T19:35:25Z, on the self-hosted runner identified as \`imi-runner@az
 - Last-known EURUSD response reported market state \`closed\`, stale \`true\`, timestamp \`2026-12-24T21:58:34Z\`.
 - Therefore the provider's network/API reachability was verified, but a fresh live FX quote was NOT verified. Do not generate a current signal from that stale quote.
 
-A follow-up read-only probe checks the date-range calendar endpoint and country list. Its result is a separate workflow run and must be reviewed before claiming those endpoints are operational from the VPS.
+Follow-up read-only workflow: https://github.com/yahea365/forex-signal-app/actions/runs/52161570770
+
+At 2026-12-27T19:43:20Z, on the same VPS:
+- \`/api/calendar/upcoming?limit=10&importance=high\`: HTTP 200; 10 events passed schema checks.
+- \`/api/calendar?from=...&to=...&countries=US,GB,DE&importance=high&limit=10\`: HTTP 200; 3 events passed schema checks.
+- \`/api/calendar/countries\`: HTTP 200; 57 country/currency rows returned.
+- EURUSD strict live quote remained HTTP 404 (market closed/stale); last-known quote remained stale at 2026-12-24T21:58:34Z.
+- VPS resources remained low CPU/load and memory use around 1.0 GiB of 5.8 GiB; swap remained fully used at 2.0 GiB.
+
+The range and country endpoints are now verified reachable from the VPS. This still does not independently prove calendar completeness or fresh live FX prices.
 
 ## Provider terms and limits
 

@@ -15,6 +15,7 @@ import android.content.pm.PackageInfo;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.net.Uri;
@@ -553,7 +554,77 @@ public final class MainActivity extends Activity {
     splashView = null;
   }
 
+  private void deliverNativeCallback(String callbackId, JSONObject payload) {
+    final String encoded = payload.toString();
+    runOnUiThread(() -> {
+      if (web != null) web.evaluateJavascript(
+          "window.imiNativeResult(" + JSONObject.quote(callbackId) + ",JSON.parse(" + JSONObject.quote(encoded) + "))", null);
+    });
+  }
+
   private final class NativeApi {
+    @JavascriptInterface
+    public void approveApiHost(String base, String callbackId) {
+      if (callbackId == null || !callbackId.matches("[0-9]{10,20}")) return;
+      final String host;
+      final int port;
+      try {
+        URI uri = URI.create(base);
+        host = uri.getHost();
+        port = uri.getPort() == -1 ? 443 : uri.getPort();
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null ||
+            uri.getUserInfo() != null || uri.getFragment() != null || uri.getQuery() != null ||
+            (uri.getPath() != null && !uri.getPath().isEmpty() && !uri.getPath().equals("/")) ||
+            port != 443 || "biquote.io".equalsIgnoreCase(host) ||
+            host.equalsIgnoreCase("localhost") || host.equals("127.0.0.1") || host.equals("::1") ||
+            host.toLowerCase(java.util.Locale.ROOT).contains("eliaquant") ||
+            host.toLowerCase(java.util.Locale.ROOT).contains("elia98")) {
+          throw new IllegalArgumentException("Only a public independent IMI HTTPS host on port 443 can be approved");
+        }
+      } catch (Exception invalid) {
+        JSONObject denied = new JSONObject();
+        try { denied.put("ok", false); denied.put("approved", false); denied.put("error", "Invalid HTTPS host"); }
+        catch (Exception ignored) {}
+        deliverNativeCallback(callbackId, denied);
+        return;
+      }
+
+      SharedPreferences prefs = getSharedPreferences("imi_native_security", MODE_PRIVATE);
+      if (host.equalsIgnoreCase(prefs.getString("approved_api_host", "")) &&
+          port == prefs.getInt("approved_api_port", 443)) {
+        JSONObject approved = new JSONObject();
+        try { approved.put("ok", true); approved.put("approved", true); approved.put("host", host); }
+        catch (Exception ignored) {}
+        deliverNativeCallback(callbackId, approved);
+        return;
+      }
+
+      runOnUiThread(() -> new AlertDialog.Builder(MainActivity.this)
+          .setTitle("تأیید میزبان امن IMI")
+          .setMessage("توکن API فقط به میزبان HTTPS زیر ارسال خواهد شد.\n\n" + host +
+              "\n\nفقط در صورتی اجازه بده که این دامنه متعلق به سرور مستقل IMI باشد.")
+          .setPositiveButton("تأیید میزبان", (dialog, which) -> {
+            prefs.edit().putString("approved_api_host", host).putInt("approved_api_port", port).apply();
+            JSONObject approved = new JSONObject();
+            try { approved.put("ok", true); approved.put("approved", true); approved.put("host", host); }
+            catch (Exception ignored) {}
+            deliverNativeCallback(callbackId, approved);
+          })
+          .setNegativeButton("لغو", (dialog, which) -> {
+            JSONObject denied = new JSONObject();
+            try { denied.put("ok", false); denied.put("approved", false); denied.put("error", "Host approval cancelled"); }
+            catch (Exception ignored) {}
+            deliverNativeCallback(callbackId, denied);
+          })
+          .setOnCancelListener(dialog -> {
+            JSONObject denied = new JSONObject();
+            try { denied.put("ok", false); denied.put("approved", false); denied.put("error", "Host approval dismissed"); }
+            catch (Exception ignored) {}
+            deliverNativeCallback(callbackId, denied);
+          })
+          .show());
+    }
+
     @JavascriptInterface
     public void checkForUpdates() {
       runOnUiThread(() -> checkAllUpdates());
@@ -598,6 +669,12 @@ public final class MainActivity extends Activity {
               throw new IllegalArgumentException("Only documented read-only BiQuote market endpoints are allowed");
           } else {
             if (token == null || token.length() < 32) throw new IllegalArgumentException("API token is missing");
+            SharedPreferences prefs = getSharedPreferences("imi_native_security", MODE_PRIVATE);
+            String approvedHost = prefs.getString("approved_api_host", "");
+            int approvedPort = prefs.getInt("approved_api_port", 443);
+            int requestPort = baseUri.getPort() == -1 ? 443 : baseUri.getPort();
+            if (approvedHost.isEmpty() || !host.equalsIgnoreCase(approvedHost) || requestPort != approvedPort)
+              throw new SecurityException("API token destination is not the user-approved IMI host");
             if (!isAllowedRoute(method, routePath))
               throw new IllegalArgumentException("API route or method is not allowlisted");
           }

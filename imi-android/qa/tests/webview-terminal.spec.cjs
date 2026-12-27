@@ -87,6 +87,8 @@ test('native API token requests require explicit exact-host approval and disable
   const source = fs.readFileSync(activityPath, 'utf8');
   expect(source).toContain('public void approveApiHost(String base, String callbackId)');
   expect(source).toContain('approved_api_host');
+  expect(source).toContain('InetAddress.getAllByName(host)');
+  expect(source).toContain('requirePublicDnsTarget(host)');
   expect(source).toContain('API token destination is not the user-approved IMI host');
   expect(source).toContain('setInstanceFollowRedirects(false)');
 });

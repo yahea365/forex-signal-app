@@ -27,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# Serialize build/deploy/verify as one release transaction. A later push must
+# never replace the runtime while an earlier post-deploy persistence check runs.
+concurrency:
+  group: imi-release-transaction-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   workflow-syntax:
     runs-on: ubuntu-latest

@@ -1,11 +1,7 @@
 name: IMI VPS read-only infrastructure diagnostics
 
 on:
-  push:
-    branches:
-      - "imi/remediation-2026-12-27"
-    paths:
-      - ".github/workflows/imi-vps-readonly-diagnostics.yml"
+  workflow_dispatch:
 permissions:
   contents: read
 

@@ -294,14 +294,17 @@ function nativeMarketGet(path){
 function intervalSpec(tf){
  return ({M5:{interval:'5m',limit:288,seconds:300},M15:{interval:'15m',limit:192,seconds:900},H1:{interval:'1h',limit:168,seconds:3600},D1:{interval:'1d',limit:500,seconds:86400}})[tf];
 }
+async function biquoteQuotes(){
+ return await api('/api/data/free/biquote-live');
+}
 async function biquoteCandles(symbol,timeframe,requireFresh=true){
  const spec=intervalSpec(timeframe);if(!spec)throw Error('بازه زمانی پشتیبانی نمی‌شود');
  symbol=String(symbol||'').toUpperCase();
- if(!['EURUSD','GBPUSD','USDJPY','DXY'].includes(symbol))throw Error('نماد در فهرست مجاز نیست');
- const raw=await nativeMarketGet('/api/'+symbol+'/ohlc?interval='+spec.interval+'&limit='+spec.limit);
- if(String(raw.symbol||'').toUpperCase()!==symbol||String(raw.interval||'').toLowerCase()!==spec.interval||!Array.isArray(raw.bars))throw Error('قرارداد کندل BiQuote معتبر نیست');
- const candles=raw.bars.filter(x=>x&&x.isOpen!==true&&x.backfilled!==true).map(x=>{
-  const stamp=Date.parse(x.openTime);
+ if(!['EURUSD','GBPUSD','USDJPY'].includes(symbol))throw Error('نماد در مسیر OHLC فعال مجاز نیست؛ DXY از مسیر شاخص جداگانه دریافت می‌شود.');
+ const raw=await api('/api/data/free/biquote-ohlc?symbol='+encodeURIComponent(symbol)+'&timeframe='+encodeURIComponent(timeframe));
+ if(String(raw.symbol||'').toUpperCase()!==symbol||String(raw.timeframe||'').toUpperCase()!==timeframe||!Array.isArray(raw.candles))throw Error('قرارداد کندل BiQuote معتبر نیست');
+ const candles=raw.candles.filter(x=>x&&x.is_open!==true&&x.backfilled!==true).map(x=>{
+  const stamp=Date.parse(x.timestamp||x.openTime);
   return {timestamp:Number.isFinite(stamp)?new Date(stamp).toISOString():null,open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close)};
  }).filter(x=>x.timestamp&&[x.open,x.high,x.low,x.close].every(v=>Number.isFinite(v)&&v>0)&&x.high>=Math.max(x.open,x.close,x.low)&&x.low<=Math.min(x.open,x.close,x.high)).sort((a,b)=>a.timestamp.localeCompare(b.timestamp));
  if(candles.length<120)throw Error('کمتر از ۱۲۰ کندل بسته و معتبر دریافت شد');
@@ -309,8 +312,11 @@ async function biquoteCandles(symbol,timeframe,requireFresh=true){
  const age=(Date.now()-(Date.parse(candles[candles.length-1].timestamp)+spec.seconds*1000))/1000;
  if(age< -120)throw Error('timestamp آخرین کندل بسته بیش از تلورانس ۱۲۰ ثانیه در آینده است؛ اسکن مسدود شد');
  if(requireFresh&&age>Math.max(spec.seconds*3,900))throw Error('آخرین کندل بسته کهنه است؛ سیگنال مسدود شد');
- return {provider_id:'BIQUOTE_PUBLIC_MT5_FEED',dataset_id:'BIQUOTE:'+symbol+':'+spec.interval+':CLOSED_NON_BACKFILLED',symbol,timeframe,source_timestamp:new Date().toISOString(),count:candles.length,candles,data_type:'CLOSED_NON_BACKFILLED_BIQUOTE_OHLC'};
+ return {provider_id:raw.provider_id,dataset_id:raw.dataset_id,snapshot_id:raw.snapshot_id,
+  source_timestamp:raw.source_timestamp||new Date().toISOString(),symbol,timeframe,
+  count:candles.length,candles,data_type:raw.data_type||'CLOSED_NON_BACKFILLED_BIQUOTE_OHLC'};
 }
+
 function ema(values,period){
  if(values.length<period)return NaN;
  let v=values.slice(0,period).reduce((a,b)=>a+b,0)/period,alpha=2/(period+1);

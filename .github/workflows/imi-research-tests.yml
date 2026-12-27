@@ -9,8 +9,10 @@ on:
       - "imi-android/**"
       - "docs/AUTONOMOUS_IMI_*.md"
       - ".github/workflows/imi-research-tests.yml"
+      - ".github/workflows/imi-*.yml"
       - ".github/workflows/imi-android-apk.yml"
       - ".github/workflows/imi-vps-runner-validation.yml"
+      - ".github/workflows/imi-*.yml"
   push:
     branches:
       - "independent-market-intelligence/**"
@@ -26,6 +28,14 @@ permissions:
   contents: read
 
 jobs:
+  workflow-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse every GitHub Actions workflow as YAML
+        run: |
+          ruby -e 'require "yaml"; Dir.glob(".github/workflows/*.{yml,yaml}").sort.each { |path| YAML.parse_file(path); puts "YAML_OK=#{path}" }'
+
   test:
     runs-on: ubuntu-latest
     defaults:
@@ -109,7 +119,7 @@ jobs:
 
   source-package:
     runs-on: ubuntu-latest
-    needs: [test, dependency-audit]
+    needs: [workflow-syntax, test, dependency-audit]
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration and build runtime image

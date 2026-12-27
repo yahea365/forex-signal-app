@@ -376,7 +376,6 @@ def _build_candidate(snapshot: dict, scope_id: str, config: dict, model_output: 
     model = {
         "provider_id": config["provider_id"], "model_id": config["model_id"],
         "model_version": config["model_version"],
-        "provider_compute_cost_status": config.get("provider_compute_cost_status", "EXTERNAL_PROVIDER_COST_NOT_CONFIGURED"),
         "prompt_sha256": __import__("hashlib").sha256(prompt.encode("utf-8")).hexdigest(),
     }
     snapshot_id = snapshot["snapshot_id"]

@@ -142,6 +142,34 @@ jobs:
             echo "=== OLLAMA MODEL TAGS (NAMES ONLY) ==="
             curl --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags 2>/dev/null |
               python3 -c 'import json,sys; d=json.load(sys.stdin); print("OLLAMA_MODELS", ",".join(x.get("name","") for x in d.get("models",[])))' 2>/dev/null || echo "OLLAMA_TAGS=UNAVAILABLE"
+            echo "=== PUBLIC MARKET DATA AND CONTEXT SMOKE PROBES (READ-ONLY) ==="
+            (
+              cd "$HOME/imi-runtime"
+              timeout 45 "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          from app.data.biquote_live import fetch_biquote_live_quotes
+          from app.data.free_public_adapters import fetch_free_context_bundle
+          try:
+              quotes = fetch_biquote_live_quotes()
+              print("BIQUOTE_PROVIDER_STATUS=" + str(quotes.get("status")))
+              print("BIQUOTE_QUOTE_COUNT=" + str(quotes.get("quote_count")))
+              print("BIQUOTE_FRESH_COUNT=" + str(quotes.get("fresh_count")))
+              for item in quotes.get("quotes", []):
+                  print("BIQUOTE_SYMBOL", item.get("symbol"), item.get("freshness"),
+                        "market_state=" + str(item.get("market_state")),
+                        "age_seconds=" + str(item.get("quote_age_seconds")))
+          except Exception as exc:
+              print("BIQUOTE_PROVIDER_STATUS=UNAVAILABLE")
+              print("BIQUOTE_PROVIDER_ERROR_TYPE=" + type(exc).__name__)
+          try:
+              bundle = fetch_free_context_bundle()
+              print("FREE_CONTEXT_AVAILABLE_SOURCE_COUNT=" + str(bundle.get("available_source_count", 0)))
+              for name, item in bundle.get("sources", {}).items():
+                  print("FREE_CONTEXT_SOURCE", name, item.get("status"), "count=" + str(item.get("count", 0)))
+          except Exception as exc:
+              print("FREE_CONTEXT_STATUS=UNAVAILABLE")
+              print("FREE_CONTEXT_ERROR_TYPE=" + type(exc).__name__)
+          PY
+            ) || echo "PUBLIC_DATA_SMOKE_PROBE=TIMED_OUT_OR_FAILED"
             echo "=== CRON DAEMON / BACKUP EXECUTION LOG (REDACTED) ==="
             systemctl is-active cron 2>/dev/null || true
             systemctl is-enabled cron 2>/dev/null || true

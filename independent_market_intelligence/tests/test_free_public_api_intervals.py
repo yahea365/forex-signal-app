@@ -22,3 +22,28 @@ def test_yahoo_history_endpoint_defaults_to_daily_interval(monkeypatch):
     default = inspect.signature(api.yahoo_history).parameters["timeframe"].default
     assert default.default == "D1"
     assert api.yahoo_history(symbol="DXY", timeframe="D1", authorization="token")["interval"] == "D1"
+
+def test_biquote_chart_endpoint_allows_historical_bars_without_relaxing_signal_default(monkeypatch):
+    calls = []
+    monkeypatch.setattr(api, "_authorize", lambda token: None)
+
+    def fake_snapshot(symbol, timeframe, *, client=None, require_fresh=True):
+        calls.append((symbol, timeframe, require_fresh))
+        return {
+            "source": "BIQUOTE_PUBLIC_MT5_FEED",
+            "provider_dataset_id": f"BIQUOTE:{symbol}:{timeframe}",
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "source_timestamp": "2026-12-27T18:00:00+00:00",
+            "snapshot_id": "test-snapshot",
+            "candles": [{"timestamp": "2026-12-24T00:00:00+00:00",
+                         "open": 1.1, "high": 1.2, "low": 1.0, "close": 1.15}] * 120,
+        }
+
+    monkeypatch.setattr(api, "fetch_biquote_snapshot", fake_snapshot)
+    result = api.biquote_ohlc(symbol="EURUSD", timeframe="M15", authorization="token")
+
+    assert calls == [("EURUSD", "M15", False)]
+    assert result["count"] == 120
+    assert result["provider_id"] == "BIQUOTE_PUBLIC_MT5_FEED"
+

@@ -412,3 +412,9 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - Health now exposes build version, deployed commit, branch, and UTC deployment timestamp without secret values.
 - The deployment workflow now records those fields and verifies exact commit/branch, shadow mode, disabled signal emission/trading, health endpoint, and the authenticated operations-readiness response after restart.
 - The readiness status is reported separately from service health; a market-data blocker does not get misreported as a deployment failure. This workflow change is prepared in the PR and has not been run against production because no merge/deployment was authorized.
+
+
+**Backup schedule correction (supersedes the 22:30 schedule noted above):**
+- The backup cron entry is now `15 3 * * * /bin/bash /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh`.
+- The original 22:30 schedule would have overlapped the Chief's nightly review window. The backup has been moved back to 03:15 local time; all other crontab entries were verified unchanged.
+- The repair workflow confirmed the new schedule and Bash invocation, and confirmed the backup script was NOT executed during the change. The next scheduled backup at 03:15 is still pending verification.

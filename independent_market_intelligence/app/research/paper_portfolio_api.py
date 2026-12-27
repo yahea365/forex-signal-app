@@ -378,6 +378,62 @@ def close_paper_position(position_id: str, body: PositionSnapshotInput, authoriz
     return _append(position_id,opened["signal_id"],"CLOSE",body.snapshot_id,payload)
 
 
+def monitor_open_paper_positions() -> dict[str, Any]:
+    """Server-side paper mark/SL/TP monitor. No broker execution is possible."""
+    token=os.getenv("IMI_API_TOKEN","").strip()
+    authorization=f"Bearer {token}" if token else None
+    account=paper_account(authorization)
+    positions=account["open_positions"]
+    if not positions:
+        return {"status":"NO_OPEN_POSITIONS","checked":0,"closed":0,"items":[],"broker_execution":"DISABLED"}
+    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
+    items=[]
+    for position in positions:
+        position_id=position["position_id"]
+        try:
+            state=_state(position_id)
+            if state is None or state["close"]:
+                continue
+            opened=state["open"]
+            symbol=opened["symbol"]
+            if symbol.endswith("USD"):
+                conversion=1.0
+                conversion_source="USD quote currency; conversion=1"
+            elif symbol.startswith("USD"):
+                q=_live_quote(symbol)
+                conversion=1.0/float(q["mid"])
+                conversion_source=f"BiQuote {symbol} live mid; inverse conversion"
+            else:
+                raise HTTPException(status_code=409,detail="No verified quote-to-USD conversion for this cross pair")
+            snapshot=fetch_biquote_snapshot(symbol,"M5",require_fresh=True)
+            receipt=SnapshotRegistry(str(DATA_DIR/"snapshots.sqlite3")).save(snapshot)
+            opening_costs=opened["costs_at_open"]
+            body=PositionSnapshotInput(
+                snapshot_id=receipt["snapshot_id"],quote_to_usd_rate=conversion,
+                conversion_source=conversion_source,
+                costs={
+                    "slippage_price_per_side":opening_costs["slippage_price_per_side"],
+                    "commission_usd_round_turn":opening_costs["commission_usd_round_turn"],
+                    "swap_usd":opening_costs["swap_usd"],
+                },
+            )
+            result=mark_paper_position(position_id,body,authorization)
+            items.append({"position_id":position_id,"symbol":symbol,"status":"MARKED",
+                          "snapshot_id":receipt["snapshot_id"],"result":result})
+        except Exception as exc:
+            items.append({"position_id":position_id,"symbol":position["symbol"],
+                          "status":"BLOCKED","error_type":type(exc).__name__,
+                          "reason":str(exc)[:300]})
+    blocked=sum(item["status"]=="BLOCKED" for item in items)
+    closed=sum(bool(item.get("result",{}).get("automatic_close")) for item in items)
+    return {
+        "status":"PARTIAL" if blocked else "COMPLETED",
+        "checked":len(items),"blocked":blocked,"automatically_closed":closed,
+        "items":items,"broker_execution":"DISABLED",
+        "swap_note":"Uses the explicitly stored accrued swap amount; no broker-specific overnight rate is invented.",
+    }
+
+
 @router.get("/api/paper-trading/positions")
 def list_paper_positions(authorization: str | None = Header(default=None)):
     _authorize(authorization)

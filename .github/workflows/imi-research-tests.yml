@@ -442,10 +442,16 @@ jobs:
           print("READINESS_WARNINGS="+str(len(warnings)))
           for item in blockers:
               if isinstance(item,dict):
-                  print("READINESS_BLOCKER="+str(item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"))
+                  value=item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"
+              else:
+                  value=item
+              print("READINESS_BLOCKER="+str(value)[:220])
           for item in warnings:
               if isinstance(item,dict):
-                  print("READINESS_WARNING="+str(item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"))
+                  value=item.get("code") or item.get("id") or item.get("name") or "UNCLASSIFIED"
+              else:
+                  value=item
+              print("READINESS_WARNING="+str(value)[:220])
           PY
           else
             echo "READINESS_DIAGNOSTIC_HTTP=$readiness_code"

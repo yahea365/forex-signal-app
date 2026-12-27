@@ -222,6 +222,37 @@ jobs:
           echo "Public HTTPS health check failed." >&2
           exit 1
 
+      - name: Verify authenticated IMI API through public HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="$(cat "$HOME/.config/imi/cloudflare-url")"
+          API_TOKEN="$(sed -n 's/^API_TOKEN=//p' "$HOME/.config/imi/connection.txt" | tail -n 1)"
+          test "${#API_TOKEN}" -ge 32
+          curl --fail --silent --show-error --max-time 20 \
+            -H "Authorization: Bearer $API_TOKEN" \
+            "$URL/api/research/independent-ai/generator/status" \
+            -o "$RUNNER_TEMP/imi-public-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-public-ai-status.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          expected={
+              "provider_id":"OLLAMA",
+              "model_id":"qwen2.5-coder:3b",
+              "local_provider":True,
+              "signal_emission":"DISABLED",
+              "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+              "trading":"DISABLED",
+          }
+          for key,value in expected.items():
+              actual=data.get(key)
+              print(f"PUBLIC_API_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Public API invariant failed: {key}")
+          print("PUBLIC_AUTHENTICATED_API=PASS")
+          PY
+          unset API_TOKEN
+
       - name: Stage non-secret server origin for Android setup
         shell: bash
         run: |

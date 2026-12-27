@@ -246,6 +246,65 @@ def simulate_trade(
     }
 
 
+def mark_to_market(
+    *,
+    entry_price: float,
+    mark_price: float,
+    direction: str,
+    quote_to_usd_rate: float,
+    costs: ExecutionCosts,
+    lot_size: float = FIXED_LOT,
+    contract_units_per_lot: float = STANDARD_CONTRACT_UNITS,
+) -> dict[str, Any]:
+    """Return explicit estimated net liquidation P&L for one open fixed-lot position.
+
+    This is a mark only: it never changes account balance or closes a position.
+    Commission and swap are the caller-supplied round-turn/accrued amounts.
+    """
+    if direction not in {"BUY", "SELL"}:
+        raise SimulationInputError("direction must be BUY or SELL")
+    entry = _number(entry_price, "entry_price", positive=True)
+    mark = _number(mark_price, "mark_price", positive=True)
+    conversion = _number(quote_to_usd_rate, "quote_to_usd_rate", positive=True)
+    lot = _number(lot_size, "lot_size", positive=True)
+    contract = _number(contract_units_per_lot, "contract_units_per_lot", positive=True)
+    if lot != FIXED_LOT:
+        raise SimulationInputError("This research configuration is fixed at 0.01 lot per trade")
+    costs.validate()
+    side = 1.0 if direction == "BUY" else -1.0
+    half_spread = costs.spread_price / 2.0
+    if direction == "BUY":
+        executable_entry = entry + half_spread + costs.slippage_price_per_side
+        executable_exit = mark - half_spread - costs.slippage_price_per_side
+    else:
+        executable_entry = entry - half_spread - costs.slippage_price_per_side
+        executable_exit = mark + half_spread + costs.slippage_price_per_side
+    units = lot * contract
+    gross = units * (mark - entry) * side * conversion
+    spread_cost = units * costs.spread_price * conversion
+    slippage_cost = units * 2.0 * costs.slippage_price_per_side * conversion
+    net = gross - spread_cost - slippage_cost - costs.commission_usd_round_turn - costs.swap_usd
+    return {
+        "direction": direction,
+        "lot_size": FIXED_LOT,
+        "contract_units": units,
+        "entry_price": entry,
+        "mark_price": mark,
+        "executable_entry_price": executable_entry,
+        "executable_liquidation_price": executable_exit,
+        "quote_to_usd_rate": conversion,
+        "gross_unrealized_pnl_usd": round(gross, 8),
+        "estimated_liquidation_costs_usd": {
+            "spread": round(spread_cost, 8),
+            "slippage": round(slippage_cost, 8),
+            "commission": round(costs.commission_usd_round_turn, 8),
+            "swap": round(costs.swap_usd, 8),
+        },
+        "estimated_net_liquidation_pnl_usd": round(net, 8),
+        "assumption": "No partial TP allocation or margin model; explicit costs and conversion only.",
+    }
+
+
 def simulate_sequence(
     trades: list[dict[str, Any]], *, starting_equity_usd: float = STARTING_CAPITAL_USD
 ) -> dict[str, Any]:

@@ -60,3 +60,18 @@ def test_manifest_includes_independent_security_office_control_unit():
     assert "DATA_LOSS_PREVENTION_AND_EGRESS_MONITORING" in security["responsibilities"]
     assert "EXECUTE_OR_AUTHORIZE_TRADES" in security["prohibited_authorities"]
     assert any(role["role_id"] == "IMI-SECURITY-OFFICE-001" for role in manifest["central_roles"])
+
+
+def test_ai_role_counts_are_not_misreported_as_connected_models_or_costs():
+    from app.research.organizational import INDEPENDENT_AI_FAMILY_ROLES, build_family_team_manifest
+    manifest = build_organization_manifest()
+    ai = manifest["families"]["INDEPENDENT_AI"]
+    assert ai["specialist_role_count"] == len(INDEPENDENT_AI_FAMILY_ROLES)
+    assert ai["verified_model_instance_count"] == 0
+    assert ai["model_instance_count_status"] == "NOT_VERIFIED"
+    assert ai["external_model_cost_status"] == "NOT_CONFIGURED"
+    team = build_family_team_manifest("INDEPENDENT_AI", {"provider-a", "provider-b"})
+    assert team["specialist_role_count"] == len(INDEPENDENT_AI_FAMILY_ROLES)
+    assert team["configured_provider_id_count"] == 2
+    assert team["verified_model_instance_count"] == 0
+    assert team["external_model_cost_usd"] is None

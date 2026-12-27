@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Latest PR full-history Gitleaks scan `52076541838` examined 3,837 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | A | Latest PR full-history Gitleaks scan `52076607209` examined 3,838 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -676,3 +676,10 @@ Latest completed PR validation set on the code-equivalent head before the final 
 
 - PR full-history Gitleaks run `52076541838`: 3,837 commits scanned, no leaks.
 - Latest read-only diagnostics run `52076541853`: succeeded with secret-name redaction.
+
+
+## Current full-history and infrastructure evidence — 2026-12-27 07:43 UTC
+
+- PR full-history Gitleaks run `52076607209`: 3,838 commits scanned, no leaks.
+- PR read-only VPS diagnostics run `52076607214`: succeeded; no secret variable names or values were emitted.
+- The latest test and Android validation rerun is still in progress; the previous code-equivalent completed test run remains 1,127 passed / 1 warning / 0 failures.

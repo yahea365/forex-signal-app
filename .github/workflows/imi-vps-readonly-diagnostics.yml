@@ -91,6 +91,24 @@ jobs:
             else
               echo "SERVICE_LOG=NOT_PRESENT"
             fi
+            echo "=== ANDROID RELEASE SIGNING IDENTITY (READ-ONLY) ==="
+            SIGNING_DIR="$HOME/.config/imi/android-signing"
+            KEYSTORE="$SIGNING_DIR/imi-release.p12"
+            PASSWORD_FILE="$SIGNING_DIR/password"
+            if [ -s "$KEYSTORE" ] && [ -s "$PASSWORD_FILE" ]; then
+              stat -c 'IMI_SIGNING_KEYSTORE_MODE=%a OWNER=%U:%G SIZE=%s' "$KEYSTORE" 2>/dev/null || true
+              stat -c 'IMI_SIGNING_PASSWORD_MODE=%a OWNER=%U:%G SIZE=%s' "$PASSWORD_FILE" 2>/dev/null || true
+              if command -v keytool >/dev/null 2>&1; then
+                keytool -list -keystore "$KEYSTORE" -storetype PKCS12 \
+                  -storepass "$(cat "$PASSWORD_FILE")" -alias imi-release 2>&1 |
+                  sed -E 's/(SHA256: ).*/\\1[REDACTED]/'
+                echo "IMI_RELEASE_SIGNING_IDENTITY=EXISTS"
+              else
+                echo "IMI_RELEASE_SIGNING_IDENTITY=EXISTS_KEYTOOL_UNAVAILABLE"
+              fi
+            else
+              echo "IMI_RELEASE_SIGNING_IDENTITY=NOT_PRESENT"
+            fi
             echo "=== RESTRICTED ADMIN CAPABILITIES (READ-ONLY) ==="
             sudo -n -l 2>&1 || true
             if [ -e /usr/local/sbin/imi-admin ]; then

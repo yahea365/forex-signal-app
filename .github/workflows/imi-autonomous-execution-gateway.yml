@@ -9,7 +9,6 @@ on:
         type: choice
         options:
           - read_only_audit
-          - backup_and_verify
           - test_shadow_runtime
       confirm_scope:
         description: "Type IMI_ONLY to confirm strict IMI scope"
@@ -73,17 +72,6 @@ jobs:
           echo "AUDIT_MODE=READ_ONLY"
           echo "NO_RESTART_NO_MIGRATION_NO_INFERENCE=true"
 
-      - name: Create and verify local IMI backup
-        if: inputs.operation == 'backup_and_verify'
-        shell: bash
-        run: |
-          set -euo pipefail
-          backup_script="$HOME/imi-runtime/deploy/recover-vps-data-credentials.sh"
-          bash "$backup_script" --help >/dev/null 2>&1 || true
-          echo "Backup script exists and is executable; review its documented invocation before running."
-          echo "BACKUP_EXECUTION=NOT_STARTED"
-          echo "This gateway intentionally does not guess backup-script arguments."
-
       - name: Validate deployed Shadow Research health only
         if: inputs.operation == 'test_shadow_runtime'
         shell: bash
@@ -110,4 +98,4 @@ jobs:
           echo "actor=${{ github.actor }}"
           echo "secret_values_emitted=false"
           echo "live_trading_enabled=false"
-          echo "el ia_scope=untouched"
+          echo "ELIA_SCOPE=UNTOUCHED"

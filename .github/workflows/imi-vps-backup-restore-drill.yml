@@ -20,6 +20,28 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 8
     steps:
+      - name: Create a fresh backup using the verified Bash wrapper
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          backup_dir="$HOME/backups/imi"
+          script="$HOME/imi-runtime/deploy/run_imi_backup.sh"
+          test -r "$script"
+          before="$(find "$backup_dir" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\\n' | sort -r | head -n1)"
+          /bin/bash "$script"
+          latest="$(find "$backup_dir" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\\n' | sort -r | head -n1)"
+          test -n "$latest"
+          if [ "$latest" = "$before" ]; then
+            echo "FRESH_BACKUP_CREATED=false"
+            exit 1
+          fi
+          gzip -t "$backup_dir/$latest"
+          tar -tzf "$backup_dir/$latest" >/dev/null
+          echo "FRESH_BACKUP_CREATED=true"
+          echo "FRESH_BACKUP_ARCHIVE=$latest"
+          echo "FRESH_BACKUP_BYTES=$(stat -c %s "$backup_dir/$latest")"
       - name: Validate latest archive and restore SQLite copies to temporary storage
         shell: bash
         run: |
@@ -69,47 +91,65 @@ jobs:
           if failures: raise SystemExit("SQLite restore drill failed")
           PY
           python3 - "$restore_dir" <<'PY'
-          import gzip,subprocess,sys
+          import gzip, shutil, socket, subprocess, sys
           from pathlib import Path
-          root=Path(sys.argv[1])
-          candidates=[]
+          root = Path(sys.argv[1])
+          candidates = []
           for path in root.rglob("*"):
-              if not path.is_file(): continue
-              name=path.name.lower()
-              if name.endswith((".dump",".backup",".sql",".dump.gz",".backup.gz",".sql.gz")):
+              if not path.is_file():
+                  continue
+              name = path.name.lower()
+              if name.endswith((".dump", ".backup", ".sql", ".dump.gz", ".backup.gz", ".sql.gz")):
                   candidates.append(path)
-          found=False
+          dump = None
           for path in sorted(candidates):
               try:
                   if path.name.lower().endswith(".gz"):
-                      with gzip.open(path,"rb") as handle: header=handle.read(4096)
+                      with gzip.open(path, "rb") as handle:
+                          header = handle.read(4096)
                   else:
-                      with path.open("rb") as handle: header=handle.read(4096)
+                      with path.open("rb") as handle:
+                          header = handle.read(4096)
                   if header.startswith(b"PGDMP"):
                       if path.name.lower().endswith(".gz"):
-                          expanded=root/"imi-postgres-restore-check.dump"
-                          with gzip.open(path,"rb") as src, expanded.open("wb") as dst:
-                              while True:
-                                  chunk=src.read(1024*1024)
-                                  if not chunk: break
-                                  dst.write(chunk)
-                          candidate=expanded
+                          expanded = root / "imi-postgres-restore-check.dump"
+                          with gzip.open(path, "rb") as src, expanded.open("wb") as dst:
+                              shutil.copyfileobj(src, dst)
+                          dump = expanded
                       else:
-                          candidate=path
-                      result=subprocess.run(["pg_restore","--list",str(candidate)],capture_output=True,text=True,timeout=30)
-                      if result.returncode != 0:
-                          raise SystemExit("PostgreSQL custom dump manifest validation failed")
-                      found=True
-                      print("POSTGRES_DUMP=FOUND_CUSTOM_FORMAT_MANIFEST_VALID")
+                          dump = path
                       break
-                  if b"PostgreSQL database dump" in header:
-                      found=True
-                      print("POSTGRES_DUMP=FOUND_SQL_HEADER_VALID")
-                      break
-              except (OSError,EOFError) as exc:
+              except (OSError, EOFError) as exc:
                   raise SystemExit("PostgreSQL dump archive could not be inspected") from exc
-          if not found:
-              raise SystemExit("Recognized PostgreSQL dump not found in backup archive")
+          if dump is None:
+              raise SystemExit("PostgreSQL custom-format dump not found in backup archive")
+          bindir = Path(subprocess.run(["pg_config", "--bindir"], check=True, capture_output=True, text=True).stdout.strip())
+          initdb, pg_ctl, createdb, psql, pg_restore = [bindir / name for name in ("initdb", "pg_ctl", "createdb", "psql", "pg_restore")]
+          for binary in (initdb, pg_ctl, createdb, psql, pg_restore):
+              if not binary.is_file():
+                  raise SystemExit(f"Required PostgreSQL restore utility is missing: {binary.name}")
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1", 0))
+              port = sock.getsockname()[1]
+          data_dir = root / "temporary-postgres-data"
+          log_file = root / "temporary-postgres.log"
+          subprocess.run([str(initdb), "-D", str(data_dir), "-U", "imi_restore", "--auth-local=trust", "--auth-host=trust", "--no-locale", "-E", "UTF8"], check=True, capture_output=True, text=True, timeout=90)
+          started = False
+          try:
+              subprocess.run([str(pg_ctl), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "start"], check=True, capture_output=True, text=True, timeout=60)
+              started = True
+              subprocess.run([str(createdb), "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "imi_restore_drill"], check=True, capture_output=True, text=True, timeout=30)
+              subprocess.run([str(pg_restore), "--no-owner", "--no-acl", "--exit-on-error", "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "-d", "imi_restore_drill", str(dump)], check=True, capture_output=True, text=True, timeout=240)
+              result = subprocess.run([str(psql), "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "-d", "imi_restore_drill", "-Atqc", "SELECT COUNT(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"], check=True, capture_output=True, text=True, timeout=30)
+              table_count = int(result.stdout.strip())
+              if table_count < 1:
+                  raise SystemExit("PostgreSQL temporary restore completed but no application tables were found")
+              print("POSTGRES_FULL_RESTORE=PASS")
+              print("POSTGRES_RESTORED_APPLICATION_TABLES=" + str(table_count))
+              print("POSTGRES_RESTORE_TARGET=TEMPORARY_LOCAL_CLUSTER_ONLY")
+          finally:
+              if started:
+                  subprocess.run([str(pg_ctl), "-D", str(data_dir), "-m", "fast", "-w", "stop"], check=False, capture_output=True, text=True, timeout=30)
           PY
           echo "RESTORE_TARGET=TEMPORARY_DIRECTORY_ONLY"
           echo "PRODUCTION_DATABASES_TOUCHED=false"

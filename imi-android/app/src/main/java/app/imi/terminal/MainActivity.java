@@ -42,6 +42,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -554,6 +555,38 @@ public final class MainActivity extends Activity {
     splashView = null;
   }
 
+  private void requirePublicDnsTarget(String host) throws Exception {
+    InetAddress[] addresses = InetAddress.getAllByName(host);
+    if (addresses.length == 0) throw new SecurityException("API host has no DNS addresses");
+    for (InetAddress address : addresses) {
+      byte[] raw = address.getAddress();
+      boolean blocked = address.isAnyLocalAddress() || address.isLoopbackAddress() ||
+          address.isLinkLocalAddress() || address.isSiteLocalAddress() || address.isMulticastAddress();
+      if (raw.length == 4) {
+        int a = raw[0] & 0xff, b = raw[1] & 0xff;
+        blocked |= a == 0 || a == 10 || a == 127 || a >= 224 ||
+            (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
+            (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127) ||
+            (a == 198 && (b == 18 || b == 19 || b == 51)) ||
+            (a == 203 && b == 0);
+      } else if (raw.length == 16) {
+        int first = raw[0] & 0xff, second = raw[1] & 0xff;
+        blocked |= (first & 0xfe) == 0xfc ||
+            (first == 0xfe && (second & 0xc0) == 0x80) || first == 0xff;
+        boolean mappedV4 = true;
+        for (int i = 0; i < 10; i++) mappedV4 &= raw[i] == 0;
+        mappedV4 &= (raw[10] & 0xff) == 0xff && (raw[11] & 0xff) == 0xff;
+        if (mappedV4) {
+          int a = raw[12] & 0xff, b = raw[13] & 0xff;
+          blocked |= a == 0 || a == 10 || a == 127 || a >= 224 ||
+              (a == 169 && b == 254) || (a == 172 && b >= 16 && b <= 31) ||
+              (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127);
+        }
+      }
+      if (blocked) throw new SecurityException("API host resolves to a non-public or reserved IP address");
+    }
+  }
+
   private void deliverNativeCallback(String callbackId, JSONObject payload) {
     final String encoded = payload.toString();
     runOnUiThread(() -> {
@@ -589,6 +622,14 @@ public final class MainActivity extends Activity {
         return;
       }
 
+      try { requirePublicDnsTarget(host); }
+      catch (Exception unsafeTarget) {
+        JSONObject denied = new JSONObject();
+        try { denied.put("ok", false); denied.put("approved", false); denied.put("error", "Host does not resolve exclusively to public IP addresses"); }
+        catch (Exception ignored) {}
+        deliverNativeCallback(callbackId, denied);
+        return;
+      }
       SharedPreferences prefs = getSharedPreferences("imi_native_security", MODE_PRIVATE);
       if (host.equalsIgnoreCase(prefs.getString("approved_api_host", "")) &&
           port == prefs.getInt("approved_api_port", 443)) {
@@ -675,6 +716,7 @@ public final class MainActivity extends Activity {
             int requestPort = baseUri.getPort() == -1 ? 443 : baseUri.getPort();
             if (approvedHost.isEmpty() || !host.equalsIgnoreCase(approvedHost) || requestPort != approvedPort)
               throw new SecurityException("API token destination is not the user-approved IMI host");
+            requirePublicDnsTarget(host);
             if (!isAllowedRoute(method, routePath))
               throw new IllegalArgumentException("API route or method is not allowlisted");
           }

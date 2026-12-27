@@ -252,3 +252,48 @@ def test_turning_point_family_uses_confirmed_reversal_candidate_not_ema_breakout
     assert result["turning_point_candidate"]==candidate
     assert result["setup_checks"]["family_specific_engine"] is True
     assert result["score_semantics"]=="RULE_CONDITION_COUNT_NOT_PROBABILITY"
+
+
+def test_generation_blocks_live_quote_drift_beyond_family_setup_tolerance(monkeypatch):
+    import app.research.trading_signal_api as api
+    now=datetime.now(timezone.utc)
+    payload=_snapshot("up")
+    payload["timeframe"]="M5"
+    payload["source_timestamp"]=now.isoformat()
+    payload["checksum_sha256"]="b"*64
+
+    class FakeRegistry:
+        def __init__(self,path): pass
+        def save(self,snapshot): return {"checksum_sha256":snapshot["checksum_sha256"]}
+        def get(self,snapshot_id): return payload
+
+    class FakeMarketSnapshot:
+        def __init__(self,**kwargs): self.__dict__.update(kwargs)
+        def validate(self,min_bars): assert min_bars==120
+
+    monkeypatch.setattr(api,"_auth",lambda value:None)
+    monkeypatch.setattr(api,"FAMILY_TF",{"SCALP":"M5"})
+    monkeypatch.setattr(api,"SnapshotRegistry",FakeRegistry)
+    monkeypatch.setattr(api,"MarketSnapshot",FakeMarketSnapshot)
+    monkeypatch.setattr(api,"fetch_provider_snapshot",lambda symbol,timeframe:{**payload,"timeframe":timeframe})
+    monkeypatch.setattr(api,"fetch_biquote_live_quotes",lambda symbols:{
+        "provider_id":"BIQUOTE_PUBLIC_MT5_FEED",
+        "quotes":[{"symbol":"EURUSD","bid":1.0800,"ask":1.0801,"mid":1.08005,
+                   "spread":0.0001,"timestamp":now.isoformat(),"quote_age_seconds":1,
+                   "freshness":"FRESH"}],
+    })
+    monkeypatch.setattr(api,"build_signal",lambda snapshot,family:{
+        "signal_id":"drifted-signal","status":"ACTIVE_RULE_BASED_SIGNAL",
+        "family":family,"symbol":"EURUSD","timeframe":"M5","direction":"BUY",
+        "entry":1.0700,"stop_loss":1.0684,"take_profits":[1.0724,1.0740,1.0756],
+        "risk_distance":0.0016,"market_timestamp":now.isoformat(),"created_at":now.isoformat(),
+        "snapshot_id":"snapshot-1","snapshot_sha256":"b"*64,"source":"TEST",
+    })
+    saved=[]
+    monkeypatch.setattr(api,"_save",saved.append)
+    result=api.generate_signals(authorization="Bearer test",symbols="EURUSD")
+    assert result["active_signals"]==0
+    assert result["no_signal"]==1
+    assert result["provider_failures"]==[]
+    assert result["signals"][0]["reason"]=="ENTRY_DRIFT_EXCEEDED"
+    assert saved==[]

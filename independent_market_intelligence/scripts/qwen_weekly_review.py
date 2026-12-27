@@ -76,6 +76,33 @@ with urllib.request.urlopen(OLLAMA.rstrip("/") + "/api/tags", timeout=15) as res
 if not any(item.get("name") == MODEL for item in models):
     raise SystemExit(f"Weekly Qwen review blocked: exact model {MODEL} is not installed; no fallback will be used.")
 
+# Do not invoke the CPU-only model when the VPS is already under memory/swap pressure.
+def mem_kib(name: str) -> int:
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        if line.startswith(name + ":"):
+            return int(line.split()[1])
+    return 0
+
+load1 = float(Path("/proc/loadavg").read_text().split()[0])
+mem_available_kib = mem_kib("MemAvailable")
+swap_free_kib = mem_kib("SwapFree")
+if swap_free_kib < 512 * 1024 or mem_available_kib < 1536 * 1024 or load1 > 1.5:
+    REPORT.write_text(
+        "# IMI Weekly Qwen Advisory Review\n\n"
+        f"- UTC: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n"
+        f"- Revision: {os.environ.get('GITHUB_SHA', 'unknown')}\n"
+        f"- Model: {MODEL} (not invoked)\n"
+        f"- Resource guard: DEFERRED_RESOURCE_PRESSURE (load1={load1:.2f}, "
+        f"MemAvailable={mem_available_kib} KiB, SwapFree={swap_free_kib} KiB)\n"
+        "- No model generation was started. Ollama was not stopped or modified.\n"
+        "- Chief should retry only after VPS memory/swap headroom is restored.\n",
+        encoding="utf-8",
+    )
+    print(f"QWEN_WEEKLY_REPORT={REPORT}")
+    print("QWEN_WEEKLY_STATUS=DEFERRED_RESOURCE_PRESSURE")
+    print("QWEN_WEEKLY_MODEL_INVOKED=false")
+    raise SystemExit(0)
+
 selected = []
 for name in PINNED:
     if (ROOT / name).is_file() and name not in selected:

@@ -214,3 +214,36 @@ def test_active_signal_reads_the_same_chief_ledger_used_by_approval_api(tmp_path
     assert item["chief_approval_id"]
     assert item["paper_trading_eligible"] is True
     assert not (tmp_path / "data" / "chief_decisions.sqlite3").exists()
+
+
+def test_family_engine_disagreement_blocks_shared_directional_setup(monkeypatch):
+    import app.research.trading_signal_api as api
+    monkeypatch.setattr(api,"run_family_engine",lambda snapshot,family:{
+        "family":family,"engine_version":"test-engine","diagnostic_bias":"SELL",
+    })
+    result=api.build_signal(_snapshot("up"),"SCALP")
+    assert result["status"]=="NO_SIGNAL"
+    assert result["reason"]=="FAMILY_ENGINE_DISAGREEMENT"
+    assert result["directional_setup"]=="BUY"
+    assert result["family_diagnostic_bias"]=="SELL"
+
+
+def test_turning_point_family_uses_confirmed_reversal_candidate_not_ema_breakout(monkeypatch):
+    import app.research.trading_signal_api as api
+    candidate={
+        "direction":"SELL","turning_point_location":"CEILING",
+        "status":"CONFIRMED_RESEARCH_CANDIDATE",
+        "pivot":{"price":1.1040,"zone_low":1.1030,"zone_high":1.1040},
+        "distance_from_pivot_atr":0.4,
+    }
+    monkeypatch.setattr(api,"run_family_engine",lambda snapshot,family:{
+        "family":family,"engine_version":"test-turning-engine",
+        "diagnostic_bias":"SELL",
+        "turning_point_diagnostic":{"candidates":[candidate]},
+    })
+    result=api.build_signal(_snapshot("up"),"FUTURE_TURNING_POINT")
+    assert result["status"]=="ACTIVE_RULE_BASED_SIGNAL"
+    assert result["direction"]=="SELL"
+    assert result["turning_point_candidate"]==candidate
+    assert result["setup_checks"]["family_specific_engine"] is True
+    assert result["score_semantics"]=="RULE_CONDITION_COUNT_NOT_PROBABILITY"

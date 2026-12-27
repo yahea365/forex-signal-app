@@ -58,3 +58,34 @@ test('native startup readiness check parses exact boolean fields', async () => {
   expect(source).toContain('headerVisible');
   expect(source).not.toMatch(/value\.contains\("true"\)/);
 });
+
+
+test('local Android signal candidates cannot bypass Chief approval or enter paper trading', async () => {
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  expect(html).toContain("const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']]");
+  expect(html).toContain("status:'PENDING_CHIEF_REVIEW',candidate_state:'PENDING_CHIEF_REVIEW',chief_decision_required:true");
+  expect(html).toContain("organization_output:'PENDING_CHIEF_APPROVAL'");
+  expect(html).toContain("legacy_status:row.legacy_status||row.status,status:'PENDING_CHIEF_REVIEW'");
+  expect(html).toContain("const activeStatus=s.status==='ACTIVE'||s.status==='ACTIVE_RULE_BASED_SIGNAL'");
+});
+
+test('local scan status reports measured progress and never fabricates twelve completed scans', async () => {
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  expect(html).toContain("completed_scans:completedScans,failed_scans:failedScans,requested_scans:jobs.length");
+  expect(html).toContain("status:'NOT_FOUND',completed_scans:0,failed_scans:0,requested_scans:0");
+  expect(html).not.toContain("return {status:'COMPLETED',completed_scans:12,failed_scans:0}");
+});
+
+test('Android local quote and candle adapters reject future timestamps outside tolerance', async () => {
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  expect(html).toContain("futureTimestampValid=Number.isFinite(stampMs)&&computedAge>=-120");
+  expect(html).toContain("if(age< -120)throw Error");
+});
+
+test('native API token requests require explicit exact-host approval and disable redirects', async () => {
+  const source = fs.readFileSync(activityPath, 'utf8');
+  expect(source).toContain('public void approveApiHost(String base, String callbackId)');
+  expect(source).toContain('approved_api_host');
+  expect(source).toContain('API token destination is not the user-approved IMI host');
+  expect(source).toContain('setInstanceFollowRedirects(false)');
+});

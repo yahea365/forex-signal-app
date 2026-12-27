@@ -27,6 +27,8 @@ def test_daily_targets_and_event_driven_turning_point_policy():
     assert policy["daily_targets"]["MULTI_DAY"]["minimum"] == 1
     assert policy["daily_targets"]["MULTI_DAY"]["maximum"] == 1
     assert policy["turning_point"]["mode"] == "EVENT_DRIVEN_NO_DAILY_QUOTA"
+    assert policy["two_week_sprint"]["sprint_days"] == 14
+    assert policy["two_week_sprint"]["quality_target"]["calibrated_win_rate_strictly_above"] == 0.70
     assert policy["signal_emission"] == "DISABLED"
 
 

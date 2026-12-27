@@ -3,6 +3,7 @@ from datetime import datetime, timezone, timedelta
 import pytest
 
 from app.data.snapshot_registry import SnapshotRegistry
+from app.signals import SignalStore
 from app.core import scheduler
 from app.research.scheduled_market_scan import (
     FAMILY_TIMEFRAMES, MarketScanConfigurationError, market_scan_config,
@@ -297,6 +298,7 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
         }],
     })
     registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    signal_store = SignalStore(str(tmp_path / "signals.sqlite3"))
 
     def discover(snapshot):
         return {"opportunities": [
@@ -314,9 +316,11 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
         candidate_registrar=lambda snapshot, items: {"status": "SKIPPED_COST_MODEL_NOT_CONFIGURED"},
         output_dir=tmp_path / "audits",
         now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
+        signal_store=signal_store,
     )
 
     assert report["status"] == "COMPLETED"
+    assert report["live_data_signal_count"] == 1
     scalp = next(item for item in report["items"] if item["family"] == "SCALP")
     swing = next(item for item in report["items"] if item["family"] == "SWING")
     signal = scalp["technical_signal"]
@@ -329,6 +333,8 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
     assert signal["entry_basis"] == "CURRENT_BIQUOTE_ASK_BID"
     assert signal["live_quote"]["provider_id"] == "BIQUOTE_PUBLIC_MT5_FEED"
     assert len(signal["take_profits"]) == 3
+    assert scalp["signal_record"]["status"] == "LIVE_DATA_SIGNAL_CARD_CREATED"
+    assert signal_store.list()[0]["tool_id"] == "imi-live-technical-v1"
     assert swing["technical_signal"] is None
 
 

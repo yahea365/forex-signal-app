@@ -23,6 +23,7 @@ from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
 from app.research.signal_delivery import send_research_candidate
 from app.research.technical_signal_engine import build_technical_signal
+from app.research.live_signal_emitter import emit_live_data_signal
 from app.data.biquote_live import fetch_biquote_live_quotes, LIVE_SYMBOLS
 
 FAMILY_TIMEFRAMES = {
@@ -85,6 +86,7 @@ def run_scheduled_market_scan(
     output_dir: str | Path | None = None,
     now: datetime | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    signal_store: Any | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
     if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
@@ -204,6 +206,9 @@ def run_scheduled_market_scan(
                     except Exception as quote_exc:
                         technical_signal = None
                         technical_signal_status = type(quote_exc).__name__
+                signal_record = {"status": "DISABLED_NOT_CONFIGURED"}
+                if technical_signal is not None and signal_store is not None:
+                    signal_record = emit_live_data_signal(snapshot, technical_signal, signal_store)
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
                     "status": "COMPLETED",
@@ -214,8 +219,9 @@ def run_scheduled_market_scan(
                     "opportunity_discovery": selected[0],
                     "technical_signal": technical_signal,
                     "technical_signal_status": technical_signal_status,
+                    "signal_record": signal_record,
                     "candidate_registration": candidate_result,
-                    "signal_emission": "RESEARCH_ALERT_ONLY",
+                    "signal_emission": signal_record.get("status", "NO_SIGNAL"),
                     "research_alert_delivery": alert_delivery,
                     "broker_execution": "DISABLED",
                 })
@@ -268,7 +274,8 @@ def run_scheduled_market_scan(
         "items": items,
         "interpretation": "VERIFIED_PROVIDER_SNAPSHOTS_WITH_RULE_BASED_TECHNICAL_SETUP_CANDIDATES",
         "scientific_approval": "NOT_GRANTED",
-        "signal_emission": "DISABLED",
+        "signal_emission": "LIVE_DATA_SIGNAL_CARDS_UNVALIDATED" if any(item.get("signal_record", {}).get("status") == "LIVE_DATA_SIGNAL_CARD_CREATED" for item in completed_items) else "NO_QUALIFIED_LIVE_SIGNAL",
+        "live_data_signal_count": sum(1 for item in completed_items if item.get("signal_record", {}).get("status") == "LIVE_DATA_SIGNAL_CARD_CREATED"),
         "broker_execution": "DISABLED",
         "trading": "DISABLED",
         "limitations": [

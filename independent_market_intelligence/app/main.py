@@ -186,7 +186,7 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             })
             _write_scan_job(current)
         report=run_scheduled_market_scan(
-            SNAPSHOTS,symbols=symbols,progress_callback=progress
+            SNAPSHOTS,symbols=symbols,progress_callback=progress,signal_store=STORE
         )
         job.update({
             "status":report.get("status","UNKNOWN"),
@@ -194,7 +194,8 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "completed_scans":report.get("completed_scans",0),
             "failed_scans":report.get("failed_scans",0),
             "candidate_capture_status":report.get("candidate_capture_status"),
-            "signal_emission":"DISABLED",
+            "live_data_signal_count":report.get("live_data_signal_count",0),
+            "signal_emission":report.get("signal_emission","NO_QUALIFIED_LIVE_SIGNAL"),
             "trading":"DISABLED",
         })
         _write_scan_job(job)

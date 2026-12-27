@@ -67,7 +67,7 @@ def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, mon
 
 def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "SCAN_JOB_PATH", tmp_path / "market_scan_job.json")
-    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols, progress_callback=None: {
+    monkeypatch.setattr(main, "run_scheduled_market_scan", lambda registry, symbols, progress_callback=None, signal_store=None: {
         "status": "PARTIAL", "completed_scans": 2, "failed_scans": 1,
         "candidate_capture_status": "PARTIAL",
     })
@@ -79,7 +79,7 @@ def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     assert result["status"] == "PARTIAL"
     assert result["completed_scans"] == 2
     assert result["failed_scans"] == 1
-    assert result["signal_emission"] == "DISABLED"
+    assert result["signal_emission"] == "NO_QUALIFIED_LIVE_SIGNAL"
     assert result["trading"] == "DISABLED"
 
 def test_interrupted_running_scan_is_recovered_after_process_restart(tmp_path, monkeypatch):

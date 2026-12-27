@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 
 from app.data.snapshot_registry import SnapshotRegistry
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
+from app.data.biquote_context import fetch_biquote_economic_calendar
+from app.research.trading_signal_api import _economic_calendar_context
 from app.research.paper_simulator import ExecutionCosts, SimulationInputError, mark_to_market
 from app.research.paper_trading_api import (
     _authorize, _stored_signal, _require_family_manager_approval,
@@ -264,9 +266,16 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
         raise HTTPException(status_code=409, detail="Signal snapshot is newer than the signal creation time")
     try:
         _require_family_manager_approval(body.signal_id,signal,snap)
-        _require_chief_approval(body.signal_id,signal)
+        chief_decision=_require_chief_approval(body.signal_id,signal)
     except SimulationInputError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    try:
+        calendar_payload=fetch_biquote_economic_calendar(limit=200,importance="high")
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail="Economic calendar unavailable; paper entry blocked until event risk can be checked") from exc
+    calendar_context=_economic_calendar_context(str(signal["symbol"]).upper(),calendar_payload)
+    if calendar_context["block_new_signal"]:
+        raise HTTPException(status_code=409,detail="High-impact exact-time economic event is within the paper-entry risk window")
     quote=_live_quote(str(signal.get("symbol","")).upper())
     entry=float(quote["mid"])
     planned=signal.get("entry",signal.get("reference_price"))
@@ -300,10 +309,11 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
         "entry_bid":quote["bid"],"entry_ask":quote["ask"],"entry_quote_timestamp":quote["timestamp"],"entry_spread":quote["spread"],
         "entry_quote_source":quote["upstream_source"],"entry_quote_age_seconds":quote["quote_age_seconds"],
         "costs_at_open":costs.__dict__,"signal_snapshot_sha256":snap["checksum_sha256"],
-        "chief_decision_id":_require_chief_approval(body.signal_id,signal)["decision_id"],
+        "chief_decision_id":chief_decision["decision_id"],
         "family_manager_decision_id":_require_family_manager_approval(body.signal_id,signal,snap)["decision_id"],
         "source":snap["source"],"source_license_ref":snap["source_license_ref"],
-        "provider_dataset_id":snap["provider_dataset_id"],"timeframe":snap["timeframe"]}
+        "provider_dataset_id":snap["provider_dataset_id"],"timeframe":snap["timeframe"],
+        "economic_calendar_context":calendar_context}
     return _append(position_id,body.signal_id,"OPEN",snapshot_id,payload)
 
 

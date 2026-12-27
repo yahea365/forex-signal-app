@@ -244,3 +244,105 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
     with pytest.raises(HTTPException) as exc:
         replay_registered_signals(request, authorization=None)
     assert exc.value.status_code == 422
+
+
+def test_chief_decision_endpoint_records_only_evidence_bound_four_family_decisions(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.paper_trading_api import ChiefDecisionInput, record_chief_signal_decision
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    stored = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3")).save({
+        "snapshot_id": "CHIEF-SNAPSHOT-001", "symbol": "EURUSD", "timeframe": "M5",
+        "source": "provider-a", "source_timestamp": base.isoformat(),
+        "source_license_ref": "licence-a", "provider_dataset_id": "dataset-a",
+        "candles": [{
+            "timestamp": (base + timedelta(minutes=i)).isoformat(),
+            "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+        } for i in range(120)],
+    })
+    signal = {
+        "signal_id": "CHIEF-SIGNAL-001", "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "family": "SCALP", "symbol": "EURUSD", "direction": "BUY",
+        "snapshot_id": "CHIEF-SNAPSHOT-001",
+    }
+
+    class FakeStore:
+        def get(self, signal_id):
+            return signal if signal_id == signal["signal_id"] else None
+
+    monkeypatch.setattr("app.main.STORE", FakeStore())
+    body = ChiefDecisionInput(
+        signal_id="CHIEF-SIGNAL-001", decision="APPROVE",
+        rationale="Chief reviewed the immutable source snapshot and its provenance.",
+        evidence_refs=["CHIEF-SNAPSHOT-001", stored["checksum_sha256"], "licence-a", "dataset-a"],
+    )
+    result = record_chief_signal_decision(body, authorization=None)
+    assert result["decision"] == "APPROVE"
+    assert result["authority"] == "CHIEF_DECISION_ENGINEER"
+    assert result["signal_output"] == "DISABLED_RESEARCH_ONLY"
+    assert result["broker_execution"] == "DISABLED"
+
+
+def test_paper_replay_rejects_signal_without_chief_approval(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from fastapi import HTTPException
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.paper_trading_api import (
+        SignalPortfolioReplayInput, replay_registered_signals,
+    )
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "provider-a")
+    monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
+    monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    provenance = {
+        "symbol": "EURUSD", "timeframe": "M5", "source": "provider-a",
+        "source_license_ref": "licence-a", "provider_dataset_id": "dataset-a",
+    }
+    registry.save({
+        **provenance, "snapshot_id": "UNAPPROVED-SIGNAL-SNAPSHOT",
+        "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
+        "candles": [{
+            "timestamp": (base + timedelta(minutes=i)).isoformat(),
+            "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+        } for i in range(120)],
+    })
+    registry.save({
+        **provenance, "snapshot_id": "UNAPPROVED-OUTCOME-SNAPSHOT",
+        "source_timestamp": (base + timedelta(minutes=239)).isoformat(),
+        "candles": [{
+            "timestamp": (base + timedelta(minutes=120+i)).isoformat(),
+            "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
+        } for i in range(120)],
+    })
+    signal = {
+        "id": "UNAPPROVED-SIGNAL", "created_at": (base + timedelta(minutes=119)).isoformat(),
+        "family": "SCALP", "symbol": "EURUSD", "direction": "BUY",
+        "reference_price": 1.1, "stop_loss": 1.099, "targets": [1.102],
+        "data_status": "VALID", "status": "ACTIVE",
+        "snapshot_id": "UNAPPROVED-SIGNAL-SNAPSHOT", "source": "provider-a",
+    }
+
+    class FakeStore:
+        def get(self, signal_id):
+            return signal if signal_id == "UNAPPROVED-SIGNAL" else None
+
+    monkeypatch.setattr("app.main.STORE", FakeStore())
+    request = SignalPortfolioReplayInput(trades=[{
+        "signal_id": "UNAPPROVED-SIGNAL",
+        "outcome_snapshot_id": "UNAPPROVED-OUTCOME-SNAPSHOT",
+        "quote_to_usd_rate_at_exit": 1.0,
+        "costs": {"spread_price": 0.0001, "slippage_price_per_side": 0.00001,
+                  "commission_usd_round_turn": 0.07, "swap_usd": 0.0},
+    }])
+    with pytest.raises(HTTPException) as exc:
+        replay_registered_signals(request, authorization=None)
+    assert exc.value.status_code == 422
+    assert "Chief approval" in exc.value.detail

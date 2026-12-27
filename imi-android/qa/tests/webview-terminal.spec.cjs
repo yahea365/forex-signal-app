@@ -98,6 +98,7 @@ test('native API token requests require explicit exact-host approval and disable
 test('IMI premium signal card enforces Chief gate and derives directional R multiples', async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
   await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => window.page('signals'));
 
   const pendingBuy = {
     signal_id: 'ui-fixture-buy',
@@ -167,6 +168,7 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
   await page.route('https://**/*', route => route.abort());
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => window.page('signals'));
   const fixture = {
     signal_id: 'ui-fixture-mobile',
     symbol: 'EURUSD',
@@ -210,9 +212,12 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
   fs.mkdirSync(path.dirname(mobileOutput), { recursive: true });
   await page.screenshot({ path: mobileOutput, fullPage: true });
 
+  await page.locator('.imi-bottom-nav button[data-page="overview"]').click();
+  await expect(page.locator('#overview')).toHaveClass(/active/);
   await page.locator('.imi-bottom-nav button[data-page="signals"]').click();
   await expect(page.locator('#signals')).toHaveClass(/active/);
   await expect(page.locator('.imi-bottom-nav button[data-page="signals"]')).toHaveClass(/active/);
+  await expect(page.locator('.signal-card')).toBeVisible();
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.locator('.imi-bottom-nav')).toBeHidden();

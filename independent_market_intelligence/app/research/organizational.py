@@ -245,6 +245,7 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
                 for role in INDEPENDENT_AI_FAMILY_ROLES
             ],
             "specialist_role_count": len(INDEPENDENT_AI_FAMILY_ROLES),
+            "configured_provider_ids": configured,
             "configured_provider_id_count": len(configured),
             "verified_model_instance_count": 0,
             "model_instance_count_status": "NOT_VERIFIED",

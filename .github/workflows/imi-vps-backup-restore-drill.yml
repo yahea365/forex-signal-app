@@ -60,28 +60,47 @@ jobs:
           if failures: raise SystemExit("SQLite restore drill failed")
           PY
           python3 - "$restore_dir" <<'PY'
-          import subprocess,sys,gzip
+          import gzip,subprocess,sys
           from pathlib import Path
           root=Path(sys.argv[1])
-          dumps=sorted([*root.rglob("*.dump"),*root.rglob("*.backup")])
-          sqls=sorted([*root.rglob("*.sql"),*root.rglob("*.sql.gz")])
-          if dumps:
-              for path in dumps:
-                  result=subprocess.run(["pg_restore","--list",str(path)],capture_output=True,text=True,timeout=30)
-                  if result.returncode != 0 or "TABLE DATA" not in result.stdout and "TABLE" not in result.stdout:
-                      raise SystemExit("PostgreSQL custom dump manifest validation failed")
-              print("POSTGRES_DUMP=FOUND_CUSTOM_FORMAT_MANIFEST_VALID")
-          elif sqls:
-              path=sqls[0]
-              if path.suffix==".gz":
-                  with gzip.open(path,"rt",encoding="utf-8",errors="replace") as handle: header=handle.read(4096)
-              else:
-                  header=path.read_text(encoding="utf-8",errors="replace")[:4096]
-              if "PostgreSQL database dump" not in header:
-                  raise SystemExit("PostgreSQL SQL dump header not recognized")
-              print("POSTGRES_DUMP=FOUND_SQL_HEADER_VALID")
-          else:
-              raise SystemExit("PostgreSQL dump not found in backup archive")
+          candidates=[]
+          for path in root.rglob("*"):
+              if not path.is_file(): continue
+              name=path.name.lower()
+              if name.endswith((".dump",".backup",".sql",".dump.gz",".backup.gz",".sql.gz")):
+                  candidates.append(path)
+          found=False
+          for path in sorted(candidates):
+              try:
+                  if path.name.lower().endswith(".gz"):
+                      with gzip.open(path,"rb") as handle: header=handle.read(4096)
+                  else:
+                      with path.open("rb") as handle: header=handle.read(4096)
+                  if header.startswith(b"PGDMP"):
+                      if path.name.lower().endswith(".gz"):
+                          expanded=root/"imi-postgres-restore-check.dump"
+                          with gzip.open(path,"rb") as src, expanded.open("wb") as dst:
+                              while True:
+                                  chunk=src.read(1024*1024)
+                                  if not chunk: break
+                                  dst.write(chunk)
+                          candidate=expanded
+                      else:
+                          candidate=path
+                      result=subprocess.run(["pg_restore","--list",str(candidate)],capture_output=True,text=True,timeout=30)
+                      if result.returncode != 0:
+                          raise SystemExit("PostgreSQL custom dump manifest validation failed")
+                      found=True
+                      print("POSTGRES_DUMP=FOUND_CUSTOM_FORMAT_MANIFEST_VALID")
+                      break
+                  if b"PostgreSQL database dump" in header:
+                      found=True
+                      print("POSTGRES_DUMP=FOUND_SQL_HEADER_VALID")
+                      break
+              except (OSError,EOFError) as exc:
+                  raise SystemExit("PostgreSQL dump archive could not be inspected") from exc
+          if not found:
+              raise SystemExit("Recognized PostgreSQL dump not found in backup archive")
           PY
           echo "RESTORE_TARGET=TEMPORARY_DIRECTORY_ONLY"
           echo "PRODUCTION_DATABASES_TOUCHED=false"

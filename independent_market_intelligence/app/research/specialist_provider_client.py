@@ -212,17 +212,21 @@ class SpecialistGatewayConfig:
             routes = {role: shared for role in ROLES}
             routing_mode = "LEGACY_SINGLE_MODEL_SHARED"
 
-        try:
-            estimated_cost = float(source.get("IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL", "0"))
-        except (TypeError, ValueError) as exc:
-            raise SpecialistGatewayNotConfigured("estimated specialist cost must be a non-negative number") from exc
-        if not 0 <= estimated_cost <= 100:
-            raise SpecialistGatewayNotConfigured("estimated specialist cost must be between 0 and 100 USD per call")
+        # Fail closed on the explicit cost-approval gate before parsing optional
+        # estimates. Deployment environments intentionally leave this value blank
+        # while external AI is disabled; blank must never turn a disabled provider
+        # into a configuration crash or trigger an external request.
         cost_approved = source.get("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() == "true"
         if not cost_approved:
             raise SpecialistGatewayNotConfigured(
                 "external specialist calls are disabled pending explicit cost approval; set IMI_EXTERNAL_AI_COST_APPROVED=true only after approval"
             )
+        try:
+            estimated_cost = float(source.get("IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL", "0").strip() or "0")
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise SpecialistGatewayNotConfigured("estimated specialist cost must be a non-negative number") from exc
+        if not 0 <= estimated_cost <= 100:
+            raise SpecialistGatewayNotConfigured("estimated specialist cost must be between 0 and 100 USD per call")
         if estimated_cost <= 0:
             raise SpecialistGatewayNotConfigured(
                 "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate"

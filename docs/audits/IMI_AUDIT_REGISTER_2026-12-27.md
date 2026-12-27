@@ -476,3 +476,90 @@ No item is marked fully closed solely because a document or status field changed
 - The temporary backup restore drill run 2 passed: 35 SQLite integrity checks, PostgreSQL custom dump manifest valid, temporary extraction only.
 - Backup cron repair run 6 passed: 03:15 schedule, Bash invocation, no backup execution.
 - The PR remains draft #76. No merge or production deployment was performed.
+
+
+---
+
+## Superseding operational evidence and A/B/C disposition — 2026-12-27 07:15 UTC
+
+This section supersedes earlier provisional statements where newer VPS/CI evidence differs. Historical entries above are retained as an audit trail.
+
+### New code-review corrections
+
+- **IMI-001 / IMI-022:** a code-path review found two different Chief decision SQLite files: the organization API used `chief_signal_decisions.sqlite3`, while Paper Trading used `chief_decisions.sqlite3`. The Paper Trading Chief endpoint also lacked a family-manager approval check. The remediation now points both APIs at the same authoritative Chief ledger and requires the matching family manager's APPROVE decision, role ID, snapshot ID and checksum before Chief approval or replay. A regression test proves the organization API sees the same decision and the direct Paper Trading path rejects a candidate without manager approval.
+- **IMI-023:** the replay simulator previously labelled executable P&L (already net of spread/slippage) as gross P&L. Gross now means mid-price P&L before costs; spread and slippage are separate positive costs; net is gross less spread, slippage, commission and swap. The previous net result is preserved for identical assumptions. A regression test asserts the accounting identity.
+
+### Latest Python / CI evidence
+
+- Push workflow run `52072703477` on code head `f84bf53ce149834cb71d23b098e1731cbf617785`: **1,119 tests passed, 1 warning, 0 failures**. The new gross/net accounting regression passed.
+- Workflow YAML syntax and dependency audit passed in that run. The later PR run on head `23876fa472b51ea0c1af2a3280775897d7b823b2` also passed workflow syntax; its Python test and Android jobs were still running at this log update.
+- Android source validation previously passed both `android-debug-build` and `webview-playwright` on the same code changes; the current PR validation run is pending.
+- Gitleaks history scan run `52073704303` completed successfully with redacted output and no findings. The report's stated scan scope is 30 commits; reconcile that count with the 112-commit PR ancestry before treating the full-history acceptance condition as closed.
+- The PR remains Draft #76, open and unmerged. Latest observed head: `23876fa472b51ea0c1af2a3280775897d7b823b2`. No merge or production deployment occurred.
+
+### Latest VPS runtime evidence
+
+A bounded, read-only job on `azar.win2612211` ran as `imi-runner`. No production database writes, service restarts, firewall changes, secret-value reads, or Qwen inference were performed.
+
+- IMI API health and readiness endpoints both returned HTTP 200. Readiness is **`NOT_READY_FOR_LIVE_OPERATION`** with six blockers:
+  1. All four transaction-cost settings are not configured.
+  2. Generic HTTPS market-data provider configuration is incomplete.
+  3. Generic HTTPS news/macro provider configuration is incomplete.
+  4. No vendor-specific market-data integration and independently verified vendor licence are recorded.
+  5. The repository is still shared with ELIA QUANT; separate repository isolation is incomplete.
+  6. No independent scientific review or real licensed-data validation is recorded.
+- PostgreSQL accepted connections on `127.0.0.1:5432`; Redis returned `PONG`. Redis reports AOF disabled and RDB save rules `900 1 300 10 60 10000`; application queue ownership/durability is still unproven.
+- Grafana, Prometheus, Node Exporter and Ollama loopback endpoints returned HTTP 200. Prometheus targets `prometheus` and `imi-vps` both reported `up=1`.
+- `imi-prometheus.service` and `imi-node-exporter.service` are active. Legacy `prometheus.service` and `prometheus-node-exporter.service` remain failed; no restart/cleanup was attempted because the IMI-prefixed services are healthy.
+- Ollama is active and the installed model tag is `qwen2.5-coder:3b`. No inference was run. Latest probe: 5.8 GiB RAM total, about 2.6 GiB free, 2.0 GiB swap used with about 14 MiB free, load `0.21 / 0.28 / 0.19`. The weekly Qwen resource guard must defer inference at this swap level.
+- Runtime reports `IMI_ENV=production`, external AI and independent generator flags enabled, scheduler and market scan enabled. Build/deployed commit/branch/timestamp metadata are unset; therefore the remediation branch is not proven deployed.
+- 36 SQLite databases remain in the runtime data directory. PostgreSQL service readiness does not mean the app has migrated to PostgreSQL.
+
+### Backup / restore evidence
+
+- Root cause of scheduled backup failure was confirmed in `backup-cron.log`: direct execution of `run_imi_backup.sh` failed with `Permission denied` because the script is mode `0644`. Cron itself is active and enabled.
+- The dedicated repair workflow `52073186808` succeeded. It changed only the one backup crontab entry to explicit `/bin/bash /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh`, retained the daily `03:15` schedule, and verified all other crontab lines unchanged. The script mode was not changed.
+- A fresh local backup was created on 2026-12-27 at `07:10:41Z`: `imi-backup-20261227T071041Z.tar.gz`, 2,305,569 bytes. The backup script reported `BACKUP_STATUS=SUCCESS`, 36 SQLite databases, PostgreSQL custom dump verified, secrets excluded, and offsite copy not configured.
+- Temporary restore workflow `52073593963` succeeded: archive paths/links safe; all 36 SQLite copies restored and passed integrity checks with zero failures; PostgreSQL custom dump restored into an isolated temporary PostgreSQL 12 cluster. The restored PostgreSQL database contained **zero application tables**. This proves technical restoration of an empty PostgreSQL database, not recovery of migrated IMI application data.
+- The older `backup-cron.log` still contains the historical pre-fix permission errors; the corrected 03:15 cron has not yet reached its next scheduled execution. `backup.log` is therefore not yet present. Offsite configuration remains absent.
+- No production database was modified and no service was restarted during backup/restore validation.
+
+### A/B/C classification of all 29 audit items
+
+A = corrected and tested with evidence at the branch/code or explicitly scoped runtime level; this does not imply deployment.  
+B = needs user approval, missing external data/credentials, next scheduled execution, or additional runtime proof.  
+C = technically unavailable/impossible with current tools or evidence. No item is classified C at this stage because the remaining items are blocked by explicit approval or external dependencies rather than proven impossible.
+
+| ID | A/B/C | Current evidence and remaining condition |
+|---|---|---|
+| IMI-001 | A | Shared Chief decision ledger and family-manager gate added; paper replay rechecks manager and Chief decisions; regression tests included. Not deployed. |
+| IMI-002 | A | Native bridge host/redirect restrictions and regression validation are present in the branch. Host-level egress remains IMI-019. |
+| IMI-003 | A | Future timestamp/freshness protections and regression tests are present; independent active-session data proof remains IMI-007. |
+| IMI-004 | B | Application allowlists exist; host firewall/DNS/egress enforcement needs separate authorization. |
+| IMI-005 | A | One shared primary timeframe contract is used; Android mapping is asserted. |
+| IMI-006 | A | Android scan counts/status derive from actual retrieval outcomes; local candidates remain pending Chief. |
+| IMI-007 | B | Sunday/closed-market observation is not sufficient; a weekday active-session provider check is still required. |
+| IMI-008 | B | Source-path audit is improved, but active-session validation and independently verified market-data provenance remain outstanding. |
+| IMI-009 | B | Ollama and `qwen2.5-coder:3b` are runtime-verified; branch integration is not deployed and inference is deferred by the low-free-swap guard. |
+| IMI-010 | A | Specialist roles, configured provider IDs and verified model instances are reported separately. |
+| IMI-011 | B | External billing telemetry and actual local compute-cost accounting are not configured; no cost is fabricated. |
+| IMI-012 | B | Heavy Qwen audit is manual-only and weekly review is bounded; scheduled activation requires approved workflow integration into the default branch. |
+| IMI-013 | B | 36 SQLite databases remain; PostgreSQL dump restores to an empty database. A controlled additive migration plan and approval are required. |
+| IMI-014 | B | Fresh local backup, 36-SQLite restore and cron invocation fix verified. Next scheduled run and offsite backup remain outstanding. |
+| IMI-015 | B | Redis PONG and RDB policy verified; AOF is disabled and queue ownership/durability/recovery semantics need an explicit design decision. |
+| IMI-016 | B | 36 SQLite restore checks pass; PostgreSQL temporary restore works but source DB has zero application tables. Full data recovery awaits migration. |
+| IMI-017 | A | IMI Prometheus/Node Exporter services, Grafana/Prometheus endpoints and both scrape targets are runtime-verified. Legacy unit failures are documented and untouched. |
+| IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
+| IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
+| IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
+| IMI-021 | B | Gitleaks scan passed with no findings, but reported 30-commit scope must be reconciled with the 112-commit PR ancestry before closure. |
+| IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
+| IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
+| IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
+| IMI-025 | B | GARCH/Kalman/regime/FFT/Wavelet remain research-only pending cost-adjusted out-of-sample validation on verified data. |
+| IMI-026 | B | LOB/depth/tick/OFI/Hawkes/adverse-selection capability requires a suitable licensed feed and independent validation. |
+| IMI-027 | A | Python suite reached 1,119 passing tests; workflow syntax and dependency audit passed. Latest Android validation was still running at this update. |
+| IMI-028 | B | Deployment metadata and fail-closed post-deploy verification are prepared in branch; production deployment is not authorized and runtime build metadata is unset. |
+| IMI-029 | B | Heavy Qwen audit is manual-only and weekly review is resource-bounded; scheduled workflow remains dormant until approved default-branch integration. |
+
+**Operational conclusion:** IMI is not ready for live or production signal operation. The API and infrastructure services are reachable, but the readiness endpoint reports six blockers; PostgreSQL is not populated; offsite backup and the next scheduled backup are unverified; paper-position persistence is incomplete; provider/cost configuration and independent scientific validation are missing. Live trading remains disabled and no production deployment or merge has been performed.

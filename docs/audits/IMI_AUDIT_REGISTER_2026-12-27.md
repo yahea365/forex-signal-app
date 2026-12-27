@@ -563,3 +563,27 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-029 | B | Heavy Qwen audit is manual-only and weekly review is resource-bounded; scheduled workflow remains dormant until approved default-branch integration. |
 
 **Operational conclusion:** IMI is not ready for live or production signal operation. The API and infrastructure services are reachable, but the readiness endpoint reports six blockers; PostgreSQL is not populated; offsite backup and the next scheduled backup are unverified; paper-position persistence is incomplete; provider/cost configuration and independent scientific validation are missing. Live trading remains disabled and no production deployment or merge has been performed.
+
+
+## External AI cost gate — supplemental finding, 2026-12-27
+
+### Runtime configuration evidence
+
+The read-only runtime configuration metadata probe found:
+- `IMI_ENABLE_EXTERNAL_AI=true`
+- `IMI_INDEPENDENT_AI_GENERATOR_ENABLED=true`
+- `IMI_INDEPENDENT_AI_PROVIDER_ID=GROQ`
+- `IMI_SPECIALIST_GATEWAY_PROVIDER_ID=GROQ`
+- Model ID `openai/gpt-oss-120b`, model revision `UNPINNED_GROQ_MODEL_REVISION`
+- Groq API key presence: YES. Secret value was not read or emitted.
+- External AI scheduler automation was not observed in the scheduled market-scan path; the specialist panel and independent candidate generator are authenticated API endpoints. No provider usage or billing telemetry was available, so no claim is made that calls or charges occurred.
+
+### Branch-only fail-closed correction
+
+The branch now requires `IMI_EXTERNAL_AI_COST_APPROVED=true` before any external specialist or independent-generator request. It also requires an explicit provider allowlist and a positive operator-supplied per-call cost estimate. A credential alone no longer auto-approves Groq. Local Ollama remains exempt from the external-cost flag but stays loopback-only and subject to its resource guard.
+
+This is a code/configuration correction only. It is not active on the current VPS until a separately approved deployment. The existing runtime Groq configuration has not been changed and no service was restarted.
+
+### Approval needed
+
+- **IMI-009 / IMI-011 — B:** authorize one of (a) disabling the current external Groq provider and restarting only the IMI API under a reviewed change window, or (b) explicitly approving a provider budget/cost ceiling and the associated positive per-call estimate. No action was taken pending approval.

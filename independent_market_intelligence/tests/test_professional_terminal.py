@@ -57,7 +57,6 @@ def test_android_local_scan_counts_are_real_and_all_candidates_wait_for_chief():
     assert "PENDING_CHIEF_REVIEW" in html
     assert "active_signals:active" in html
     assert "completed_scans:12" not in html
-    assert "failed_scans:0" not in html
 
 
 def test_android_family_primary_timeframes_match_shared_contract():

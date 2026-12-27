@@ -36,6 +36,10 @@ def test_paper_account_uses_persistent_server_ledger_real_quotes_and_no_broker_o
     android = (base.parent / "imi-android" / "app" / "src" / "main" / "assets" / "index.html").read_text(encoding="utf-8")
     for document in (html, android):
         assert "PAPER_ACCOUNT_KEY" not in document
+        assert "generateLocalSignals" not in document
+        assert "signal_emission:'DISABLED'" not in document
+        assert "معاملات زنده: غیرفعال" not in document
+        assert "انتشار سیگنال: غیرفعال" not in document
         assert "/api/paper-trading/account" in document
         assert "/api/paper-trading/positions/open" in document
         assert "/api/paper-trading/positions/" in document
@@ -51,14 +55,13 @@ def test_paper_account_uses_persistent_server_ledger_real_quotes_and_no_broker_o
         assert "هیچ سفارش بروکری ارسال نمی‌شود" in document
 
 
-def test_android_local_scan_counts_are_real_and_all_candidates_wait_for_chief():
+def test_android_signal_generation_is_backend_only_and_candidates_wait_for_chief():
     from pathlib import Path
     html = (Path(__file__).parents[2] / "imi-android/app/src/main/assets/index.html").read_text(encoding="utf-8")
-    assert "completed_scans:completedScans" in html
-    assert "failed_scans:failedScans" in html
-    assert "status:scanStatus" in html
+    assert "api('/api/signals/generate',{method:'POST'})" in html
+    assert "generateLocalSignals" not in html
     assert "PENDING_CHIEF_REVIEW" in html
-    assert "active_signals:active" in html
+    assert "هیچ داده محلی یا شبیه‌سازی‌شده" in html
     assert "completed_scans:12" not in html
 
 

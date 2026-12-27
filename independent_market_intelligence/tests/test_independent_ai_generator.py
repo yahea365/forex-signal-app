@@ -58,6 +58,8 @@ def _config():
 
 def test_generator_configuration_keeps_unknown_costs_null(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
     monkeypatch.delenv("IMI_INDEPENDENT_AI_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
@@ -191,6 +193,8 @@ def test_candidate_builder_rejects_wrong_family_timeframe():
 
 def test_generator_supports_operator_approved_openai_compatible_provider(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
@@ -218,6 +222,8 @@ def test_generator_supports_operator_approved_openai_compatible_provider(monkeyp
 
 def test_generator_rejects_unapproved_generic_provider(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "UNAPPROVED")
@@ -232,6 +238,8 @@ def test_generator_rejects_unapproved_generic_provider(monkeypatch):
 
 def test_generator_does_not_accept_http_provider_endpoint(monkeypatch):
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_API_KEY", "provider-key-" + "x" * 48)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "APPROVED_PROVIDER")
@@ -247,6 +255,7 @@ def test_generator_does_not_accept_http_provider_endpoint(monkeypatch):
 def test_ollama_provider_is_loopback_only_and_needs_no_external_api_secret(monkeypatch):
     from app.research.independent_ai_generator import _configuration
     monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "false")
     monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "OLLAMA")
     monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "OLLAMA")
     for name in (
@@ -290,4 +299,23 @@ def test_ollama_resource_guard_defers_when_swap_is_low_or_load_is_high():
     assert _ollama_resource_guard(mem_available_kb=2 * 1024 * 1024,
                                   swap_free_kb=768 * 1024, load_1m=1.0) is None
 
+def test_external_generator_requires_explicit_cost_approval(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0.01")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "false")
+    with pytest.raises(Exception, match="cost approval"):
+        _configuration()
 
+
+def test_external_generator_requires_positive_cost_estimate(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_EXTERNAL_AI_COST_APPROVED", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "GROQ")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "GROQ")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "0")
+    with pytest.raises(Exception, match="positive operator-supplied estimate"):
+        _configuration()

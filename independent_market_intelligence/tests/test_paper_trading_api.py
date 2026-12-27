@@ -222,7 +222,7 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
     })
     signal = {
         "id": "SIGNAL-002", "created_at": (base + timedelta(minutes=119)).isoformat(),
-        "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
+        "family": "SCALP", "symbol": "EURUSD", "direction": "BUY", "reference_price": 1.1,
         "stop_loss": 1.099, "targets": [1.102], "data_status": "VALID",
         "status": "ACTIVE", "snapshot_id": "SOURCE-001", "source": "provider-a",
     }

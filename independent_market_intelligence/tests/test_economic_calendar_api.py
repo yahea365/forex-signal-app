@@ -93,3 +93,27 @@ def test_calendar_snapshot_ledger_is_append_only(tmp_path, monkeypatch):
     with sqlite3.connect(tmp_path/"economic_calendar.sqlite3") as db:
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("DELETE FROM economic_calendar_snapshots WHERE snapshot_id=?",(stored["snapshot_id"],))
+
+
+def test_economic_calendar_alerts_are_source_backed_and_exact_time_only(monkeypatch):
+    import app.research.economic_calendar_api as api
+    now=datetime.now(timezone.utc)
+    exact={
+        "event_row_id":"a:1","event_id":"a:series","title":"Federal Reserve Interest Rate Decision",
+        "currency":"USD","country_code":"US","importance":"high",
+        "scheduled_at":(now+__import__("datetime").timedelta(minutes=4)).isoformat(),
+        "time_is_exact":True,"actual":None,"forecast":None,"previous":None,
+    }
+    tentative={**exact,"event_row_id":"a:2","title":"Tentative CPI Release","time_is_exact":False}
+    monkeypatch.setenv("IMI_ENV","development")
+    monkeypatch.delenv("IMI_API_TOKEN",raising=False)
+    monkeypatch.setattr(api,"_fetch_range",lambda *args,**kwargs:{
+        "items":[exact,tentative],"snapshot_id":"CAL-SNAPSHOT","checksum_sha256":"a"*64,
+    })
+    result=api.get_economic_calendar_alerts(window_minutes=30,authorization=None)
+    assert result["count"]==1
+    assert result["items"][0]["alert_stage"]=="T-5"
+    assert result["items"][0]["central_bank_event"] is True
+    assert result["items"][0]["related_pairs"]
+    assert result["delivery"]=="IN_APP_API_ONLY_NO_PUSH_NOTIFICATION_CONFIGURED"
+    assert result["items"][0]["forecast"] is None

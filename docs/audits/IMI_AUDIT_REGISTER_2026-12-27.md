@@ -427,3 +427,42 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - The PostgreSQL custom-format dump was recognized and its `pg_restore --list` manifest validated successfully.
 - No production database was created, modified, or restored; no service was restarted; the backup script was not executed. The temporary directory was removed after the check.
 - This is a meaningful archive/SQLite restore validation, but not a full PostgreSQL restore into a temporary server/database. IMI-016 is therefore PARTIALLY VERIFIED, not fully closed.
+
+
+## Consolidated disposition of all 29 audit items — 2026-12-27
+
+Status vocabulary: **BRANCH-IMPLEMENTED** means code/tests/docs are present on the remediation branch but not deployed; **RUNTIME-VERIFIED** means a read-only or explicitly scoped VPS check confirmed the live state; **PARTIAL** means a control exists but a required operational proof is outstanding; **APPROVAL/DEPENDENCY** means a separate credential, signing key, database scope, or infrastructure authorization is required.
+
+| ID | Current disposition | Evidence / remaining acceptance condition |
+|---|---|---|
+| IMI-001 | BRANCH-IMPLEMENTED | Chief decision registry/API and fail-closed paper-entry gate in Android and web terminal; replay API also requires Chief approval. Final CI pending; deployment not authorized. |
+| IMI-002 | BRANCH-IMPLEMENTED | Native bridge target validation and redirect restrictions added with regression tests. Host-level egress enforcement is separately tracked by IMI-019. |
+| IMI-003 | BRANCH-IMPLEMENTED | Future quote/candle timestamps are rejected by freshness validation; regression tests added. |
+| IMI-004 | PARTIAL | Application-level host/redirect checks implemented; network-level egress/DNS restrictions remain IMI-019. |
+| IMI-005 | BRANCH-IMPLEMENTED | Shared primary timeframe contract is used by signal API; Android mapping is asserted. Director context frames are documented as supplementary. |
+| IMI-006 | BRANCH-IMPLEMENTED | Android reports actual requested/completed/failed scan counts and NOT_RUN/COMPLETED/PARTIAL/FAILED; local candidates remain pending Chief. Final CI pending. |
+| IMI-007 | OBSERVATION / NEEDS ACTIVE-SESSION PROOF | The 2026-12-27 Sunday run had zero fresh quotes and failed closed. This is consistent with a closed FX market; a weekday active-session observation is still needed before diagnosing provider reliability. |
+| IMI-008 | PARTIAL | Yahoo is not the primary signal source; invalid OHLC rows are excluded and DXY remains a separately labelled historical feed. Continue to verify no optional/legacy Yahoo path can enter signal decisions. |
+| IMI-009 | BRANCH-IMPLEMENTED / NOT DEPLOYED | Qwen/Ollama loopback provider, default fifth-family configuration, and resource guard are implemented. The live runtime remains unchanged until approved deployment; current low free swap would defer inference. |
+| IMI-010 | BRANCH-IMPLEMENTED | Role counts, configured provider IDs, and verified model-instance counts are separate; unverified models are never counted as connected instances. |
+| IMI-011 | PARTIAL / COST TELEMETRY REQUIRED | External model cost remains explicitly NOT_CONFIGURED; local Qwen compute cost is marked UNMONETIZED. No zero-cost claim is made. Provider billing telemetry requires provider/account access. |
+| IMI-012 | BRANCH-IMPLEMENTED / SCHEDULE DORMANT UNTIL MERGE | Heavy Qwen audit is manual-only; bounded weekly review has resource guards. Qwen service remains on; no full audit/inference was run. |
+| IMI-013 | APPROVAL / MIGRATION DESIGN REQUIRED | PostgreSQL and Redis service checks pass, but application ledgers remain SQLite. No database migration or destructive schema change was performed. |
+| IMI-014 | PARTIAL / NEXT BACKUP PENDING | Cron now invokes Bash at 03:15; existing archive integrity and temporary restore checks pass. Next scheduled archive freshness and offsite backup remain outstanding. |
+| IMI-015 | PARTIAL / QUEUE OWNERSHIP UNCONFIRMED | Redis RDB configuration and PONG are verified; no durable application queue consumer was confirmed. Do not change AOF/persistence until queue ownership and recovery semantics are decided. |
+| IMI-016 | PARTIALLY VERIFIED | 35 restored SQLite copies pass integrity checks and PostgreSQL custom dump manifest passes. Full PostgreSQL restore into a temporary server/database is not done. |
+| IMI-017 | RUNTIME-VERIFIED | IMI-prefixed Prometheus/Node Exporter are active; loopback endpoints and Prometheus scrape targets are up. Legacy unit failures remain untouched because active IMI units are healthy. |
+| IMI-018 | BRANCH-IMPLEMENTED / RUNTIME CONTROLS PENDING | Independent Security Office is in charter, central roles and manifest. Host DLP, access-review automation and incident tooling are not yet deployed. |
+| IMI-019 | APPROVAL REQUIRED | Host firewall, DNS policy and network egress enforcement require separate infrastructure approval; application allowlists are not represented as a substitute. |
+| IMI-020 | SIGNING KEY / RELEASE DESIGN REQUIRED | Independent manifest/artifact signature and anti-downgrade verification require an independently protected publisher key and release process. No key was generated or changed. |
+| IMI-021 | SCAN PASS / SCOPE RECORDED | Latest Gitleaks history scan succeeded with no findings in the reported 30-commit scan scope. Secret rotation was not needed or performed; repeat scan after final branch changes remains part of CI. |
+| IMI-022 | PARTIAL | Chief gate is enforced for local paper entries, but the account ledger remains device-local. Central persistence and cross-device reconciliation are outstanding. |
+| IMI-023 | PARTIAL | Server replay uses explicit trading-cost assumptions; local account P&L is labelled gross before commission/swap/slippage. Net local accounting is not implemented. |
+| IMI-024 | NOT IMPLEMENTED / DESIGN REQUIRED | Persistent server-side open-position monitoring is absent; local page-dependent monitoring is not described as durable. |
+| IMI-025 | RESEARCH VALIDATION REQUIRED | GARCH/Kalman/regime/FFT/Wavelet code remains research-only until independently tested, calibrated, cost-adjusted and evaluated out-of-sample. |
+| IMI-026 | RESEARCH ROADMAP ONLY | LOB/depth, OFI, aggressor-side/tick data, Hawkes, liquidity/adverse selection and trusted news/calendar integration are not claimed as operational capabilities. |
+| IMI-027 | BRANCH-IMPLEMENTED | CI now separates Python tests, dependency audit, workflow YAML parsing, Android source validation, Gitleaks and scoped VPS diagnostics. Final test run is pending. |
+| IMI-028 | BRANCH-IMPLEMENTED / NOT DEPLOYED | Health exposes version/commit/branch/time; deployment workflow checks fail-closed mode and authenticated readiness after restart. No production deploy was run. |
+| IMI-029 | BRANCH-IMPLEMENTED | Full Qwen audit is no longer push-triggered and is manual-only; weekly review is resource-bounded. No heavy Qwen audit was run. |
+
+No item is marked fully closed solely because a document or status field changed. Production deployment, live trading, ELIA projects, destructive database work, firewall changes, signing-key operations and external-cost activation remain outside this remediation branch.

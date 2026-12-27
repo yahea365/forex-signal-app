@@ -10,9 +10,9 @@ import math
 from typing import Any
 
 FAMILY_TARGETS = {
-    "SCALP": {"minimum": 20, "maximum": 25, "unit": "per_day"},
-    "SWING": {"minimum": 3, "maximum": 5, "unit": "per_day"},
-    "MULTI_DAY": {"minimum": 1, "maximum": 2, "unit": "per_day"},
+    "SCALP": {"minimum": 15, "maximum": 20, "unit": "per_day"},
+    "SWING": {"minimum": 1, "maximum": 3, "unit": "per_day"},
+    "MULTI_DAY": {"minimum": 1, "maximum": 1, "unit": "per_day"},
 }
 TURNING_POINT_POLICY = {
     "family": "FUTURE_TURNING_POINT",

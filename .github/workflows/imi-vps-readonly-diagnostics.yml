@@ -112,12 +112,12 @@ jobs:
             find "$HOME" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -not -path '*/actions-runner/*' -print 2>/dev/null | head -20
             echo "DATABASE / ARCHIVE FILE METADATA UNDER RUNNER HOME"
             find "$HOME" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql*' -o -iname '*.sqlite*' -o -iname '*.db' -o -iname '*.tar.gz' -o -iname '*.zip' \) -not -path '*/actions-runner/*' -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
-              sort -r | head -20
+              sort -r | sed -n '1,20p'
             echo "BACKUP DIRECTORY CONTENT METADATA"
             if [ -d "$HOME/backups" ]; then
               du -sh "$HOME/backups" 2>/dev/null || true
               find "$HOME/backups" -maxdepth 3 -type f -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
-                sort -r | head -30
+                sort -r | sed -n '1,30p'
               LATEST_BACKUP="$(find "$HOME/backups/imi" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\n' 2>/dev/null | sort -r | head -1)"
               if [ -n "$LATEST_BACKUP" ]; then
                 if gzip -t "$HOME/backups/imi/$LATEST_BACKUP" 2>/dev/null && tar -tzf "$HOME/backups/imi/$LATEST_BACKUP" >/dev/null 2>&1; then

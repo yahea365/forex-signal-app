@@ -42,6 +42,31 @@ jobs:
             echo "IMI VPS READ-ONLY DIAGNOSTICS"
             date -u '+UTC=%Y-%m-%dT%H:%M:%SZ'
             echo "HOST=$(hostname) USER=$(id -un)"
+            echo "=== AI / PROVIDER CONFIGURATION METADATA (NO SECRET VALUES) ==="
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+          path = Path.home() / ".config/imi/runtime.env"
+          values = {}
+          if path.is_file():
+              for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  line = raw.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  if line.startswith("export "):
+                      line = line[7:].lstrip()
+                  key, sep, value = line.partition("=")
+                  if sep:
+                      values[key.strip()] = value.strip().strip("\\\"").strip("'")
+          for key in ("IMI_ENABLE_EXTERNAL_AI", "IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "IMI_ENABLE_SCHEDULER", "IMI_MARKET_SCAN_ENABLED"):
+              print(f"{key}={values.get(key, 'UNSET')}")
+          for key in sorted(k for k in values if re.search(r"(PROVIDER|MODEL)", k, re.I) and not re.search(r"(KEY|TOKEN|SECRET|PASSWORD)", k, re.I)):
+              value = values[key]
+              safe = value if re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", value) else ("SET_UNPRINTED" if value else "EMPTY")
+              print(f"{key}={safe}")
+          for key in sorted(k for k in values if re.search(r"(API_KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION|CREDENTIAL)", k, re.I)):
+              print(f"{key}_PRESENT={'YES' if values[key] else 'NO'}")
+          PY
             echo "=== LOAD ==="
             uptime
             cat /proc/loadavg

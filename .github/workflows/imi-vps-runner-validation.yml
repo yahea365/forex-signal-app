@@ -193,7 +193,22 @@ jobs:
               if value:
                   timestamps.append(datetime.fromisoformat(value.replace("Z","+00:00")))
           if not items or not timestamps:
-              raise SystemExit("No provenance-stamped candidate report is available")
+              quote_path=Path("/tmp/imi-biquote-live.json")
+              quotes=json.loads(quote_path.read_text()) if quote_path.exists() else {}
+              rows=quotes.get("quotes", [])
+              diagnostics=report.get("scan_diagnostics", [])
+              all_closed=(quotes.get("status")=="NO_FRESH_QUOTES" and bool(rows)
+                          and all(row.get("freshness")=="CLOSED" for row in rows))
+              stale_only=(bool(diagnostics) and all(
+                  item.get("status")=="FAILED_CLOSED"
+                  and any(term in str(item.get("reason","")).lower()
+                          for term in ("stale","closed","fresh"))
+                  for item in diagnostics))
+              if all_closed and stale_only:
+                  print("IMI_SCAN_VALIDATION=BLOCKED_MARKET_CLOSED")
+                  print("IMI_SCAN_VALIDATION_NOTE=No fresh quotes while every provider symbol reports CLOSED; zero candidates is the safe expected result.")
+                  raise SystemExit(0)
+              raise SystemExit("No provenance-stamped candidate report is available and the market-closed condition was not verified")
           newest=max(timestamps)
           age=(datetime.now(timezone.utc)-newest).total_seconds()
           print("IMI_LATEST_REPORT_AGE_SECONDS",round(age,1))

@@ -1,9 +1,9 @@
-"""Four differentiated, research-only market-family engines.
+"""Four differentiated family engines for candidate consistency and pivot detection.
 
-These engines use only fields present in validated OHLC snapshots. They explicitly
-identify unavailable tick/order-book, macro and cross-asset inputs rather than
-pretending candle proxies are those data. Their outputs are diagnostics, not votes
-or trade signals.
+These engines use only validated OHLC snapshots and explicitly identify unavailable
+tick/order-book, macro and cross-asset inputs. They may gate a family candidate or
+supply a confirmed turning-point research candidate; they never publish, approve,
+or execute a trade. Chief approval remains mandatory.
 """
 from __future__ import annotations
 
@@ -177,7 +177,9 @@ def run_family_engine(snapshot: Any, family: str) -> dict:
     return {
         **result,
         "diagnostic_only": True,
-        "signal_voting": "FORBIDDEN",
-        "signal_emission": "DISABLED",
-        "trading": "DISABLED",
+        "signal_role": "FAMILY_SPECIFIC_CANDIDATE_GATE_OR_CONFIRMED_PIVOT_RESEARCH",
+        "standalone_signal_authority": "FORBIDDEN",
+        "publication": "PENDING_MANAGER_AND_CHIEF_APPROVAL",
+        "execution": "PAPER_ONLY_AFTER_APPROVAL",
+        "trading": "NO_BROKER_ORDER_ROUTE",
     }

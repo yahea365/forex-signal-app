@@ -244,6 +244,7 @@ def _stored_signal(signal_id: str) -> dict[str, Any] | None:
     return _registered_signal(signal_id)
 
 
+@router.post("/api/chief/signal-decisions")
 def record_chief_signal_decision(body: ChiefDecisionInput,
                                  authorization: str | None = Header(default=None)):
     _authorize(authorization)

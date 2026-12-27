@@ -285,6 +285,29 @@ jobs:
           else
             echo "IMI_SERVICE_PROCESS=NOT_FOUND"
           fi
+          echo "=== WAIT FOR IMI API AFTER ANY CONFIGURATION RESTART ==="
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 3 http://127.0.0.1:8018/health \
+                -o "$RUNNER_TEMP/imi-health.json"; then
+              echo "IMI_API_HEALTH=AVAILABLE"
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "IMI_API_HEALTH=UNAVAILABLE"
+              echo "=== PROCESS SNAPSHOT ==="
+              pgrep -a -u "$(id -u)" -f '[u]vicorn app.main:app' || true
+              ps -eo user,pid,ppid,stat,etime,comm | awk '$1=="imi-runner" {print}' | head -40
+              echo "=== SERVICE LOG (REDACTED) ==="
+              if [ -f "$HOME/imi-runtime/logs/service.log" ]; then
+                tail -80 "$HOME/imi-runtime/logs/service.log" |
+                  sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret|authorization)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+              else
+                echo "SERVICE_LOG=NOT_FOUND"
+              fi
+              exit 1
+            fi
+            sleep 1
+          done
           echo "=== AUTHENTICATED GENERATOR STATUS (REDACTED) ==="
           token="$(python3 - "$HOME/.config/imi/runtime.env" <<'PY'
           import sys
@@ -297,21 +320,32 @@ jobs:
           print(values.get("IMI_API_TOKEN",""))
           PY
           )"
-          if [[ "${#token}" -ge 32 ]] && curl --fail --silent --show-error --max-time 8 \
-              -H "Authorization: Bearer $token" \
-              http://127.0.0.1:8018/api/research/independent-ai/generator/status \
-              -o "$RUNNER_TEMP/imi-local-ai-status.json"; then
-            python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
+          if [[ "${#token}" -lt 32 ]]; then
+            echo "API_TOKEN_STATUS=INVALID"
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 8 \
+            -H "Authorization: Bearer $token" \
+            http://127.0.0.1:8018/api/research/independent-ai/generator/status \
+            -o "$RUNNER_TEMP/imi-local-ai-status.json"
+          python3 - "$RUNNER_TEMP/imi-local-ai-status.json" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))
-          for key in ("status","reason","provider_id","model_id","local_provider",
-                      "signal_emission","decision_authority","trading"):
-              if key in data:
-                  print(f"API_{key.upper()}={str(data[key])[:240]}")
+          required={
+              "provider_id":"OLLAMA",
+              "model_id":"qwen2.5-coder:3b",
+              "local_provider":True,
+              "signal_emission":"DISABLED",
+              "decision_authority":"RESEARCH_CANDIDATE_ONLY",
+              "trading":"DISABLED",
+          }
+          for key,value in required.items():
+              actual=data.get(key)
+              print(f"API_{key.upper()}={actual}")
+              if actual != value:
+                  raise SystemExit(f"Local AI runtime invariant failed: {key}")
+          print("API_GENERATOR_STATUS=VERIFIED")
           PY
-          else
-            echo "API_GENERATOR_STATUS=UNAVAILABLE"
-          fi
           unset token
           echo "RUNTIME_MODIFIED=false"
           echo "SERVICE_RESTARTED=false"

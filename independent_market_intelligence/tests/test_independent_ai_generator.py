@@ -289,3 +289,21 @@ def test_ollama_resource_guard_defers_when_swap_is_low_or_load_is_high():
                                swap_free_kb=768 * 1024, load_1m=1.6)
     assert _ollama_resource_guard(mem_available_kb=2 * 1024 * 1024,
                                   swap_free_kb=768 * 1024, load_1m=1.0) is None
+
+
+def test_ollama_candidate_records_local_compute_cost_as_unmonetized(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_GENERATOR_ENABLED", "true")
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "OLLAMA")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "OLLAMA")
+    for name in (
+        "IMI_INDEPENDENT_AI_API_KEY", "GROQ_API_KEY",
+        "IMI_INDEPENDENT_AI_MODEL_ID", "IMI_INDEPENDENT_AI_MODEL_VERSION",
+        "IMI_INDEPENDENT_AI_BASE_URL", "IMI_INDEPENDENT_AI_ALLOWED_HOSTS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    config = _configuration()
+    candidate = _build_candidate(
+        _snapshot(), "AI-SCOPE-SCALP-001", config, _output(), _system_prompt("SCALP")
+    )
+    assert candidate["model"]["provider_id"] == "OLLAMA"
+    assert candidate["model"]["provider_compute_cost_status"] == "LOCAL_RESOURCE_COST_UNMONETIZED"

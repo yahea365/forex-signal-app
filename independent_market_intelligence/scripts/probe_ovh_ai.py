@@ -30,7 +30,10 @@ def _write_receipt(receipt: dict) -> str:
 
 
 def main() -> int:
-    if os.getenv("IMI_EXTERNAL_AI_SMOKE_APPROVED", "false").strip().lower() != "true":
+    if (
+        os.getenv("IMI_EXTERNAL_AI_SMOKE_APPROVED", "false").strip().lower() != "true"
+        or os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() != "true"
+    ):
         receipt = {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "provider_id": "OVHCLOUD_AI_ENDPOINTS_ANONYMOUS",

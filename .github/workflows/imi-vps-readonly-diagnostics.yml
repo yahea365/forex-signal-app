@@ -83,6 +83,13 @@ jobs:
             else
               echo "BACKUP_LOG_PRESENT=false"
             fi
+            if [ -f "$HOME/backups/imi/backup-cron.log" ]; then
+              echo "BACKUP_CRON_LOG_PRESENT=true"
+              tail -20 "$HOME/backups/imi/backup-cron.log" |
+                sed -E 's#(postgres(ql)?://)[^[:space:]]+#\1[REDACTED]#g; s/((password|token|secret)[=: ]+)[^[:space:]]+/\1[REDACTED]/Ig'
+            else
+              echo "BACKUP_CRON_LOG_PRESENT=false"
+            fi
             if command -v journalctl >/dev/null 2>&1; then
               journalctl -u cron --since "48 hours ago" -o short-iso --no-pager 2>/dev/null |
                 grep -F "run_imi_backup.sh" | tail -10 || true
@@ -142,7 +149,7 @@ jobs:
               echo "BACKUP_SCRIPT=NOT_FOUND"
             fi
             echo "CRON SCHEDULE INVENTORY (TIMING AND COMMAND BASENAME ONLY)"
-            (crontab -l 2>/dev/null | awk 'NF && $1 !~ /^#/ && ($1 ~ /^[0-9*@]/) {n=split($6,a,"/"); print "CRON_ENTRY schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
+            (crontab -l 2>/dev/null | awk 'NF && $1 !~ /^#/ && ($1 ~ /^[0-9*@]/) {cmd="UNKNOWN"; for(i=6;i<=NF;i++) if($i ~ /\.sh$/) {n=split($i,a,"/"); cmd=a[n]} print "CRON_ENTRY schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" cmd}' || true)
             echo "BACKUP SCHEDULE METADATA (TIMING AND COMMAND BASENAME ONLY)"
             (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {n=split($6,a,"/"); print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
             systemctl list-timers --all --no-pager 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /backup|imi/ {print $1, $2, $3, $4}' | head -20

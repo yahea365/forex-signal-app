@@ -29,23 +29,25 @@ def test_root_route_serves_new_terminal_and_legacy_dashboard_is_preserved():
     assert 'dashboard.html' in main
 
 
-def test_paper_account_uses_fixed_capital_real_quotes_and_no_broker_orders():
+def test_paper_account_uses_persistent_server_ledger_real_quotes_and_no_broker_orders():
     base = Path(__file__).resolve().parents[1]
     html = (base / "app" / "professional_terminal.html").read_text(encoding="utf-8")
     android = (base.parent / "imi-android" / "app" / "src" / "main" / "assets" / "index.html").read_text(encoding="utf-8")
     for document in (html, android):
-        assert "PAPER_ACCOUNT_KEY='imi_paper_account_v1'" in document
-        assert "starting_capital_usd:100,balance_usd:100" in document
-        assert "lot_size:.01" in document
-        assert "/api/data/free/biquote-live" in document
-        assert "chief_decision_status!=='APPROVE'" in document
-        assert "paper_trading_eligible!==true" in document
+        assert "PAPER_ACCOUNT_KEY" not in document
+        assert "/api/paper-trading/account" in document
+        assert "/api/paper-trading/positions/open" in document
+        assert "/api/paper-trading/positions/" in document
+        assert "/api/paper-trading/market-snapshot" in document
+        assert "paper_trading_eligible" in document
+        assert "chief_decision_status" in document
         assert "chief_approval_id" in document
-        assert "GROSS_BEFORE_COMMISSION_SWAP_SLIPPAGE" in document
-        assert "TAKE_PROFIT_1" in document
-        assert "MANUAL_PAPER_CLOSE" in document
-        assert "کمیسیون، Swap و لغزش کسر نشده‌اند" in document
-        assert "هیچ سفارشی به بروکر ارسال نمی‌شود" in document
+        assert "paperCommission" in document
+        assert "paperSlippage" in document
+        assert "paperSwap" in document
+        assert "SERVER PAPER LEDGER" in document
+        assert "Spread از Bid/Ask تازه BiQuote در سمت سرور می‌آید" in document
+        assert "هیچ سفارش بروکری ارسال نمی‌شود" in document
 
 
 def test_android_local_scan_counts_are_real_and_all_candidates_wait_for_chief():

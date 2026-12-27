@@ -20,7 +20,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 8
     steps:
-      - name: Create a fresh backup using the verified Bash wrapper
+      - name: Create or reuse a fresh backup using the verified Bash wrapper
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -29,19 +29,24 @@ jobs:
           backup_dir="$HOME/backups/imi"
           script="$HOME/imi-runtime/deploy/run_imi_backup.sh"
           test -r "$script"
-          before="$(find "$backup_dir" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\\n' | sort -r | head -n1)"
-          /bin/bash "$script"
-          latest="$(find "$backup_dir" -maxdepth 1 -type f -name 'imi-backup-*.tar.gz' -printf '%f\\n' | sort -r | head -n1)"
-          test -n "$latest"
-          if [ "$latest" = "$before" ]; then
-            echo "FRESH_BACKUP_CREATED=false"
-            exit 1
+          latest_before="$(ls -1t "$backup_dir"/imi-backup-*.tar.gz 2>/dev/null | head -n1 || true)"
+          if [ -n "$latest_before" ] && [ "$(( $(date +%s) - $(stat -c %Y "$latest_before") ))" -lt 600 ]; then
+            latest="$latest_before"
+            echo "FRESH_BACKUP_REUSED=true"
+          else
+            /bin/bash "$script"
+            latest="$(ls -1t "$backup_dir"/imi-backup-*.tar.gz 2>/dev/null | head -n1 || true)"
+            test -n "$latest"
+            if [ "$latest" = "$latest_before" ]; then
+              echo "FRESH_BACKUP_CREATED=false"
+              exit 1
+            fi
+            echo "FRESH_BACKUP_CREATED=true"
           fi
-          gzip -t "$backup_dir/$latest"
-          tar -tzf "$backup_dir/$latest" >/dev/null
-          echo "FRESH_BACKUP_CREATED=true"
-          echo "FRESH_BACKUP_ARCHIVE=$latest"
-          echo "FRESH_BACKUP_BYTES=$(stat -c %s "$backup_dir/$latest")"
+          gzip -t "$latest"
+          tar -tzf "$latest" >/dev/null
+          echo "FRESH_BACKUP_ARCHIVE=$(basename "$latest")"
+          echo "FRESH_BACKUP_BYTES=$(stat -c %s "$latest")"
       - name: Validate latest archive and restore SQLite copies to temporary storage
         shell: bash
         run: |

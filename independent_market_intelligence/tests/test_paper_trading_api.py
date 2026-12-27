@@ -35,9 +35,10 @@ def test_paper_replay_registry_is_append_only_and_checksum_verified(tmp_path, mo
         _load(stored["run_id"])
 
 
-def test_replay_api_uses_only_stored_snapshot_provenance(tmp_path, monkeypatch):
+def test_replay_api_uses_only_chief_approved_signal_and_later_stored_snapshot(tmp_path, monkeypatch):
     from datetime import datetime, timezone, timedelta
     from app.data.snapshot_registry import SnapshotRegistry
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
     from app.research.paper_trading_api import PaperReplayInput, create_paper_replay
 
     monkeypatch.setenv("IMI_ENV", "development")
@@ -46,24 +47,49 @@ def test_replay_api_uses_only_stored_snapshot_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr("app.research.paper_trading_api.DATA_DIR", tmp_path)
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", tmp_path / "paper.sqlite3")
     base = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    rows = []
-    for i in range(120):
-        price = 1.1000
-        rows.append({
-            "timestamp": (base + timedelta(minutes=i)).isoformat(),
-            "open": price, "high": 1.1030 if i == 119 else 1.1005,
-            "low": 1.0995, "close": 1.1020 if i == 119 else price,
-        })
-    SnapshotRegistry(str(tmp_path / "snapshots.sqlite3")).save({
-        "snapshot_id": "SNAP-API-001", "symbol": "EURUSD", "timeframe": "M5",
-        "source": "approved-test-provider", "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
+    registry = SnapshotRegistry(str(tmp_path / "snapshots.sqlite3"))
+    provenance = {
+        "symbol": "EURUSD", "timeframe": "M5", "source": "approved-test-provider",
         "source_license_ref": "licence-ref-001", "provider_dataset_id": "dataset-001",
-        "candles": rows,
+    }
+    before = [{
+        "timestamp": (base + timedelta(minutes=i)).isoformat(),
+        "open": 1.1, "high": 1.1005, "low": 1.0995, "close": 1.1,
+    } for i in range(120)]
+    after = [{
+        "timestamp": (base + timedelta(minutes=120+i)).isoformat(),
+        "open": 1.1, "high": 1.103 if i == 59 else 1.1005,
+        "low": 1.0995, "close": 1.102 if i == 59 else 1.1,
+    } for i in range(120)]
+    initial = registry.save({
+        **provenance, "snapshot_id": "SNAP-API-INITIAL",
+        "source_timestamp": (base + timedelta(minutes=119)).isoformat(), "candles": before,
     })
+    registry.save({
+        **provenance, "snapshot_id": "SNAP-API-OUTCOME",
+        "source_timestamp": (base + timedelta(minutes=239)).isoformat(), "candles": after,
+    })
+    issued = (base + timedelta(minutes=119)).isoformat()
+    signal = {
+        "signal_id": "SIGNAL-API-001", "created_at": issued, "family": "SCALP",
+        "symbol": "EURUSD", "timeframe": "M5", "direction": "BUY", "entry": 1.1,
+        "stop_loss": 1.099, "take_profits": [1.102], "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "candidate_state": "PENDING_CHIEF_REVIEW", "snapshot_id": "SNAP-API-INITIAL",
+        "snapshot_sha256": initial["checksum_sha256"], "source": "approved-test-provider",
+    }
+
+    class FakeStore:
+        def get(self, signal_id):
+            return signal if signal_id == "SIGNAL-API-001" else None
+
+    monkeypatch.setattr("app.main.STORE", FakeStore())
+    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+        signal_id="SIGNAL-API-001", origin_family="SCALP", decision="APPROVE",
+        rationale="Chief reviewed the immutable source snapshot; research-only replay.",
+        evidence_refs=["SNAP-API-INITIAL", initial["checksum_sha256"], "licence-ref-001", "dataset-001"],
+    )
     request = PaperReplayInput(trades=[{
-        "trade_id": "T-API-001", "snapshot_id": "SNAP-API-001", "symbol": "EURUSD",
-        "direction": "BUY", "entry_price": 1.1000, "stop_loss": 1.0990,
-        "take_profit": 1.1020, "issued_at": base.isoformat(),
+        "signal_id": "SIGNAL-API-001", "outcome_snapshot_id": "SNAP-API-OUTCOME",
         "quote_to_usd_rate_at_exit": 1.0,
         "costs": {"spread_price": 0.0001, "slippage_price_per_side": 0.00001,
                   "commission_usd_round_turn": 0.07, "swap_usd": 0.0},
@@ -71,7 +97,7 @@ def test_replay_api_uses_only_stored_snapshot_provenance(tmp_path, monkeypatch):
     result = create_paper_replay(request, authorization=None)
     assert result["starting_capital_usd"] == 100.0
     assert result["fixed_lot_per_trade"] == 0.01
-    assert result["results"][0]["source_snapshot_id"] == "SNAP-API-001"
+    assert result["results"][0]["source_snapshot_id"] == "SNAP-API-OUTCOME"
     assert result["results"][0]["provider_dataset_id"] == "dataset-001"
     assert result["results"][0]["status"] == "CLOSED"
 

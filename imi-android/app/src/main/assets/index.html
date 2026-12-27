@@ -513,7 +513,7 @@ function renderSignals(){
   const stamp=x.created_at||x.generated_at;
   const id=encodeURIComponent(String(x.signal_id||x.id));
   const chief=x.chief_decision_status||'PENDING';
-  const review=chief==='PENDING'
+  const review=chief!=='APPROVE'
    ?'<div class="row"><button onclick="reviewSignal(\x27'+id+'\x27,\x27APPROVE\x27)">تأیید Chief</button><button class="secondary" onclick="reviewSignal(\x27'+id+'\x27,\x27REQUEST_EVIDENCE\x27)">درخواست مدرک</button><button class="secondary" onclick="reviewSignal(\x27'+id+'\x27,\x27REJECT\x27)">رد</button></div>'
    :'<div class="small">تصمیم Chief: '+esc(chief)+' · شناسه تصمیم: '+esc(x.chief_decision_id||'—')+'</div>';
   const paper=x.paper_trading_eligible===true&&x.chief_approval_id

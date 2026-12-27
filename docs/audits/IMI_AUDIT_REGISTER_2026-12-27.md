@@ -380,3 +380,12 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - Offsite configuration was not present at the checked rclone path.
 - The 22:30 cron entry invokes `run_imi_backup.sh` directly, but `backup-cron.log` records `Permission denied` for that script on 2026-12-26. The scheduled backup is therefore not verified as successful after 2026-12-25. The script's permission/syntax are being checked read-only; no chmod, crontab edit, or backup execution has been performed.
 - IMI-016 restore drill remains unperformed. Restoring production data or changing the backup schedule is held until a safe scope and authorization are confirmed.
+
+
+### Backup cron repair verification — 2026-12-27 06:32 UTC
+
+- Root cause confirmed: `run_imi_backup.sh` is readable by `imi-runner`, passes `bash -n`, but has mode `0644` (not executable). The existing cron entry attempted direct execution and logged `Permission denied`.
+- Applied a narrowly scoped, reversible crontab correction: the same single 22:30 entry now invokes `/bin/bash /home/imi-runner/imi-runtime/deploy/run_imi_backup.sh`.
+- Post-write verification confirmed the schedule is still `30 22 * * *`, every other crontab line is unchanged, and the entry invokes Bash.
+- No file mode change, backup-script execution, database write, service restart, firewall change, or secret read occurred.
+- This repairs the invocation only. The next scheduled backup has not yet run, so backup freshness is still NOT VERIFIED. Offsite backup remains unconfigured; restore drill remains outstanding.

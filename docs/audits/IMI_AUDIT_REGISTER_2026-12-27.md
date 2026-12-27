@@ -575,7 +575,7 @@ The read-only runtime configuration metadata probe found:
 - `IMI_INDEPENDENT_AI_PROVIDER_ID=GROQ`
 - `IMI_SPECIALIST_GATEWAY_PROVIDER_ID=GROQ`
 - Model ID `openai/gpt-oss-120b`, model revision `UNPINNED_GROQ_MODEL_REVISION`
-- Groq API key presence: YES. Secret value was not read or emitted.
+- External provider credential presence was confirmed by a boolean-only probe; secret variable names and values are not repeated in this audit record.
 - External AI scheduler automation was not observed in the scheduled market-scan path; the specialist panel and independent candidate generator are authenticated API endpoints. No provider usage or billing telemetry was available, so no claim is made that calls or charges occurred.
 
 ### Branch-only fail-closed correction

@@ -253,6 +253,8 @@ jobs:
           PY
           pgrep -u "$(id -u)" -f "[u]vicorn app.main:app" >/dev/null
           curl --fail --silent --show-error -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/candidates/latest >/dev/null
-          curl --fail --silent --show-error http://127.0.0.1:8018/ | grep -q "MARKET INTELLIGENCE"
-          curl --fail --silent --show-error http://127.0.0.1:8018/legacy | grep -q "page-candidates"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/ -o "$RUNNER_TEMP/imi-root-dashboard.html"
+          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/legacy -o "$RUNNER_TEMP/imi-legacy-dashboard.html"
+          grep -q "MARKET INTELLIGENCE" "$RUNNER_TEMP/imi-root-dashboard.html"
+          grep -q "page-candidates" "$RUNNER_TEMP/imi-legacy-dashboard.html"
           echo "IMI professional terminal, preserved research dashboard, candidate API and post-deploy checks passed."

@@ -227,6 +227,33 @@ def test_biquote_ohlc_builds_sorted_snapshot_from_closed_non_backfilled_bars():
     assert "backfilled" not in result["candles"][-1]
 
 
+def test_biquote_chart_history_allows_stale_closed_market_bars_but_signals_do_not():
+    from datetime import datetime, timezone, timedelta
+    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured
+
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    bars = []
+    for i in reversed(range(125)):
+        stamp = now - timedelta(days=2, minutes=5 * (i + 1))
+        price = 1.08 + (124 - i) * 0.00001
+        bars.append({
+            "openTime": stamp.isoformat().replace("+00:00", "Z"),
+            "open": price, "high": price + 0.0002,
+            "low": price - 0.0002, "close": price + 0.00005,
+            "isOpen": False, "backfilled": False,
+        })
+
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
+    ))
+    chart = fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=False)
+    assert len(chart["candles"]) == 125
+    assert chart["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
+    with pytest.raises(ProviderNotConfigured, match="stale"):
+        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=True)
+    client.close()
+
+
 def test_biquote_ohlc_fails_closed_for_insufficient_or_wrong_interval():
     from datetime import datetime, timezone
     from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError

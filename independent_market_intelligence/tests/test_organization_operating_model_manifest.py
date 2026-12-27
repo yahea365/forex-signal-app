@@ -75,3 +75,17 @@ def test_ai_role_counts_are_not_misreported_as_connected_models_or_costs():
     assert team["configured_provider_id_count"] == 2
     assert team["verified_model_instance_count"] == 0
     assert team["external_model_cost_usd"] is None
+
+
+def test_organization_manifest_reports_allowlisted_ollama_as_configured_not_verified(monkeypatch):
+    monkeypatch.setenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "OLLAMA")
+    monkeypatch.setenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "OLLAMA")
+    manifest = build_organization_manifest()
+    ai = manifest["families"]["INDEPENDENT_AI"]
+    assert ai["configured_provider_ids"] == ["OLLAMA"]
+    assert ai["configured_provider_id_count"] == 1
+    assert ai["verified_model_instance_count"] == 0
+    assert ai["model_instance_count_status"] == "CONFIGURED_NOT_RUNTIME_VERIFIED"
+    assert ai["provider_status"] == "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED"
+    assert ai["provider_compute_cost_status"] == "LOCAL_RESOURCE_COST_UNMONETIZED"
+    assert manifest["implementation_status"]["local_qwen"] == "CONFIGURED_NOT_RUNTIME_VERIFIED"

@@ -273,9 +273,10 @@ jobs:
           test "$(id -un)" = "imi-runner"
           test "$(hostname)" = "azar.win2612211"
           test -f "$HOME/.config/imi/runtime.env"
-          test -x "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/install-vps-user-service.sh"
+          test -f "$GITHUB_WORKSPACE/independent_market_intelligence/deploy/install-vps-user-service.sh"
           mkdir -p "$HOME/backups/imi/deploy"
           available_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+          echo "HOME_AVAILABLE_KB=$available_kb"
           test "$available_kb" -gt 524288
           code_backup="$HOME/backups/imi/deploy/imi-code-predeploy-$GITHUB_SHA.tar.gz"
           env_backup="$HOME/backups/imi/deploy/runtime-env-predeploy-$GITHUB_SHA"

@@ -164,6 +164,20 @@ jobs:
             else
               echo "redis-cli=NOT_INSTALLED"
             fi
+            echo "=== DEPLOY ROLLBACK SNAPSHOT PREFLIGHT (READ-ONLY) ==="
+            for item in "$HOME/imi-runtime/app" "$HOME/imi-runtime/deploy" "$HOME/imi-runtime/requirements-runtime.txt" "$HOME/backups/imi/deploy"; do
+              if [ -e "$item" ]; then
+                du -sh "$item" 2>/dev/null || true
+                stat -c 'PATH=%n TYPE=%F MODE=%a OWNER=%U:%G' "$item" 2>/dev/null || true
+              else
+                echo "PATH_NOT_FOUND=$item"
+              fi
+            done
+            df -h "$HOME/backups/imi/deploy" 2>/dev/null || true
+            df -i "$HOME/backups/imi/deploy" 2>/dev/null || true
+            ulimit -f
+            if command -v quota >/dev/null 2>&1; then quota -s 2>&1 | head -10; else echo "QUOTA_TOOL=NOT_INSTALLED"; fi
+            find "$HOME/imi-runtime/app" "$HOME/imi-runtime/deploy" -type f -size +50M -printf '%p %s bytes\n' 2>/dev/null | head -20
             echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
             echo "BACKUP DIRECTORIES UNDER RUNNER HOME (EXCLUDING CHECKOUT)"
             find "$HOME" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -not -path '*/actions-runner/*' -print 2>/dev/null | head -20

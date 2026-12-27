@@ -30,7 +30,7 @@ PROVIDER_ID = "BIQUOTE_PUBLIC_ECONOMIC_CALENDAR"
 TERMS_URL = "https://api.biquote.io/terms.html"
 ALLOWED_IMPORTANCE = {"low", "medium", "high"}
 ALLOWED_TYPES = {"event", "indicator", "holiday"}
-ALLOWED_CURRENCIES = {"USD","EUR","GBP","JPY","AUD","CAD","CHF","NZD","CNY","TRY","SEK","NOK","DKK","PLN","CZK","HUF","RON","BGN","HRK","ISK","ZAR","MXN","BRL","INR","KRW","SGD","HKD","THB","IDR","MYR","PHP","AED","SAR","ILS","ALL"}
+
 
 
 def _canonical(value: Any) -> str:
@@ -64,7 +64,7 @@ def _validate_event(raw: Any, index: int, retrieved_at: str) -> dict[str, Any]:
         raise BiQuoteContextContractError(f"calendar row {index} has invalid importance/type")
     country=raw["countryCode"].strip().upper()
     currency=raw["currency"].strip().upper()
-    if len(country)!=2 or not country.isalpha() or currency not in ALLOWED_CURRENCIES:
+    if len(country)!=2 or not country.isalpha() or (currency != "ALL" and (len(currency)!=3 or not currency.isalpha())):
         raise BiQuoteContextContractError(f"calendar row {index} has invalid country/currency")
     values={}
     for key in ("actual","forecast","previous","revisedPrevious"):

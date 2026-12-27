@@ -6,16 +6,22 @@ import pytest
 from app.research.chief_decision_registry import ChiefDecisionRegistry
 
 
-def test_chief_decision_registry_rejects_ai_as_signal_origin(tmp_path):
+def test_chief_decision_records_ai_candidate_review_without_signal_or_execution(tmp_path):
     registry = ChiefDecisionRegistry(str(tmp_path / "chief.sqlite3"))
-    with pytest.raises(ValueError, match="AI is advisory-only"):
-        registry.append(
-            signal_id="AI-CANDIDATE-001",
-            origin_family="AI",
-            decision="APPROVE",
-            rationale="AI candidates may advise but cannot originate signals.",
-            evidence_refs=["snapshot-1", "news-ECB-2"],
-        )
+    result = registry.append(
+        signal_id="AI-CANDIDATE-001",
+        origin_family="AI",
+        decision="APPROVE",
+        rationale="Evidence reviewed by Chief; research candidate only.",
+        evidence_refs=["snapshot-1", "news-ECB-2"],
+    )
+    assert result["origin_family"] == "AI"
+    assert result["authority"] == "CHIEF_DECISION_ENGINEER"
+    assert result["decision"] == "APPROVE"
+    assert result["evidence_refs"] == ["news-ECB-2", "snapshot-1"]
+    assert result["signal_output"] == "DISABLED_RESEARCH_ONLY"
+    assert result["broker_execution"] == "DISABLED"
+    assert registry.list(10)[0]["decision_id"] == result["decision_id"]
 
 
 def test_chief_decision_rejects_missing_rationale_or_evidence(tmp_path):

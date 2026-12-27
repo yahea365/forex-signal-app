@@ -57,7 +57,9 @@ jobs:
           line = lines[i]
           prefix, suffix = line.split(target, 1)
           if prefix.rstrip().endswith("/bin/bash"):
-              raise SystemExit("Backup cron entry already invokes Bash; no change needed.")
+              after.write_text("\\n".join(lines) + "\\n")
+              print("CRON_BACKUP_ENTRY=ALREADY_CONFIGURED")
+              raise SystemExit(0)
           if not prefix.strip():
               raise SystemExit("Cron schedule prefix is missing. No change made.")
           lines[i] = prefix.rstrip() + " /bin/bash " + target + suffix
@@ -80,7 +82,10 @@ jobs:
           i = old_matches[0]
           expected = old.copy()
           prefix, suffix = expected[i].split(target, 1)
-          expected[i] = prefix.rstrip() + " /bin/bash " + target + suffix
+          if prefix.rstrip().endswith("/bin/bash"):
+              expected[i] = old[i]
+          else:
+              expected[i] = prefix.rstrip() + " /bin/bash " + target + suffix
           if new != expected or "/bin/bash " + target not in new[new_matches[0]]:
               raise SystemExit("Unexpected crontab diff.")
           print("CRON_BACKUP_ENTRY=UPDATED")

@@ -389,3 +389,26 @@ A bounded GitHub Actions job ran on the registered VPS runner as `imi-runner`. I
 - Post-write verification confirmed the schedule is still `30 22 * * *`, every other crontab line is unchanged, and the entry invokes Bash.
 - No file mode change, backup-script execution, database write, service restart, firewall change, or secret read occurred.
 - This repairs the invocation only. The next scheduled backup has not yet run, so backup freshness is still NOT VERIFIED. Offsite backup remains unconfigured; restore drill remains outstanding.
+
+
+### Primary timeframe, truthful scan-state and local Qwen integration — 2026-12-27
+
+**IMI-005 — primary timeframe contract:**
+- `family_contract.FAMILY_TIMEFRAMES` is the primary mapping: SCALP=M5, SWING=H1, MULTI_DAY=D1, FUTURE_TURNING_POINT=M15.
+- The BiQuote signal API imports this contract. The Android local candidate path uses the same mapping and now has a regression assertion.
+- `director.FAMILY_CONTEXT_TIMEFRAMES` is supplementary multi-timeframe context, not a competing primary timeframe mapping; a code comment now makes that distinction explicit.
+
+**IMI-006 — Android scan state:**
+- The local scan now reports actual `completed_scans`, `failed_scans`, and `COMPLETED/PARTIAL/FAILED` state based on real quote/candle retrieval outcomes. Provider-unreachable returns FAILED; mixed retrieval outcomes return PARTIAL.
+- Local candidates remain `PENDING_CHIEF_REVIEW`; local mode cannot mark them as approved or paper-trading eligible. Static regression checks reject the former hardcoded 12-completed/0-failed behavior.
+
+**IMI-009 — local Qwen/Ollama provider:**
+- Added an OpenAI-compatible Ollama mode restricted to the exact loopback endpoint `http://127.0.0.1:11434/v1`, literal `127.0.0.1` allowlist, no redirects, and `trust_env=false`. No public HTTP endpoint or arbitrary host is accepted.
+- The default fifth-family deployment configuration now selects the already-installed `qwen2.5-coder:3b` model when no operator-managed provider configuration exists. Groq remains the separate external specialist adviser to the managers.
+- Local Qwen generation is one request with no automatic retry and an 800-token output cap. It defers unless available RAM is at least 1.5 GiB, free swap at least 512 MiB, and 1-minute load no more than 1.5. No model pull or inference was performed during this remediation.
+- The current VPS read-only probe showed swap effectively full; therefore an on-demand Qwen generation call would currently be deferred. The code/configuration is in the PR branch and is not deployed to the running app until an approved merge/deployment.
+
+**IMI-028 — post-deploy verification:**
+- Health now exposes build version, deployed commit, branch, and UTC deployment timestamp without secret values.
+- The deployment workflow now records those fields and verifies exact commit/branch, shadow mode, disabled signal emission/trading, health endpoint, and the authenticated operations-readiness response after restart.
+- The readiness status is reported separately from service health; a market-data blocker does not get misreported as a deployment failure. This workflow change is prepared in the PR and has not been run against production because no merge/deployment was authorized.

@@ -137,11 +137,19 @@ jobs:
               sock.bind(("127.0.0.1", 0))
               port = sock.getsockname()[1]
           data_dir = root / "temporary-postgres-data"
+          socket_dir = root / "temporary-postgres-socket"
+          socket_dir.mkdir(mode=0o700)
           log_file = root / "temporary-postgres.log"
           subprocess.run([str(initdb), "-D", str(data_dir), "-U", "imi_restore", "--auth-local=trust", "--auth-host=trust", "--no-locale", "-E", "UTF8"], check=True, capture_output=True, text=True, timeout=90)
           started = False
           try:
-              subprocess.run([str(pg_ctl), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port}", "-w", "start"], check=True, capture_output=True, text=True, timeout=60)
+              try:
+                  subprocess.run([str(pg_ctl), "-D", str(data_dir), "-l", str(log_file), "-o", f"-h 127.0.0.1 -p {port} -k {socket_dir}", "-w", "start"], check=True, capture_output=True, text=True, timeout=60)
+              except subprocess.CalledProcessError as exc:
+                  print("POSTGRES_TEMP_START_STDERR=" + (exc.stderr or "")[-2000:])
+                  if log_file.exists():
+                      print("POSTGRES_TEMP_START_LOG=" + log_file.read_text(encoding="utf-8", errors="replace")[-2000:])
+                  raise
               started = True
               subprocess.run([str(createdb), "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "imi_restore_drill"], check=True, capture_output=True, text=True, timeout=30)
               subprocess.run([str(pg_restore), "--no-owner", "--no-acl", "--exit-on-error", "-h", "127.0.0.1", "-p", str(port), "-U", "imi_restore", "-d", "imi_restore_drill", str(dump)], check=True, capture_output=True, text=True, timeout=240)

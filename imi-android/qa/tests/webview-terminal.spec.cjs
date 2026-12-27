@@ -83,7 +83,11 @@ test('local Android signal candidates cannot bypass Chief approval or enter pape
   expect(html).toContain("status:'PENDING_CHIEF_REVIEW',candidate_state:'PENDING_CHIEF_REVIEW',chief_decision_required:true");
   expect(html).toContain("organization_output:'PENDING_CHIEF_APPROVAL'");
   expect(html).toContain("legacy_status:row.legacy_status||row.status,status:'PENDING_CHIEF_REVIEW'");
-  expect(html).toContain("const activeStatus=s.status==='ACTIVE'||s.status==='ACTIVE_RULE_BASED_SIGNAL'");
+  expect(html).not.toContain("PAPER_ACCOUNT_KEY");
+  expect(html).toContain("/api/paper-trading/account");
+  expect(html).toContain("/api/paper-trading/positions/open");
+  expect(html).toContain("SERVER PAPER LEDGER");
+  expect(html).toContain("paper_trading_eligible===true");
 });
 
 test('local scan status reports measured progress and never fabricates twelve completed scans', async () => {

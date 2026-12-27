@@ -97,6 +97,10 @@ def build_signal(snapshot: dict, family: str) -> dict:
     candles = snapshot.get("candles")
     if family not in FAMILY_TF:
         return {"status": "NO_SIGNAL", "reason": "UNSUPPORTED_FAMILY", "family": family}
+    if snapshot.get("timeframe") != FAMILY_TF[family]:
+        return {"status": "NO_SIGNAL", "reason": "FAMILY_TIMEFRAME_MISMATCH",
+                "family": family, "required_timeframe": FAMILY_TF[family],
+                "received_timeframe": snapshot.get("timeframe")}
     if not isinstance(candles, list) or len(candles) < MIN_BARS:
         return {"status": "NO_SIGNAL", "reason": "INSUFFICIENT_VALIDATED_CANDLES", "family": family}
     closes = [float(c["close"]) for c in candles]

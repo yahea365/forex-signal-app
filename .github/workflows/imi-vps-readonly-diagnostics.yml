@@ -64,8 +64,10 @@ jobs:
               value = values[key]
               safe = value if re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", value) else ("SET_UNPRINTED" if value else "EMPTY")
               print(f"{key}={safe}")
-          for key in sorted(k for k in values if re.search(r"(API_KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION|CREDENTIAL)", k, re.I)):
-              print(f"{key}_PRESENT={'YES' if values[key] else 'NO'}")
+          secret_values = [value for key, value in values.items()
+                           if re.search(r"(API_KEY|TOKEN|SECRET|PASSWORD|AUTHORIZATION|CREDENTIAL)", key, re.I)]
+          print(f"SECRET_CONFIG_ENTRIES_PRESENT={'YES' if any(secret_values) else 'NO'}")
+          print(f"SECRET_CONFIG_ENTRY_COUNT={sum(bool(value) for value in secret_values)}")
           PY
             echo "=== LOAD ==="
             uptime

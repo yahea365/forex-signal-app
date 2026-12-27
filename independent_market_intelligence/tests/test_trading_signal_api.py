@@ -180,3 +180,37 @@ def test_generation_blocks_stale_biquote_before_requesting_candles(monkeypatch):
     assert result["provider_failures"] == []
     assert [item["reason"] for item in result["signals"]] == ["LIVE_QUOTE_NOT_FRESH"] * 4
     assert calls == []
+
+
+def test_active_signal_reads_the_same_chief_ledger_used_by_approval_api(tmp_path, monkeypatch):
+    import app.research.trading_signal_api as api
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+
+    monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "BASE", tmp_path)
+    monkeypatch.setattr(api, "DB", tmp_path / "signals.sqlite3")
+    signal = {
+        "signal_id": "SIGNAL-CHIEF-LEDGER-001",
+        "symbol": "EURUSD", "family": "SCALP", "timeframe": "M5",
+        "direction": "BUY", "status": "ACTIVE_RULE_BASED_SIGNAL",
+        "created_at": "2026-12-27T10:00:00+00:00",
+        "market_timestamp": "2026-12-27T09:55:00+00:00",
+        "snapshot_id": "snapshot-chief-001", "snapshot_sha256": "a" * 64,
+        "entry": 1.1, "stop_loss": 1.099, "take_profits": [1.101, 1.102, 1.103],
+    }
+    api._save(signal)
+    chief_db = tmp_path / "data" / "chief_signal_decisions.sqlite3"
+    ChiefDecisionRegistry(str(chief_db)).append(
+        signal_id=signal["signal_id"], origin_family="SCALP", decision="APPROVE",
+        rationale="Verified family-manager evidence and immutable snapshot reviewed.",
+        evidence_refs=["snapshot-chief-001", "a" * 64],
+    )
+
+    result = api.active_signals(limit=10, authorization="Bearer test")
+
+    assert len(result["items"]) == 1
+    item = result["items"][0]
+    assert item["chief_decision_status"] == "APPROVE"
+    assert item["chief_approval_id"]
+    assert item["paper_trading_eligible"] is True
+    assert not (tmp_path / "data" / "chief_decisions.sqlite3").exists()

@@ -277,7 +277,7 @@ def active_signals(limit: int = Query(default=100, ge=1, le=500),
     _init()
     with sqlite3.connect(DB) as con:
         rows = con.execute("SELECT payload FROM signals ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    decision_db = BASE / "data" / "chief_decisions.sqlite3"
+    decision_db = BASE / "data" / "chief_signal_decisions.sqlite3"
     registry = ChiefDecisionRegistry(str(decision_db)) if decision_db.exists() else None
     items = []
     for row in rows:

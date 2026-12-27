@@ -7,6 +7,8 @@ uses append-only evidence and deliberately does not emit signals or authorize tr
 """
 from __future__ import annotations
 
+import os
+
 import hashlib
 import json
 import math
@@ -291,6 +293,10 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
 
 
 def build_organization_manifest() -> dict[str, Any]:
+    configured_ai_provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
+    approved_ai_providers = {x.strip().upper() for x in os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",") if x.strip()}
+    ai_provider_configured = bool(configured_ai_provider and configured_ai_provider in approved_ai_providers)
+    ai_provider_ids = [configured_ai_provider] if ai_provider_configured else []
     families: dict[str, Any] = {}
     for family in FAMILIES:
         spec = FAMILY_SPECS[family]
@@ -327,11 +333,14 @@ def build_organization_manifest() -> dict[str, Any]:
         "scopes": [{"scope_id": scope, "horizon": horizon} for scope, horizon in INDEPENDENT_AI_SCOPES.items()],
         "specialists": list(INDEPENDENT_AI_FAMILY_ROLES),
         "specialist_role_count": len(INDEPENDENT_AI_FAMILY_ROLES),
-        "configured_provider_id_count": 0,
+        "configured_provider_ids": ai_provider_ids,
+        "configured_provider_id_count": len(ai_provider_ids),
         "verified_model_instance_count": 0,
-        "model_instance_count_status": "NOT_VERIFIED",
-        "external_model_cost_status": "NOT_CONFIGURED",
+        "model_instance_count_status": "CONFIGURED_NOT_RUNTIME_VERIFIED" if ai_provider_configured else "NOT_VERIFIED",
+        "external_model_cost_status": "NOT_APPLICABLE_LOCAL_PROVIDER" if configured_ai_provider == "OLLAMA" else "NOT_CONFIGURED",
         "external_model_cost_usd": None,
+        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if configured_ai_provider == "OLLAMA" else "EXTERNAL_PROVIDER_COST_NOT_CONFIGURED",
+        "provider_status": "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED" if ai_provider_configured else "NOT_CONNECTED_UNLESS_OPERATOR_ALLOWLIST_AND_SMOKE_TEST",
         "candidate_ledger": "APPEND_ONLY",
         "chief_review": "SEPARATE_AUTHENTICATED_SHADOW_REVIEW",
         "scientific_certification": "SEPARATE_INDEPENDENT_FINAL_CHAIN_REQUIRED",
@@ -482,7 +491,7 @@ def build_organization_manifest() -> dict[str, Any]:
             "family_exit_ledgers": "DEDICATED_APPEND_ONLY_PER_FAMILY_DATABASE",
             "super_trader_synthesizer": "IMPLEMENTED_NON_VOTING_SCENARIO_MAP",
             "external_specialist_models": "NOT_CONNECTED",
-            "local_qwen": "AVAILABLE_NOT_YET_CONNECTED_TO_FAMILY_WORKFLOW",
+            "local_qwen": "CONFIGURED_NOT_RUNTIME_VERIFIED" if configured_ai_provider == "OLLAMA" and ai_provider_configured else "SUPPORTED_LOOPBACK_PROVIDER_AWAITING_APPROVED_DEPLOYMENT",
             "external_model_cost_tracking": "NOT_CONFIGURED",
             "live_market_provider": "CONFIGURATION_DEPENDENT",
             "automated_trading": "DISABLED",

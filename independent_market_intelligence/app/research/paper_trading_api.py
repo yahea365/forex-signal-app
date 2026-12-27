@@ -212,6 +212,8 @@ def record_chief_signal_decision(body: ChiefDecisionInput,
     snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(snapshot_id) if snapshot_id else None
     if snapshot is None or snapshot.get("symbol") != str(signal.get("symbol", "")).upper():
         raise HTTPException(status_code=409, detail="Verified source snapshot is missing or does not match the signal")
+    if signal.get("snapshot_sha256") and signal["snapshot_sha256"] != snapshot.get("checksum_sha256"):
+        raise HTTPException(status_code=409, detail="Signal snapshot checksum does not match the immutable registry")
     required_refs = {
         str(snapshot_id), str(snapshot.get("checksum_sha256") or ""),
         str(snapshot.get("source_license_ref") or ""),

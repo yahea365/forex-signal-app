@@ -69,3 +69,16 @@ def test_android_family_primary_timeframes_match_shared_contract():
         "SCALP": "M5", "SWING": "H1", "MULTI_DAY": "D1", "FUTURE_TURNING_POINT": "M15",
     }
     assert "const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']]" in html
+
+
+def test_economic_calendar_ui_uses_persisted_source_labelled_backend():
+    base = Path(__file__).resolve().parents[1]
+    html = (base / "app" / "professional_terminal.html").read_text(encoding="utf-8")
+    android = (base.parent / "imi-android" / "app" / "src" / "main" / "assets" / "index.html").read_text(encoding="utf-8")
+    for document in (html, android):
+        assert "/api/economic-calendar?" in document
+        assert "coverage_status" in document
+        assert "ledger_status" in document
+        assert "time_is_exact" in document
+        assert "actual" in document and "forecast" in document and "previous" in document
+        assert "مقدار فرضی نمایش داده نمی‌شود" in document or "مقدار فرضی" in document

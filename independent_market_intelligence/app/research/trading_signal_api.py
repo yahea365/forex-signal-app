@@ -36,6 +36,39 @@ LIVE_EXECUTION_SYMBOLS = frozenset(DEFAULT_SYMBOLS)
 MIN_BARS = 120
 
 
+@router.get("/family-engines")
+def family_engine_status(authorization: str | None = Header(default=None)):
+    _auth(authorization)
+    minimum_bars={"SCALP":40,"SWING":60,"MULTI_DAY":120,"FUTURE_TURNING_POINT":120}
+    methods={
+        "SCALP":"Five-bar momentum plus 12-candle upper/lower wick-pressure and range-compression diagnostics; OHLC proxy only.",
+        "SWING":"10/30/50-bar trend alignment, higher-high/higher-low or lower-high/lower-low structure, and ATR pullback distance.",
+        "MULTI_DAY":"60-bar drift, path efficiency and 20-bar versus 60-bar realized-volatility regime; macro confirmation remains missing.",
+        "FUTURE_TURNING_POINT":"Confirmed local pivot and reversal candidate detection; no calibrated turning probability or win-rate claim.",
+    }
+    missing={
+        "SCALP":["tick direction","order-book depth","trade volume"],
+        "SWING":["true traded volume","broker-specific transaction costs"],
+        "MULTI_DAY":["central-bank rates","macro surprises","DXY/cross-asset confirmation","carry and swap"],
+        "FUTURE_TURNING_POINT":["true order flow","macro catalyst confirmation","forward validation"],
+    }
+    return {
+        "status":"CONFIGURED_NOT_FORWARD_VALIDATED",
+        "decision_flow":"FAMILY_ENGINE_CANDIDATE_GATE -> FAMILY_MANAGER_REVIEW -> CHIEF_APPROVAL -> PAPER_TRADING",
+        "broker_execution":"NOT_CONFIGURED",
+        "items":[{
+            "family":family,"primary_timeframe":FAMILY_TF[family],
+            "engine_version":ENGINE_VERSIONS[family],
+            "minimum_closed_candles":minimum_bars[family],
+            "method":methods[family],"missing_evidence":missing[family],
+            "status":"CONFIGURED_RESEARCH_ENGINE_NOT_FORWARD_VALIDATED",
+            "standalone_publication_authority":False,
+            "chief_approval_required":True,
+            "paper_trading_only":True,
+        } for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")],
+    }
+
+
 def _expected_no_signal_reason(exc: Exception) -> str | None:
     """Map explicit execution-safety rejections to NO_SIGNAL, not provider failures."""
     detail = str(exc).strip().lower()

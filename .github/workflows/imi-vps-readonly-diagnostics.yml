@@ -136,6 +136,15 @@ jobs:
                   print(f"SQLITE_SCHEMA db={path.name} bytes={path.stat().st_size} tables={len(tables)} quick_check={integrity}")
                   for table in tables:
                       print(f"SQLITE_TABLE db={path.name} name={table}")
+                      quoted = '"' + table.replace('"', '""') + '"'
+                      columns = connection.execute(f"PRAGMA table_info({quoted})").fetchall()
+                      column_spec = ",".join(
+                          f"{column[1]}:{column[2] or 'UNSPECIFIED'}"
+                          + (" PK" if column[5] else "")
+                          + (" NOTNULL" if column[3] else "")
+                          for column in columns
+                      )
+                      print(f"SQLITE_COLUMNS db={path.name} table={table} columns={column_spec}")
                   connection.close()
               except Exception as exc:
                   print(f"SQLITE_SCHEMA_ERROR db={path.name} error={type(exc).__name__}")

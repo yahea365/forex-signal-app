@@ -193,3 +193,27 @@ def test_paper_position_ledger_rejects_mutation(tmp_path, monkeypatch):
     with sqlite3.connect(tmp_path / "paper_portfolio.sqlite3") as db:
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("UPDATE paper_position_events SET event_type='CLOSE' WHERE position_id='P1'")
+
+
+def test_paper_mark_automatically_closes_on_take_profit_touch(tmp_path, monkeypatch):
+    registry, signal = _approved_signal(tmp_path, monkeypatch)
+    opened = open_paper_position(
+        OpenPositionInput(signal_id=signal["signal_id"], quote_to_usd_rate=1.0,
+                          conversion_source="USD quote currency; conversion=1",
+                          costs=_costs()),
+        authorization=None,
+    )
+    target_time = datetime.now(timezone.utc) + timedelta(seconds=1)
+    _snapshot(registry, "TARGET-SNAPSHOT", target_time, 1.1020)
+    result = mark_paper_position(
+        opened["position_id"],
+        PositionSnapshotInput(snapshot_id="TARGET-SNAPSHOT", quote_to_usd_rate=1.0,
+                              conversion_source="USD quote currency; conversion=1", costs=_costs()),
+        authorization=None,
+    )
+    assert result["automatic_close"]["event_type"] == "CLOSE"
+    assert result["automatic_close"]["exit_reason"] == "TAKE_PROFIT_1"
+    assert result["automatic_close"]["net_pnl_usd"] > 0
+    account = paper_account(authorization=None)
+    assert account["open_positions"] == []
+    assert account["closed_positions"][0]["status"] == "CLOSED"

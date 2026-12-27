@@ -357,12 +357,43 @@ def build_organization_manifest() -> dict[str, Any]:
             },
         },
         "central_roles": [dict(role) for role in CENTRAL_ROLES],
+        "control_units": {
+            "SECURITY_OFFICE": {
+                "role_id": "IMI-SECURITY-OFFICE-001",
+                "display_title": "واحد حراست و حفاظت اطلاعات سازمان IMI",
+                "reports_to": "CHIEF-DECISION-ENGINEER-001",
+                "independent_of_signal_families": True,
+                "responsibilities": [
+                    "DATA_CLASSIFICATION_AND_LEAST_PRIVILEGE",
+                    "ACCESS_AUDIT_AND_PRIVILEGE_REVIEW",
+                    "DATA_LOSS_PREVENTION_AND_EGRESS_MONITORING",
+                    "SECRET_METADATA_AND_CREDENTIAL_EXPOSURE_DETECTION",
+                    "SECURITY_INCIDENT_TRIAGE_CONTAINMENT_AND_EVIDENCE_PRESERVATION",
+                    "SUPPLY_CHAIN_AND_UPDATE_INTEGRITY_REVIEW",
+                    "CONFIDENTIALITY_CONTROLS_FOR_AI_AND_EXTERNAL_PROVIDERS",
+                ],
+                "authorities": [
+                    "READ_SECURITY_AUDIT_METADATA", "FLAG_OR_QUARANTINE_SUSPECTED_LEAKS",
+                    "REQUEST_ACCESS_REVIEW", "RECOMMEND_CREDENTIAL_ROTATION_AND_CONTAINMENT",
+                    "REPORT_INCIDENTS_DIRECTLY_TO_CHIEF",
+                ],
+                "prohibited_authorities": [
+                    "APPROVE_OR_REJECT_TRADING_SIGNALS", "PUBLISH_SIGNALS",
+                    "APPROVE_OR_PROMOTE_RESEARCH_TOOLS", "MODIFY_STRATEGY_CODE_OR_MARKET_PARAMETERS",
+                    "EXECUTE_OR_AUTHORIZE_TRADES", "READ_SECRET_VALUES_BY_DEFAULT",
+                ],
+                "secret_handling": "METADATA_ONLY_UNLESS_CHIEF_AUTHORIZES_A_SCOPED_INCIDENT_RESPONSE",
+                "ai_data_policy": "SANITIZED_MINIMUM_NECESSARY_CONTEXT_ONLY",
+            }
+        },
         "governance": {
             "decision_authority": "CHIEF_DECISION_ENGINEER_ONLY",
             "family_manager_authority": "REVIEW_AND_REPORT_ONLY",
             "super_trader_authority": "SCENARIO_SYNTHESIS_ONLY",
             "signal_emission": "DISABLED",
+            "external_ai_signal_submission": "FORBIDDEN_ADVISORY_ONLY",
             "broker_and_order_routing": "DISABLED",
+            "security_office_authority": "INFORMATION_PROTECTION_AND_INCIDENT_RESPONSE_ONLY",
             "automatic_parameter_promotion": "FORBIDDEN",
             "human_approval_required_for_promotion": True,
             "family_evidence_must_remain_separate": True,

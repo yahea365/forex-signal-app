@@ -319,6 +319,21 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
         )
 
     _scheduler = BackgroundScheduler(timezone=schedule["timezone"])
+
+    def monitor_paper_positions():
+        from app.research.paper_portfolio_api import monitor_open_paper_positions
+        return monitor_open_paper_positions()
+
+    _scheduler.add_job(
+        monitor_paper_positions,
+        IntervalTrigger(seconds=300),
+        id="imi-paper-position-monitor",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
+    )
+
     _scheduler.add_job(
         nightly_cycle,
         CronTrigger(

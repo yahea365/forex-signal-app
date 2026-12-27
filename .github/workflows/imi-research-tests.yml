@@ -288,7 +288,8 @@ jobs:
           done
           tar -czf "$code_backup" -C "$HOME/imi-runtime" "${backup_items[@]}"
           gzip -t "$code_backup"
-          tar -tzf "$code_backup" | grep -Fq 'app/main.py'
+          tar -tzf "$code_backup" > "$RUNNER_TEMP/imi-code-backup-list.txt"
+          grep -Fq 'app/main.py' "$RUNNER_TEMP/imi-code-backup-list.txt"
           echo "PREDEPLOY_CODE_BACKUP=$(basename "$code_backup")"
           echo "PREDEPLOY_ENV_BACKUP=$(basename "$env_backup")"
           echo "PREDEPLOY_BACKUP_VALID=YES"

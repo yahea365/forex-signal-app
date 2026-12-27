@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from app.research.risk_exit_engine import build_risk_exit_plan
+from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.scanner_suite import run_specialist_scanners
 
 ORGANIZATION_ID = "IMI-FIVE-FAMILY-ORGANIZATION-001"
@@ -80,7 +81,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "SCALP-RISK-EXIT-001",
         "exit_policy_version": "SCALP-EXIT-POLICY-0.1.1",
-        "primary_timeframe": "M5",
+        "primary_timeframe": FAMILY_TIMEFRAMES["SCALP"],
         "analysis_mode": "LOW_LATENCY_TIME_AWARE",
         "dispatch_profile": {
             "priority": "HIGHEST",
@@ -102,7 +103,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "SWING-RISK-EXIT-001",
         "exit_policy_version": "SWING-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "H1",
+        "primary_timeframe": FAMILY_TIMEFRAMES["SWING"],
         "analysis_mode": "BALANCED_MULTI_STAGE",
         "dispatch_profile": {
             "priority": "HIGH",
@@ -124,7 +125,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "MULTI-DAY-RISK-EXIT-001",
         "exit_policy_version": "MULTI-DAY-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "D1",
+        "primary_timeframe": FAMILY_TIMEFRAMES["MULTI_DAY"],
         "analysis_mode": "DEEP_STRUCTURAL_AND_MACRO",
         "dispatch_profile": {
             "priority": "NORMAL",
@@ -146,7 +147,7 @@ FAMILY_SPECS: dict[str, dict[str, Any]] = {
         "manager_version": "0.1.0",
         "exit_unit_id": "TURNING-POINT-RISK-EXIT-001",
         "exit_policy_version": "TURNING-POINT-EXIT-POLICY-0.1.0",
-        "primary_timeframe": "M15",
+        "primary_timeframe": FAMILY_TIMEFRAMES["FUTURE_TURNING_POINT"],
         "analysis_mode": "DEEP_TURNING_POINT_RESEARCH",
         "dispatch_profile": {
             "priority": "NORMAL",

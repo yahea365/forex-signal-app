@@ -116,6 +116,7 @@ def fetch_official_macro_news(max_items: int = 50, *,
                         "published_at": published_at[:100],
                         "provider_id": "OFFICIAL_CENTRAL_BANK_RSS",
                         "source_id": feed_id.upper(),
+                        "operational_eligibility": "RESEARCH_CONTEXT_ONLY",
                     })
                     if len(feed_items) >= max_items:
                         break
@@ -468,7 +469,7 @@ def fetch_free_context_bundle(*, env: dict[str, str] | None = None,
     """Collect free headline/reference-rate context once; isolate provider failures."""
     env = os.environ if env is None else env
     owned = client is None
-    http = client or httpx.Client(timeout=30.0, follow_redirects=False)
+    http = client or httpx.Client(timeout=8.0, follow_redirects=False)
     sources: dict[str, Any] = {}
 
     def capture(name: str, fn, **kwargs):

@@ -273,8 +273,9 @@ def test_official_macro_rss_parses_rss_and_atom_and_keeps_only_same_host_links()
     assert {item["source_domain"] for item in result["items"]} == {
         "www.federalreserve.gov", "www.ecb.europa.eu"
     }
-    assert all(item["operational_eligibility"] if "operational_eligibility" in item else True
+    assert all(item["operational_eligibility"] == "RESEARCH_CONTEXT_ONLY"
                for item in result["items"])
+    assert result["content_type"] == "HEADLINES_AND_ORIGINAL_LINKS_ONLY"
     assert result["feed_status"]["bank_of_england"]["status"] == "UNAVAILABLE"
     c.close()
 

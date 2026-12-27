@@ -54,10 +54,9 @@ def test_nightly_and_weekly_offices_report_to_chief_and_disclose_real_metrics():
 
 def test_manifest_includes_independent_security_office_control_unit():
     manifest = build_organization_manifest()
-    model = manifest["operating_model"]
-    security = model["control_units"]["SECURITY_OFFICE"]
+    security = manifest["control_units"]["SECURITY_OFFICE"]
     assert security["role_id"] == "IMI-SECURITY-OFFICE-001"
     assert security["independent_of_signal_families"] is True
     assert "DATA_LOSS_PREVENTION_AND_EGRESS_MONITORING" in security["responsibilities"]
     assert "EXECUTE_OR_AUTHORIZE_TRADES" in security["prohibited_authorities"]
-    assert any(role["role_id"] == "IMI-SECURITY-OFFICE-001" for role in model["central_roles"])
+    assert any(role["role_id"] == "IMI-SECURITY-OFFICE-001" for role in manifest["central_roles"])

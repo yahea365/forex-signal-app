@@ -729,3 +729,42 @@ Latest completed PR validation set on the code-equivalent head before the final 
 - IMI-009 همچنان B است: پیکربندی محلی Qwen تأیید شده، اما Inference و تحویل مشاوره به تمام مدیران به‌دلیل محدودیت منابع و نبود آزمون توزیع، اثبات نشده است.
 - IMI-021 به B بازگردانده شد تا اختلاف تعداد Commitها بررسی شود.
 - جمع کل فعلی: **A = 9، B = 20، C = 0**. هیچ موردی بدون تعیین تکلیف رها نشده است.
+
+
+---
+
+## الحاقیهٔ ممیزی — طراحی نهادی، کارت سیگنال و Android UI (2026-12-27)
+
+### مرجع دیداری و Subframe
+- پنج تصویر ارسالی مالک پروژه به‌صورت مستقیم بررسی شدند: داشبورد Institutional، داشبورد عملکرد و P&L، محیط چندنموداری/Order Flow، نمودار شمعی و قالب پیام سیگنال.
+- جهت طراحی در صفحهٔ Subframe «IMI Premium Signal Card System» و سند «Design Guidelines» ثبت شد.
+- تم نهایی Android بر پایهٔ سرمه‌ای/ذغالی سازمانی، پنل‌های آبی تیره، مرزهای کنترل‌شده، سبز/قرمز معنایی و رنگ مجزای خانواده‌ها تثبیت شد.
+- اصل حاکمیتی: تصاویر فقط مرجع ظاهر هستند؛ اعداد و نام‌های نمونه از تصاویر، دادهٔ بازار زنده یا سابقهٔ عملکرد IMI محسوب نمی‌شوند.
+- فایل‌های اصلی JPG به‌صورت binary در فضای asset پروژهٔ Subframe یا مخزن عمومی کپی نشدند. انتقال به مخزن عمومی برای تصاویر حاوی سربرگ/محتوای گفتگو مناسب تشخیص داده نشد؛ مسیر بارگذاری مستقیم Subframe نیز از محیط اجرا به‌علت عدم resolve شدن مقصد upload در دسترس نبود. محتوای بصری و نقش هر تصویر در سند طراحی ثبت شده است.
+
+### اصلاحات Android WebView
+- فایل اصلی رابط Android در `imi-android/app/src/main/assets/index.html` اصلاح شد؛ تغییر صرفاً روی شاخهٔ مستقل IMI انجام شده است.
+- Renderer کارت سیگنال تولیدشده و سیگنال ذخیره‌شده یکپارچه شد.
+- کارت شامل Symbol، BUY/SELL، خانواده، Timeframe، وضعیت Research/Forming، Chief Decision Gate، Entry، SL، TP1–TP3، R متعدد، منبع، freshness، زمان، snapshot/checksum و وضعیت Paper Trading است.
+- نسبت R فقط از Entry/SL/TP و جهت واقعی همان کارت محاسبه می‌شود؛ دادهٔ ناقص یا نسبت نامعتبر به‌صورت «R —» نمایش داده می‌شود.
+- قیمت جفت‌ارزهای شناخته‌شده با دقت مناسب نمایش داده می‌شود: جفت‌های با Quote برابر JPY سه رقم اعشار و سایر جفت‌ارزهای شناخته‌شده پنج رقم. نمادهای غیرارزی یا ناشناخته با قالب منبع حفظ می‌شوند.
+- کارت فقط هنگامی «APPROVED» تلقی می‌شود که وضعیت تصمیم Chief به‌همراه شناسهٔ تأیید معتبر وجود داشته باشد. مقدار Boolean به‌تنهایی مجوز Paper Trading نیست.
+- دکمهٔ Paper Trading تنها در حضور وضعیت تأیید معتبر و مجوز eligibility سمت سرور ارائه می‌شود؛ Live Trading همچنان غیرفعال است.
+- نوار پایین موبایل پنج مسیر Command، Signals، Charts، News و Ledger را اضافه می‌کند؛ ناوبری اصلی موجود حفظ شده و حذف نشده است.
+- شناسه‌های کد مرتبط: `7ef41d947b628a9292fbe20711fd27c6040d28e0`، `2989e53aefd7e2241885fc27f84db44a2427f928`، `2f56544496b32acd45d9ddff5853f8f57d2cd488`.
+- سند استاندارد طراحی: `docs/design/IMI_INSTITUTIONAL_UI_DESIGN_2026-12-27.md` (commit اولیهٔ سند: `2262ef62875b360434fbebaee4098bbbc9fb50bf`).
+
+### شواهد آزمون
+- Android source validation، PR run `52093848401`: موفق؛ Playwright برابر **9 passed, 0 failed** و Android Debug Build برابر **BUILD SUCCESSFUL**.
+- آزمون‌های UI شامل Chief gate، منع Paper بدون شناسهٔ تأیید، حالت Approved/Unverified، نسبت R برای BUY/SELL، دقت نمایش جفت USDJPY و EURUSD، پنج مسیر پایین، عدم overflow در viewport موبایل 375px و نمایش دسکتاپ 1440px هستند.
+- Python suite، PR run `52093848394`: **1,131 passed, 1 warning, 0 failures**.
+- همان PR run: workflow YAML syntax، dependency audit و source package موفق.
+- Secret-history scan، PR run `52093848383`: موفق؛ هیچ Secret leak جدیدی گزارش نشد.
+- هیچ APK Release امضا یا منتشر نشد. خروجی Android صرفاً Debug/Test است.
+- Workflow مربوط به Backend در این نوبت deploy و runtime persistence را Skip کرد؛ این تغییرات Android به VPS Shadow Research به‌عنوان بستهٔ APK/WebView جدید منتقل نشده‌اند. نسخهٔ فعلی نصب‌شدهٔ Android روی دستگاه کاربر تغییر نکرده است.
+
+### اثر بر وضعیت آمادگی
+- این اصلاحات کیفیت رابط و کنترل‌های نمایشی را بالا می‌برد اما هیچ‌یک از 6 blocker و 7 warning مربوط به آمادگی عملیاتی/Live را رفع نمی‌کند.
+- وضعیت readiness همچنان `NOT_READY_FOR_LIVE_OPERATION` است.
+- جمع disposition دفتر ممیزی بدون تغییر می‌ماند: **A = 9، B = 20، C = 0**. موارد B برای دادهٔ دارای مجوز، هزینهٔ معاملاتی، جداسازی مخزن، PostgreSQL/Backup، Paper ledger، اثبات علمی و موارد عملیاتی باز باقی می‌مانند.
+- PR #76 همچنان Draft و Unmerged است؛ این الحاقیه مجوز Merge یا انتشار عمومی نیست.

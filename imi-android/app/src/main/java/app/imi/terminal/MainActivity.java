@@ -773,6 +773,7 @@ public final class MainActivity extends Activity {
       return path.equals("/health") ||
           path.equals("/api/operations/readiness") ||
           path.equals("/api/signals/active") ||
+          path.equals("/api/chief/signal-decisions") ||
           path.equals("/api/signals") ||
           path.equals("/api/data/free/biquote-live") ||
           path.equals("/api/data/free/biquote-ohlc") ||
@@ -802,6 +803,7 @@ public final class MainActivity extends Activity {
     }
     if ("POST".equals(method)) {
       return path.equals("/api/signals/generate") ||
+          path.equals("/api/chief/signal-decisions") ||
           path.equals("/api/research/candidates/scan-now") ||
           path.equals("/api/research/independent-ai/generate") ||
           path.matches("/api/research/independent-ai/candidates/[A-Za-z0-9_-]+/chief-review") ||

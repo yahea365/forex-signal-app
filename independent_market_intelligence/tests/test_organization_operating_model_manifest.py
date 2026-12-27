@@ -89,3 +89,8 @@ def test_organization_manifest_reports_allowlisted_ollama_as_configured_not_veri
     assert ai["provider_status"] == "ALLOWLIST_CONFIGURED_CONNECTION_UNVERIFIED"
     assert ai["provider_compute_cost_status"] == "LOCAL_RESOURCE_COST_UNMONETIZED"
     assert manifest["implementation_status"]["local_qwen"] == "CONFIGURED_NOT_RUNTIME_VERIFIED"
+    from app.research.organizational import build_family_team_manifest
+    team = build_family_team_manifest("INDEPENDENT_AI")
+    assert team["configured_provider_ids"] == ["OLLAMA"]
+    assert team["configured_provider_id_count"] == 1
+    assert team["verified_model_instance_count"] == 0

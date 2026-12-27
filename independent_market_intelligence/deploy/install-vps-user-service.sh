@@ -189,13 +189,13 @@ else
   # Force the old process to exit before the new EnvironmentFile is loaded.
   # A healthy old process must not be mistaken for the newly configured release.
   pkill -TERM -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
-  for _ in $(seq 1 10); do
+  for _ in $(seq 1 30); do
     if ! pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then break; fi
     sleep 1
   done
   if pgrep -u "$APP_UID" -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
-    pkill -KILL -u "$APP_UID" -f '[u]vicorn app.main:app' 2>/dev/null || true
-    sleep 1
+    echo "Existing IMI process did not stop gracefully; refusing forced termination. New files remain staged and the previous process is left running." >&2
+    exit 10
   fi
   /bin/bash "$APP_HOME/deploy/ensure_shadow_service.sh"
   echo "IMI cron supervisor configured; previous app process was replaced."

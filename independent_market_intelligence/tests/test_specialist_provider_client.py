@@ -277,6 +277,7 @@ def test_groq_key_alone_never_authorizes_external_specialist_calls():
     configured = {
         "GROQ_API_KEY": "gsk_" + "a" * 52,
         "IMI_GROQ_MODEL_ID": "openai/gpt-oss-120b",
+        "IMI_APPROVED_SPECIALIST_PROVIDERS": "GROQ",
     }
     with pytest.raises(SpecialistGatewayNotConfigured, match="cost approval"):
         SpecialistGatewayConfig.from_env(configured)

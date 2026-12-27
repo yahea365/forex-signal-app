@@ -22,11 +22,12 @@ from app.data.provider_client import fetch_provider_snapshot
 from app.data.snapshot_registry import SnapshotRegistry
 from app.data.contracts import MarketSnapshot
 from app.data.biquote_live import fetch_biquote_live_quotes, BiQuoteUnavailable
+from app.research.family_contract import FAMILY_TIMEFRAMES
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
 DB = BASE / "data" / "active_signal_ledger.sqlite3"
-FAMILY_TF = {"SCALP": "M5", "SWING": "M15", "MULTI_DAY": "H1", "FUTURE_TURNING_POINT": "D1"}
+FAMILY_TF = FAMILY_TIMEFRAMES
 DEFAULT_SYMBOLS = ["EURUSD", "GBPUSD", "USDJPY"]
 LIVE_EXECUTION_SYMBOLS = frozenset(DEFAULT_SYMBOLS)
 MIN_BARS = 120

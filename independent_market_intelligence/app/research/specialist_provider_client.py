@@ -221,7 +221,7 @@ class SpecialistGatewayConfig:
         cost_approved = source.get("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() == "true"
         if not cost_approved:
             raise SpecialistGatewayNotConfigured(
-                "external specialist calls are disabled until IMI_EXTERNAL_AI_COST_APPROVED=true"
+                "external specialist calls are disabled pending explicit cost approval; set IMI_EXTERNAL_AI_COST_APPROVED=true only after approval"
             )
         if estimated_cost <= 0:
             raise SpecialistGatewayNotConfigured(

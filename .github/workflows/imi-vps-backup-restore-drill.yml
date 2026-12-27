@@ -1,0 +1,90 @@
+name: IMI backup restore drill (temporary, non-production)
+
+on:
+  push:
+    branches:
+      - "imi/**"
+    paths:
+      - ".github/workflows/imi-vps-backup-restore-drill.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-backup-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  verify-latest-backup:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 8
+    steps:
+      - name: Validate latest archive and restore SQLite copies to temporary storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          backup_dir="$HOME/backups/imi"
+          archive="$(find "$backup_dir" -maxdepth 1 -type f -name '*.tar.gz' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+          test -n "$archive"
+          gzip -t "$archive"
+          listing="$RUNNER_TEMP/imi-backup-tar-list.txt"
+          tar -tzf "$archive" > "$listing"
+          if grep -Eq '(^/|(^|/)\.\.(/|$))' "$listing"; then
+            echo "ARCHIVE_PATH_TRAVERSAL=REJECTED"
+            exit 1
+          fi
+          restore_dir="$(mktemp -d "$RUNNER_TEMP/imi-restore-drill.XXXXXX")"
+          trap 'rm -rf "$restore_dir" "$listing"' EXIT
+          tar -xzf "$archive" -C "$restore_dir"
+          python3 - "$restore_dir" <<'PY'
+          import sqlite3,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          dbs=sorted({*root.rglob("*.sqlite3"),*root.rglob("*.db")})
+          if not dbs:
+              raise SystemExit("No SQLite database files were restored")
+          failures=[]
+          for path in dbs:
+              try:
+                  con=sqlite3.connect(f"file:{path}?mode=ro",uri=True,timeout=5)
+                  result=con.execute("PRAGMA integrity_check").fetchone()[0]
+                  con.close()
+                  if result != "ok": failures.append(path.suffix)
+              except Exception:
+                  failures.append(path.suffix)
+          print("SQLITE_RESTORED_DATABASES="+str(len(dbs)))
+          print("SQLITE_INTEGRITY_FAILURES="+str(len(failures)))
+          if failures: raise SystemExit("SQLite restore drill failed")
+          PY
+          python3 - "$restore_dir" <<'PY'
+          import subprocess,sys,gzip
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          dumps=sorted([*root.rglob("*.dump"),*root.rglob("*.backup")])
+          sqls=sorted([*root.rglob("*.sql"),*root.rglob("*.sql.gz")])
+          if dumps:
+              for path in dumps:
+                  result=subprocess.run(["pg_restore","--list",str(path)],capture_output=True,text=True,timeout=30)
+                  if result.returncode != 0 or "TABLE DATA" not in result.stdout and "TABLE" not in result.stdout:
+                      raise SystemExit("PostgreSQL custom dump manifest validation failed")
+              print("POSTGRES_DUMP=FOUND_CUSTOM_FORMAT_MANIFEST_VALID")
+          elif sqls:
+              path=sqls[0]
+              if path.suffix==".gz":
+                  with gzip.open(path,"rt",encoding="utf-8",errors="replace") as handle: header=handle.read(4096)
+              else:
+                  header=path.read_text(encoding="utf-8",errors="replace")[:4096]
+              if "PostgreSQL database dump" not in header:
+                  raise SystemExit("PostgreSQL SQL dump header not recognized")
+              print("POSTGRES_DUMP=FOUND_SQL_HEADER_VALID")
+          else:
+              raise SystemExit("PostgreSQL dump not found in backup archive")
+          PY
+          echo "RESTORE_TARGET=TEMPORARY_DIRECTORY_ONLY"
+          echo "PRODUCTION_DATABASES_TOUCHED=false"
+          echo "SERVICES_RESTARTED=false"
+          echo "BACKUP_SCRIPT_EXECUTED=false"
+          echo "RESTORE_DRILL=PASS_FOR_ARCHIVE_SQLITE_AND_POSTGRES_MANIFEST"

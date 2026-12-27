@@ -1,6 +1,7 @@
 name: IMI Android source validation (debug APK artifact; no release)
 
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - "imi-android/**"
@@ -14,7 +15,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: imi-android-source-validation-${{ github.ref }}
@@ -68,10 +68,22 @@ jobs:
           gradle-version: "8.9"
       - name: Compile IMI Android debug APK
         run: gradle -p imi-android --no-daemon assembleDebug
-      - name: Upload installable debug APK artifact
+      - name: Verify APK metadata and generate checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="imi-android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort | tail -n 1)"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$APK" | sed -n '1,4p'
+          sha256sum "$APK" | tee "$APK.sha256"
+      - name: Upload installable debug APK and checksum
         uses: actions/upload-artifact@v4
         with:
           name: imi-android-debug-apk
-          path: imi-android/app/build/outputs/apk/debug/*.apk
+          path: |
+            imi-android/app/build/outputs/apk/debug/app-debug.apk
+            imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14

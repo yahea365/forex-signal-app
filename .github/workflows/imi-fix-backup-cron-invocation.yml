@@ -34,7 +34,7 @@ jobs:
           echo "BACKUP_SCRIPT_READABLE=true"
           echo "BACKUP_SCRIPT_SYNTAX=PASS"
           echo "BACKUP_SCRIPT_EXECUTED=false"
-      - name: Change only the backup cron command to invoke Bash explicitly
+      - name: Move backup to 03:15 and invoke Bash explicitly
         shell: bash
         run: |
           set -euo pipefail

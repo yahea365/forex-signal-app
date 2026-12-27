@@ -109,7 +109,8 @@ def _persist(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fetch_range(from_date: str, to_date: str, countries: str | None,
-                 importance: str | None, event_type: str | None, limit: int) -> dict[str, Any]:
+                 importance: str | None, event_type: str | None,
+                 currencies: str | None, limit: int) -> dict[str, Any]:
     try:
         start=date.fromisoformat(from_date)
         end=date.fromisoformat(to_date)
@@ -137,13 +138,22 @@ def _fetch_range(from_date: str, to_date: str, countries: str | None,
         if not isinstance(raw,list): raise BiQuoteContextContractError("Calendar response must be a JSON array")
         retrieved=datetime.now(timezone.utc).isoformat()
         items=[_validate_event(item,i,retrieved) for i,item in enumerate(raw)]
+        selected_currencies=None
+        if currencies:
+            values=[x.strip().upper() for x in currencies.split(",") if x.strip()]
+            if not values or len(values)>54 or any(x!="ALL" and (len(x)!=3 or not x.isalpha()) for x in values):
+                raise HTTPException(status_code=422,detail="currencies must be comma-separated ISO-style currency codes")
+            selected_currencies=set(values)
+            if "ALL" not in selected_currencies:
+                items=[item for item in items if item["currency"] in selected_currencies]
         items.sort(key=lambda x:x["scheduled_at"])
         payload={
             "provider_id":PROVIDER_ID,"provider_url":f"{BIQUOTE_BASE}/docs/",
             "source_terms_url":TERMS_URL,"dataset_id":"BIQUOTE:CALENDAR:RANGE",
             "retrieved_at":retrieved,"from_date":start.isoformat(),"to_date":end.isoformat(),
             "requested_countries":selected_countries,"requested_importance":importance,
-            "requested_type":event_type,"count":len(items),"items":items,
+            "requested_type":event_type,"requested_currencies":sorted(selected_currencies) if selected_currencies else None,
+            "count":len(items),"items":items,
             "coverage_status":"PROVIDER_CLAIMED_54_COUNTRY_AGGREGATE_NOT_INDEPENDENTLY_AUDITED",
             "feed_completeness":"NOT_INDEPENDENTLY_VERIFIED",
             "data_status":"UPSTREAM_SCHEMA_VALIDATED_NOT_INDEPENDENTLY_AUDITED",
@@ -165,6 +175,7 @@ def get_economic_calendar(
     countries: str | None = Query(default=None,max_length=200),
     importance: str | None = Query(default=None,max_length=10),
     event_type: str | None = Query(default=None,alias="type",max_length=12),
+    currencies: str | None = Query(default=None,max_length=200),
     limit: int = Query(default=200,ge=1,le=500),
     authorization: str | None = Header(default=None),
 ):
@@ -172,7 +183,7 @@ def get_economic_calendar(
     today=datetime.now(timezone.utc).date()
     return _fetch_range(from_date or (today-timedelta(days=1)).isoformat(),
                         to_date or (today+timedelta(days=7)).isoformat(),
-                        countries,importance,event_type,limit)
+                        countries,importance,event_type,currencies,limit)
 
 
 @router.get("/api/economic-calendar/alerts")
@@ -184,7 +195,7 @@ def get_economic_calendar_alerts(
     _authorize(authorization)
     now=datetime.now(timezone.utc)
     payload=_fetch_range((now.date()-timedelta(days=1)).isoformat(),
-        (now.date()+timedelta(days=1)).isoformat(),None,"medium",None,500)
+        (now.date()+timedelta(days=1)).isoformat(),None,"medium",None,None,500)
     pair_map={
         "USD":["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD"],
         "EUR":["EURUSD","EURGBP","EURJPY","EURCHF"],

@@ -86,8 +86,16 @@ jobs:
             echo "DATABASE / ARCHIVE FILE METADATA UNDER RUNNER HOME"
             find "$HOME" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql*' -o -iname '*.sqlite*' -o -iname '*.db' -o -iname '*.tar.gz' -o -iname '*.zip' \) -not -path '*/actions-runner/*' -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
               sort -r | head -20
-            echo "BACKUP SCHEDULE METADATA (TIMING ONLY)"
-            (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5}' || true)
+            echo "BACKUP DIRECTORY CONTENT METADATA"
+            if [ -d "$HOME/backups" ]; then
+              du -sh "$HOME/backups" 2>/dev/null || true
+              find "$HOME/backups" -maxdepth 3 -type f -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+                sort -r | head -30
+            else
+              echo "HOME_BACKUPS_DIRECTORY=NOT_FOUND"
+            fi
+            echo "BACKUP SCHEDULE METADATA (TIMING AND COMMAND BASENAME ONLY)"
+            (crontab -l 2>/dev/null | awk '/backup|recover-vps/ {n=split($6,a,"/"); print "CRON_ENTRY_PRESENT schedule=" $1 " " $2 " " $3 " " $4 " " $5 " command=" a[n]}' || true)
             systemctl list-timers --all --no-pager 2>/dev/null | awk 'BEGIN{IGNORECASE=1} /backup|imi/ {print $1, $2, $3, $4}' | head -20
             if [ -s "$HOME/.config/rclone/rclone.conf" ]; then
               echo "OFFSITE_TOOL_CONFIG=PRESENT (contents intentionally not read)"

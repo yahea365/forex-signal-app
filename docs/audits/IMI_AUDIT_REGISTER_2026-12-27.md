@@ -472,7 +472,7 @@ No item is marked fully closed solely because a document or status field changed
 
 - GitHub Actions run 3421 on remediation code commit `d2b1237def6f1951963e1374e7ad60555833f047`: **1,118 Python tests passed, 1 warning**; workflow YAML syntax passed; dependency audit passed; source-package job passed.
 - Gitleaks run 70 on the same code commit completed successfully with no findings in the reported 30-commit scan scope.
-- Android source validation run 85 completed successfully on the subsequent documentation-only head `fd7194399b671d14a8ead9c1ca405107d665bfef`; run 86 against the latest documentation head is in progress. No release APK was published.
+- Android source validation run 85 completed successfully on the subsequent documentation-only head `fd7194399b671d14a8ead9c1ca405107d665bfef`; run 86 also passed on the latest documentation-equivalent head. No release APK was published.
 - The temporary backup restore drill run 2 passed: 35 SQLite integrity checks, PostgreSQL custom dump manifest valid, temporary extraction only.
 - Backup cron repair run 6 passed: 03:15 schedule, Bash invocation, no backup execution.
 - The PR remains draft #76. No merge or production deployment was performed.

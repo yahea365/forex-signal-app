@@ -175,6 +175,60 @@ def get_economic_calendar(
                         countries,importance,event_type,limit)
 
 
+@router.get("/api/economic-calendar/alerts")
+def get_economic_calendar_alerts(
+    window_minutes: int = Query(default=120,ge=5,le=1440),
+    authorization: str | None = Header(default=None),
+):
+    """Return in-app event-risk candidates; this endpoint does not send push notifications."""
+    _authorize(authorization)
+    now=datetime.now(timezone.utc)
+    payload=_fetch_range((now.date()-timedelta(days=1)).isoformat(),
+        (now.date()+timedelta(days=1)).isoformat(),None,"medium",None,500)
+    pair_map={
+        "USD":["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD"],
+        "EUR":["EURUSD","EURGBP","EURJPY","EURCHF"],
+        "GBP":["GBPUSD","EURGBP","GBPJPY","GBPCHF"],
+        "JPY":["USDJPY","EURJPY","GBPJPY","AUDJPY"],
+        "AUD":["AUDUSD","AUDJPY","AUDCAD"],
+        "CAD":["USDCAD","CADJPY"],
+        "CHF":["USDCHF","EURCHF","GBPCHF"],
+        "NZD":["NZDUSD","NZDJPY"],
+    }
+    bank_terms=("central bank","interest rate","monetary policy","fomc","ecb","boe","boj","snb","rba","rbnz","bank of canada","rate decision")
+    alerts=[]
+    for event in payload["items"]:
+        if not event["time_is_exact"]:
+            continue
+        stamp=_utc(event["scheduled_at"],"scheduled_at")
+        minutes=(stamp-now).total_seconds()/60.0
+        if not 0 <= minutes <= window_minutes:
+            continue
+        title=event["title"].casefold()
+        currency=event["currency"]
+        alerts.append({
+            "event_row_id":event["event_row_id"],"event_id":event["event_id"],
+            "title":event["title"],"currency":currency,"country_code":event["country_code"],
+            "importance":event["importance"],"scheduled_at":event["scheduled_at"],
+            "minutes_to_event":round(minutes,1),
+            "alert_stage":"T-5" if minutes<=5 else ("T-15" if minutes<=15 else ("T-60" if minutes<=60 else "WATCH")),
+            "event_risk":"HIGH" if event["importance"]=="high" else "MEDIUM",
+            "central_bank_event":any(term in title for term in bank_terms),
+            "related_pairs":pair_map.get(currency,[]),
+            "actual":event["actual"],"forecast":event["forecast"],"previous":event["previous"],
+            "provider_id":PROVIDER_ID,
+        })
+    alerts.sort(key=lambda x:x["scheduled_at"])
+    return {
+        "status":"ALERT_CANDIDATES_AVAILABLE" if alerts else "NO_EXACT_EVENTS_IN_WINDOW",
+        "window_minutes":window_minutes,"generated_at":now.isoformat(),
+        "snapshot_id":payload["snapshot_id"],"checksum_sha256":payload["checksum_sha256"],
+        "count":len(alerts),"items":alerts,
+        "delivery":"IN_APP_API_ONLY_NO_PUSH_NOTIFICATION_CONFIGURED",
+        "risk_interpretation":"Importance is provider-labelled event risk, not a forecast of price direction or realized volatility.",
+    }
+
+
 @router.get("/api/economic-calendar/countries")
 def get_economic_calendar_countries(authorization: str | None = Header(default=None)):
     _authorize(authorization)

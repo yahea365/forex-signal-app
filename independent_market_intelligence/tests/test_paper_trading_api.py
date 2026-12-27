@@ -6,6 +6,22 @@ import pytest
 from app.research.paper_trading_api import _load, _store, DB_PATH, DATA_DIR
 
 
+def _approve_family_manager(tmp_path, signal_id, family, snapshot):
+    from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
+    from app.research.organizational import FAMILY_SPECS
+
+    FamilyManagerDecisionRegistry(str(tmp_path / "family_manager_signal_decisions.sqlite3")).append(
+        signal_id=signal_id,
+        family=family,
+        manager_role_id=FAMILY_SPECS[family]["manager_id"],
+        decision="APPROVE",
+        rationale="Family manager reviewed the candidate-bound immutable snapshot.",
+        evidence_refs=[snapshot["snapshot_id"], snapshot["checksum_sha256"]],
+        snapshot_id=snapshot["snapshot_id"],
+        snapshot_sha256=snapshot["checksum_sha256"],
+    )
+
+
 def test_paper_replay_registry_is_append_only_and_checksum_verified(tmp_path, monkeypatch):
     path = tmp_path / "paper.sqlite3"
     monkeypatch.setattr("app.research.paper_trading_api.DB_PATH", path)
@@ -83,7 +99,8 @@ def test_replay_api_uses_only_chief_approved_signal_and_later_stored_snapshot(tm
             return signal if signal_id == "SIGNAL-API-001" else None
 
     monkeypatch.setattr("app.main.STORE", FakeStore())
-    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+    _approve_family_manager(tmp_path, "SIGNAL-API-001", "SCALP", initial)
+    ChiefDecisionRegistry(str(tmp_path / "chief_signal_decisions.sqlite3")).append(
         signal_id="SIGNAL-API-001", origin_family="SCALP", decision="APPROVE",
         rationale="Chief reviewed the immutable source snapshot; research-only replay.",
         evidence_refs=["SNAP-API-INITIAL", initial["checksum_sha256"], "licence-ref-001", "dataset-001"],
@@ -166,8 +183,9 @@ def test_registered_signal_portfolio_replay_uses_later_same_provenance_snapshot(
             return signal if signal_id == "SIGNAL-001" else None
 
     monkeypatch.setattr("app.main.STORE", FakeStore())
+    _approve_family_manager(tmp_path, "SIGNAL-001", "SCALP", initial_saved)
     from app.research.chief_decision_registry import ChiefDecisionRegistry
-    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+    ChiefDecisionRegistry(str(tmp_path / "chief_signal_decisions.sqlite3")).append(
         signal_id="SIGNAL-001", origin_family="SCALP", decision="APPROVE",
         rationale="Chief reviewed the immutable signal evidence; research-only replay.",
         evidence_refs=["SIGNAL-SNAPSHOT-001", initial_saved["checksum_sha256"], "licence-ref-001", "dataset-001"],
@@ -229,8 +247,9 @@ def test_registered_signal_replay_rejects_mismatched_provider_identity(tmp_path,
     class FakeStore:
         def get(self, signal_id): return signal
     monkeypatch.setattr("app.main.STORE", FakeStore())
+    _approve_family_manager(tmp_path, "SIGNAL-002", "SCALP", initial_saved)
     from app.research.chief_decision_registry import ChiefDecisionRegistry
-    ChiefDecisionRegistry(str(tmp_path / "chief_decisions.sqlite3")).append(
+    ChiefDecisionRegistry(str(tmp_path / "chief_signal_decisions.sqlite3")).append(
         signal_id="SIGNAL-002", origin_family="SCALP", decision="APPROVE",
         rationale="Chief reviewed the signal source snapshot; test of provenance mismatch.",
         evidence_refs=["SOURCE-001", initial_saved["checksum_sha256"], "licence-a", "dataset-a"],
@@ -275,16 +294,29 @@ def test_chief_decision_endpoint_records_only_evidence_bound_four_family_decisio
             return signal if signal_id == signal["signal_id"] else None
 
     monkeypatch.setattr("app.main.STORE", FakeStore())
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+    import app.research.organizational_api as organization_api
+    monkeypatch.setattr(
+        organization_api, "CHIEF_DECISION_REGISTRY",
+        ChiefDecisionRegistry(str(tmp_path / "chief_signal_decisions.sqlite3")),
+    )
     body = ChiefDecisionInput(
         signal_id="CHIEF-SIGNAL-001", decision="APPROVE",
         rationale="Chief reviewed the immutable source snapshot and its provenance.",
         evidence_refs=["CHIEF-SNAPSHOT-001", stored["checksum_sha256"], "licence-a", "dataset-a"],
     )
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as missing_manager:
+        record_chief_signal_decision(body, authorization=None)
+    assert missing_manager.value.status_code == 409
+    _approve_family_manager(tmp_path, "CHIEF-SIGNAL-001", "SCALP", stored)
     result = record_chief_signal_decision(body, authorization=None)
     assert result["decision"] == "APPROVE"
     assert result["authority"] == "CHIEF_DECISION_ENGINEER"
     assert result["signal_output"] == "DISABLED_RESEARCH_ONLY"
     assert result["broker_execution"] == "DISABLED"
+    # The organization and Paper Trading APIs must observe the exact same Chief decision.
+    assert organization_api.CHIEF_DECISION_REGISTRY.latest("CHIEF-SIGNAL-001")["decision_id"] == result["decision_id"]
 
 
 def test_paper_replay_rejects_signal_without_chief_approval(tmp_path, monkeypatch):
@@ -306,7 +338,7 @@ def test_paper_replay_rejects_signal_without_chief_approval(tmp_path, monkeypatc
         "symbol": "EURUSD", "timeframe": "M5", "source": "provider-a",
         "source_license_ref": "licence-a", "provider_dataset_id": "dataset-a",
     }
-    registry.save({
+    initial_saved = registry.save({
         **provenance, "snapshot_id": "UNAPPROVED-SIGNAL-SNAPSHOT",
         "source_timestamp": (base + timedelta(minutes=119)).isoformat(),
         "candles": [{
@@ -314,6 +346,7 @@ def test_paper_replay_rejects_signal_without_chief_approval(tmp_path, monkeypatc
             "open": 1.1, "high": 1.101, "low": 1.099, "close": 1.1,
         } for i in range(120)],
     })
+    _approve_family_manager(tmp_path, "UNAPPROVED-SIGNAL", "SCALP", initial_saved)
     registry.save({
         **provenance, "snapshot_id": "UNAPPROVED-OUTCOME-SNAPSHOT",
         "source_timestamp": (base + timedelta(minutes=239)).isoformat(),

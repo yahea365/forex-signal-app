@@ -227,7 +227,13 @@ def build_family_team_manifest(family: str, configured_provider_ids: set[str] | 
     """Describe the independent team and honestly report provider connectivity."""
     key = str(family).strip().upper()
     if key == INDEPENDENT_AI_FAMILY_ID:
-        configured = sorted(set(configured_provider_ids or ()))
+        configured_set = set(configured_provider_ids or ())
+        if configured_provider_ids is None:
+            provider = os.getenv("IMI_INDEPENDENT_AI_PROVIDER_ID", "").strip().upper()
+            approved = {x.strip().upper() for x in os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").split(",") if x.strip()}
+            if provider and provider in approved:
+                configured_set.add(provider)
+        configured = sorted(configured_set)
         return {
             "organization_id": ORGANIZATION_ID, "family": INDEPENDENT_AI_FAMILY_ID,
             "family_id": "FAMILY-INDEPENDENT-AI-001",

@@ -552,7 +552,7 @@ C = technically unavailable/impossible with current tools or evidence. No item i
 | IMI-018 | B | Security Office mandate and role manifest are in branch; host DLP, access-review automation and incident tooling need runtime deployment/authorization. |
 | IMI-019 | B | Firewall, DNS and network egress controls require separate user authorization. |
 | IMI-020 | B | Independent signing key and release process require approval and protected key custody. |
-| IMI-021 | A | Latest PR full-history Gitleaks scan `52076333950` examined 3,834 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
+| IMI-021 | A | Latest PR full-history Gitleaks scan `52076466124` examined 3,836 commits and reported no leaks. The only six prior matches were exact commit IDs in one documentation file; a narrow two-hash, one-path allowlist was added. |
 | IMI-022 | B | Chief ledger is unified; paper account/position ledger is still device-local and not synchronized centrally. |
 | IMI-023 | B | Server replay now separates gross, spread, slippage, commission, swap and net; local Android account remains gross-only. |
 | IMI-024 | B | Durable server-side open-position monitoring is not implemented. |
@@ -663,3 +663,10 @@ Latest completed PR validation set on the code-equivalent head before the final 
 - **A — 9 items:** corrected and tested with evidence.
 - **B — 20 items:** require explicit approval, missing external data/licence, scheduled validation, or additional runtime/deployment proof.
 - **C — 0 items:** no item has been proven technically impossible; none is silently abandoned.
+
+
+## Latest PR documentation checkpoint — 2026-12-27 07:41 UTC
+
+- Full-history Gitleaks run `52076466124`: 3,836 commits scanned, no leaks.
+- Read-only VPS diagnostics run `52076466144`: succeeded with secret-name redaction and schema inventory.
+- Python suite, source-package build and Android debug validation were running at this timestamp; previous code-equivalent runs remain green at 1,127 tests and successful Android debug/WebView checks.

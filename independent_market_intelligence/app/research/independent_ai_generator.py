@@ -53,6 +53,12 @@ def _configuration() -> dict:
     if not enabled:
         raise HTTPException(status_code=503, detail="Independent AI generator is disabled by operator policy")
 
+    local_provider = provider == "OLLAMA"
+    if not local_provider and os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() != "true":
+        raise HTTPException(
+            status_code=503,
+            detail="External independent-AI calls are disabled until IMI_EXTERNAL_AI_COST_APPROVED=true",
+        )
     if provider == "OLLAMA":
         key = explicit_key or "ollama-local-no-auth-token"
     else:
@@ -62,8 +68,6 @@ def _configuration() -> dict:
 
     approved_raw = os.getenv("IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "").strip()
     approved = {x.strip().upper() for x in approved_raw.split(",") if x.strip()}
-    if not approved and provider == "GROQ" and groq_key and not explicit_key:
-        approved = {"GROQ"}
     if not approved or provider not in approved:
         raise HTTPException(status_code=503, detail="Independent-AI provider is not explicitly allowlisted")
 
@@ -128,11 +132,28 @@ def _configuration() -> dict:
         costs[key_name] = value
         configured += 1
     cost_status = "NOT_CONFIGURED" if configured == 0 else ("CONFIGURED" if configured == 4 else "PARTIAL")
+    estimated_cost = None
+    if not local_provider:
+        raw_estimated_cost = os.getenv("IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL", "").strip()
+        try:
+            estimated_cost = float(raw_estimated_cost)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=503,
+                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate",
+            )
+        if not __import__("math").isfinite(estimated_cost) or estimated_cost <= 0 or estimated_cost > 100:
+            raise HTTPException(
+                status_code=503,
+                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be greater than 0 and no more than 100 USD",
+            )
     return {
         "key": key, "provider_id": provider, "model_id": model,
         "model_version": version, "base_url": base_url, "hosts": hosts,
-        "local_provider": provider == "OLLAMA",
-        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if provider == "OLLAMA" else "EXTERNAL_PROVIDER_COST_NOT_CONFIGURED",
+        "local_provider": local_provider,
+        "external_cost_approved": bool(local_provider or os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() == "true"),
+        "estimated_cost_usd_per_call": estimated_cost,
+        "provider_compute_cost_status": "LOCAL_RESOURCE_COST_UNMONETIZED" if local_provider else "EXTERNAL_PROVIDER_COST_ESTIMATE_CONFIGURED",
         "costs": {**costs, "status": cost_status}, "cost_model_status": cost_status,
     }
 

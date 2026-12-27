@@ -362,7 +362,7 @@ def close_paper_position(position_id: str, body: PositionSnapshotInput, authoriz
         raise HTTPException(status_code=409,detail="Close snapshot must be later than position opening")
     if body.snapshot_id == opened["snapshot_id"]: raise HTTPException(status_code=409,detail="Cannot close against the entry snapshot")
     exit_price=_last_close(snap)
-    costs=_costs(body.costs)
+    costs=_costs(body.costs,opened["symbol"])
     conversion=_conversion(body.quote_to_usd_rate,body.conversion_source)
     result=mark_to_market(entry_price=opened["entry_price"],mark_price=exit_price,direction=opened["direction"],
         quote_to_usd_rate=conversion,costs=costs,lot_size=FIXED_LOT)

@@ -57,7 +57,7 @@ def _configuration() -> dict:
     if not local_provider and os.getenv("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() != "true":
         raise HTTPException(
             status_code=503,
-            detail="External independent-AI calls are disabled until IMI_EXTERNAL_AI_COST_APPROVED=true",
+            detail="External independent-AI calls are disabled pending explicit cost approval; set IMI_EXTERNAL_AI_COST_APPROVED=true only after approval",
         )
     if provider == "OLLAMA":
         key = explicit_key or "ollama-local-no-auth-token"
@@ -145,7 +145,7 @@ def _configuration() -> dict:
         if not __import__("math").isfinite(estimated_cost) or estimated_cost <= 0 or estimated_cost > 100:
             raise HTTPException(
                 status_code=503,
-                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be greater than 0 and no more than 100 USD",
+                detail="IMI_INDEPENDENT_AI_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate greater than 0 and no more than 100 USD",
             )
     return {
         "key": key, "provider_id": provider, "model_id": model,

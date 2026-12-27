@@ -375,7 +375,7 @@ async function generateLocalSignals(){
   if(oldIndex>=0&&ledger[oldIndex].signal_id!==signalId)ledger[oldIndex]={...ledger[oldIndex],status:'SUPERSEDED',superseded_at:signal.created_at,superseded_by:signalId};
   let saved=ledger.find(x=>x.signal_id===signalId);
   if(!saved){ledger.push(signal);saved=signal}
-  items.push(saved);diagnostics.push({...saved,status:'ACTIVE_RULE_BASED_SIGNAL',reason:'SETUP_CONFIRMED'});
+  items.push(saved);diagnostics.push({...saved,status:'PENDING_CHIEF_REVIEW',reason:'SETUP_CONFIRMED'});
  }
  const active=ledger.filter(x=>x.status==='APPROVED'&&x.chief_approval_id).length;
  const scanStatus=failedScans===0?'COMPLETED':completedScans===0?'FAILED':'PARTIAL';

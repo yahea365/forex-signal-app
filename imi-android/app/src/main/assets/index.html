@@ -481,43 +481,12 @@ function buildLocalAudit(){
  return {audit_date:new Date().toISOString().slice(0,10),scheduled_local_time:'ON_DEMAND',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'local',signals_reviewed:ledger.length,verified_outcomes:wins+losses,win_rate:wins+losses?Number((100*wins/(wins+losses)).toFixed(2)):null,per_family:families,performance_claim:'Descriptive first-touch TP1/SL outcome from available BiQuote closed OHLC only; not OOS or net-profit validation. Same-candle TP/SL ambiguity counts as loss.'};
 }
 async function api(url,options={}){
- if(backendConnected&&backendBase&&backendToken){const method=String(options.method||'GET').toUpperCase();const body=typeof options.body==='string'?options.body:(options.body?JSON.stringify(options.body):'');return await nativeApiRequest(backendBase,url,backendToken,method,body)}
- const u=new URL(url,'https://imi.local'),path=u.pathname;
- if(path==='/api/data/free/biquote-live')return biquoteQuotes();
- if(path==='/api/data/free/biquote-ohlc'){const tf=u.searchParams.get('timeframe')||'H1';return biquoteCandles(u.searchParams.get('symbol')||'EURUSD',tf,false)}
- if(path==='/api/data/free/yahoo-history'){const symbol=u.searchParams.get('symbol')||'DXY';return biquoteCandles(symbol,'D1')}
- if(path==='/api/data/free/news'){
-  const raw=await nativeMarketGet('/api/news/market'),rows=Array.isArray(raw)?raw:(raw.items||raw.news||[]);
-  return {items:rows.map(x=>({headline:x.headline||x.title||x.name||'Market news',url:x.url||x.link||'',source_domain:x.source||x.publisher||'BiQuote',published_at:x.publishedAt||x.published_at||x.time||'—',language:x.language||'—'})),attribution:'BiQuote market news',license_note:'Provider attribution; verify source terms'};
- }
- if(path==='/api/signals/active')return {items:readLocalLedger().filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL'),count:readLocalLedger().length};
- if(path==='/api/signals/generate'){
-  const d=await generateLocalSignals();
-  localScanReport=d;
-  localScanStatus={job_id:'local-signal-cycle-'+Date.now(),status:d.status,completed_scans:d.completed_scans,failed_scans:d.failed_scans,requested_scans:d.requested_scans};
-  return d;
- }
- if(path==='/api/research/candidates/scan-now'){
-  const d=await generateLocalSignals();
-  localScanReport=d;
-  localScanStatus={job_id:'local-signal-cycle-'+Date.now(),status:d.status,completed_scans:d.completed_scans,failed_scans:d.failed_scans,requested_scans:d.requested_scans};
-  return {...localScanStatus,signal_result:d};
- }
- if(path.startsWith('/api/research/candidates/scan-status/')){
-  const requestedJob=path.split('/').pop();
-  if(!localScanStatus||requestedJob!==localScanStatus.job_id)return {status:'NOT_FOUND',completed_scans:0,failed_scans:0,requested_scans:0};
-  return {...localScanStatus};
- }
- if(path==='/api/research/candidates/latest')return localScanReport?{status:localScanReport.status,items:localScanReport.signals||[],scan_diagnostics:localScanReport.diagnostics||[],signal_emission:'DISABLED',trading:'DISABLED'}:{status:'NOT_RUN',items:[],scan_diagnostics:[],signal_emission:'DISABLED',trading:'DISABLED'};
- if(path==='/api/research/inventions')return {items:[]};
- if(path==='/api/audit/latest')return buildLocalAudit();
- if(path==='/api/audit/history')return {items:readAuditHistory()};
- if(path==='/api/paper-trading/replays')return {items:[]};
- if(path==='/api/operations/readiness')return {mode:'SIGNAL_ONLY_LOCAL_MODE',status:'SIGNAL_ONLY',trading:'DISABLED',signal_emission:'LOCAL_BIQUOTE_RULE_BASED',provider:'BIQUOTE_PUBLIC_MT5_FEED'};
- if(path.startsWith('/api/research/specialists/panel/'))throw Error('درگاه هوش مصنوعی خارجی عمداً غیرفعال است؛ هیچ کلید یا سرویس خارجی پیکربندی نشده.');
- if(path.startsWith('/api/research/inventions/'))return {items:[]};
- throw Error('مسیر در نسخه مستقل محلی پشتیبانی نمی‌شود: '+path);
+ if(!backendConnected||!backendBase||!backendToken)throw Error('اتصال به Backend برقرار نیست؛ هیچ داده محلی یا شبیه‌سازی‌شده به‌جای قیمت، سیگنال یا Paper Trading نمایش داده نمی‌شود.');
+ const method=String(options.method||'GET').toUpperCase();
+ const body=typeof options.body==='string'?options.body:(options.body?JSON.stringify(options.body):'');
+ return await nativeApiRequest(backendBase,url,backendToken,method,body);
 }
+
 function page(id){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===id));document.querySelectorAll('.imi-bottom-nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===id));if(id==='independentai')loadIndependentAI();if(id==='live')loadLiveQuotes();if(id==='signals')loadSignals();if(id==='charts')loadChart($('chartPair').value,$('chartTimeframe').value,'mainChart');if(id==='dxy')loadDxy();if(id==='news'){loadNews();loadCalendar()}if(id==='audit')loadAudit();if(id==='paper')loadPaper();if(id==='reports')loadReports();if(id==='dataLab'||id==='modelLab')runDataLab(null,id==='modelLab'?'model':undefined);if(id==='aiCouncil')renderAICouncil();if(id==='families')renderFamilyEngines();if(id==='inventor')renderInventorLedger();if(id==='connection')renderConnection();if(id==='organization'){loadIMIOrganization();loadAndroidFamilyCandidates()}}
 function familyClass(f){return f==='SCALP'?'scalp':f==='SWING'?'swing':f==='MULTI_DAY'?'multi':'turn'}
 function familyName(f){return f==='SCALP'?'اسکالپ':f==='SWING'?'سوئینگ':f==='MULTI_DAY'?'چندروزه':'نقطه چرخش'}

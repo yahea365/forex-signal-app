@@ -83,8 +83,8 @@ jobs:
             echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
             BACKUP_ROOT="$HOME/imi-runtime"
             if [ -d "$BACKUP_ROOT" ]; then
-              find "$BACKUP_ROOT" -maxdepth 5 -type d \\( -iname '*backup*' -o -iname '*snapshot*' \\) -print 2>/dev/null | head -12
-              find "$BACKUP_ROOT" -maxdepth 6 -type f \\( -iname '*.dump' -o -iname '*.sql.gz' -o -iname '*.sqlite3.gz' -o -iname '*.tar.gz' -o -iname '*.zip' \\) -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+              find "$BACKUP_ROOT" -maxdepth 5 -type d \( -iname '*backup*' -o -iname '*snapshot*' \) -print 2>/dev/null | head -12
+              find "$BACKUP_ROOT" -maxdepth 6 -type f \( -iname '*.dump' -o -iname '*.sql.gz' -o -iname '*.sqlite3.gz' -o -iname '*.tar.gz' -o -iname '*.zip' \) -printf '%p %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
                 sort -r | head -12
             else
               echo "BACKUP_ROOT=NOT_FOUND"

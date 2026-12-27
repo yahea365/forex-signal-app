@@ -12,9 +12,11 @@ async function renderSignalFixture(page, fixture, options = {}) {
       host = document.createElement('div');
       host.id = 'imi-qa-card-host';
       host.className = 'signals';
-      host.style.maxWidth = '760px';
+      host.style.maxWidth = '1540px';
       host.style.margin = '18px auto';
-      document.querySelector('.shell').appendChild(host);
+      const firstPage = document.querySelector('.page');
+      if (firstPage?.parentNode) firstPage.parentNode.insertBefore(host, firstPage);
+      else document.querySelector('.shell').appendChild(host);
     }
     host.innerHTML = window.renderSignalCard(fixture, options);
   }, { fixture, options });
@@ -150,6 +152,7 @@ test('IMI premium signal card enforces Chief gate and derives directional R mult
   };
   await renderSignalFixture(page, pendingSell);
   await expect(page.locator('.signal-card__r')).toHaveText(['1.00R', '2.00R', '3.00R']);
+  await expect(page.locator('.signal-card__price.entry .signal-card__price-value')).toHaveText('1.10000');
 
   const approved = {
     ...pendingBuy,
@@ -212,7 +215,8 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
 
   const mobileOutput = path.resolve(__dirname, '../test-results/imi-signal-card-mobile.png');
   fs.mkdirSync(path.dirname(mobileOutput), { recursive: true });
-  await page.screenshot({ path: mobileOutput, fullPage: true });
+  await page.locator('#imi-qa-card-host .signal-card').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: mobileOutput, fullPage: false });
 
   await page.locator('.imi-bottom-nav button[data-page="overview"]').click();
   await expect(page.locator('#overview')).toHaveClass(/active/);
@@ -229,5 +233,8 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
   });
   expect(desktopLayout.right).toBeLessThanOrEqual(1441);
   const desktopOutput = path.resolve(__dirname, '../test-results/imi-signal-card-desktop.png');
-  await page.screenshot({ path: desktopOutput, fullPage: true });
+  await page.locator('#imi-qa-card-host .signal-card').scrollIntoViewIfNeeded();
+  const desktopViewport = await page.locator('#imi-qa-card-host .signal-card').evaluate(el => el.getBoundingClientRect().width);
+  expect(desktopViewport).toBeGreaterThan(450);
+  await page.screenshot({ path: desktopOutput, fullPage: false });
 });

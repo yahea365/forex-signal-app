@@ -243,6 +243,9 @@ def test_turning_point_family_uses_confirmed_reversal_candidate_not_ema_breakout
     })
     snapshot=_snapshot("up")
     snapshot["timeframe"]="M15"
+    start=datetime(2026,1,1,tzinfo=timezone.utc)
+    for index,candle in enumerate(snapshot["candles"]):
+        candle["timestamp"]=(start+timedelta(minutes=15*index)).isoformat()
     result=api.build_signal(snapshot,"FUTURE_TURNING_POINT")
     assert result["status"]=="ACTIVE_RULE_BASED_SIGNAL"
     assert result["direction"]=="SELL"

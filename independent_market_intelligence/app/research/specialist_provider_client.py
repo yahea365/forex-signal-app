@@ -46,6 +46,7 @@ class SpecialistGatewayConfig:
     timeout_seconds: float = 45.0
     protocol: str = "gateway"
     estimated_cost_usd_per_call: float = 0.0
+    cost_approved: bool = False
 
     @property
     def configured_roles(self) -> tuple[str, ...]:
@@ -89,10 +90,7 @@ class SpecialistGatewayConfig:
                 "the exact OVHcloud anonymous endpoint may use ANONYMOUS"
             )
         approved = frozenset(
-            item.strip() for item in (
-                source.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").strip()
-                or ("GROQ" if groq_preset else "")
-            ).split(",")
+            item.strip() for item in source.get("IMI_APPROVED_SPECIALIST_PROVIDERS", "").strip().split(",")
             if item.strip()
         )
         if not approved:
@@ -220,6 +218,15 @@ class SpecialistGatewayConfig:
             raise SpecialistGatewayNotConfigured("estimated specialist cost must be a non-negative number") from exc
         if not 0 <= estimated_cost <= 100:
             raise SpecialistGatewayNotConfigured("estimated specialist cost must be between 0 and 100 USD per call")
+        cost_approved = source.get("IMI_EXTERNAL_AI_COST_APPROVED", "false").strip().lower() == "true"
+        if not cost_approved:
+            raise SpecialistGatewayNotConfigured(
+                "external specialist calls are disabled until IMI_EXTERNAL_AI_COST_APPROVED=true"
+            )
+        if estimated_cost <= 0:
+            raise SpecialistGatewayNotConfigured(
+                "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL must be a positive operator-supplied estimate"
+            )
         return cls(
             base_url=values["url"].rstrip("/"),
             token=values["token"],
@@ -230,6 +237,7 @@ class SpecialistGatewayConfig:
             timeout_seconds=timeout_seconds,
             protocol=protocol,
             estimated_cost_usd_per_call=estimated_cost,
+            cost_approved=cost_approved,
         )
 
     def route_for(self, role: str, family: str | None = None) -> SpecialistModelRoute:
@@ -277,6 +285,10 @@ def request_specialist_review(role: str, manifest: dict[str, Any], *,
     if not isinstance(manifest, dict) or not manifest.get("request_sha256"):
         raise ValueError("a server-built specialist input manifest is required")
     config = config or SpecialistGatewayConfig.from_env()
+    if not config.cost_approved or config.estimated_cost_usd_per_call <= 0:
+        raise SpecialistGatewayNotConfigured(
+            "external specialist call blocked: explicit cost approval and a positive per-call estimate are required"
+        )
     configured_route = config.route_for(role, manifest.get("family"))
     if route is not None and route != configured_route:
         raise SpecialistGatewayNotConfigured(

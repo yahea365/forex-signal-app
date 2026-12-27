@@ -1,0 +1,96 @@
+name: IMI VPS read-only infrastructure diagnostics
+
+on:
+  push:
+    branches:
+      - "imi/**"
+    paths:
+      - ".github/workflows/imi-vps-readonly-diagnostics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-vps-readonly-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  read-only-diagnostics:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 6
+    steps:
+      - name: Verify the dedicated runner identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          echo "RUNNER_IDENTITY=VERIFIED"
+      - name: Collect bounded read-only host and service evidence
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/imi-vps-readonly-report.txt"
+          {
+            echo "IMI VPS READ-ONLY DIAGNOSTICS"
+            date -u '+UTC=%Y-%m-%dT%H:%M:%SZ'
+            echo "HOST=$(hostname) USER=$(id -un)"
+            echo "=== LOAD ==="
+            uptime
+            cat /proc/loadavg
+            echo "=== MEMORY ==="
+            free -h
+            echo "=== DISK ==="
+            df -h /
+            df -ih /
+            echo "=== MATCHING SERVICES (NAMES/ACTIVE STATE ONLY) ==="
+            systemctl list-units --type=service --all --no-legend 2>/dev/null |
+              awk 'BEGIN{IGNORECASE=1} /imi|postgres|redis|prometheus|node_exporter|grafana|ollama|cloudflared/ {print $1, $3}' |
+              head -40
+            echo "=== LOOPBACK ENDPOINTS ==="
+            for item in               "imi-api|http://127.0.0.1:8018/health"               "prometheus|http://127.0.0.1:9090/-/healthy"               "node-exporter|http://127.0.0.1:9100/metrics"               "grafana|http://127.0.0.1:3000/api/health"               "ollama|http://127.0.0.1:11434/api/tags"; do
+              name="${item%%|*}"
+              url="${item#*|}"
+              code="$(curl --silent --show-error --max-time 2 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+              echo "ENDPOINT $name HTTP=${code:-NO_RESPONSE}"
+            done
+            echo "=== DATABASE / CACHE READ-ONLY PROBES ==="
+            if command -v pg_isready >/dev/null 2>&1; then
+              pg_isready -h 127.0.0.1 -p 5432 2>&1 || true
+            else
+              echo "pg_isready=NOT_INSTALLED"
+            fi
+            if command -v redis-cli >/dev/null 2>&1; then
+              redis-cli -h 127.0.0.1 ping 2>&1 || true
+              redis-cli -h 127.0.0.1 CONFIG GET appendonly save 2>&1 || true
+            else
+              echo "redis-cli=NOT_INSTALLED"
+            fi
+            echo "=== BACKUP PRESENCE (NAMES AND METADATA ONLY) ==="
+            BACKUP_DIR="$HOME/imi-runtime/backups"
+            if [ -d "$BACKUP_DIR" ]; then
+              find "$BACKUP_DIR" -maxdepth 1 -type f -printf '%f %s bytes %TY-%Tm-%TdT%TH:%TMZ\n' 2>/dev/null |
+                sort -r | head -8
+            else
+              echo "BACKUP_DIRECTORY=NOT_FOUND"
+            fi
+            if [ -s "$HOME/.config/rclone/rclone.conf" ]; then
+              echo "OFFSITE_TOOL_CONFIG=PRESENT (contents intentionally not read)"
+            else
+              echo "OFFSITE_TOOL_CONFIG=NOT_PRESENT"
+            fi
+            echo "READ_ONLY=true"
+            echo "NO_RESTARTS=true"
+            echo "NO_DATABASE_WRITES=true"
+            echo "NO_FIREWALL_CHANGES=true"
+            echo "NO_SECRET_VALUES_READ=true"
+          } | tee "$REPORT"
+          echo "REPORT_PATH=$REPORT"
+      - name: Upload sanitized VPS diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-vps-readonly-diagnostics-${{ github.sha }}
+          path: ${{ runner.temp }}/imi-vps-readonly-report.txt
+          if-no-files-found: error
+          retention-days: 7

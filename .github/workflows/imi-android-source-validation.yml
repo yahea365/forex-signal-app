@@ -1,4 +1,4 @@
-name: IMI Android source validation (no release)
+name: IMI Android source validation (debug APK artifact; no release)
 
 on:
   pull_request:
@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: imi-android-source-validation-${{ github.ref }}
@@ -65,5 +66,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Compile IMI Android debug APK without signing or publishing
+      - name: Compile IMI Android debug APK
         run: gradle -p imi-android --no-daemon assembleDebug
+      - name: Upload installable debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-android-debug-apk
+          path: imi-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -352,3 +352,13 @@ def test_groq_key_alone_does_not_auto_allowlist_provider():
     }
     with pytest.raises(SpecialistGatewayNotConfigured, match="approve at least one provider"):
         SpecialistGatewayConfig.from_env(configured)
+
+
+def test_external_specialist_cost_gate_precedes_blank_optional_cost_estimate():
+    configured = dict(
+        ENV,
+        IMI_EXTERNAL_AI_COST_APPROVED="false",
+        IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL="",
+    )
+    with pytest.raises(SpecialistGatewayNotConfigured, match="cost approval"):
+        SpecialistGatewayConfig.from_env(configured)

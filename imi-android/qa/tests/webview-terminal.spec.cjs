@@ -152,7 +152,7 @@ test('IMI premium signal card enforces Chief gate and derives directional R mult
   };
   await renderSignalFixture(page, pendingSell);
   await expect(page.locator('.signal-card__r')).toHaveText(['1.00R', '2.00R', '3.00R']);
-  await expect(page.locator('.signal-card__price.entry .signal-card__price-value')).toHaveText('1.10000');
+  await expect(page.locator('.signal-card__price.entry .signal-card__price-value')).toHaveText('1.100');
 
   const approved = {
     ...pendingBuy,
@@ -193,6 +193,7 @@ test('IMI signal card and five-item bottom navigation fit mobile and desktop vie
     chief_decision_status: 'PENDING'
   };
   await renderSignalFixture(page, fixture, { showReview: true });
+  await expect(page.locator('#imi-qa-card-host .signal-card__price.entry .signal-card__price-value')).toHaveText('1.10000');
 
   await expect(page.locator('.imi-bottom-nav')).toBeVisible();
   await expect(page.locator('.imi-bottom-nav button')).toHaveCount(5);

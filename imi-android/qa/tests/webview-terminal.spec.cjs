@@ -93,3 +93,134 @@ test('native API token requests require explicit exact-host approval and disable
   expect(source).toContain('path.equals("/api/chief/signal-decisions")');
   expect(source).toContain('setInstanceFollowRedirects(false)');
 });
+
+
+test('IMI premium signal card enforces Chief gate and derives directional R multiples', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
+
+  const pendingBuy = {
+    signal_id: 'ui-fixture-buy',
+    symbol: 'USDJPY',
+    direction: 'BUY',
+    family: 'MULTI_DAY',
+    timeframe: 'D1',
+    status: 'PENDING_CHIEF_REVIEW',
+    candidate_state: 'PENDING_CHIEF_REVIEW',
+    entry: 161.482,
+    stop_loss: 161.212,
+    take_profits: [161.753, 162.024, 162.294],
+    created_at: '2026-12-18T01:00:37Z',
+    market_timestamp: '2026-12-18T00:00:00Z',
+    source: 'BiQuote',
+    snapshot_id: 'snapshot-ui-fixture',
+    snapshot_sha256: 'fixture-checksum',
+    chief_decision_status: 'PENDING',
+    paper_trading_eligible: true
+  };
+
+  await page.locator('#signalList').evaluate((node, fixture) => {
+    node.innerHTML = window.renderSignalCard(fixture, { showReview: true });
+  }, pendingBuy);
+
+  await expect(page.locator('.signal-card__state')).toHaveText('RESEARCH ONLY');
+  await expect(page.locator('.signal-card__gate-copy')).toContainText('PENDING CHIEF REVIEW');
+  await expect(page.locator('.signal-card__r')).toHaveText(['1.00R', '2.01R', '3.01R']);
+  await expect(page.getByText('Paper Trading قفل است', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: /ثبت در Paper Trading/ })).toHaveCount(0);
+
+  const pendingSell = {
+    ...pendingBuy,
+    direction: 'SELL',
+    entry: 1.1000,
+    stop_loss: 1.1020,
+    take_profits: [1.0980, 1.0960, 1.0940]
+  };
+  await page.locator('#signalList').evaluate((node, fixture) => {
+    node.innerHTML = window.renderSignalCard(fixture);
+  }, pendingSell);
+  await expect(page.locator('.signal-card__r')).toHaveText(['1.00R', '2.00R', '3.00R']);
+
+  const approved = {
+    ...pendingBuy,
+    chief_decision_status: 'APPROVE',
+    chief_decision_id: 'chief-decision-fixture',
+    chief_approval_id: 'chief-approval-fixture',
+    paper_trading_eligible: true
+  };
+  await page.locator('#signalList').evaluate((node, fixture) => {
+    node.innerHTML = window.renderSignalCard(fixture, { showReview: true });
+  }, approved);
+  await expect(page.locator('.signal-card__state')).toHaveText('APPROVED');
+  await expect(page.locator('.signal-card__gate')).toHaveClass(/approved/);
+  await expect(page.getByRole('button', { name: /ثبت در Paper Trading/ })).toBeVisible();
+
+  const unverifiedApproval = { ...approved, chief_approval_id: '' };
+  await page.locator('#signalList').evaluate((node, fixture) => {
+    node.innerHTML = window.renderSignalCard(fixture, { showReview: true });
+  }, unverifiedApproval);
+  await expect(page.locator('.signal-card__gate-copy')).toContainText('APPROVAL UNVERIFIED');
+  await expect(page.getByRole('button', { name: /ثبت در Paper Trading/ })).toHaveCount(0);
+});
+
+test('IMI signal card and five-item bottom navigation fit mobile and desktop viewports', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'domcontentloaded' });
+  const fixture = {
+    signal_id: 'ui-fixture-mobile',
+    symbol: 'EURUSD',
+    direction: 'BUY',
+    family: 'SWING',
+    timeframe: 'H1',
+    status: 'PENDING_CHIEF_REVIEW',
+    candidate_state: 'PENDING_CHIEF_REVIEW',
+    entry: 1.1000,
+    stop_loss: 1.0980,
+    take_profits: [1.1020, 1.1040, 1.1060],
+    created_at: '2026-12-18T01:00:37Z',
+    source: 'BiQuote',
+    snapshot_id: 'mobile-fixture',
+    chief_decision_status: 'PENDING'
+  };
+  await page.locator('#signalList').evaluate((node, data) => {
+    node.innerHTML = window.renderSignalCard(data, { showReview: true });
+  }, fixture);
+
+  await expect(page.locator('.imi-bottom-nav')).toBeVisible();
+  await expect(page.locator('.imi-bottom-nav button')).toHaveCount(5);
+  const mobileLayout = await page.evaluate(() => {
+    const card = document.querySelector('.signal-card');
+    const rect = card.getBoundingClientRect();
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      cardLeft: rect.left,
+      cardRight: rect.right,
+      cardClientWidth: card.clientWidth,
+      cardScrollWidth: card.scrollWidth
+    };
+  });
+  expect(mobileLayout.documentWidth).toBeLessThanOrEqual(375);
+  expect(mobileLayout.cardLeft).toBeGreaterThanOrEqual(-1);
+  expect(mobileLayout.cardRight).toBeLessThanOrEqual(376);
+  expect(mobileLayout.cardScrollWidth).toBeLessThanOrEqual(mobileLayout.cardClientWidth + 1);
+
+  const mobileOutput = path.resolve(__dirname, '../test-results/imi-signal-card-mobile.png');
+  fs.mkdirSync(path.dirname(mobileOutput), { recursive: true });
+  await page.screenshot({ path: mobileOutput, fullPage: true });
+
+  await page.locator('.imi-bottom-nav button[data-page="signals"]').click();
+  await expect(page.locator('#signals')).toHaveClass(/active/);
+  await expect(page.locator('.imi-bottom-nav button[data-page="signals"]')).toHaveClass(/active/);
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.locator('.imi-bottom-nav')).toBeHidden();
+  const desktopLayout = await page.locator('.signal-card').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return { right: rect.right, width: rect.width, viewport: window.innerWidth };
+  });
+  expect(desktopLayout.right).toBeLessThanOrEqual(1441);
+  const desktopOutput = path.resolve(__dirname, '../test-results/imi-signal-card-desktop.png');
+  await page.screenshot({ path: desktopOutput, fullPage: true });
+});

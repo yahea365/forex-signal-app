@@ -261,6 +261,8 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
     outcome_snapshot = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3")).get(outcome_snapshot_id)
     if initial_snapshot is None or outcome_snapshot is None:
         raise SimulationInputError(f"trade {index} references a missing immutable snapshot")
+    if signal.get("snapshot_sha256") and signal["snapshot_sha256"] != initial_snapshot.get("checksum_sha256"):
+        raise SimulationInputError(f"trade {index} signal snapshot checksum does not match the stored immutable snapshot")
     for snapshot, label in ((initial_snapshot, "signal"), (outcome_snapshot, "outcome")):
         for key in ("source", "source_license_ref", "provider_dataset_id"):
             if not snapshot.get(key):
@@ -283,12 +285,12 @@ def _prepare_signal_replay(item: dict[str, Any], index: int) -> dict[str, Any]:
         raise SimulationInputError(f"trade {index} signal snapshot contains data newer than signal creation")
     if observed <= issued:
         raise SimulationInputError(f"trade {index} outcome snapshot is not later than signal creation")
-    entry = signal.get("reference_price")
+    entry = signal.get("entry", signal.get("reference_price"))
     if entry is None and signal.get("entry_low") is not None and signal.get("entry_high") is not None:
         entry = (float(signal["entry_low"]) + float(signal["entry_high"])) / 2.0
     if entry is None:
         raise SimulationInputError(f"trade {index} signal has no executable entry reference")
-    targets = signal.get("targets") or []
+    targets = signal.get("targets") or signal.get("take_profits") or []
     if not targets:
         raise SimulationInputError(f"trade {index} signal has no take-profit target")
     raw_costs = item.get("costs")

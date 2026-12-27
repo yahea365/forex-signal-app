@@ -236,3 +236,39 @@ def test_readiness_reports_invalid_market_scan_universe():
     })
     assert result["configured"]["scheduled_market_scan_status"] == "BLOCKED_INVALID_CONFIGURATION"
     assert "six-letter" in result["configured"]["scheduled_market_scan_configuration_error"]
+
+
+def test_loopback_qwen_adviser_satisfies_local_ai_presence_without_external_cost_approval():
+    env = {
+        "IMI_ENABLE_EXTERNAL_AI": "false",
+        "IMI_EXTERNAL_AI_COST_APPROVED": "false",
+        "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+        "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+        "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+        "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+        "IMI_INDEPENDENT_AI_BASE_URL": "http://127.0.0.1:11434/v1",
+        "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "127.0.0.1",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["local_ai_advisory_provider_configured"] is True
+    assert result["configured"]["local_ai_advisory_provider_id"] == "OLLAMA"
+    assert result["configured"]["local_ai_advisory_model_id"] == "qwen2.5-coder:3b"
+    assert result["configured"]["local_ai_inference_status"] == "NOT_VERIFIED_BY_READINESS_CHECK"
+    assert result["external_ai_specialists"] == "LOCAL_QWEN_ADVISORY_CONFIGURED_EXTERNAL_GATEWAY_DISABLED"
+    assert not any("No operator-approved local AI advisory provider" in item for item in result["blockers"])
+    assert result["status"] == "NOT_READY_FOR_LIVE_OPERATION"
+    assert result["trading"] == "DISABLED"
+
+
+def test_readiness_rejects_non_loopback_or_unapproved_local_ai_adviser():
+    env = {
+        "IMI_INDEPENDENT_AI_GENERATOR_ENABLED": "true",
+        "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS": "OLLAMA",
+        "IMI_INDEPENDENT_AI_PROVIDER_ID": "OLLAMA",
+        "IMI_INDEPENDENT_AI_MODEL_ID": "qwen2.5-coder:3b",
+        "IMI_INDEPENDENT_AI_BASE_URL": "http://192.168.1.10:11434/v1",
+        "IMI_INDEPENDENT_AI_ALLOWED_HOSTS": "192.168.1.10",
+    }
+    result = operational_readiness(env)
+    assert result["configured"]["local_ai_advisory_provider_configured"] is False
+    assert any("No operator-approved local AI advisory provider" in item for item in result["blockers"])

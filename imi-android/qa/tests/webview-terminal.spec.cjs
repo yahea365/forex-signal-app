@@ -87,6 +87,9 @@ test('local Android signal candidates cannot bypass Chief approval or enter pape
   expect(html).toContain("/api/paper-trading/account");
   expect(html).toContain("/api/paper-trading/positions/open");
   expect(html).toContain("SERVER PAPER LEDGER");
+  expect(html).not.toContain("generateLocalSignals");
+  expect(html).not.toContain("signal_emission:'DISABLED'");
+  expect(html).toContain("هیچ داده محلی یا شبیه‌سازی‌شده");
   expect(html).toContain("paper_trading_eligible===true");
 });
 

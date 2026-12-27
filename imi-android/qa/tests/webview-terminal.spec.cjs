@@ -71,7 +71,8 @@ test('local Android signal candidates cannot bypass Chief approval or enter pape
 
 test('local scan status reports measured progress and never fabricates twelve completed scans', async () => {
   const html = fs.readFileSync(htmlPath, 'utf8');
-  expect(html).toContain("completed_scans:completedScans,failed_scans:failedScans,requested_scans:jobs.length");
+  expect(html).toContain("requested_scans:jobs.length,completed_scans:completedScans,failed_scans:failedScans");
+  expect(html).toContain("diagnostics.push({...saved,status:'PENDING_CHIEF_REVIEW',reason:'SETUP_CONFIRMED'})");
   expect(html).toContain("status:'NOT_FOUND',completed_scans:0,failed_scans:0,requested_scans:0");
   expect(html).not.toContain("return {status:'COMPLETED',completed_scans:12,failed_scans:0}");
 });

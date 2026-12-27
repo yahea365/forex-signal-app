@@ -152,8 +152,9 @@ def _recover_interrupted_scan_job():
         "status":"FAILED_CLOSED",
         "completed_at":datetime.now(timezone.utc).isoformat(),
         "error_type":"PROCESS_RESTART_INTERRUPTED_SCAN",
-        "signal_emission":"DISABLED",
-        "trading":"DISABLED",
+        "signal_pipeline_status":"INTERRUPTED_BEFORE_CANDIDATE_PIPELINE",
+        "approved_signal_publication":"NOT_PERFORMED_BY_SCAN_JOB",
+        "broker_execution":"DISABLED",
     })
     _write_scan_job(current)
     return True
@@ -183,8 +184,9 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
                     "last_item": update.get("last_item"),
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
-                "signal_emission":"DISABLED",
-                "trading":"DISABLED",
+                "signal_pipeline_status":"SCAN_RUNNING_CANDIDATE_CAPTURE_ONLY",
+                "approved_signal_publication":"AWAITING_FAMILY_MANAGER_AND_CHIEF",
+                "broker_execution":"DISABLED",
             })
             _write_scan_job(current)
         report=run_scheduled_market_scan(
@@ -196,8 +198,9 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "completed_scans":report.get("completed_scans",0),
             "failed_scans":report.get("failed_scans",0),
             "candidate_capture_status":report.get("candidate_capture_status"),
-            "signal_emission":"DISABLED",
-            "trading":"DISABLED",
+            "signal_pipeline_status": report.get("candidate_capture_status","UNKNOWN"),
+            "approved_signal_publication":"AWAITING_FAMILY_MANAGER_AND_CHIEF",
+            "broker_execution":"DISABLED",
         })
         _write_scan_job(job)
     except Exception as exc:
@@ -206,8 +209,9 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "status":"FAILED_CLOSED",
             "completed_at":datetime.now(timezone.utc).isoformat(),
             "error_type":type(exc).__name__,
-            "signal_emission":"DISABLED",
-            "trading":"DISABLED",
+            "signal_pipeline_status":"FAILED_CLOSED",
+            "approved_signal_publication":"NOT_PERFORMED_AFTER_SCAN_FAILURE",
+            "broker_execution":"DISABLED",
         })
         _write_scan_job(job)
     finally:

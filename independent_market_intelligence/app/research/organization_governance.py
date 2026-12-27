@@ -97,6 +97,10 @@ class GovernancePolicy:
  nightly_review_local_time:time=time(22,30)
  weekly_review_day:str="SUNDAY"
  weekly_review_local_time:time=time(20,0)
+ ai_evaluation_frequency:str="WEEKLY_ONLY"
+ nightly_review_owner:str="CHIEF"
+ nightly_review_advisor:str="QWEN_OLLAMA"
+ second_ai_enabled:bool=False
 POLICY:Final=GovernancePolicy()
 
 def approval_transition(state:CandidateState,*,family_manager_approved:bool=False,chief_approved:bool=False,evidence_complete:bool,chief_direct_route:bool=False)->CandidateState:

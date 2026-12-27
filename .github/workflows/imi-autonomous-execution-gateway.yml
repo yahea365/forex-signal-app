@@ -1,0 +1,101 @@
+name: IMI Autonomous Execution Gateway
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Approved IMI operation"
+        required: true
+        type: choice
+        options:
+          - read_only_audit
+          - test_shadow_runtime
+      confirm_scope:
+        description: "Type IMI_ONLY to confirm strict IMI scope"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: imi-autonomous-gateway
+  cancel-in-progress: false
+
+jobs:
+  gateway:
+    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && inputs.confirm_scope == 'IMI_ONLY'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Verify dedicated IMI runner identity and workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test -d /opt/imi/repo/independent_market_intelligence
+          test -f "$HOME/.config/imi/runtime.env"
+          test -x "$HOME/imi-runtime/deploy/recover-vps-data-credentials.sh"
+          echo "RUNNER_IDENTITY=VERIFIED"
+          echo "IMI_REPO=VERIFIED"
+          echo "RUNTIME_CONFIG_PRESENT=true"
+          echo "SECRET_VALUES=NEVER_PRINTED"
+
+      - name: Run bounded read-only audit
+        if: inputs.operation == 'read_only_audit'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /opt/imi/repo/independent_market_intelligence
+          git status --short
+          git branch --show-current
+          git rev-parse HEAD
+          echo "===== HEALTH ====="
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8018/health
+          echo
+          echo "===== RESOURCE SUMMARY ====="
+          uptime
+          free -h
+          df -h /
+          echo "===== LOCAL SERVICE CHECKS ====="
+          for port in 8018 11434; do
+            if curl --silent --output /dev/null --max-time 3 "http://127.0.0.1:${port}/"; then
+              echo "port_${port}=HTTP_RESPONDS"
+            else
+              echo "port_${port}=NO_ROOT_RESPONSE (not necessarily service failure)"
+            fi
+          done
+          echo "===== SAFE IMI STATUS ====="
+          systemctl --user --no-pager --plain status imi-shadow-research.service || true
+          echo "AUDIT_MODE=READ_ONLY"
+          echo "NO_RESTART_NO_MIGRATION_NO_INFERENCE=true"
+
+      - name: Validate deployed Shadow Research health only
+        if: inputs.operation == 'test_shadow_runtime'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd /opt/imi/repo/independent_market_intelligence
+          curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8018/health
+          echo
+          echo "RUNTIME_TEST=HEALTH_ENDPOINT_ONLY"
+          echo "LIVE_TRADING=DISABLED"
+          echo "NO_QWEN_INFERENCE=true"
+          echo "NO_EXTERNAL_PROVIDER_CALLS=true"
+
+      - name: Write bounded run receipt
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "IMI_GATEWAY_RECEIPT"
+          echo "operation=${{ inputs.operation }}"
+          echo "repository=${{ github.repository }}"
+          echo "ref=${{ github.ref }}"
+          echo "run_id=${{ github.run_id }}"
+          echo "actor=${{ github.actor }}"
+          echo "secret_values_emitted=false"
+          echo "live_trading_enabled=false"
+          echo "ELIA_SCOPE=UNTOUCHED"

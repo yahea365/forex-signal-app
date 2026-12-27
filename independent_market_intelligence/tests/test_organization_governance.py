@@ -48,3 +48,15 @@ def test_security_office_is_independent_and_has_no_signal_or_trading_authority()
  assert "EXECUTE_OR_AUTHORIZE_TRADES" in SECURITY_OFFICE.prohibited_authorities
  assert POLICY.security_office_can_approve_signals is False
  assert POLICY.security_office_can_execute_trades is False
+
+
+
+def test_chief_nightly_and_weekly_local_ai_review_schedule():
+ assert POLICY.nightly_review_local_time == time(22, 30)
+ assert POLICY.nightly_review_owner == "CHIEF"
+ assert POLICY.nightly_review_advisor == "QWEN_OLLAMA"
+ assert POLICY.weekly_review_day == "SUNDAY"
+ assert POLICY.ai_evaluation_frequency == "WEEKLY_ONLY"
+ assert POLICY.second_ai_enabled is False
+ assert FAMILY_MANDATES[FamilyId.EXTERNAL_AI].output_index == "AI"
+ assert FAMILY_MANDATES[FamilyId.EXTERNAL_AI].can_submit_signal is False

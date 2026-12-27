@@ -126,6 +126,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
 
     monkeypatch.setenv("IMI_ENV", "test")
     monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
     monkeypatch.setattr(api, "SnapshotRegistry", FakeRegistry)
     monkeypatch.setattr(api, "MarketSnapshot", FakeMarketSnapshot)
     monkeypatch.setattr(api, "fetch_provider_snapshot",
@@ -167,6 +168,7 @@ def test_generation_blocks_stale_biquote_before_requesting_candles(monkeypatch):
     import app.research.trading_signal_api as api
 
     monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
     monkeypatch.setattr(api, "fetch_biquote_live_quotes", lambda symbols: {
         "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
         "quotes": [{"symbol": "EURUSD", "freshness": "STALE"}],
@@ -272,6 +274,7 @@ def test_generation_blocks_live_quote_drift_beyond_family_setup_tolerance(monkey
         def validate(self,min_bars): assert min_bars==120
 
     monkeypatch.setattr(api,"_auth",lambda value:None)
+    monkeypatch.setattr(api,"fetch_biquote_economic_calendar",lambda **kwargs:{"items":[],"provider_id":"TEST_CALENDAR"})
     monkeypatch.setattr(api,"FAMILY_TF",{"SCALP":"M5"})
     monkeypatch.setattr(api,"SnapshotRegistry",FakeRegistry)
     monkeypatch.setattr(api,"MarketSnapshot",FakeMarketSnapshot)

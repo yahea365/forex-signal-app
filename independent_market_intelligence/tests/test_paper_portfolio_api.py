@@ -42,6 +42,14 @@ def _approved_signal(tmp_path, monkeypatch):
     monkeypatch.setattr(portfolio_api, "DATA_DIR", tmp_path)
     monkeypatch.setattr(portfolio_api, "DB_PATH", tmp_path / "paper_portfolio.sqlite3")
     monkeypatch.setattr(replay_api, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(portfolio_api, "fetch_biquote_live_quotes", lambda symbols: {
+        "quotes": [{
+            "symbol": "EURUSD", "freshness": "FRESH", "bid": 1.09995,
+            "ask": 1.10005, "mid": 1.1, "spread": 0.0001,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "upstream_source": "ScoreCM.com", "quote_age_seconds": 0.5,
+        }]
+    })
 
     now = datetime.now(timezone.utc)
     source_time = now - timedelta(seconds=3)

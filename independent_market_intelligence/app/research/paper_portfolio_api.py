@@ -270,7 +270,7 @@ def open_paper_position(body: OpenPositionInput, authorization: str | None = Hea
     except SimulationInputError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
-        calendar_payload=fetch_biquote_economic_calendar(limit=200,importance="high")
+        calendar_payload=fetch_biquote_economic_calendar(limit=200,countries=None,importance="high")
     except Exception as exc:
         raise HTTPException(status_code=503,detail="Economic calendar unavailable; paper entry blocked until event risk can be checked") from exc
     calendar_context=_economic_calendar_context(str(signal["symbol"]).upper(),calendar_payload)

@@ -217,3 +217,16 @@ def test_paper_mark_automatically_closes_on_take_profit_touch(tmp_path, monkeypa
     account = paper_account(authorization=None)
     assert account["open_positions"] == []
     assert account["closed_positions"][0]["status"] == "CLOSED"
+
+
+def test_server_paper_monitor_does_not_call_provider_without_open_positions(tmp_path, monkeypatch):
+    import app.research.paper_portfolio_api as api
+    monkeypatch.setenv("IMI_ENV","development")
+    monkeypatch.delenv("IMI_API_TOKEN",raising=False)
+    monkeypatch.setattr(api,"DATA_DIR",tmp_path)
+    monkeypatch.setattr(api,"DB_PATH",tmp_path/"paper_portfolio.sqlite3")
+    monkeypatch.setattr(api,"fetch_biquote_live_quotes",lambda **kwargs: (_ for _ in ()).throw(AssertionError("no open positions; no quote call expected")))
+    result=api.monitor_open_paper_positions()
+    assert result["status"]=="NO_OPEN_POSITIONS"
+    assert result["checked"]==0
+    assert result["broker_execution"]=="DISABLED"

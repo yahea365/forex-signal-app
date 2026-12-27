@@ -41,6 +41,7 @@ def _approved_signal(tmp_path, monkeypatch):
     monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "provider-a")
     monkeypatch.setattr(portfolio_api, "DATA_DIR", tmp_path)
     monkeypatch.setattr(portfolio_api, "DB_PATH", tmp_path / "paper_portfolio.sqlite3")
+    monkeypatch.setattr(portfolio_api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
     monkeypatch.setattr(replay_api, "DATA_DIR", tmp_path)
     monkeypatch.setattr(portfolio_api, "fetch_biquote_live_quotes", lambda symbols: {
         "quotes": [{

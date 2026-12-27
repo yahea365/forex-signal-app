@@ -343,3 +343,12 @@ def test_specialist_gateway_requires_positive_operator_cost_estimate():
     configured = dict(ENV, IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL="0")
     with pytest.raises(SpecialistGatewayNotConfigured, match="positive operator-supplied estimate"):
         SpecialistGatewayConfig.from_env(configured)
+
+def test_groq_key_alone_does_not_auto_allowlist_provider():
+    configured = {
+        "GROQ_API_KEY": "gsk_" + "a" * 52,
+        "IMI_EXTERNAL_AI_COST_APPROVED": "true",
+        "IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL": "0.02",
+    }
+    with pytest.raises(SpecialistGatewayNotConfigured, match="allow at least one provider"):
+        SpecialistGatewayConfig.from_env(configured)

@@ -157,6 +157,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 const $=id=>document.getElementById(id);let signals=[],auditData=null,localLedger=[];let backendBase='',backendToken='',backendConnected=false,backendReadiness=null,backendHealth=null;let biquoteFailureCount=0,biquoteBackoffUntil=0;let localScanStatus=null,localScanReport=null;
 window.imiCallbacks=window.imiCallbacks||{};
 window.imiNativeResult=function(id,result){const cb=window.imiCallbacks[id];if(cb)cb(result)};
+function nativeApproveApiHost(base){
+ return new Promise((resolve,reject)=>{
+  if(!window.imiNative||typeof window.imiNative.approveApiHost!=='function')return reject(Error('تأیید میزبان امن در نسخه بومی موجود نیست'));
+  const id=String(Date.now())+String(Math.floor(Math.random()*10000));
+  const timer=setTimeout(()=>{delete window.imiCallbacks[id];reject(Error('تأیید میزبان به‌موقع انجام نشد'))},120000);
+  window.imiCallbacks[id]=result=>{clearTimeout(timer);delete window.imiCallbacks[id];if(result?.ok&&result?.approved)return resolve(result);reject(Error(result?.error||'میزبان سرور تأیید نشد'))};
+  window.imiNative.approveApiHost(base,id);
+ });
+}
 function nativeApiRequest(base,path,token,method='GET',body=''){
  return new Promise((resolve,reject)=>{
   if(!window.imiNative||typeof window.imiNative.request!=='function')return reject(Error('پل بومی اندروید در دسترس نیست'));
@@ -186,6 +195,7 @@ async function connectBackend(btn){
  if(btn)btn.disabled=true;
  $('backendMessage').textContent='در حال بررسی سلامت سرویس و مجوز دسترسی…';
  try{
+  await nativeApproveApiHost(base);
   const health=await nativeApiRequest(base,'/health',token,'GET');
   const readiness=await nativeApiRequest(base,'/api/operations/readiness',token,'GET');
   if(!health||!readiness)throw Error('پاسخ معتبر از سرور دریافت نشد');

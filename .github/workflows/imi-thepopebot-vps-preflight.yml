@@ -1,9 +1,9 @@
 name: IMI ThePopebot VPS preflight (read-only)
 
 on:
-  push:
+  pull_request:
     branches:
-      - imi/thepopebot-vps-preflight-20261228
+      - independent-market-intelligence/bootstrap
     paths:
       - .github/workflows/imi-thepopebot-vps-preflight.yml
 

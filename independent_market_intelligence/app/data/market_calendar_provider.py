@@ -44,8 +44,10 @@ COUNTRY_TIMEZONES = {
     "LT": "Europe/Vilnius", "LU": "Europe/Luxembourg", "LV": "Europe/Riga",
     "MT": "Europe/Malta", "NL": "Europe/Amsterdam", "PT": "Europe/Lisbon",
     "SI": "Europe/Ljubljana", "SK": "Europe/Bratislava",
-    "US": "America/New_York", "GB": "Europe/London", "JP": "Asia/Tokyo",
-    "AU": "Australia/Sydney", "CH": "Europe/Zurich",
+    "US": ("America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"),
+    "GB": "Europe/London", "JP": "Asia/Tokyo",
+    "AU": ("Australia/Sydney", "Australia/Adelaide", "Australia/Perth", "Australia/Brisbane", "Australia/Darwin", "Australia/Hobart"),
+    "CH": "Europe/Zurich",
 }
 CURRENCY_EXCHANGES = {
     "USD": ("NYSE", "CME"),
@@ -292,14 +294,25 @@ def fetch_market_calendar_evidence(
         current_holiday = False
         upcoming_holiday = False
         for country, (_, events) in country_results.items():
-            zone = ZoneInfo(COUNTRY_TIMEZONES[country])
-            local_start = current.astimezone(zone).date()
-            local_end = horizon_end.astimezone(zone).date()
+            zones = COUNTRY_TIMEZONES[country]
+            zones = (zones,) if isinstance(zones, str) else tuple(zones)
+            local_ranges = [
+                (
+                    current.astimezone(ZoneInfo(zone_name)).date(),
+                    horizon_end.astimezone(ZoneInfo(zone_name)).date(),
+                )
+                for zone_name in zones
+            ]
             for event in events:
                 if not set(event.get("types", [])).intersection({"Public", "Bank"}):
                     continue
                 event_day = date.fromisoformat(event["date"])
-                if local_start <= event_day <= local_end:
+                matching_ranges = [
+                    (local_start, local_end)
+                    for local_start, local_end in local_ranges
+                    if local_start <= event_day <= local_end
+                ]
+                if matching_ranges:
                     holiday_hits.append({
                         "country": country,
                         "date": event_day.isoformat(),
@@ -309,9 +322,9 @@ def fetch_market_calendar_evidence(
                         "counties": event["counties"],
                         "source": event["source"],
                     })
-                    if event_day == local_start:
+                    if any(event_day == local_start for local_start, _ in matching_ranges):
                         current_holiday = True
-                    elif event_day > local_start:
+                    elif any(event_day > local_start for local_start, _ in matching_ranges):
                         upcoming_holiday = True
 
         closed_today = exchange_flags.get("closed_today", [])
@@ -371,7 +384,14 @@ def fetch_market_calendar_evidence(
             "covered_countries": sorted(country_results),
             "required_exchange_calendars": list(exchanges),
             "covered_exchange_calendars": sorted(covered_exchanges),
-            "source_timezones": {country: COUNTRY_TIMEZONES[country] for country in countries},
+            "source_timezones": {
+                country: (
+                    [COUNTRY_TIMEZONES[country]]
+                    if isinstance(COUNTRY_TIMEZONES[country], str)
+                    else list(COUNTRY_TIMEZONES[country])
+                )
+                for country in countries
+            },
             "sources": sources + [{
                 "id": f"PANDAS_MARKET_CALENDARS:{calendar_pkg_version}",
                 "trust": "VERSIONED_PACKAGE_RULES",

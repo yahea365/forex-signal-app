@@ -11,6 +11,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from app.research.organizational import canonical_sha256
 
@@ -33,6 +34,10 @@ def _validate_report(report: dict[str, Any]) -> dict[str, Any]:
     runtime = str(report.get("runtime", "")).strip().upper()
     if runtime not in {"OLLAMA_LOCAL", "EXTERNAL_PROVIDER"}:
         raise ValueError("AI audit runtime is invalid")
+    if source == "QWEN_OLLAMA" and (runtime != "OLLAMA_LOCAL" or not model.lower().startswith("qwen")):
+        raise ValueError("QWEN_OLLAMA must identify a Qwen model running through local Ollama")
+    if source == "EXTERNAL_AI_TWO" and runtime != "EXTERNAL_PROVIDER":
+        raise ValueError("EXTERNAL_AI_TWO must identify an external provider runtime")
 
     audited_commit = str(report.get("audited_commit", "")).strip().lower()
     if not re.fullmatch(r"[0-9a-f]{40}", audited_commit):
@@ -42,8 +47,8 @@ def _validate_report(report: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("report_sha256 must be a SHA-256 digest")
 
     report_ref = str(report.get("report_ref", "")).strip()
-    if not report_ref or len(report_ref) > 2048:
-        raise ValueError("report_ref is required")
+    if not report_ref or len(report_ref) > 2048 or urlparse(report_ref).scheme != "https":
+        raise ValueError("report_ref must be a valid HTTPS reference")
     summary = str(report.get("summary", "")).strip()
     if not summary or len(summary) > 16000:
         raise ValueError("audit summary is required and must be at most 16000 characters")
@@ -52,6 +57,9 @@ def _validate_report(report: dict[str, Any]) -> dict[str, Any]:
     if status not in AUDIT_STATUSES:
         raise ValueError("AI audit status must be COMPLETED or PARTIAL")
 
+    severity_counts_status = str(report.get("severity_counts_status", "NOT_COMPUTED")).upper()
+    if severity_counts_status not in {"COMPUTED", "NOT_COMPUTED", "UNAVAILABLE"}:
+        raise ValueError("severity_counts_status is invalid")
     severity_counts = report.get("severity_counts")
     if severity_counts is not None:
         if not isinstance(severity_counts, dict) or set(severity_counts) - SEVERITY_KEYS:
@@ -86,7 +94,7 @@ def _validate_report(report: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "scope": scope,
         "severity_counts": severity_counts,
-        "severity_counts_status": str(report.get("severity_counts_status", "NOT_COMPUTED")).upper(),
+        "severity_counts_status": severity_counts_status,
         "signal_emission": "DISABLED",
         "trading": "DISABLED",
         "code_changes": "NONE",

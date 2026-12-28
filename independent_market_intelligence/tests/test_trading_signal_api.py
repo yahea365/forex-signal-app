@@ -413,3 +413,37 @@ def test_calendar_unavailable_is_a_chief_warning_not_a_fake_no_event_claim():
     assert result["status"]=="UNAVAILABLE_RISK_UNKNOWN"
     assert result["block_new_signal"] is False
     assert "manually" in result["warning"]
+
+
+def test_market_calendar_status_endpoint_exposes_sources_and_dst_aware_session(monkeypatch):
+    token = "t" * 40
+    monkeypatch.setenv("IMI_API_TOKEN", token)
+    evidence = {
+        "calendar_version": "test-calendar-v1",
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        "valid_until": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+        "timezone": "UTC",
+        "sources": [{"id": "test-source", "url": "https://calendar.example.test", "trust": "TEST"}],
+        "source_timezones": {"DE": ["Europe/Berlin"], "US": ["America/New_York"]},
+        "covered_currencies": ["EUR", "USD"],
+        "covered_countries": ["DE", "US"],
+        "pair_status": {"EURUSD": {"market_status": "OPEN", "holiday_status": "NONE"}},
+        "session_context": {
+            "session_id": "EUROPE_US_OVERLAP",
+            "active_sessions": ["EUROPE", "US"],
+            "holiday_calendar_status": "VERIFIED_VERSIONED_CALENDAR",
+            "holiday_calendar_version": "test-calendar-v1",
+        },
+    }
+    monkeypatch.setattr(
+        "app.research.trading_signal_api.get_market_calendar_evidence",
+        lambda symbol, family, live_quote=None: evidence,
+    )
+    result = api.market_calendar_status(
+        "eurusd", family="SCALP", authorization=f"Bearer {token}"
+    )
+    assert result["calendar_status"] == "AVAILABLE"
+    assert result["signal_publication_status"] == "NOT_EVALUATED_CALENDAR_ONLY"
+    assert result["pair_status"]["holiday_status"] == "NONE"
+    assert result["session_context"]["holiday_calendar_status"] == "VERIFIED_VERSIONED_CALENDAR"
+    assert result["spread_status"] == "NOT_EVALUATED_NO_LIVE_QUOTE"

@@ -182,15 +182,59 @@ jobs:
         run: |
           set -Eeuo pipefail
           echo "=== SERVICES ==="
-          for service in postgresql redis-server grafana-server prometheus prometheus-node-exporter nginx imi-api; do
+          for service in postgresql@12-main redis-server grafana-server imi-prometheus imi-node-exporter imi-mlflow ollama actions.runner.yahea365-forex-signal-app.IMI-RUNNER; do
             state="$(systemctl is-active "$service" 2>/dev/null || true)"
             echo "$service=$state"
           done
+          if pgrep -u imi-runner -f '[u]vicorn app.main:app' >/dev/null 2>&1; then
+            echo "imi-shadow-process=active"
+          else
+            echo "imi-shadow-process=inactive"
+            exit 1
+          fi
           echo "=== LOCAL ENDPOINTS ==="
           for url in             http://127.0.0.1:8018/health             http://127.0.0.1:8018/api/operations/readiness             http://127.0.0.1:3000/api/health             http://127.0.0.1:9090/-/healthy             http://127.0.0.1:9100/metrics
           do
             code="$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
             echo "$url HTTP=${code:-NO_RESPONSE}"
+          done
+          echo "=== FAMILY MANAGER AND CHIEF REVIEW ENDPOINTS ==="
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          total_candidates=0
+          for family in SCALP SWING MULTI_DAY FUTURE_TURNING_POINT; do
+            response="$RUNNER_TEMP/imi-family-$family.json"
+            curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $IMI_API_TOKEN" \
+              "http://127.0.0.1:8018/api/research/organization/families/$family/candidates" -o "$response"
+            count="$(python3 - "$family" "$response" <<'PY'
+          import json,sys
+          family,path=sys.argv[1:]
+          data=json.load(open(path,encoding="utf-8"))
+          items=data.get("items",[])
+          states={}
+          for item in items:
+              state=str(item.get("manager_state","UNKNOWN"))
+              states[state]=states.get(state,0)+1
+          print("FAMILY_CANDIDATES",family,"COUNT",data.get("count",len(items)),"STATES",json.dumps(states,sort_keys=True))
+          print(data.get("count",len(items)))
+          PY
+            )"
+            count="$(printf '%s\n' "$count" | tail -n 1)"
+            total_candidates=$((total_candidates + count))
+          done
+          echo "FAMILY_CANDIDATES_TOTAL=$total_candidates"
+          test "$total_candidates" -gt 0
+          for route in chief/inbox chief/approved-output; do
+            response="$RUNNER_TEMP/imi-$(printf '%s' "$route" | tr '/' '-').json"
+            curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $IMI_API_TOKEN" \
+              "http://127.0.0.1:8018/api/research/organization/$route" -o "$response"
+            python3 - "$route" "$response" <<'PY'
+          import json,sys
+          route,path=sys.argv[1:]
+          data=json.load(open(path,encoding="utf-8"))
+          print("ORGANIZATION_ENDPOINT",route,"COUNT",data.get("count",len(data.get("items",[]))))
+          PY
           done
           echo "=== LOCAL OLLAMA STATUS ==="
           if command -v ollama >/dev/null 2>&1; then

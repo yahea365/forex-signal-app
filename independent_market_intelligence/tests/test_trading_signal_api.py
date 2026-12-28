@@ -181,7 +181,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
         }},
     }
     monkeypatch.setattr(api, "get_market_calendar_evidence",
-                        lambda symbol, family: calendar_evidence)
+                        lambda symbol, family, live_quote=None: calendar_evidence)
     result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
 
     assert result["provider_failures"] == [], result["provider_failures"]

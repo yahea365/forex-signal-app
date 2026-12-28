@@ -841,8 +841,27 @@ async function refreshAll(){
   window.__imiUiSelfTest=false;
  }
 })();
+async function runIMIPublicMarketSelfTest(){
+ const wasConnected=backendConnected;
+ try{
+  backendConnected=false;
+  const quotes=await biquoteQuotes();
+  if(!quotes.quotes?.length||!quotes.quotes.some(q=>Number.isFinite(Number(q.mid))&&Number(q.mid)>0))throw Error('BiQuote live quote response invalid');
+  const candles=await biquoteCandles('EURUSD','M15',false);
+  if(candles.count<120)throw Error('BiQuote OHLC returned fewer than 120 closed candles');
+  const news=await nativeMarketGet('/api/news/market?language=en&country=US&maxResults=5');
+  if(!Array.isArray(news))throw Error('BiQuote news response is not an array');
+  console.log('IMI_PUBLIC_MARKET_SELFTEST_PASS quotes='+quotes.quotes.length+' candles='+candles.count+' news='+news.length);
+ }catch(error){
+  console.error('IMI_PUBLIC_MARKET_SELFTEST_FAIL '+(error&&error.message?error.message:String(error)));
+ }finally{
+  backendConnected=wasConnected;
+  renderConnection();
+ }
+}
 renderConnection();
 refreshAll();
 if(backendConnected)refreshIndependentAI();
 setInterval(()=>{if(document.visibilityState==='visible'){loadLiveQuotes();if(backendConnected&&$('paper')?.classList.contains('active'))loadPaper()}},30000);
+runIMIPublicMarketSelfTest();
 </script></body></html>

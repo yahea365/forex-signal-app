@@ -441,6 +441,30 @@ jobs:
             raise SystemExit("Independent AI generator did not store every eligible family candidate")
           PY
 
+      - name: Verify local Qwen inference without external AI or paid services
+        if: always()
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 90 \
+            -H "Content-Type: application/json" \
+            -d '{"model":"qwen2.5-coder:3b","prompt":"Reply with exactly IMI_QWEN_LOCAL_RUNTIME_OK and nothing else.","stream":false,"options":{"temperature":0,"num_predict":20}}' \
+            http://127.0.0.1:11434/api/generate \
+            -o /tmp/imi-qwen-runtime.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/imi-qwen-runtime.json").read_text())
+          response=str(data.get("response","")).strip()
+          print("IMI_QWEN_LOCAL_INFERENCE",
+                "model",data.get("model"),
+                "done",data.get("done"),
+                "response_token_present","IMI_QWEN_LOCAL_RUNTIME_OK" in response)
+          if data.get("model") != "qwen2.5-coder:3b" or data.get("done") is not True:
+              raise SystemExit("Local Qwen inference did not complete successfully")
+          if "IMI_QWEN_LOCAL_RUNTIME_OK" not in response:
+              raise SystemExit("Local Qwen response did not contain the expected verification token")
+          PY
+
       - name: Build sanitized VPS diagnostics artifact
         if: always()
         run: |

@@ -214,7 +214,7 @@ def _exchange_calendar_flags(
         scheduled_dates = {stamp.date() for stamp in schedule.index}
         if start_date not in scheduled_dates:
             closed_today.append(exchange)
-        early = calendar_module.early_closes(schedule)
+        early = calendar.early_closes(schedule)
         for stamp in early.index:
             event_day = stamp.date()
             if start_date <= event_day <= end_date:
@@ -468,7 +468,12 @@ def fetch_market_calendar_evidence(
                 }
             },
         }
-    except Exception:
+    except Exception as exc:
         # A missing country, unsupported exchange calendar, API error, malformed
         # response, missing dependency or timezone issue is unknown, never OPEN.
+        import logging
+        logging.getLogger(__name__).warning(
+            "market calendar evidence unavailable for %s/%s: %s: %s",
+            pair, horizon, type(exc).__name__, exc,
+        )
         return None

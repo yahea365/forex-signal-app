@@ -134,6 +134,21 @@ def evaluate_market_calendar_gate(
     ):
         reasons.append("PAIR_CURRENCY_COVERAGE_INCOMPLETE")
 
+    session_context = evidence.get("session_context")
+    session_warnings: list[str] = []
+    if (
+        not isinstance(session_context, dict)
+        or session_context.get("holiday_calendar_status") != "VERIFIED_VERSIONED_CALENDAR"
+        or not session_context.get("holiday_calendar_version")
+        or not isinstance(session_context.get("active_sessions"), list)
+    ):
+        reasons.append("SESSION_CALENDAR_NOT_VERIFIED")
+    elif not session_context.get("active_sessions"):
+        if horizon == "SCALP":
+            reasons.append("NO_ACTIVE_MARKET_SESSION")
+        else:
+            session_warnings.append("OFF_SESSION_REDUCED_CONFIDENCE")
+
     pair_statuses = evidence.get("pair_status")
     pair_record = pair_statuses.get(pair) if isinstance(pair_statuses, dict) else None
     if not isinstance(pair_record, dict):
@@ -165,6 +180,8 @@ def evaluate_market_calendar_gate(
             "timezone": timezone_name,
             "age_seconds": round((reference_utc - retrieved_at).total_seconds(), 3),
             "pair_status": dict(pair_record),
+            "session_context": dict(session_context),
+            "warnings": session_warnings,
             "policy": "FAIL_CLOSED",
         }
 
@@ -176,5 +193,7 @@ def evaluate_market_calendar_gate(
         "provider_id": evidence.get("provider_id") if isinstance(evidence.get("provider_id"), str) else None,
         "calendar_version": evidence.get("calendar_version") if isinstance(evidence.get("calendar_version"), str) else None,
         "reasons": reasons,
+        "warnings": session_warnings,
+        "session_context": dict(session_context) if isinstance(session_context, dict) else None,
         "policy": "FAIL_CLOSED",
     }

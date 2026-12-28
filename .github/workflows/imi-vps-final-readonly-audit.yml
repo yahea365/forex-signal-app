@@ -37,6 +37,12 @@ jobs:
           set +a
           echo "IDENTITY=$(id -un)"
           echo "RUNTIME_ENV_FILE=EXISTS MODE=$(stat -c %a "$ENV_FILE") BYTES=$(stat -c %s "$ENV_FILE")"
+          provider_kind="${IMI_MARKET_DATA_PROVIDER:-biquote}"
+          approved_sources=",${IMI_APPROVED_DATA_SOURCES,,},"
+          echo "MARKET_DATA_PROVIDER_KIND=$provider_kind"
+          [[ "$provider_kind" == "biquote" ]] && echo "BIQUOTE_PROVIDER_SELECTION=PASS" || echo "BIQUOTE_PROVIDER_SELECTION=OTHER"
+          [[ "$approved_sources" == *",biquote_public_mt5_feed,"* ]] && echo "BIQUOTE_SOURCE_APPROVAL=PASS" || echo "BIQUOTE_SOURCE_APPROVAL=MISSING"
+          echo "MARKET_SCAN_ENABLED=${IMI_MARKET_SCAN_ENABLED:-false}"
           for key in IMI_ENV IMI_DATABASE_URL IMI_REDIS_URL IMI_API_TOKEN IMI_ENABLE_EXTERNAL_AI IMI_INDEPENDENT_AI_GENERATOR_ENABLED IMI_ENABLE_SCHEDULER IMI_MARKET_SCAN_ENABLED IMI_BUILD_VERSION IMI_DEPLOYED_GIT_SHA IMI_DEPLOYED_BRANCH IMI_DEPLOYED_AT_UTC; do
             val="${!key:-}"
             if [[ "$key" == *_URL || "$key" == IMI_API_TOKEN ]]; then

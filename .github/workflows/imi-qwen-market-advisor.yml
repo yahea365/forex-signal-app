@@ -108,6 +108,28 @@ jobs:
           set +a
           mkdir -p "$RUNNER_TEMP/imi-qwen-market"
           cd "$GITHUB_WORKSPACE/independent_market_intelligence"
+
+          # The deployed venv's Python binary is linked against libpython3.11.
+          # Discover the installed runtime library rather than assuming a path,
+          # then fail early with useful diagnostics if the library is absent.
+          LIBPY="$(find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime \
+            -name 'libpython3.11.so*' -print -quit 2>/dev/null || true)"
+          if test -z "$LIBPY"; then
+            echo "QWEN_RUNTIME_LIBRARY=NOT_FOUND"
+            find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime \
+              -maxdepth 4 -type f \( -name 'python3.11' -o -name 'libpython*' \) \
+              -print 2>/dev/null | head -n 40 || true
+            exit 127
+          fi
+          export LD_LIBRARY_PATH="$(dirname "$LIBPY"):/home/imi-runner/imi-runtime/.runtime/lib:${LD_LIBRARY_PATH:-}"
+          echo "QWEN_RUNTIME_LIBRARY=FOUND"
+          echo "QWEN_PYTHON=$HOME/imi-runtime/.venv/bin/python"
+          ldd "$HOME/imi-runtime/.venv/bin/python" | tee "$RUNNER_TEMP/imi-qwen-python-ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/imi-qwen-python-ldd.txt"; then
+            echo "QWEN_PYTHON_LINKAGE=FAILED"
+            exit 127
+          fi
+          "$HOME/imi-runtime/.venv/bin/python" --version
           PYTHONPATH="$HOME/imi-runtime" \
             IMI_QWEN_MARKET_REPORT_DIR="$RUNNER_TEMP/imi-qwen-market" \
             "$HOME/imi-runtime/.venv/bin/python" \

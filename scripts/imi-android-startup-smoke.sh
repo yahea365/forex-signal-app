@@ -58,4 +58,11 @@ if ! grep -E "IMI_UI_BUTTON_SELFTEST_PASS [0-9]+/[0-9]+" "$LOG" >/dev/null; then
   exit 1
 fi
 
-echo "IMI rendered-page startup and navigation button verification passed."
+if ! grep -E "IMI_PUBLIC_MARKET_SELFTEST_PASS quotes=[0-9]+ candles=[0-9]+ news=[0-9]+" "$LOG" >/dev/null; then
+  echo "IMI public BiQuote quote/OHLC/news self-test did not pass."
+  grep -E "IMI_PUBLIC_MARKET_SELFTEST_(PASS|FAIL)" "$LOG" || true
+  cat "$LOG"
+  exit 1
+fi
+
+echo "IMI rendered-page, navigation and public market-data verification passed."

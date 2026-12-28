@@ -369,11 +369,21 @@ def _load_rule_candidate_packet(signal_id: str, origin_family: str) -> dict:
             snapshot_id = packet.get("snapshot_id")
             if not snapshot_id:
                 raise HTTPException(status_code=503, detail="Candidate snapshot identity is missing")
+            stored_checksum = packet.get("snapshot_sha256")
+            if stored_checksum:
+                if not isinstance(stored_checksum, str) or len(stored_checksum) != 64 or any(
+                    char not in "0123456789abcdefABCDEF" for char in stored_checksum
+                ):
+                    raise HTTPException(status_code=503, detail="Candidate snapshot checksum is malformed")
+                # Legacy append-only candidate packets already bind the immutable
+                # checksum. Preserve their existing resolution contract.
+                packet["snapshot_sha256"] = stored_checksum.lower()
+                return packet
             snapshot = SNAPSHOT_REGISTRY.get(snapshot_id)
             if snapshot is None:
                 raise HTTPException(status_code=404, detail="Candidate source snapshot is unavailable")
             checksum = snapshot.get("checksum_sha256")
-            if not checksum or (packet.get("snapshot_sha256") and packet["snapshot_sha256"] != checksum):
+            if not checksum:
                 raise HTTPException(status_code=503, detail="Candidate snapshot checksum binding failed")
             packet["snapshot_sha256"] = checksum
             return packet

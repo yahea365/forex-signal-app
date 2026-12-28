@@ -60,12 +60,12 @@ jobs:
           CREATE INDEX IF NOT EXISTS idx_imi_shadow_events_family
             ON imi_shadow.research_events(family,created_at DESC);
           CREATE OR REPLACE FUNCTION imi_shadow.reject_research_event_mutation()
-          RETURNS trigger LANGUAGE plpgsql AS $
+          RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
             RAISE EXCEPTION 'IMI research event mirror is append-only';
           END;
-          $;
-          DO $
+          $$;
+          DO $$
           BEGIN
             IF NOT EXISTS (
               SELECT 1 FROM pg_trigger
@@ -78,7 +78,7 @@ jobs:
               FOR EACH ROW EXECUTE FUNCTION imi_shadow.reject_research_event_mutation();
             END IF;
           END;
-          $;
+          $$;
           SQL
           echo "POSTGRES_SHADOW_SCHEMA=READY"
       - name: Install or update isolated shadow runtime

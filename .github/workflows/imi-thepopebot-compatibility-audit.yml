@@ -24,6 +24,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-thepopebot-compatibility-audit.txt"
+          exec > >(tee "$REPORT") 2>&1
           test "$(id -un)" = "imi-runner"
           echo "=== HOST ==="
           printf 'HOSTNAME='; hostname
@@ -75,3 +77,12 @@ jobs:
           echo "=== IMI RUNNER ==="
           systemctl show actions.runner.yahea365-forex-signal-app.IMI-RUNNER.service -p ActiveState -p SubState -p User 2>/dev/null || true
           echo "=== AUDIT COMPLETE ==="
+
+      - name: Upload sanitized compatibility report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-thepopebot-compatibility-audit
+          path: ${{ runner.temp }}/imi-thepopebot-compatibility-audit.txt
+          if-no-files-found: warn
+          retention-days: 7

@@ -772,6 +772,24 @@ public final class MainActivity extends Activity {
     if ("GET".equals(method)) {
       return path.equals("/health") ||
           path.equals("/api/operations/readiness") ||
+          path.equals("/api/economic-calendar") ||
+          path.equals("/api/economic-calendar/alerts") ||
+          path.equals("/api/economic-calendar/countries") ||
+          path.matches("/api/economic-calendar/[A-Za-z0-9_-]+/history") ||
+          path.equals("/api/paper-trading/account") ||
+          path.equals("/api/paper-trading/market-snapshot") ||
+          path.equals("/api/paper-trading/positions") ||
+          path.matches("/api/paper-trading/replays/[A-Za-z0-9_-]+") ||
+          path.equals("/api/signals/family-engines") ||
+          path.equals("/api/research/organization/families") ||
+          path.equals("/api/research/organization/status") ||
+          path.equals("/api/research/organization/self-audits") ||
+          path.matches("/api/research/organization/families/(SCALP|SWING|MULTI_DAY|FUTURE_TURNING_POINT)/(team|exit-policy|exit-plans)") ||
+          path.matches("/api/research/organization/reports/[A-Za-z0-9_-]+") ||
+          path.equals("/api/research/organization/chief/decisions") ||
+          path.equals("/api/research/organization/chief/approved-output") ||
+          path.equals("/api/research/organization/nightly-reports") ||
+          path.equals("/api/research/organization/quality-office/weekly") ||
           path.equals("/api/signals/active") ||
           path.equals("/api/chief/signal-decisions") ||
           path.equals("/api/signals") ||
@@ -802,7 +820,13 @@ public final class MainActivity extends Activity {
           path.matches("/api/research/inventions/[A-Za-z0-9_-]+/evaluations");
     }
     if ("POST".equals(method)) {
-      return path.equals("/api/signals/generate") ||
+      return path.equals("/api/paper-trading/positions/open") ||
+          path.matches("/api/paper-trading/positions/[A-Za-z0-9_-]+/(mark|close)") ||
+          path.equals("/api/paper-trading/portfolio/replay-signals") ||
+          path.equals("/api/research/organization/self-audits/run") ||
+          path.equals("/api/research/organization/quality-office/weekly/run") ||
+          path.equals("/api/research/independent-ai/candidates") ||
+          path.equals("/api/signals/generate") ||
           path.equals("/api/chief/signal-decisions") ||
           path.equals("/api/research/candidates/scan-now") ||
           path.equals("/api/research/independent-ai/generate") ||

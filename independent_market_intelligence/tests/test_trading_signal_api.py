@@ -128,6 +128,7 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
     monkeypatch.setenv("IMI_ENV", "test")
     monkeypatch.setattr(api, "_auth", lambda value: None)
     monkeypatch.setattr(api, "fetch_biquote_economic_calendar", lambda **kwargs: {"items": [], "provider_id": "TEST_CALENDAR"})
+    monkeypatch.setattr(api, "get_market_calendar_evidence", lambda symbol, family, live_quote=None: None)
     monkeypatch.setattr(api, "SnapshotRegistry", FakeRegistry)
     monkeypatch.setattr(api, "MarketSnapshot", FakeMarketSnapshot)
     monkeypatch.setattr(api, "fetch_provider_snapshot",

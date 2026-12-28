@@ -106,3 +106,21 @@ def test_invalid_family_and_naive_reference_time_block():
     assert result["approved"] is False
     assert "INVALID_SIGNAL_FAMILY" in result["reasons"]
     assert "REFERENCE_TIME_MUST_BE_AWARE" in result["reasons"]
+
+
+def test_missing_country_coverage_blocks_even_when_currency_names_are_present():
+    payload = evidence(covered_countries=["DE"])
+    result = evaluate_market_calendar_gate(
+        payload, symbol="EURUSD", family="SCALP", now=NOW
+    )
+    assert result["approved"] is False
+    assert "COUNTRY_COVERAGE_INCOMPLETE" in result["reasons"]
+
+
+def test_missing_exchange_calendar_coverage_blocks():
+    payload = evidence(covered_exchange_calendars=["EUREX"])
+    result = evaluate_market_calendar_gate(
+        payload, symbol="EURUSD", family="SCALP", now=NOW
+    )
+    assert result["approved"] is False
+    assert "EXCHANGE_CALENDAR_COVERAGE_INCOMPLETE" in result["reasons"]

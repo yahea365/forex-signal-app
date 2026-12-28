@@ -83,6 +83,31 @@ jobs:
               print("WARNING_COUNT=",len(d.get("warnings",[])))
           PY
           done
+          echo "===== MARKET SCAN REPORT (SUMMARY ONLY) ====="
+          SCAN_REPORT="$HOME/imi-runtime/data/audits/market_scan_latest.json"
+          if [[ -s "$SCAN_REPORT" ]]; then
+            python3 - "$SCAN_REPORT" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          print("MARKET_SCAN_STATUS",data.get("status"))
+          print("MARKET_SCAN_RUN_ID",data.get("run_id"))
+          for key in ("requested_scans","completed_scans","failed_scans","candidate_capture_status","candidate_registration_count","live_data_signal_count","signal_emission","broker_execution","trading"):
+              print("MARKET_SCAN_"+key.upper(),data.get(key))
+          rows=data.get("items",[])
+          counts={}
+          failures={}
+          for row in rows:
+              family=str(row.get("family","UNKNOWN"))
+              counts[family]=counts.get(family,0)+int(row.get("status")=="COMPLETED")
+              if row.get("status")!="COMPLETED":
+                  reason=str(row.get("reason") or row.get("error_type") or row.get("status") or "UNKNOWN")
+                  failures[reason]=failures.get(reason,0)+1
+          print("MARKET_SCAN_COMPLETED_BY_FAMILY",json.dumps(counts,sort_keys=True))
+          print("MARKET_SCAN_FAILURE_REASONS",json.dumps(failures,sort_keys=True))
+          PY
+          else
+            echo "MARKET_SCAN_REPORT=NOT_PRESENT"
+          fi
           echo "===== PROCESS AND SERVICE STATE ====="
           pgrep -u imi-runner -f 'uvicorn|app.main' >/dev/null && echo "APP_PROCESS=PRESENT" || echo "APP_PROCESS=ABSENT"
           systemctl --user --no-pager --plain --type=service --state=running 2>/dev/null | grep -Ei 'imi|shadow' || true

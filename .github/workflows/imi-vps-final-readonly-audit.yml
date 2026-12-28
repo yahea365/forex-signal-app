@@ -35,6 +35,12 @@ jobs:
           set -Eeuo pipefail
           export HOME=/home/imi-runner
           test "$(id -un)" = imi-runner
+          # The deploy runner's post-job cleanup reaps the nohup Uvicorn process.
+          # The existing per-minute cron supervisor restarts it; wait beyond one tick
+          # before judging steady-state liveness.
+          sleep 75
+          echo "USER_LINGER=$(loginctl show-user imi-runner -p Linger --value 2>/dev/null || echo unknown)"
+          crontab -l 2>/dev/null | grep -E 'IMI_SHADOW_SERVICE|IMI_FREE_CONTEXT_SCAN' || true
           ENV_FILE="$HOME/.config/imi/runtime.env"
           test -s "$ENV_FILE"
           set -a

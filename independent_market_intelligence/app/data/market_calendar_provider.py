@@ -52,7 +52,7 @@ COUNTRY_TIMEZONES = {
     "CH": "Europe/Zurich",
 }
 CURRENCY_EXCHANGES = {
-    "USD": ("NYSE", "CME"),
+    "USD": ("NYSE", "CME_FX"),
     "GBP": ("LSE",),
     "EUR": ("EUREX",),
     "JPY": ("JPX",),
@@ -60,7 +60,7 @@ CURRENCY_EXCHANGES = {
     "CHF": ("SIX",),
 }
 EXCHANGE_SESSIONS = {
-    "NYSE": "US", "CME": "US",
+    "NYSE": "US", "CME_FX": "US",
     "LSE": "EUROPE", "EUREX": "EUROPE", "SIX": "EUROPE",
     "JPX": "ASIA", "ASX": "ASIA",
 }

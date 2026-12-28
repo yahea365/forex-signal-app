@@ -2,6 +2,11 @@ name: IMI VPS Final Read-Only Operations Audit
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "IMI VPS shadow runtime deployment"
+    types:
+      - completed
   push:
     branches:
       - independent-market-intelligence/bootstrap
@@ -20,7 +25,7 @@ concurrency:
 
 jobs:
   audit:
-    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/imi/remediation-2026-12-27'
+    if: (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'independent-market-intelligence/bootstrap') || github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/imi/remediation-2026-12-27'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 8
     steps:

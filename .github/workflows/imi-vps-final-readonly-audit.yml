@@ -51,11 +51,15 @@ jobs:
           systemctl is-active redis-server || true
           pg_isready -h 127.0.0.1 -p 5432 || true
           if [[ -n "${IMI_DATABASE_URL:-}" ]]; then
-            psql "$IMI_DATABASE_URL" -XAtqc "select current_database(), 1" 2>&1 | sed -E 's/(password|token|://)[^ ]+/[REDACTED]/Ig' || true
+            psql "$IMI_DATABASE_URL" -XAtqc "select current_database(), 1" || true
+            psql "$IMI_DATABASE_URL" -XAtqc "select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema')" | sed 's/^/POSTGRES_USER_TABLE_COUNT=/' || true
           else echo "POSTGRES_AUTH_TEST=SKIPPED_NO_URL"; fi
           if [[ -n "${IMI_REDIS_URL:-}" ]]; then
-            redis-cli -u "$IMI_REDIS_URL" ping 2>&1 | sed -E 's#redis://[^ ]+#redis://[REDACTED]#g' || true
+            redis-cli -u "$IMI_REDIS_URL" ping || true
+            redis-cli -u "$IMI_REDIS_URL" dbsize | sed 's/^/REDIS_KEY_COUNT=/' || true
           else redis-cli -h 127.0.0.1 ping || true; fi
+          printf 'SQLITE_DATABASE_FILE_COUNT='
+          find "$HOME/imi-runtime/data" -maxdepth 1 -type f -name '*.sqlite3' 2>/dev/null | wc -l
           echo "===== APPLICATION ====="
           for endpoint in health readiness; do
             if [[ "$endpoint" == health ]]; then url="http://127.0.0.1:8018/health"; auth=()
@@ -81,6 +85,7 @@ jobs:
               print("BLOCKER_COUNT=",len(d.get("blockers",[])))
               for x in d.get("blockers",[]): print("BLOCKER=",str(x)[:500])
               print("WARNING_COUNT=",len(d.get("warnings",[])))
+              for x in d.get("warnings",[]): print("READINESS_WARNING=",str(x)[:500])
           PY
           done
           echo "===== MARKET SCAN REPORT (SUMMARY ONLY) ====="

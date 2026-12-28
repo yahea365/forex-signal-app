@@ -58,7 +58,7 @@ jobs:
             fi
             sleep 2
           done
-          python3 - "$health" "$GITHUB_SHA" <<'PY'
+          python3 - "$health" "$expected_app_sha" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))
           if data.get("build_commit") != sys.argv[2]:

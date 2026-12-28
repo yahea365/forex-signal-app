@@ -1,0 +1,101 @@
+name: IMI engineering tools bootstrap (user scope)
+
+on:
+  pull_request:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - ".github/workflows/imi-engineering-tools-bootstrap.yml"
+      - "docs/IMI_ENGINEERING_TOOLS_BOOTSTRAP.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-engineering-tools-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  install-user-tools:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 15
+    steps:
+      - name: Confirm dedicated runner identity and resource headroom
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar"
+          echo "RUNNER_IDENTITY=VERIFIED"
+          free -h
+          df -h "$HOME"
+          echo "DOCKER_BEFORE=$(docker --version 2>/dev/null || echo MISSING)"
+          echo "COMPOSE_BEFORE=$(docker compose version --short 2>/dev/null || echo MISSING)"
+          echo "SUDO_AVAILABLE=$(sudo -n true >/dev/null 2>&1 && echo YES || echo NO)"
+          echo "IMI_ADMIN_AVAILABLE=$([[ -x /usr/local/sbin/imi-admin ]] && echo YES || echo NO)"
+
+      - name: Install GitHub CLI in the runner user's home (no sudo)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.local/bin" "$RUNNER_TEMP/gh-download"
+          release_json="$RUNNER_TEMP/gh-download/release.json"
+          curl --fail --silent --show-error --location \
+            https://api.github.com/repos/cli/cli/releases/latest -o "$release_json"
+          python3 - "$release_json" "$RUNNER_TEMP/gh-download" <<'PY'
+          import json, pathlib, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assets=data.get("assets", [])
+          wanted=next((a for a in assets if a["name"].endswith("_linux_amd64.tar.gz") and a["name"].startswith("gh_")), None)
+          checks=next((a for a in assets if "checksums" in a["name"].lower() and a["name"].endswith(".txt")), None)
+          if not wanted or not checks:
+              raise SystemExit("GitHub CLI release archive/checksum asset not found")
+          pathlib.Path(sys.argv[2], "asset-url.txt").write_text(wanted["browser_download_url"])
+          pathlib.Path(sys.argv[2], "asset-name.txt").write_text(wanted["name"])
+          pathlib.Path(sys.argv[2], "checks-url.txt").write_text(checks["browser_download_url"])
+          print("GH_RELEASE_TAG="+data["tag_name"])
+          PY
+          asset_url="$(cat "$RUNNER_TEMP/gh-download/asset-url.txt")"
+          asset_name="$(cat "$RUNNER_TEMP/gh-download/asset-name.txt")"
+          checks_url="$(cat "$RUNNER_TEMP/gh-download/checks-url.txt")"
+          curl --fail --silent --show-error --location "$asset_url" -o "$RUNNER_TEMP/gh-download/$asset_name"
+          curl --fail --silent --show-error --location "$checks_url" -o "$RUNNER_TEMP/gh-download/checksums.txt"
+          (cd "$RUNNER_TEMP/gh-download" && grep -F " $asset_name" checksums.txt | sha256sum --check --status)
+          tar -xzf "$RUNNER_TEMP/gh-download/$asset_name" -C "$RUNNER_TEMP/gh-download"
+          install -m 0755 "$RUNNER_TEMP/gh-download/${asset_name%.tar.gz}/bin/gh" "$HOME/.local/bin/gh"
+          export PATH="$HOME/.local/bin:$PATH"
+          gh --version
+          gh auth status
+          gh repo view "$GITHUB_REPOSITORY" --json nameWithOwner,defaultBranchRef --jq '"REPO=" + .nameWithOwner + " DEFAULT_BRANCH=" + .defaultBranchRef.name'
+
+      - name: Install ThePopebot CLI in user npm prefix
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.local"
+          npm install --prefix "$HOME/.local" --global thepopebot@latest
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v thepopebot
+          thepopebot --help
+          npm list --prefix "$HOME/.local" --global --depth=0
+
+      - name: Verify Docker prerequisite and report safe blocker
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+            docker --version
+            docker compose version
+            echo "DOCKER_ENGINE=AVAILABLE"
+          else
+            echo "DOCKER_ENGINE=BLOCKED"
+            echo "REASON=No Docker daemon and no noninteractive administrative installation path."
+            for bin in newuidmap newgidmap slirp4netns fuse-overlayfs; do
+              command -v "$bin" >/dev/null 2>&1 && echo "$bin=AVAILABLE" || echo "$bin=MISSING"
+            done
+            echo "No privileged install, socket exposure, or security bypass attempted."
+          fi
+          echo "PERSISTENT_USER_BIN=$HOME/.local/bin"
+          echo "POPEBOT_CLI_INSTALL=COMPLETE"

@@ -8,6 +8,8 @@ on:
       - imi/remediation-2026-12-27
     paths:
       - .github/workflows/imi-vps-final-readonly-audit.yml
+      - "independent_market_intelligence/**"
+      - "imi-android/**"
 
 permissions:
   contents: read

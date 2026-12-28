@@ -375,29 +375,6 @@ def generate_signals(authorization: str | None = Header(default=None),
                 if calendar_status != "AVAILABLE":
                     result["chief_review_warning"]="ECONOMIC_CALENDAR_UNAVAILABLE_RISK_UNKNOWN"
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
-                    try:
-                        calendar_evidence = get_market_calendar_evidence(symbol, family, live_quote)
-                    except Exception:
-                        calendar_evidence = None
-                    calendar_gate = evaluate_market_calendar_gate(
-                        calendar_evidence,
-                        symbol=symbol,
-                        family=family,
-                    )
-                    result["market_calendar_gate"] = calendar_gate
-                    if not calendar_gate["approved"]:
-                        items.append({
-                            "status": "NO_SIGNAL",
-                            "reason": "MARKET_CALENDAR_UNVERIFIED",
-                            "symbol": symbol,
-                            "family": family,
-                            "timeframe": timeframe,
-                            "snapshot_id": result.get("snapshot_id"),
-                            "candidate_direction": result.get("direction"),
-                            "market_calendar_gate": calendar_gate,
-                            "chief_review_warning": "CALENDAR_NOT_VERIFIED_NO_SIGNAL_PUBLISHED",
-                        })
-                        continue
                     # Use current provider Bid/Ask for the actual entry, never the last
                     # historical candle close. Re-anchor all risk levels to that quote.
                     entry = float(live_quote["ask"] if result["direction"] == "BUY" else live_quote["bid"])
@@ -432,6 +409,29 @@ def generate_signals(authorization: str | None = Header(default=None),
                         "entry_side": "ASK" if result["direction"] == "BUY" else "BID",
                     }
                     result["entry_basis"] = "CURRENT_BIQUOTE_ASK_BID"
+                    try:
+                        calendar_evidence = get_market_calendar_evidence(symbol, family, live_quote)
+                    except Exception:
+                        calendar_evidence = None
+                    calendar_gate = evaluate_market_calendar_gate(
+                        calendar_evidence,
+                        symbol=symbol,
+                        family=family,
+                    )
+                    result["market_calendar_gate"] = calendar_gate
+                    if not calendar_gate["approved"]:
+                        items.append({
+                            "status": "NO_SIGNAL",
+                            "reason": "MARKET_CALENDAR_UNVERIFIED",
+                            "symbol": symbol,
+                            "family": family,
+                            "timeframe": timeframe,
+                            "snapshot_id": result.get("snapshot_id"),
+                            "candidate_direction": result.get("direction"),
+                            "market_calendar_gate": calendar_gate,
+                            "chief_review_warning": "CALENDAR_NOT_VERIFIED_NO_SIGNAL_PUBLISHED",
+                        })
+                        continue
                     result["validation_status"] = "NOT_YET_FORWARD_VALIDATED"
                     _save(result)
                 items.append(result)

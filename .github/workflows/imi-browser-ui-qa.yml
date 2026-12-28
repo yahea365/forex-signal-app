@@ -41,7 +41,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/health > "$RUNNER_TEMP/imi-ui-health.json"
+          health="$RUNNER_TEMP/imi-ui-health.json"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/health -o "$health"; then
+              if python3 - "$health" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          sys.exit(0 if data.get("build_commit")==sys.argv[2] else 1)
+          PY
+              then
+                break
+              fi
+            fi
+            sleep 2
+          done
+          python3 - "$health" "$GITHUB_SHA" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          if data.get("build_commit") != sys.argv[2]:
+              raise SystemExit("VPS is not running the exact commit under UI test")
+          print("IMI_DEPLOYED_COMMIT_MATCH=PASS")
+          PY
           curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/ -o "$RUNNER_TEMP/imi-root-terminal.html"
           grep -q "IMI | Market Intelligence Terminal" "$RUNNER_TEMP/imi-root-terminal.html"
           grep -q 'data-page="overview"' "$RUNNER_TEMP/imi-root-terminal.html"

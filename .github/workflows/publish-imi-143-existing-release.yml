@@ -1,0 +1,103 @@
+name: Publish verified IMI 1.4.3 assets to existing release
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/publish-imi-143-existing-release.yml"
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: imi-143-existing-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout release metadata
+        uses: actions/checkout@v4
+
+      - name: Download verified APK bundle from successful Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: imi-release-bundle
+          run-id: 52243881704
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: imi-release-bundle
+
+      - name: Verify APK and prepare compatible web update manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json
+          from datetime import datetime, timezone
+          from pathlib import Path
+          root = Path("imi-release-bundle")
+          apk = root / "imi-release.apk"
+          html = root / "imi-web-terminal.html"
+          release_path = root / "imi-release.json"
+          web_path = root / "imi-web-update.json"
+          release = json.loads(release_path.read_text(encoding="utf-8"))
+          apk_sha = hashlib.sha256(apk.read_bytes()).hexdigest()
+          html_sha = hashlib.sha256(html.read_bytes()).hexdigest()
+          if release.get("packageName") != "app.imi.terminal":
+              raise SystemExit("Unexpected Android package identity")
+          if release.get("versionName") != "1.4.3" or release.get("versionCode") != 26:
+              raise SystemExit("Artifact is not the expected IMI 1.4.3 / 26 build")
+          if release.get("sha256") != apk_sha:
+              raise SystemExit("APK SHA-256 does not match release manifest")
+          web = json.loads(web_path.read_text(encoding="utf-8"))
+          web.update({
+              "webVersionCode": 1000002,
+              "webVersionName": "web-1.4.3",
+              "minAppVersionCode": 25,
+              "htmlUrl": "https://github.com/yahea365/forex-signal-app/releases/latest/download/imi-web-terminal.html",
+              "sha256": html_sha,
+              "releaseNotes": "بهبود عملکرد منوها و اتصال مستقیم قیمت، نمودار و اخبار عمومی BiQuote؛ عملیات سازمانی همچنان نیازمند اتصال امن Backend است.",
+              "publishedAt": datetime.now(timezone.utc).isoformat(),
+              "nativeVersionName": "1.4.3"
+          })
+          web_path.write_text(json.dumps(web, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print("IMI_RELEASE_VERSION", release["versionName"], release["versionCode"])
+          print("IMI_RELEASE_APK_SHA256", apk_sha)
+          print("IMI_WEB_UPDATE_VERSION", web["webVersionCode"])
+          print("IMI_WEB_UPDATE_SHA256", html_sha)
+          PY
+          test -s imi-release-bundle/imi-release.apk.sha256
+          echo "APK checksum manifest:"
+          cat imi-release-bundle/imi-release.apk.sha256
+          python3 -m json.tool imi-release-bundle/imi-release.json >/dev/null
+          python3 -m json.tool imi-release-bundle/imi-web-update.json >/dev/null
+
+      - name: Publish APK and update assets to existing latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: imi-v1.4.2
+          name: IMI Android 1.4.3
+          body: |
+            IMI Android 1.4.3
+            Package: app.imi.terminal
+            Version code: 26
+            Signed APK and integrity-checked web terminal update.
+            The existing release tag is retained because GitHub Actions cannot create a new release in this repository at this time.
+            Install over the existing app; do not uninstall or clear app data.
+          files: |
+            imi-release-bundle/imi-release.apk
+            imi-release-bundle/imi-release.apk.sha256
+            imi-release-bundle/imi-release.json
+            imi-release-bundle/imi-web-terminal.html
+            imi-release-bundle/imi-web-update.json
+          draft: false
+          prerelease: false
+          make_latest: true
+          fail_on_unmatched_files: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

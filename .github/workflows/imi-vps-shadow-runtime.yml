@@ -8,16 +8,56 @@ on:
       - ".github/workflows/imi-vps-shadow-runtime.yml"
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: imi-vps-shadow-runtime
   cancel-in-progress: true
 jobs:
   deploy-shadow-runtime:
-    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && !contains(github.event.head_commit.message, '[skip-vps-deploy]')
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-shadow]'))
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 30
     steps:
+      - name: Require exact-commit acceptance checks before deployment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            -o "$RUNNER_TEMP/imi-acceptance-runs.json"
+          python3 - "$RUNNER_TEMP/imi-acceptance-runs.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          required={
+              "Independent Market Intelligence tests and package",
+              "IMI engineering quality gates",
+              "IMI VPS Final Read-Only Operations Audit",
+              "IMI VPS self-hosted runner validation",
+          }
+          runs=data.get("workflow_runs",[])
+          failures=[]
+          for name in sorted(required):
+              matches=[r for r in runs if r.get("name")==name]
+              if not matches:
+                  failures.append(f"{name}: MISSING")
+                  continue
+              latest=max(matches,key=lambda r:r.get("created_at",""))
+              state=f"{latest.get('status')}/{latest.get('conclusion')}"
+              print(f"DEPLOY_GATE {name}={state}")
+              if latest.get("status")!="completed" or latest.get("conclusion")!="success":
+                  failures.append(f"{name}: {state}")
+          if failures:
+              print("DEPLOY_BLOCKED: exact-commit acceptance checks are not all green")
+              for item in failures: print(" -",item)
+              raise SystemExit(1)
+          print("DEPLOY_ACCEPTANCE_GATES=PASS")
+          PY
       - name: Confirm dedicated VPS identity
         run: |
           test "$(whoami)" = "imi-runner"

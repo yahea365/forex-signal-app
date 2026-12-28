@@ -8,8 +8,10 @@ on:
       - .github/workflows/imi-qwen-market-advisor.yml
       - independent_market_intelligence/scripts/qwen_market_advisor.py
       - independent_market_intelligence/tests/test_qwen_market_advisor.py
+  # The Chief performs the nightly audit; local-Qwen advisory is weekly
+  # to protect the CPU-only VPS and its constrained RAM/swap budget.
   schedule:
-    - cron: "0 */6 * * *"
+    - cron: "0 2 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -132,7 +134,7 @@ jobs:
           "$HOME/imi-runtime/.venv/bin/python" --version
           PYTHONPATH="$HOME/imi-runtime" \
             IMI_QWEN_MARKET_REPORT_DIR="$RUNNER_TEMP/imi-qwen-market" \
-            "$HOME/imi-runtime/.venv/bin/python" \
+            timeout 900 nice -n 10 "$HOME/imi-runtime/.venv/bin/python" \
             "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_market_advisor.py"
 
       - name: Persist the advisory receipt on the VPS

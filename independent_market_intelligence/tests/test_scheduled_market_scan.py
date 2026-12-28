@@ -332,6 +332,12 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
             "covered_countries": ["DE", "US"],
             "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
             "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
+            "session_context": {
+                "session_id": "EUROPE_US_OVERLAP",
+                "active_sessions": ["EUROPE", "US"],
+                "holiday_calendar_status": "VERIFIED_VERSIONED_CALENDAR",
+                "holiday_calendar_version": "test-calendar-v1",
+            },
             "pair_status": {symbol: {
                 "market_status": "OPEN",
                 "hours_status": "NORMAL",

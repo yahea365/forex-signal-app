@@ -378,7 +378,7 @@ function analyzeFamilyDiagnostic(snapshot,family){
   const prev=candles[candles.length-2],older=candles[candles.length-3],floor=prev.low<older.low&&prev.low<candles[candles.length-1].low,ceiling=prev.high>older.high&&prev.high>candles[candles.length-1].high;
   if(floor&&last>prev.close&&rsi<35)bias='BUY';else if(ceiling&&last<prev.close&&rsi>65)bias='SELL';
  }else throw Error('خانواده ناشناخته است.');
- return {family,engine_version,diagnostic_bias:bias,diagnostic_only:true,signal_voting:'FORBIDDEN',signal_emission:'DISABLED',trading:'DISABLED'};
+ return {family,engine_version,diagnostic_bias:bias,diagnostic_only:true,signal_voting:'FORBIDDEN',trading:'DISABLED'};
 }
 
 function renderAICouncil(){const configured=backendConnected&&backendHealth?.external_ai_reviewer==='CONFIGURED';const roles=[['DATA_STEWARD','مسئول داده و منشأ'],['TREND_STRUCTURE','ساختار روند و موج'],['VOLATILITY','نوسان و ATR'],['REVERSAL','برگشت و شکست ناموفق'],['NEWS','اخبار بازار'],['MACRO','تقویم و اقتصاد کلان'],['CROSS_ASSET','DXY و بین‌بازاری'],['MICROSTRUCTURE','پروکسی نقدینگی و wick'],['SESSION','سشن و زمان بازار'],['QUANT_STATISTICIAN','آمار و کالیبراسیون'],['RISK_EXECUTION','ریسک و هزینه'],['ADVERSARIAL_AUDITOR','ممیز مخالف‌خوان']];$('aiCouncilCards').innerHTML=roles.map(x=>'<div class="card"><div class="section-head"><b>'+x[1]+'</b><span class="engine-status '+(configured?'ready':'off')+'">'+(configured?'ROUTE CONFIGURED':'CHECK SERVER')+'</span></div><div class="small">'+x[0]+' · '+(configured?'مسیر خارجی در health بررسی شده است.':'برای تأیید مسیر به سرور متصل شوید.')+'</div></div>').join('');const d=$('aiCouncilDisclaimer');if(d)d.textContent=configured?'هیئت ۱۲نقشی به‌عنوان مشاور همه خانواده‌ها و رئیس در دسترس است. برای کاندید معتبر، از صف مدیر خانواده/رئیس مشاوره را اجرا کنید. AI حق تأیید نهایی ندارد.':'به سرور وصل شوید تا وضعیت واقعی ارائه‌دهنده خارجی و پوشش نقش‌ها خوانده شود.'}
@@ -489,9 +489,9 @@ async function generateRealSignals(button){
  if(box)box.innerHTML='<div class="empty">در حال درخواست تحلیل واقعی از Backend…</div>';
  try{
   const d=await api('/api/signals/generate',{method:'POST'});
-  const items=d.signals||[],active=items.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL');
+  const items=d.signals||[],active=items.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL'),chiefPending='PENDING_CHIEF_REVIEW';
   if(status)status.textContent='نتیجه Backend: '+active.length+' طرح فعال از '+items.length+' خانواده · اجرای بروکر خاموش · اعتبار آینده‌نگر اثبات نشده';
-  if(box)box.innerHTML=items.length?items.map(x=>'<article class="newsitem"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status||'NO_SIGNAL')+'</span><div class="small">'+esc(x.direction||'WAIT')+' · '+esc(x.reason||x.validation_status||'بدون دلیل اضافی')+'</div><div class="small">Snapshot: '+esc(x.snapshot_id||'—')+' · منبع: '+esc(x.source||'BiQuote')+'</div></article>').join(''):'<div class="empty">Backend هیچ طرح سیگنالی برنگرداند.</div>';
+  if(box)box.innerHTML=items.length?items.map(x=>'<article class="newsitem"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status==='ACTIVE_RULE_BASED_SIGNAL'?chiefPending:(x.status||'NO_SIGNAL'))+'</span><div class="small">'+esc(x.direction||'WAIT')+' · '+esc(x.reason||x.validation_status||'بدون دلیل اضافی')+'</div><div class="small">Snapshot: '+esc(x.snapshot_id||'—')+' · منبع: '+esc(x.source||'BiQuote')+'</div></article>').join(''):'<div class="empty">Backend هیچ طرح سیگنالی برنگرداند.</div>';
   await loadSignals();
  }catch(e){if(status)status.textContent='تولید سیگنال انجام نشد: '+e.message;if(box)box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
  finally{if(button)button.disabled=false}

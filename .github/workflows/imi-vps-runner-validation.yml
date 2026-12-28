@@ -174,18 +174,25 @@ jobs:
           items=report.get("items",[])
           print("IMI_VPS_SCAN",job.get("status"),"completed",job.get("completed_scans"),
                 "failed",job.get("failed_scans"),"candidate_items",len(items),
+                "live_data_signal_count",report.get("live_data_signal_count",0),
                 "emission",report.get("signal_emission"),"trading",report.get("trading"))
           for item in items:
               candidate=item.get("candidate") or {}
+              signal_record=item.get("signal_record") or {}
               print("IMI_RESEARCH_CANDIDATE",item.get("symbol"),item.get("family"),
                     item.get("timeframe"),candidate.get("candidate_direction"),
                     candidate.get("status"),item.get("source_timestamp"))
+              if signal_record:
+                  print("IMI_LIVE_SIGNAL_CARD",item.get("symbol"),item.get("family"),
+                        signal_record.get("status"),signal_record.get("signal_id"),
+                        "chief_approval_required",True)
           for item in report.get("scan_diagnostics", []):
               print("IMI_SCAN_DIAGNOSTIC", item.get("symbol"), item.get("family"),
                     item.get("timeframe"), item.get("status"),
                     item.get("error_type"), item.get("reason"))
-          if report.get("signal_emission")!="DISABLED" or report.get("trading")!="DISABLED":
-              raise SystemExit("Fail-closed trading boundary changed unexpectedly")
+          allowed_emission={"DISABLED","NO_QUALIFIED_LIVE_SIGNAL","LIVE_DATA_SIGNAL_CARDS_UNVALIDATED"}
+          if report.get("signal_emission") not in allowed_emission or report.get("trading")!="DISABLED" or report.get("broker_execution")!="DISABLED":
+              raise SystemExit("Unexpected signal-card or broker-execution boundary")
           from datetime import datetime, timezone
           timestamps=[]
           for item in items:

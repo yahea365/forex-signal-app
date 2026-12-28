@@ -86,15 +86,44 @@ class SnapshotRegistry:
                 (normalized["snapshot_id"],)).fetchone()
             if row:
                 if row[0]!=checksum: raise SnapshotConflict("snapshot_id already exists with different content; snapshots are immutable")
-                return {"snapshot_id":normalized["snapshot_id"],"checksum_sha256":checksum,"created_at":row[1],
+                result={"snapshot_id":normalized["snapshot_id"],"checksum_sha256":checksum,"created_at":row[1],
                     "candle_count":row[2],"size_bytes":size,"status":"ALREADY_STORED"}
+                stored={**normalized,"created_at":row[1],"checksum_sha256":checksum}
+                try:
+                    from app.core.research_mirror import set_cached_json, append_event
+                    set_cached_json(f"imi:snapshot:{normalized['snapshot_id']}",stored,ttl_seconds=300)
+                    append_event("MARKET_SNAPSHOT_VERIFIED",normalized["snapshot_id"],stored,
+                                 family=None,snapshot_id=normalized["snapshot_id"])
+                except Exception:
+                    pass
+                return result
             db.execute("INSERT INTO market_snapshots VALUES(?,?,?,?,?,?,?,?,?)",
                 (normalized["snapshot_id"],created,normalized["symbol"],normalized["timeframe"],normalized["source"],
                  normalized["source_timestamp"],len(normalized["candles"]),checksum,serialized))
+        stored={**normalized,"created_at":created,"checksum_sha256":checksum}
+        try:
+            from app.core.research_mirror import set_cached_json, append_event
+            set_cached_json(f"imi:snapshot:{normalized['snapshot_id']}",stored,ttl_seconds=300)
+            append_event("MARKET_SNAPSHOT_VERIFIED",normalized["snapshot_id"],stored,
+                         family=None,snapshot_id=normalized["snapshot_id"])
+        except Exception:
+            pass
         return {"snapshot_id":normalized["snapshot_id"],"checksum_sha256":checksum,"created_at":created,
             "candle_count":len(normalized["candles"]),"size_bytes":size,"status":"STORED"}
 
     def get(self,snapshot_id):
+        cache_key=f"imi:snapshot:{snapshot_id}"
+        try:
+            from app.core.research_mirror import get_cached_json, delete_cached_json
+            cached=get_cached_json(cache_key)
+            if isinstance(cached,dict):
+                raw={k:v for k,v in cached.items() if k not in {"created_at","checksum_sha256"}}
+                normalized,actual,_=self.normalize_and_validate(raw)
+                if normalized.get("snapshot_id")==snapshot_id and actual==cached.get("checksum_sha256"):
+                    return cached
+                delete_cached_json(cache_key)
+        except Exception:
+            pass
         with sqlite3.connect(self.path) as db:
             row=db.execute("""SELECT snapshot_id,created_at,symbol,timeframe,source,
                 source_timestamp,candle_count,checksum_sha256,payload_json
@@ -122,6 +151,13 @@ class SnapshotRegistry:
                 or len(payload.get("candles",[]))!=row[6]):
             raise RuntimeError("Stored snapshot indexed metadata or checksum verification failed")
         payload["created_at"]=row[1]; payload["checksum_sha256"]=row[7]
+        try:
+            from app.core.research_mirror import set_cached_json, append_event
+            set_cached_json(f"imi:snapshot:{snapshot_id}",payload,ttl_seconds=300)
+            append_event("MARKET_SNAPSHOT_VERIFIED",snapshot_id,payload,
+                         family=None,snapshot_id=snapshot_id)
+        except Exception:
+            pass
         return payload
 
     def list(self,limit=100):

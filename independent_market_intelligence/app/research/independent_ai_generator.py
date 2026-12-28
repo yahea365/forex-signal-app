@@ -563,6 +563,12 @@ def generate_independent_ai_candidate(body: GenerateInput, authorization: str | 
         record=REGISTRY.append_candidate(candidate)
     except (RuntimeError,OSError,ValueError) as exc:
         raise HTTPException(status_code=500,detail="Independent-AI candidate ledger write failed") from exc
+    try:
+        from app.core.research_mirror import append_event
+        append_event("INDEPENDENT_AI_CANDIDATE_CREATED",record["candidate_id"],record,
+                     family="AI",snapshot_id=candidate.get("snapshot_id"))
+    except Exception:
+        pass
     return {
         **record,
         "provider_response_id":body_json.get("id"),

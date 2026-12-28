@@ -33,6 +33,54 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Provision additive PostgreSQL shadow event schema
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          test -n "${IMI_DATABASE_URL:-}"
+          psql "$IMI_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA IF NOT EXISTS imi_shadow;
+          CREATE TABLE IF NOT EXISTS imi_shadow.research_events (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            family TEXT,
+            snapshot_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            payload_json JSONB NOT NULL,
+            payload_sha256 CHAR(64) NOT NULL,
+            CONSTRAINT uq_imi_shadow_event UNIQUE(event_type,entity_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_imi_shadow_events_created
+            ON imi_shadow.research_events(created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_imi_shadow_events_family
+            ON imi_shadow.research_events(family,created_at DESC);
+          CREATE OR REPLACE FUNCTION imi_shadow.reject_research_event_mutation()
+          RETURNS trigger LANGUAGE plpgsql AS $
+          BEGIN
+            RAISE EXCEPTION 'IMI research event mirror is append-only';
+          END;
+          $;
+          DO $
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM pg_trigger
+              WHERE tgname='imi_research_events_immutable'
+                AND tgrelid='imi_shadow.research_events'::regclass
+                AND NOT tgisinternal
+            ) THEN
+              CREATE TRIGGER imi_research_events_immutable
+              BEFORE UPDATE OR DELETE ON imi_shadow.research_events
+              FOR EACH ROW EXECUTE FUNCTION imi_shadow.reject_research_event_mutation();
+            END IF;
+          END;
+          $;
+          SQL
+          echo "POSTGRES_SHADOW_SCHEMA=READY"
       - name: Install or update isolated shadow runtime
         env:
           IMI_VPS_RUNTIME_ENV: ${{ secrets.IMI_VPS_RUNTIME_ENV }}
@@ -57,6 +105,8 @@ jobs:
           fi
           set_runtime_var IMI_ENABLE_SCHEDULER true
           set_runtime_var IMI_MARKET_SCAN_ENABLED true
+          set_runtime_var IMI_POSTGRES_SHADOW_MIRROR_ENABLED true
+          set_runtime_var IMI_REDIS_CACHE_ENABLED true
           set_runtime_var IMI_FREE_CONTEXT_ENABLED true
           set_runtime_var IMI_RESEARCH_ALERTS_ENABLED false
           set_runtime_var IMI_MARKET_DATA_PROVIDER biquote
@@ -259,6 +309,35 @@ jobs:
           grep -q "page-candidates" "$RUNNER_TEMP/imi-legacy-dashboard.html"
           echo "IMI professional terminal, preserved research dashboard, candidate API and post-deploy checks passed."
 
+      - name: Verify PostgreSQL event mirror and Redis snapshot cache
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          cd "$HOME/imi-runtime"
+          "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          import os,sys
+          from app.core.research_mirror import append_event,set_cached_json,get_cached_json,delete_cached_json
+          if os.getenv("IMI_POSTGRES_SHADOW_MIRROR_ENABLED","").lower()!="true":
+              raise SystemExit("PostgreSQL shadow mirror flag is not enabled")
+          if os.getenv("IMI_REDIS_CACHE_ENABLED","").lower()!="true":
+              raise SystemExit("Redis cache flag is not enabled")
+          result=append_event("DEPLOYMENT_HEALTHCHECK",os.getenv("IMI_DEPLOYED_GIT_SHA","unknown"),
+                              {"status":"healthy","component":"imi-shadow-runtime"})
+          print("POSTGRES_SHADOW_EVENT_STATUS",result.get("status"))
+          if result.get("status") not in {"STORED","ALREADY_PRESENT"}:
+              raise SystemExit("PostgreSQL shadow event append failed")
+          key="imi:deployment-smoke:"+os.getenv("IMI_DEPLOYED_GIT_SHA","unknown")
+          if not set_cached_json(key,{"status":"healthy"},ttl_seconds=60):
+              raise SystemExit("Redis cache write failed")
+          if get_cached_json(key)!={"status":"healthy"}:
+              raise SystemExit("Redis cache read-back failed")
+          delete_cached_json(key)
+          print("REDIS_CACHE_ROUNDTRIP=PASS")
+          PY
       - name: Smoke-test local Qwen and verify fifth-family delivery to Chief
         shell: bash
         run: |

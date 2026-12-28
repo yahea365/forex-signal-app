@@ -68,7 +68,13 @@ class SignalStore:
             session,regime,event_context,event_type,tool_id.strip() if tool_id else None)
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO signals VALUES("+",".join("?" for _ in values)+")",values)
-        return self.get(sid)
+        record=self.get(sid)
+        try:
+            from app.core.research_mirror import append_event
+            append_event("SIGNAL_CARD_CREATED", sid, record, family=family, snapshot_id=record.get("snapshot_id"))
+        except Exception:
+            pass
+        return record
 
     def get(self,sid):
         with sqlite3.connect(self.path) as db: row=db.execute("SELECT * FROM signals WHERE id=?",(sid,)).fetchone()

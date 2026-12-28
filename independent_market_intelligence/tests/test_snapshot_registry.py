@@ -138,3 +138,36 @@ def test_snapshot_list_rejects_invalid_limit(tmp_path):
     for value in (True, 0, 501, "10"):
         with pytest.raises(ValueError, match="limit"):
             registry.list(value)
+
+
+
+def test_research_mirror_is_opt_in_and_redis_cache_is_safe(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from app.core import research_mirror
+
+    monkeypatch.delenv("IMI_POSTGRES_SHADOW_MIRROR_ENABLED", raising=False)
+    monkeypatch.delenv("IMI_REDIS_CACHE_ENABLED", raising=False)
+    assert research_mirror.append_event("TEST", "event-1", {"ok": True})["status"] == "DISABLED"
+    assert research_mirror.set_cached_json("imi:test", {"ok": True}) is False
+    assert research_mirror.get_cached_json("imi:test") is None
+
+    store = {}
+    class FakeRedis:
+        @classmethod
+        def from_url(cls, *args, **kwargs):
+            return cls()
+        def setex(self, key, ttl, value):
+            store[key] = value
+        def get(self, key):
+            return store.get(key)
+        def delete(self, key):
+            store.pop(key, None)
+    monkeypatch.setitem(sys.modules, "redis", SimpleNamespace(Redis=FakeRedis))
+    monkeypatch.setenv("IMI_REDIS_CACHE_ENABLED", "true")
+    research_mirror._redis_client.cache_clear()
+    assert research_mirror.set_cached_json("imi:test", {"ok": True}, ttl_seconds=10) is True
+    assert research_mirror.get_cached_json("imi:test") == {"ok": True}
+    research_mirror.delete_cached_json("imi:test")
+    assert research_mirror.get_cached_json("imi:test") is None
+    research_mirror._redis_client.cache_clear()

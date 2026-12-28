@@ -19,6 +19,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.research.session_tool_routing import build_session_context
+
 CACHE_TTL = timedelta(hours=6)
 REQUEST_TIMEOUT_SECONDS = 5.0
 NAGER_BASE = "https://date.nager.at/api/v3"
@@ -56,6 +58,21 @@ CURRENCY_EXCHANGES = {
     "JPY": ("JPX",),
     "AUD": ("ASX",),
     "CHF": ("SIX",),
+}
+EXCHANGE_SESSIONS = {
+    "NYSE": "US", "CME": "US",
+    "LSE": "EUROPE", "EUREX": "EUROPE", "SIX": "EUROPE",
+    "JPX": "ASIA", "ASX": "ASIA",
+}
+SESSION_TIMEZONES = {
+    "ASIA": "Asia/Tokyo",
+    "EUROPE": "Europe/London",
+    "US": "America/New_York",
+}
+SESSION_COUNTRIES = {
+    "ASIA": {"JP", "AU"},
+    "EUROPE": set(EUROZONE_COUNTRIES) | {"GB", "CH"},
+    "US": {"US"},
 }
 FAMILY_HORIZON_DAYS = {
     "SCALP": 1,
@@ -354,6 +371,34 @@ def fetch_market_calendar_evidence(
             else "NORMAL"
         )
 
+        session_days: dict[str, dict[str, str]] = {
+            "ASIA": {}, "EUROPE": {}, "US": {},
+        }
+        for hit in holiday_hits:
+            if hit["date"] == current.astimezone(
+                ZoneInfo(COUNTRY_TIMEZONES[hit["country"]][0] if isinstance(COUNTRY_TIMEZONES[hit["country"]], tuple) else COUNTRY_TIMEZONES[hit["country"]])
+            ).date().isoformat():
+                for session_id, relevant_countries in SESSION_COUNTRIES.items():
+                    if hit["country"] in relevant_countries:
+                        session_days[session_id][hit["date"]] = "CLOSED"
+        for exchange in closed_today:
+            session_id = EXCHANGE_SESSIONS.get(exchange)
+            if session_id:
+                local_date = current.astimezone(ZoneInfo(SESSION_TIMEZONES[session_id])).date().isoformat()
+                session_days[session_id][local_date] = "CLOSED"
+        for early in early_dates:
+            session_id = EXCHANGE_SESSIONS.get(early.get("exchange"))
+            if session_id and early.get("date") == current.astimezone(
+                ZoneInfo(SESSION_TIMEZONES[session_id])
+            ).date().isoformat():
+                # No exact early-close time is inferred; close the session
+                # conservatively rather than inventing a trading cutoff.
+                session_days[session_id][early["date"]] = "CLOSED"
+        session_context = build_session_context(
+            current.isoformat(),
+            holiday_calendar={"version": calendar_version if "calendar_version" in locals() else "PENDING", "days": session_days},
+        )
+
         retrieved_at = min(entry[0] for entry in country_results.values())
         valid_until = min(entry[0] + CACHE_TTL for entry in country_results.values())
         if "GB" in countries:
@@ -363,6 +408,10 @@ def fetch_market_calendar_evidence(
 
         calendar_pkg_version = version("pandas-market-calendars")
         calendar_version = f"NAGER_DATE_V3+PANDAS_MARKET_CALENDARS_{calendar_pkg_version}"
+        session_context = build_session_context(
+            current.isoformat(),
+            holiday_calendar={"version": calendar_version, "days": session_days},
+        )
         source_id_seed = {
             "countries": countries,
             "exchanges": exchanges,
@@ -406,6 +455,7 @@ def fetch_market_calendar_evidence(
             },
             "spread_policy": "CONSERVATIVE_INITIAL_LIMITS_NOT_EMPIRICALLY_CALIBRATED",
             "horizon_days": FAMILY_HORIZON_DAYS[horizon],
+            "session_context": session_context,
             "pair_status": {
                 pair: {
                     "market_status": market_status,

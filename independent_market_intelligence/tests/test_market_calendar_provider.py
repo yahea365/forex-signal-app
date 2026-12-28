@@ -187,7 +187,7 @@ def test_pinned_exchange_calendar_package_supports_all_required_market_calendars
             start_date="2026-12-28",
             end_date="2026-12-31",
         )
-        early = mcal.early_closes(schedule)
+        early = calendar.early_closes(schedule)
         assert hasattr(schedule, "index")
         assert hasattr(early, "index")
 

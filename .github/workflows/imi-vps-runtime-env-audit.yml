@@ -43,6 +43,72 @@ jobs:
               if [ -n "${!key:-}" ]; then echo "SHELL_EXPORT_$key=NONEMPTY"; else echo "SHELL_EXPORT_$key=MISSING"; fi
             done
           fi
+          echo "===== SAFE NONSECRET RUNTIME FLAGS ====="
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlparse
+          path = Path.home() / ".config/imi/runtime.env"
+          values = {}
+          if path.is_file():
+              for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  line = raw.strip()
+                  if not line or line.startswith("#"):
+                      continue
+                  if line.startswith("export "):
+                      line = line[7:].lstrip()
+                  key, sep, value = line.partition("=")
+                  if sep:
+                      values[key.strip()] = value.strip().strip('"').strip("'")
+          keys = (
+              "IMI_ENV", "IMI_ENABLE_SCHEDULER", "IMI_MARKET_DATA_PROVIDER",
+              "IMI_MARKET_SCAN_ENABLED", "IMI_MARKET_SCAN_INTERVAL_MINUTES",
+              "IMI_MARKET_SCAN_SYMBOLS", "IMI_APPROVED_DATA_SOURCES",
+              "IMI_FREE_CONTEXT_ENABLED", "IMI_INDEPENDENT_AI_GENERATOR_ENABLED",
+              "IMI_INDEPENDENT_AI_PROVIDER_ID", "IMI_INDEPENDENT_AI_MODEL_ID",
+              "IMI_APPROVED_INDEPENDENT_AI_PROVIDERS", "IMI_EXTERNAL_AI_COST_APPROVED",
+              "IMI_APPROVED_SPECIALIST_PROVIDERS", "IMI_RESEARCH_ALERTS_ENABLED"
+          )
+          for key in keys:
+              print(f"RUNTIME_{key}={values.get(key, 'UNSET') or 'EMPTY'}")
+          for key in ("IMI_DATABASE_URL", "IMI_REDIS_URL"):
+              parsed = urlparse(values.get(key, ""))
+              if parsed.scheme and parsed.hostname:
+                  print(f"{key}_TARGET={parsed.scheme}://{parsed.hostname}:{parsed.port or 'default'}")
+              else:
+                  print(f"{key}_TARGET=UNAVAILABLE")
+          PY
+          if [ -n "${IMI_API_TOKEN:-}" ]; then
+            if curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/operations/readiness -o /tmp/imi-readiness-safe-audit.json; then
+              python3 - <<'PY'
+          import json
+          data = json.load(open("/tmp/imi-readiness-safe-audit.json", encoding="utf-8"))
+          print("READINESS_STATUS", data.get("status"))
+          print("READINESS_MODE", data.get("mode"))
+          print("READINESS_TRADING", data.get("trading"))
+          configured = data.get("configured", {})
+          for key in (
+              "public_market_data_adapter_configured", "scheduled_market_scan_status",
+              "scheduled_market_scan_symbols", "scheduled_market_scan_interval_minutes",
+              "free_public_context_enabled", "local_ai_advisory_provider_configured",
+              "local_ai_advisory_provider_id", "local_ai_advisory_model_id",
+              "local_ai_inference_status"
+          ):
+              print("READINESS_" + key.upper(), configured.get(key))
+          print("READINESS_RESEARCH_CORE", data.get("research_core"))
+          print("READINESS_LIVE_MARKET_DATA", data.get("live_market_data"))
+          print("READINESS_ECONOMIC_NEWS", data.get("economic_news"))
+          for item in data.get("blockers", []):
+              print("READINESS_BLOCKER", item)
+          PY
+            else
+              echo "READINESS_AUTHENTICATED_FETCH=FAILED"
+            fi
+          else
+            echo "READINESS_AUTHENTICATED_FETCH=SKIPPED_NO_TOKEN"
+          fi
+          echo "===== USER SERVICE AND PROCESS ====="
+          systemctl --user is-active imi-shadow.service 2>/dev/null || true
+          pgrep -a -u imi-runner -f '[u]vicorn app.main:app' || true
           echo "===== SERVICES ====="
           systemctl is-active postgresql || true
           systemctl is-active redis-server || true

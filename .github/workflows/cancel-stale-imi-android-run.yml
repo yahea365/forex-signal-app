@@ -1,0 +1,25 @@
+name: Cancel superseded IMI Android build
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - ".github/workflows/cancel-stale-imi-android-run.yml"
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel-obsolete:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel superseded Android build from older source commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api --method POST repos/yahea365/forex-signal-app/actions/runs/52242572705/cancel
+          echo "Cancelled superseded run 52242572705; the current 1.4.3 run can proceed after the active runner job finishes."

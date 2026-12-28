@@ -596,7 +596,9 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
                          "timeframe":scan.get("timeframe"),"snapshot_id":scan.get("snapshot_id"),
                          "snapshot_sha256":scan.get("snapshot_sha256"),
                          "source_timestamp":scan.get("source_timestamp"),"source_status":"VERIFIED_SNAPSHOT",
-                         "candidate":candidate,"technical_signal":scan.get("technical_signal"),"classification":"TECHNICAL_SIGNAL_CANDIDATE" if scan.get("technical_signal") else "RESEARCH_CANDIDATE_NO_SETUP"})
+                         "candidate":candidate,"technical_signal":scan.get("technical_signal"),
+                         "signal_record":scan.get("signal_record"),
+                         "classification":"TECHNICAL_SIGNAL_CANDIDATE" if scan.get("technical_signal") else "RESEARCH_CANDIDATE_NO_SETUP"})
     diagnostics=[
         {"symbol":scan.get("symbol"),"family":scan.get("family"),
          "timeframe":scan.get("timeframe"),"status":scan.get("status"),
@@ -608,7 +610,10 @@ def latest_research_candidates(authorization:str|None=Header(default=None)):
             "source_interpretation":report.get("interpretation"),"requested_scans":report.get("requested_scans",0),
             "completed_scans":report.get("completed_scans",0),"failed_scans":report.get("failed_scans",0),
             "items":items,"scan_diagnostics":diagnostics,
-            "signal_emission":"DISABLED","trading":"DISABLED",
+            "live_data_signal_count":report.get("live_data_signal_count",0),
+            "signal_emission":report.get("signal_emission","DISABLED"),
+            "broker_execution":report.get("broker_execution","DISABLED"),
+            "trading":"DISABLED",
             "scientific_approval":"NOT_GRANTED"}
 
 

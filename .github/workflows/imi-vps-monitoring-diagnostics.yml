@@ -49,11 +49,11 @@ jobs:
           safe_cmd uptime
           safe_cmd bash -c 'journalctl -k -b --no-pager 2>/dev/null | grep -Ei "out of memory|oom-kill|killed process|I/O error|no space" | tail -n 40 || true'
           section "PROMETHEUS SYSTEMD UNIT"
-          safe_cmd systemctl show prometheus -p LoadState -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts -p User -p Group -p ExecStart -p FragmentPath -p DropInPaths -p EnvironmentFiles
-          safe_cmd systemctl status prometheus --no-pager -l
-          safe_cmd systemctl cat prometheus
+          safe_cmd systemctl show imi-prometheus -p LoadState -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts -p User -p Group -p ExecStart -p FragmentPath -p DropInPaths -p EnvironmentFiles
+          safe_cmd systemctl status imi-prometheus --no-pager -l
+          safe_cmd systemctl cat imi-prometheus
           section "PROMETHEUS JOURNAL"
-          safe_cmd journalctl -u prometheus --since "48 hours ago" -n 250 --no-pager -o short-iso
+          safe_cmd journalctl -u imi-prometheus --since "48 hours ago" -n 250 --no-pager -o short-iso
           section "CONFIG FILE AND VALIDATION"
           if test -r /etc/prometheus/prometheus.yml; then
             echo "PROMETHEUS_CONFIG=READABLE"
@@ -80,18 +80,43 @@ jobs:
             code="$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$endpoint" 2>/dev/null || true)"
             echo "HTTP_CHECK $endpoint=$code"
           done
+          section "PROMETHEUS TARGETS AND SCRAPE HEALTH"
+          if curl -fsS --max-time 5 http://127.0.0.1:9090/api/v1/targets -o "$RUNNER_TEMP/imi-prom-targets.json"; then
+            python3 - "$RUNNER_TEMP/imi-prom-targets.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1],encoding="utf-8"))
+          active=d.get("data",{}).get("activeTargets",[])
+          dropped=d.get("data",{}).get("droppedTargets",[])
+          print("PROMETHEUS_ACTIVE_TARGETS",len(active))
+          print("PROMETHEUS_DROPPED_TARGETS",len(dropped))
+          for t in active:
+              labels=t.get("labels",{})
+              print("PROM_TARGET",labels.get("job","?"),labels.get("instance","?"),t.get("health","?"),t.get("lastError","")[:300])
+          PY
+          else echo "PROMETHEUS_TARGETS_API=UNAVAILABLE"; fi
+          if curl -fsS --max-time 5 --get --data-urlencode 'query=up' http://127.0.0.1:9090/api/v1/query -o "$RUNNER_TEMP/imi-prom-up.json"; then
+            python3 - "$RUNNER_TEMP/imi-prom-up.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1],encoding="utf-8"))
+          rows=d.get("data",{}).get("result",[])
+          print("PROMETHEUS_UP_SERIES",len(rows))
+          for x in rows:
+              metric=x.get("metric",{})
+              print("PROM_UP",metric.get("job","?"),metric.get("instance","?"),x.get("value",["","?"])[1])
+          PY
+          else echo "PROMETHEUS_QUERY_API=UNAVAILABLE"; fi
           section "RELATED SERVICES"
-          for service in prometheus prometheus-node-exporter node-exporter grafana-server; do
+          for service in imi-prometheus imi-node-exporter prometheus prometheus-node-exporter node-exporter grafana-server; do
             printf '%s=' "$service"
             systemctl is-active "$service" 2>/dev/null || true
           done
           section "ONE-TIME SAFE RECOVERY"
           if [[ "$PROMTOOL_RC" -eq 0 ]]; then
-            ACTIVE="$(systemctl is-active prometheus 2>/dev/null || true)"
+            ACTIVE="$(systemctl is-active imi-prometheus 2>/dev/null || true)"
             if [[ "$ACTIVE" != "active" ]]; then
               echo "PROMETHEUS_BEFORE_RECOVERY=$ACTIVE"
               if sudo -n -l 2>/dev/null | grep -Eq 'systemctl|imi-admin' ; then
-                if sudo -n systemctl restart prometheus; then
+                if sudo -n systemctl restart imi-prometheus; then
                   echo "PROMETHEUS_RESTART=SUCCESS"
                 else
                   echo "PROMETHEUS_RESTART=FAILED"
@@ -107,14 +132,14 @@ jobs:
           fi
           sleep 3
           section "POST-RECOVERY VERIFICATION"
-          safe_cmd systemctl show prometheus -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-          safe_cmd systemctl status prometheus --no-pager -l
-          safe_cmd journalctl -u prometheus -n 100 --no-pager -o short-iso
+          safe_cmd systemctl show imi-prometheus -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
+          safe_cmd systemctl status imi-prometheus --no-pager -l
+          safe_cmd journalctl -u imi-prometheus -n 100 --no-pager -o short-iso
           for endpoint in http://127.0.0.1:9090/-/healthy http://127.0.0.1:9090/-/ready; do
             code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$endpoint" 2>/dev/null || true)"
             echo "POST_HTTP_CHECK $endpoint=$code"
           done
-          if systemctl is-active --quiet prometheus && curl -fsS --max-time 5 http://127.0.0.1:9090/-/ready >/dev/null; then
+          if systemctl is-active --quiet imi-prometheus && curl -fsS --max-time 5 http://127.0.0.1:9090/-/ready >/dev/null; then
             echo "PROMETHEUS_OPERATIONAL=PASS"
           else
             echo "PROMETHEUS_OPERATIONAL=FAIL"

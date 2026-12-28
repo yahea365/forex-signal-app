@@ -400,14 +400,29 @@ jobs:
               http://127.0.0.1:8018/api/research/independent-ai/generate || true)"
             echo "QWEN_CANDIDATE_GENERATION_HTTP=$code"
             if [[ "$code" != "200" ]]; then
-              python3 - "$response_file" <<'PY'
+              if python3 - "$response_file" <<'PY'
           import json,sys
           try:
               data=json.load(open(sys.argv[1],encoding="utf-8"))
-              print("QWEN_CANDIDATE_GENERATION_ERROR",data.get("detail",data))
+              detail=data.get("detail",data)
+              print("QWEN_CANDIDATE_GENERATION_ERROR",detail)
           except Exception:
-              print("QWEN_CANDIDATE_GENERATION_ERROR","response was not valid JSON")
+              detail="response was not valid JSON"
+              print("QWEN_CANDIDATE_GENERATION_ERROR",detail)
+          if "deferred by vps resource guard" in str(detail).lower():
+              print("QWEN_INFERENCE_DEFERRED_RESOURCE_GUARD=YES")
+              raise SystemExit(10)
           PY
+              then
+                parse_rc=0
+              else
+                parse_rc=$?
+              fi
+              if [[ "$parse_rc" -eq 10 && "$code" == "503" ]]; then
+                echo "::warning::Local Qwen inference deferred by the existing VPS resource guard. Deployment remains healthy; AI advice is unavailable until resource headroom recovers."
+                echo "QWEN_INFERENCE_STATUS=DEFERRED_RESOURCE_GUARD"
+                exit 0
+              fi
               exit 1
             fi
             python3 - "$response_file" <<'PY'

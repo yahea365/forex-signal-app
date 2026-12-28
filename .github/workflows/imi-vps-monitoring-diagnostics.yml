@@ -47,6 +47,9 @@ jobs:
           safe_cmd df -i /
           safe_cmd free -h
           safe_cmd uptime
+          safe_cmd bash -c 'cat /proc/swaps 2>/dev/null || true'
+          safe_cmd bash -c 'ps -eo pid,comm,rss,pmem,pcpu --sort=-rss | head -n 16'
+          if command -v ollama >/dev/null 2>&1; then safe_cmd ollama ps; fi
           safe_cmd bash -c 'journalctl -k -b --no-pager 2>/dev/null | grep -Ei "out of memory|oom-kill|killed process|I/O error|no space" | tail -n 40 || true'
           section "PROMETHEUS SYSTEMD UNIT"
           safe_cmd systemctl show imi-prometheus -p LoadState -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts -p User -p Group -p ExecStart -p FragmentPath -p DropInPaths -p EnvironmentFiles

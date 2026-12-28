@@ -377,6 +377,12 @@ def fetch_market_calendar_evidence(
                 "trust": "VERSIONED_PACKAGE_RULES",
             }],
             "source_refresh_ttl_seconds": int(CACHE_TTL.total_seconds()),
+            "source_update_policy": {
+                "nager_date": "Retrieved every 6 hours; upstream revision timestamp is not exposed by the v3 response.",
+                "uk_government": "Official bank-holiday JSON retrieved every 6 hours.",
+                "exchange_calendars": "Versioned package rules; keep the pinned package current through dependency maintenance.",
+            },
+            "spread_policy": "CONSERVATIVE_INITIAL_LIMITS_NOT_EMPIRICALLY_CALIBRATED",
             "horizon_days": FAMILY_HORIZON_DAYS[horizon],
             "pair_status": {
                 pair: {

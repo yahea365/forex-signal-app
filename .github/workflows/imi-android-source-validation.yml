@@ -130,12 +130,7 @@ jobs:
             test -s artifacts/app-debug.apk
             adb install -r artifacts/app-debug.apk
             adb shell monkey -p app.imi.terminal 1
-            for attempt in $(seq 1 30); do
-              if adb shell pidof app.imi.terminal | tr -d '\r' | grep -q '[0-9]'; then
-                break
-              fi
-              sleep 2
-            done
+            sleep 5
             PID="$(adb shell pidof app.imi.terminal | tr -d '\r')"
             test -n "$PID"
             adb shell dumpsys activity activities | grep -q 'app.imi.terminal'

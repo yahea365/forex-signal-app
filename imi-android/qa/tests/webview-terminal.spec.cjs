@@ -72,3 +72,35 @@ test('native WebView readiness and API bridge retain strict security checks', as
   expect(source).toContain('path.equals("/api/paper-trading/positions/open")');
   expect(source).not.toMatch(/value\.contains\("true"\)/);
 });
+
+
+test('Chief inbox exposes the report link for a pending Qwen system audit', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'load' });
+  const reportRef = 'https://github.com/yahea365/forex-signal-app/blob/test/IMI_QWEN_AUDIT.md';
+  await page.evaluate(async (ref) => {
+    window.api = async () => ({
+      items: [{
+        event_type: 'AI_SYSTEM_AUDIT_REPORT',
+        event_id: 'IMI-AI-AUDIT-TEST',
+        recorded_at: '2026-12-28T13:00:00Z',
+        family: 'AI',
+        priority: 'HIGH',
+        summary: {
+          source: 'QWEN_OLLAMA',
+          review_status: 'PENDING_CHIEF_REVIEW',
+          audit_summary: 'Read-only audit completed; Chief review is required.',
+          report_ref: ref,
+          signal_emission: 'DISABLED',
+          trading: 'DISABLED'
+        }
+      }]
+    });
+    await window.loadChiefInbox();
+  }, reportRef);
+  const link = page.getByRole('link', { name: 'باز کردن گزارش ممیزی AI' });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', reportRef);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(page.locator('#orgChiefInbox')).toContainText('PENDING_CHIEF_REVIEW');
+});

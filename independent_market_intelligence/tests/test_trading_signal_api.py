@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import app.research.trading_signal_api as api
 from app.research.trading_signal_api import FAMILY_TF, _expected_no_signal_reason, build_signal
 from app.research.scheduled_market_scan import FAMILY_TIMEFRAMES
 

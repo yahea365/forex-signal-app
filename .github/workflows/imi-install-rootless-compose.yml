@@ -1,0 +1,51 @@
+name: IMI Rootless Docker Compose Bootstrap
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-install-rootless-compose.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-rootless-compose-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  install:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 8
+    steps:
+      - name: Install verified Docker Compose plugin for the runner user
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          export PATH="$HOME/.local/bin:$PATH"
+          test "$(uname -m)" = "x86_64"
+          test -S /run/user/1000/docker.sock
+          export XDG_RUNTIME_DIR=/run/user/1000
+          export DOCKER_HOST=unix:///run/user/1000/docker.sock
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          version="v5.8.1"
+          asset="docker-compose-linux-x86_64"
+          url="https://github.com/docker/compose/releases/download/$version"
+          tmp="$(mktemp -d "$RUNNER_TEMP/imi-compose.XXXXXX")"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --fail --silent --show-error --location "$url/$asset" -o "$tmp/$asset"
+          curl --fail --silent --show-error --location "$url/$asset.sha256" -o "$tmp/$asset.sha256"
+          expected="$(awk '{print $1}' "$tmp/$asset.sha256")"
+          actual="$(sha256sum "$tmp/$asset" | awk '{print $1}')"
+          test -n "$expected"
+          test "$actual" = "$expected"
+          mkdir -p "$HOME/.docker/cli-plugins"
+          install -m 0755 "$tmp/$asset" "$HOME/.docker/cli-plugins/docker-compose"
+          docker compose version
+          docker compose ls --format json
+          echo "DOCKER_COMPOSE_USER_INSTALL=PASS"
+          echo "DOCKER_ROOTLESS=PASS"
+          echo "NO_CONTAINERS_OR_SERVICES_STARTED=YES"

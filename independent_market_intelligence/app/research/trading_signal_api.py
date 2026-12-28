@@ -26,19 +26,13 @@ from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
 from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
 from app.data.biquote_context import fetch_biquote_economic_calendar
+from app.data.market_calendar_provider import fetch_market_calendar_evidence
 from app.research.market_calendar_gate import evaluate_market_calendar_gate
 
-# A production provider must be registered explicitly. Absence is never treated
-# as proof that the relevant currency markets are open.
-MARKET_CALENDAR_EVIDENCE_PROVIDER = None
-
-
-def get_market_calendar_evidence(symbol: str, family: str) -> dict[str, Any] | None:
-    provider = MARKET_CALENDAR_EVIDENCE_PROVIDER
-    if not callable(provider):
-        return None
-    return provider(symbol, family)
-
+def get_market_calendar_evidence(
+    symbol: str, family: str, live_quote: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    return fetch_market_calendar_evidence(symbol, family, live_quote)
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -382,7 +376,7 @@ def generate_signals(authorization: str | None = Header(default=None),
                     result["chief_review_warning"]="ECONOMIC_CALENDAR_UNAVAILABLE_RISK_UNKNOWN"
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
                     try:
-                        calendar_evidence = get_market_calendar_evidence(symbol, family)
+                        calendar_evidence = get_market_calendar_evidence(symbol, family, live_quote)
                     except Exception:
                         calendar_evidence = None
                     calendar_gate = evaluate_market_calendar_gate(
@@ -476,7 +470,11 @@ def generate_signals(authorization: str | None = Header(default=None),
             "signals": items, "provider_failures": failures,
             "economic_calendar_status": calendar_status,
             "market_calendar_gate_policy": "REQUIRED_FAIL_CLOSED_FOR_ALL_FOUR_FAMILIES",
-            "market_calendar_provider_status": "CONFIGURED" if callable(MARKET_CALENDAR_EVIDENCE_PROVIDER) else "NOT_CONFIGURED",
+            "market_calendar_provider_status": (
+                 "AVAILABLE" if any(x.get("market_calendar_gate", {}).get("approved") for x in items)
+                 else "NO_VALID_ATTESTATION" if any(x.get("reason") == "MARKET_CALENDAR_UNVERIFIED" for x in items)
+                 else "NOT_EVALUATED_NO_ACTIONABLE_SETUP"
+             ),
             "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
             "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
 

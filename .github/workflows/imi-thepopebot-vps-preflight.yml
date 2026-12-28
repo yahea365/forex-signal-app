@@ -1,0 +1,55 @@
+name: IMI ThePopebot VPS preflight (read-only)
+
+on:
+  push:
+    branches:
+      - imi/thepopebot-vps-preflight-20261228
+    paths:
+      - .github/workflows/imi-thepopebot-vps-preflight.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-thepopebot-vps-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect VPS compatibility without changing the host
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "PREFLIGHT=START"
+          echo "RUNNER_USER=$(id -un)"
+          echo "HOST_OS=$(uname -srm)"
+          echo "CPU_COUNT=$(getconf _NPROCESSORS_ONLN)"
+          echo "MEMORY:"
+          free -h
+          echo "DISK:"
+          df -h / /opt/imi /home/imi-runner 2>/dev/null || df -h /
+          echo "LOAD=$(cut -d' ' -f1-3 /proc/loadavg)"
+          echo "NODE=$(node --version 2>/dev/null || echo MISSING)"
+          echo "NPM=$(npm --version 2>/dev/null || echo MISSING)"
+          echo "GIT=$(git --version 2>/dev/null || echo MISSING)"
+          echo "GH=$(gh --version 2>/dev/null | head -n1 || echo MISSING)"
+          echo "DOCKER=$(docker --version 2>/dev/null || echo MISSING)"
+          echo "COMPOSE=$(docker compose version --short 2>/dev/null || echo MISSING)"
+          if docker info >/dev/null 2>&1; then echo "DOCKER_DAEMON=AVAILABLE"; else echo "DOCKER_DAEMON=UNAVAILABLE"; fi
+          if gh auth status >/dev/null 2>&1; then echo "GH_AUTH=AVAILABLE"; else echo "GH_AUTH=UNAVAILABLE"; fi
+          if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then echo "NONINTERACTIVE_SUDO=AVAILABLE"; else echo "NONINTERACTIVE_SUDO=UNAVAILABLE"; fi
+          if [[ -x /usr/local/sbin/imi-admin ]]; then echo "IMI_ADMIN_WRAPPER=AVAILABLE"; else echo "IMI_ADMIN_WRAPPER=MISSING"; fi
+          echo "RUNNER_SERVICE:"
+          systemctl is-active actions.runner.yahea365-forex-signal-app.IMI-RUNNER.service || true
+          echo "PORTS:"
+          for port in 80 443 3000 3001 8018 8080 8443; do
+            if timeout 1 bash -c ":</dev/tcp/127.0.0.1/$port" 2>/dev/null; then echo "PORT_$port=IN_USE"; else echo "PORT_$port=FREE"; fi
+          done
+          echo "ROOTLESS_DOCKER_PREREQUISITES:"
+          for bin in newuidmap newgidmap slirp4netns fuse-overlayfs; do command -v "$bin" >/dev/null 2>&1 && echo "$bin=AVAILABLE" || echo "$bin=MISSING"; done
+          grep -E '^imi-runner:' /etc/subuid /etc/subgid 2>/dev/null || echo "USER_NAMESPACE_RANGES=NOT_CONFIRMED"
+          echo "GITHUB_REPOSITORY=$(git -C /opt/imi/repo/independent_market_intelligence remote get-url origin 2>/dev/null | sed -E 's#(https://[^/]+/)[^ ]+#\1[REDACTED]#; s#(git@[^:]+:)[^ ]+#\1[REDACTED]#' || echo NOT_FOUND)"
+          echo "PREFLIGHT=COMPLETE"

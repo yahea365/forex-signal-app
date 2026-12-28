@@ -14,6 +14,7 @@ from app.signals import SignalStore
 from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
 )
+from app.research.chief_ai_audit_registry import ChiefAIAuditReportRegistry
 from app.research.weekly_quality_office import WeeklyQualityOfficeRegistry, build_weekly_quality_report
 from app.research.nightly_executive_registry import NightlyExecutiveReportRegistry
 from app.research.tool_specialization import ToolSpecializationRegistry
@@ -39,6 +40,7 @@ SIGNAL_STORE = SignalStore(str(DATA_DIR / "signals.sqlite3"))
 SNAPSHOT_REGISTRY = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3"))
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
+CHIEF_AI_AUDIT_REGISTRY = ChiefAIAuditReportRegistry(str(DATA_DIR / "chief_ai_audit_reports.sqlite3"))
 QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
 NIGHTLY_EXECUTIVE_REGISTRY = NightlyExecutiveReportRegistry(str(DATA_DIR / "nightly_executive_reports.sqlite3"))
 TOOL_SPECIALIZATION_REGISTRY = ToolSpecializationRegistry(str(DATA_DIR / "tool_specialization.sqlite3"))
@@ -717,6 +719,43 @@ def chief_approved_research_output(
             "broker_execution": "DISABLED", "live_trading": "DISABLED"}
 
 
+@router.post("/chief/ai-audit-reports")
+def append_chief_ai_audit_report(body: dict, authorization: str | None = Header(default=None)):
+    """Append a read-only AI system-audit receipt for Chief review; never a signal decision."""
+    _authorize(authorization)
+    try:
+        receipt = CHIEF_AI_AUDIT_REGISTRY.append(body)
+        return {
+            **receipt,
+            "recipient": "CHIEF-DECISION-ENGINEER-001",
+            "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX_PENDING_REVIEW",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Chief AI audit ledger integrity error") from exc
+
+
+@router.get("/chief/ai-audit-reports")
+def list_chief_ai_audit_reports(
+    limit: int = Query(default=100, ge=1, le=2000),
+    authorization: str | None = Header(default=None),
+):
+    _authorize(authorization)
+    try:
+        return {
+            "items": CHIEF_AI_AUDIT_REGISTRY.list(limit),
+            "recipient": "CHIEF-DECISION-ENGINEER-001",
+            "review_status": "PENDING_CHIEF_REVIEW",
+            "signal_emission": "DISABLED",
+            "trading": "DISABLED",
+        }
+    except (ValueError, RuntimeError, OSError) as exc:
+        raise HTTPException(status_code=500, detail="Chief AI audit ledger integrity error") from exc
+
+
 @router.get("/chief/inbox")
 def chief_decision_inbox(
     limit: int = Query(default=200, ge=1, le=2000),
@@ -905,6 +944,36 @@ def chief_decision_inbox(
                 "source_ref": ai_candidate.get("candidate_id"),
                 "delivery": "DIRECT_TO_CHIEF_AUTHENTICATED_INBOX_PENDING_REVIEW",
             })
+        for audit_report in CHIEF_AI_AUDIT_REGISTRY.list(limit):
+            counts = audit_report.get("severity_counts") or {}
+            high_priority = int(counts.get("CRITICAL", 0) or 0) + int(counts.get("HIGH", 0) or 0)
+            events.append({
+                "event_type": "AI_SYSTEM_AUDIT_REPORT",
+                "event_id": audit_report.get("report_id"),
+                "recorded_at": audit_report.get("recorded_at"),
+                "recipient": "CHIEF-DECISION-ENGINEER-001",
+                "family": "AI" if audit_report.get("source") == "QWEN_OLLAMA" else "AI_TWO",
+                "priority": "HIGH" if high_priority else "REVIEW",
+                "summary": {
+                    "report_id": audit_report.get("report_id"),
+                    "source": audit_report.get("source"),
+                    "model": audit_report.get("model"),
+                    "runtime": audit_report.get("runtime"),
+                    "status": audit_report.get("status"),
+                    "audited_commit": audit_report.get("audited_commit"),
+                    "report_sha256": audit_report.get("report_sha256"),
+                    "report_ref": audit_report.get("report_ref"),
+                    "audit_summary": audit_report.get("summary"),
+                    "severity_counts": counts,
+                    "severity_counts_status": audit_report.get("severity_counts_status"),
+                    "review_status": audit_report.get("review_status"),
+                    "chief_review_required": True,
+                    "signal_emission": "DISABLED",
+                    "trading": "DISABLED",
+                },
+                "source_ref": audit_report.get("report_id"),
+                "delivery": "AVAILABLE_IN_AUTHENTICATED_CHIEF_INBOX_PENDING_REVIEW",
+            })
         events.sort(key=lambda item: item.get("recorded_at") or "", reverse=True)
         return {
             "inbox_id": "IMI-CHIEF-INBOX-001",
@@ -924,6 +993,7 @@ def chief_decision_inbox(
                 "INVENTION_INDEPENDENT_ASSESSMENT",
                 "FINAL_SCIENTIFIC_CHAIN_EVALUATION",
                 "CANDIDATE_OR_OUTCOME_LEDGER_EVENT",
+                "AI_SYSTEM_AUDIT_REPORT",
             ],
             "delivery_semantics": "AUTHENTICATED_PULL_INBOX_NOT_PUSH_EMAIL_OR_CHAT",
             "read_state": "NOT_TRACKED",

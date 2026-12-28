@@ -1,0 +1,91 @@
+name: Publish IMI Android web-terminal hotfix
+
+on:
+  push:
+    branches:
+      - "independent-market-intelligence/bootstrap"
+    paths:
+      - "imi-android/app/src/main/assets/index.html"
+      - ".github/workflows/imi-android-web-update.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: imi-android-web-hotfix
+  cancel-in-progress: false
+
+jobs:
+  publish-web-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout IMI source
+        uses: actions/checkout@v4
+
+      - name: Package integrity-checked web terminal update
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p imi-web-bundle
+          cp imi-android/app/src/main/assets/index.html imi-web-bundle/imi-web-terminal.html
+          WEB_SHA="$(sha256sum imi-web-bundle/imi-web-terminal.html | awk '{print $1}')"
+          WEB_CODE="$((1000000 + GITHUB_RUN_NUMBER))"
+          python3 - "$WEB_SHA" "$WEB_CODE" <<'PY'
+          import json, sys
+          from datetime import datetime, timezone
+          sha, code = sys.argv[1], int(sys.argv[2])
+          manifest = {
+              "schemaVersion": 1,
+              "packageName": "app.imi.terminal",
+              "webVersionCode": code,
+              "webVersionName": "web-1.4.3",
+              "minAppVersionCode": 25,
+              "htmlUrl": "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.4.2/imi-web-terminal.html",
+              "sha256": sha,
+              "releaseNotes": "رفع عملکرد منوها و فعال‌سازی قیمت، نمودار و اخبار عمومی BiQuote بدون نیاز به توکن Backend. عملیات سازمانی همچنان نیازمند اتصال امن است.",
+              "publishedAt": datetime.now(timezone.utc).isoformat(),
+              "nativeVersionName": "1.4.2"
+          }
+          with open("imi-web-bundle/imi-web-update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print("IMI_WEB_UPDATE_VERSION", code)
+          print("IMI_WEB_UPDATE_SHA256", sha)
+          PY
+
+      - name: Validate update manifest and HTML
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(wc -c < imi-web-bundle/imi-web-terminal.html)" -gt 20000
+          grep -q 'class="shell"' imi-web-bundle/imi-web-terminal.html
+          grep -q 'class="head"' imi-web-bundle/imi-web-terminal.html
+          grep -q 'id="appUpdateButton"' imi-web-bundle/imi-web-terminal.html
+          python3 -m json.tool imi-web-bundle/imi-web-update.json >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("imi-web-bundle/imi-web-terminal.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.S)
+          if not scripts:
+              raise SystemExit("No embedded application script")
+          Path("/tmp/imi-web-terminal.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/imi-web-terminal.js
+
+      - name: Publish web hotfix assets to the existing native release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: imi-v1.4.2
+          name: IMI Android 1.4.2
+          files: |
+            imi-web-bundle/imi-web-terminal.html
+            imi-web-bundle/imi-web-update.json
+          draft: false
+          prerelease: false
+          make_latest: false
+          fail_on_unmatched_files: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

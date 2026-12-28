@@ -54,12 +54,17 @@ jobs:
                 gh) gh --version | head -n1 ;;
                 docker) docker --version ;;
                 thepopebot)
+                  version_status=0
+                  thepopebot --version > "$RUNNER_TEMP/thepopebot-audit-version.txt" 2>&1 || version_status=$?
+                  echo "THEPOPEBOT_VERSION_EXIT=$version_status"
+                  sed -n '1,3p' "$RUNNER_TEMP/thepopebot-audit-version.txt"
                   help_status=0
                   thepopebot --help > "$RUNNER_TEMP/thepopebot-audit-help.txt" 2>&1 || help_status=$?
                   grep -F "Usage: thepopebot" "$RUNNER_TEMP/thepopebot-audit-help.txt"
                   echo "THEPOPEBOT_HELP_EXIT=$help_status"
                   npm list --prefix "$HOME/.local" --global --depth=0
                   ;;
+
               esac
             else
               echo "$tool=NOT_INSTALLED"

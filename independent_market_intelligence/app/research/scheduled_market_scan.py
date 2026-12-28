@@ -287,9 +287,13 @@ def run_scheduled_market_scan(
         "items": items,
         "interpretation": "VERIFIED_PROVIDER_SNAPSHOTS_WITH_RULE_BASED_TECHNICAL_SETUP_CANDIDATES",
         "scientific_approval": "NOT_GRANTED",
+        "market_calendar_gate_policy": "REQUIRED_FAIL_CLOSED",
+        "market_calendar_provider_status": "CONFIGURED" if calendar_provider is not None else "NOT_CONFIGURED",
         "signal_emission": (
             "LIVE_DATA_SIGNAL_CARDS_UNVALIDATED"
             if any(item.get("signal_record", {}).get("status") == "LIVE_DATA_SIGNAL_CARD_CREATED" for item in completed_items)
+            else "BLOCKED_CALENDAR_PROVIDER_NOT_CONFIGURED"
+            if signal_store is not None and calendar_provider is None
             else "NO_QUALIFIED_LIVE_SIGNAL" if signal_store is not None else "DISABLED"
         ),
         "live_data_signal_count": sum(
@@ -303,6 +307,7 @@ def run_scheduled_market_scan(
             "The job polls only while the host process and scheduler remain running.",
             "News, macro and external AI evidence are separate feeds and are not inferred from price candles.",
             "Directional technical setups use actual validated OHLC data and ATR-based SL/TP geometry; they are not statistically validated recommendations or calibrated probabilities.",
+            "Actionable signal publication requires a fresh, complete, pair-specific market-calendar attestation; missing or unverified calendar providers fail closed.",
         ],
     }
     destination = Path(output_dir) if output_dir else Path(__file__).resolve().parents[2] / "data" / "audits"

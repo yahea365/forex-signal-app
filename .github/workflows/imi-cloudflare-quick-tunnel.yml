@@ -260,6 +260,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/imi-public-connection"
           cp "$HOME/.config/imi/cloudflare-url" "$RUNNER_TEMP/imi-public-connection/server-url.txt"
           chmod 644 "$RUNNER_TEMP/imi-public-connection/server-url.txt"
+          python3 - "$HOME/.config/imi/cloudflare-url" <<'PY'
+          import base64,sys
+          url=open(sys.argv[1],encoding="utf-8").read().strip()
+          if not url.startswith("https://") or not url.endswith(".trycloudflare.com"):
+              raise SystemExit("Unexpected temporary IMI public origin.")
+          print("IMI_PUBLIC_SERVER_URL_B64="+base64.b64encode(url.encode()).decode())
+          PY
 
       - name: Publish temporary server origin (no credentials)
         uses: actions/upload-artifact@v4

@@ -131,7 +131,7 @@ jobs:
             const missing = await page.evaluate(() => [...document.querySelectorAll('[onclick]')]
               .map(el => {
                 const source = el.getAttribute('onclick') || '';
-                const match = source.match(/^\\s*([A-Za-z_$][\\w$]*)\\s*\\(/);
+                const match = source.match(/^\s*([A-Za-z_$][\w$]*)\s*\(/);
                 if (!match) return null;
                 return typeof window[match[1]] === 'function' ? null : { handler: match[1], source };
               }).filter(Boolean));

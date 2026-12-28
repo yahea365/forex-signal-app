@@ -75,10 +75,6 @@ def run_market_advisory(
     rows = snapshot_registry.list(limit=500)
     selected = select_latest_fresh_snapshots(rows, now=current)
     prior = candidate_registry.list_candidates(limit=500)
-    existing = {
-        (item.get("candidate") or {}).get("scope_id", ""),
-        (item.get("candidate") or {}).get("snapshot_id", ""),
-    }
     # Store exact (scope, snapshot) keys; avoid re-running Qwen on unchanged data.
     existing_keys = {
         ((item.get("candidate") or {}).get("scope_id"),
@@ -134,7 +130,6 @@ def run_market_advisory(
 
 
 def main() -> int:
-    from app.data.snapshot_registry import SnapshotRegistry
     from app.research.independent_ai_family import REGISTRY
     from app.research.independent_ai_generator import (
         GenerateInput, SNAPSHOTS, generate_independent_ai_candidate,
@@ -143,9 +138,7 @@ def main() -> int:
     # Use the deployed runtime's immutable data and model configuration.
     if not os.getenv("IMI_API_TOKEN"):
         raise SystemExit("IMI_API_TOKEN is unavailable; market advisory stopped.")
-    if SNAPSHOTS.path != SnapshotRegistry(str(Path(__file__).resolve().parents[1] / "data" / "snapshots.sqlite3")).path:
-        # This is informational only: the generator's own registry remains authoritative.
-        print("QWEN_MARKET_SNAPSHOT_REGISTRY=DEPLOYED_RUNTIME")
+    print("QWEN_MARKET_SNAPSHOT_REGISTRY=DEPLOYED_RUNTIME")
 
     def generate(snapshot_id: str, scope_id: str) -> dict:
         return generate_independent_ai_candidate(

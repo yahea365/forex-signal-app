@@ -108,17 +108,19 @@ jobs:
             fi
           fi
           echo "=== SERVICES ==="
-          for svc in docker postgresql redis-server ollama grafana-server prometheus actions.runner.yahea365-forex-signal-app.IMI-RUNNER; do
+          for svc in docker postgresql redis-server ollama grafana-server prometheus imi-prometheus imi-node-exporter actions.runner.yahea365-forex-signal-app.IMI-RUNNER; do
             printf '%s=' "$svc"
             systemctl is-active "$svc" 2>/dev/null || true
           done
           echo "=== PROMETHEUS DIAGNOSTICS ==="
-          systemctl show prometheus -p FragmentPath -p ExecStart -p ActiveState -p SubState 2>/dev/null || true
-          systemctl --no-pager -l status prometheus 2>&1 || true
-          journalctl -u prometheus -p err -n 30 --no-pager 2>&1 || true
-          if command -v promtool >/dev/null 2>&1 && test -f /etc/prometheus/prometheus.yml; then
-            promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
-          fi
+          systemctl show imi-prometheus -p FragmentPath -p ExecStart -p ActiveState -p SubState 2>/dev/null || true
+          systemctl --no-pager -l status imi-prometheus 2>&1 || true
+          systemctl --no-pager -l status imi-node-exporter 2>&1 || true
+          printf 'PROMETHEUS_HTTP_HEALTH='
+          curl --silent --show-error --max-time 3 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9090/-/healthy || true
+          printf 'GRAFANA_HTTP_HEALTH='
+          curl --silent --show-error --max-time 3 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/health || true
+          echo "SYSTEM_PROMETHEUS_UNIT_NOTE=The generic prometheus.service may be unused; IMI uses imi-prometheus.service."
           echo "=== LISTENING PORTS ==="
           ss -ltn 2>/dev/null | awk 'NR==1 || /:80 |:443 |:3000 |:8018 |:11434 |:5432 |:6379 /'
           echo "=== IMI RUNNER ==="

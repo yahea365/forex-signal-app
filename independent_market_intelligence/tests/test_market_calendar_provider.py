@@ -95,6 +95,9 @@ def test_composite_calendar_covers_all_required_countries_and_exchanges():
     assert result["pair_status"]["EURUSD"]["market_status"] == "OPEN"
     assert result["pair_status"]["EURUSD"]["holiday_status"] == "NONE"
     assert result["pair_status"]["EURUSD"]["spread_status"] == "NORMAL"
+    assert result["session_context"]["holiday_calendar_status"] == "VERIFIED_VERSIONED_CALENDAR"
+    assert result["session_context"]["holiday_calendar_version"] == result["calendar_version"]
+    assert isinstance(result["session_context"]["active_sessions"], list)
 
 
 def test_public_or_bank_holiday_in_any_pair_jurisdiction_is_flagged():

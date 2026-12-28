@@ -453,16 +453,57 @@ def active_signals(limit: int = Query(default=100, ge=1, le=500),
     decision_db = BASE / "data" / "chief_signal_decisions.sqlite3"
     registry = ChiefDecisionRegistry(str(decision_db)) if decision_db.exists() else None
     items = []
+    seen = set()
     for row in rows:
         signal = json.loads(row[0])
-        decision = registry.latest(signal.get("signal_id")) if registry else None
+        signal_id = signal.get("signal_id")
+        decision = registry.latest(signal_id) if registry and signal_id else None
         signal["chief_decision_status"] = decision.get("decision") if decision else "PENDING"
         signal["chief_decision_id"] = decision.get("decision_id") if decision else None
         signal["chief_approval_id"] = decision.get("decision_id") if decision and decision.get("decision") == "APPROVE" else None
         signal["chief_approved_at"] = decision.get("decided_at") if decision and decision.get("decision") == "APPROVE" else None
         signal["paper_trading_eligible"] = bool(decision and decision.get("decision") == "APPROVE")
         items.append(signal)
-    return {"items": items, "count": len(items),
-            "ledger": "LOCAL_SQLITE_APPEND_ONLY_BY_SIGNAL_ID",
+        if signal_id:
+            seen.add(str(signal_id))
+
+    # Include verified research-store cards as candidates in the same Chief inbox.
+    # The SignalStore is the research source of truth; these remain PENDING until
+    # a matching Chief decision is recorded and never bypass family-manager review.
+    try:
+        from app.main import STORE, SNAPSHOTS
+        for stored in STORE.list(limit=limit):
+            signal_id = str(stored.get("id") or "")
+            if not signal_id or signal_id in seen:
+                continue
+            if stored.get("status") != "ACTIVE" or stored.get("direction") not in {"BUY", "SELL"}:
+                continue
+            signal = dict(stored)
+            signal["signal_id"] = signal_id
+            signal["timeframe"] = signal.get("horizon")
+            signal["market_timestamp"] = signal.get("source_timestamp")
+            signal["entry"] = signal.get("reference_price")
+            signal["take_profits"] = signal.get("targets") or []
+            snapshot = SNAPSHOTS.get(str(signal.get("snapshot_id") or ""))
+            if snapshot:
+                signal["snapshot_sha256"] = snapshot.get("checksum_sha256")
+                signal["source_license_ref"] = snapshot.get("source_license_ref")
+                signal["provider_dataset_id"] = snapshot.get("provider_dataset_id")
+            decision = registry.latest(signal_id) if registry else None
+            signal["chief_decision_status"] = decision.get("decision") if decision else "PENDING"
+            signal["chief_decision_id"] = decision.get("decision_id") if decision else None
+            signal["chief_approval_id"] = decision.get("decision_id") if decision and decision.get("decision") == "APPROVE" else None
+            signal["chief_approved_at"] = decision.get("decided_at") if decision and decision.get("decision") == "APPROVE" else None
+            signal["paper_trading_eligible"] = bool(decision and decision.get("decision") == "APPROVE")
+            items.append(signal)
+            seen.add(signal_id)
+            if len(items) >= limit:
+                break
+    except Exception:
+        # Keep the existing active-signal ledger readable if research-store enrichment is unavailable.
+        pass
+
+    return {"items": items[:limit], "count": len(items[:limit]),
+            "ledger": "CHIEF_DECISION_LEDGER_PLUS_RESEARCH_SIGNAL_STORE",
             "decision_authority": "CHIEF_DECISION_ENGINEER",
             "performance_claim": "NOT_FORWARD_VALIDATED"}

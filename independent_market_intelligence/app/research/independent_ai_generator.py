@@ -175,10 +175,16 @@ def _ollama_resource_guard(mem_available_kb: int | None = None,
             load_1m = os.getloadavg()[0]
     except (OSError, KeyError, ValueError, IndexError) as exc:
         raise HTTPException(status_code=503, detail="Ollama resource state could not be verified; inference deferred") from exc
-    if mem_available_kb < 1536 * 1024 or swap_free_kb < 512 * 1024 or load_1m > 1.5:
+    # A full swap device must not block a local model when RAM headroom is
+    # already ample. Require 512 MiB free swap only while available RAM is
+    # below 3 GiB; always retain the hard RAM floor and load guard.
+    low_ram_with_low_swap = (
+        mem_available_kb < 3 * 1024 * 1024 and swap_free_kb < 512 * 1024
+    )
+    if mem_available_kb < 1536 * 1024 or low_ram_with_low_swap or load_1m > 1.5:
         raise HTTPException(
             status_code=503,
-            detail="Ollama inference deferred by VPS resource guard (requires >=1.5 GiB available RAM, >=512 MiB free swap, and load1 <=1.5)",
+            detail="Ollama inference deferred by VPS resource guard (requires >=1.5 GiB available RAM; if below 3 GiB, >=512 MiB free swap; and load1 <=1.5)",
         )
 
 

@@ -301,6 +301,14 @@ jobs:
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
+          if [[ "${IMI_ENABLE_EXTERNAL_AI:-false}" != "true" || "${IMI_EXTERNAL_AI_COST_APPROVED:-false}" != "true" ]]; then
+            echo "IMI_EXTERNAL_AI_REVIEW skipped=explicit_external_ai_and_cost_approval_not_enabled"
+            exit 0
+          fi
+          if [[ -z "${IMI_APPROVED_SPECIALIST_PROVIDERS:-}" ]]; then
+            echo "IMI_EXTERNAL_AI_REVIEW skipped=no_approved_specialist_provider"
+            exit 0
+          fi
           if ! test -s /tmp/imi-candidates-latest.json; then
             echo "IMI_EXTERNAL_AI_REVIEW skipped=no_candidate_report"
             exit 0

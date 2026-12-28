@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
 OLD_APK="$RUNNER_TEMP/imi-current-release.apk"
-NEW_APK="$ROOT/signed-test/imi-android-1.3.6-signed-test.apk"
+NEW_APK="$ROOT/signed-test/imi-android-1.4.4-signed-test.apk"
 RESULTS="$ROOT/imi-android/qa/test-results/signed-update-smoke"
 mkdir -p "$RESULTS"
 test -s "$OLD_APK"

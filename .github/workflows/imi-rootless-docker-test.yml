@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker run --rm hello-world
+          docker run --name imi-rootless-ci-probe --rm hello-world
 
       - name: Verify IMI API remains healthy
         shell: bash
@@ -52,5 +52,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -z "$(docker ps -aq)"
-          echo "No test containers remain."
+          test -z "$(docker ps -aq --filter name=^/imi-rootless-ci-probe$)"
+          echo "Disposable test container was removed."

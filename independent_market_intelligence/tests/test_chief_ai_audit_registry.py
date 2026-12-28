@@ -86,3 +86,16 @@ def test_chief_ai_audit_registry_rejects_tampered_persisted_payload(tmp_path):
         assert "integrity" in str(exc)
     else:
         raise AssertionError("tampered audit payload must fail integrity validation")
+
+
+
+def test_chief_ai_audit_registry_keeps_qwen_and_external_adviser_runtimes_separate(tmp_path):
+    registry = ChiefAIAuditReportRegistry(str(tmp_path / "chief-ai-audits.sqlite3"))
+    payload = _payload()
+    payload["runtime"] = "EXTERNAL_PROVIDER"
+    try:
+        registry.append(payload)
+    except ValueError as exc:
+        assert "local Ollama" in str(exc)
+    else:
+        raise AssertionError("Qwen audit must not be recorded as an external provider")

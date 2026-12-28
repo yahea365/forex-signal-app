@@ -35,9 +35,27 @@ except Exception as exc:
 if not any(m.get("name", "").split(":")[0] == MODEL.split(":")[0] and m.get("name", "") == MODEL for m in tags):
     raise SystemExit(f"Qwen audit blocked: exact model {MODEL} not installed. Installed tags: {[m.get('name') for m in tags]}")
 
+# Restrict the audit to IMI-owned source and explicitly IMI-named workflows/docs.
+# The parent repository also contains unrelated ELIA projects; never read those trees.
+IMI_SOURCE_ROOTS = {"independent_market_intelligence", "imi-android", "imi-android-shell"}
+
+def is_imi_scope(path: Path) -> bool:
+    relative = path.relative_to(ROOT)
+    parts = relative.parts
+    if not parts:
+        return False
+    if parts[0] in IMI_SOURCE_ROOTS:
+        return True
+    if len(parts) >= 3 and parts[0] == ".github" and parts[1] == "workflows":
+        return path.name.startswith("imi-") and path.suffix in {".yml", ".yaml"}
+    if parts[0] == "docs":
+        return path.name.startswith(("IMI", "AUTONOMOUS_IMI"))
+    return False
+
 files=[]
 for p in ROOT.rglob("*"):
-    if not p.is_file() or (p.suffix.lower() not in INCLUDE and p.name not in SPECIAL_NAMES): continue
+    if not p.is_file() or not is_imi_scope(p): continue
+    if (p.suffix.lower() not in INCLUDE and p.name not in SPECIAL_NAMES): continue
     if any(part in EXCLUDE_PARTS for part in p.parts): continue
     files.append(p)
 files=sorted(files, key=lambda p: (0 if any(x in str(p).lower() for x in ("main.py", "professional_terminal", "dashboard", "signals.py", "specialist", "ollama", "qwen", "chief", "audit", "android", "manifest", "workflow")) else 1, str(p)))
@@ -52,7 +70,7 @@ for p in files:
     for n in range(0, len(text), CHUNK_CHARS):
         chunks.append((str(p.relative_to(ROOT)), n//CHUNK_CHARS+1, text[n:n+CHUNK_CHARS]))
 
-header=f"# Qwen Full IMI Independent Audit\n\n- UTC: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n- Model: `{MODEL}` via local Ollama `{OLLAMA}`\n- Repository revision: `{os.environ.get('GITHUB_SHA','unknown')}`\n- Scope: {len(files)} eligible repository files, {len(chunks)} code/content chunks\n- File cap: none (MAX_FILES=0)\n- Charter file present: {CHARTER_PATH.is_file()}\n- Mode: read-only audit; no source/config edits, no signal publication, no live trading\n\n## Organizational contract used\n\n{ROLE_CONTRACT}\n\n## Authoritative approved charter (full text)\n\n{CHARTER_TEXT}\n\n## Source inventory\n\n{manifest}\n\n## Findings by source chunk\n"
+header=f"# Qwen Full IMI Independent Audit\n\n- UTC: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n- Model: `{MODEL}` via local Ollama `{OLLAMA}`\n- Repository revision: `{os.environ.get('GITHUB_SHA','unknown')}`\n- Scope: {len(files)} eligible IMI-only files, {len(chunks)} code/content chunks\n- File cap: none (MAX_FILES=0)\n- Charter file present: {CHARTER_PATH.is_file()}\n- Mode: read-only audit; no source/config edits, no signal publication, no live trading\n\n## Organizational contract used\n\n{ROLE_CONTRACT}\n\n## Authoritative approved charter (full text)\n\n{CHARTER_TEXT}\n\n## Source inventory\n\n{manifest}\n\n## Findings by source chunk\n"
 REPORT.write_text(header, encoding="utf-8")
 findings=[]
 for i,(path,part,content) in enumerate(chunks,1):

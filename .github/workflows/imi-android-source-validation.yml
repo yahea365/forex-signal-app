@@ -127,14 +127,21 @@ jobs:
           heap-size: 512
           script: |
             set -eu
+            mkdir -p imi-android/qa/test-results
             test -s artifacts/app-debug.apk
+            adb logcat -c
             adb install -r artifacts/app-debug.apk
             adb shell monkey -p app.imi.terminal 1
-            sleep 5
-            PID="$(adb shell pidof app.imi.terminal | tr -d '\r')"
-            test -n "$PID"
+            sleep 8
+            adb logcat -d -v threadtime > imi-android/qa/test-results/imi-debug-startup-logcat.txt
+            adb shell dumpsys activity activities > imi-android/qa/test-results/imi-debug-activities.txt
+            PID="$(adb shell pidof app.imi.terminal | tr -d '\\r')"
+            if [[ -z "$PID" ]]; then
+              echo "IMI_ANDROID_EMULATOR_PID=NOT_RUNNING_AFTER_LAUNCH"
+              grep -E -i 'FATAL EXCEPTION|AndroidRuntime|Process app.imi.terminal|crash|WebView|chromium|onCreate' imi-android/qa/test-results/imi-debug-startup-logcat.txt | tail -n 160 || true
+              exit 1
+            fi
             adb shell dumpsys activity activities | grep -q 'app.imi.terminal'
-            mkdir -p imi-android/qa/test-results
             adb shell screencap -p /sdcard/imi-debug-startup.png
             adb pull /sdcard/imi-debug-startup.png imi-android/qa/test-results/imi-debug-startup.png
             test -s imi-android/qa/test-results/imi-debug-startup.png
@@ -146,6 +153,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: imi-android-debug-install-evidence
-          path: imi-android/qa/test-results/imi-debug-startup.png
+          path: imi-android/qa/test-results/
           if-no-files-found: warn
           retention-days: 7

@@ -76,6 +76,47 @@ def family_engine_status(authorization: str | None = Header(default=None)):
     }
 
 
+@router.get("/market-calendar/{symbol}")
+def market_calendar_status(
+    symbol: str,
+    family: str = Query(default="SCALP"),
+    authorization: str | None = Header(default=None),
+):
+    """Expose source-backed holiday/session evidence to the IMI calendar UI."""
+    _auth(authorization)
+    pair = str(symbol or "").strip().upper()
+    horizon = str(family or "").strip().upper()
+    if horizon not in FAMILY_TF:
+        raise HTTPException(status_code=400, detail="unsupported signal family")
+    evidence = get_market_calendar_evidence(pair, horizon, None)
+    if evidence is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "MARKET_CALENDAR_UNVERIFIED",
+                "signal_publication": "BLOCKED",
+                "reason": "one or more required holiday or exchange-calendar sources are unavailable or incomplete",
+            },
+        )
+    return {
+        "symbol": pair,
+        "family": horizon,
+        "calendar_status": "AVAILABLE",
+        "signal_publication_status": "NOT_EVALUATED_CALENDAR_ONLY",
+        "calendar_version": evidence["calendar_version"],
+        "retrieved_at": evidence["retrieved_at"],
+        "valid_until": evidence["valid_until"],
+        "timezone": evidence["timezone"],
+        "sources": evidence["sources"],
+        "source_timezones": evidence["source_timezones"],
+        "covered_currencies": evidence["covered_currencies"],
+        "covered_countries": evidence["covered_countries"],
+        "pair_status": evidence["pair_status"][pair],
+        "session_context": evidence["session_context"],
+        "spread_status": "NOT_EVALUATED_NO_LIVE_QUOTE",
+    }
+
+
 def _expected_no_signal_reason(exc: Exception) -> str | None:
     """Map explicit execution-safety rejections to NO_SIGNAL, not provider failures."""
     detail = str(exc).strip().lower()

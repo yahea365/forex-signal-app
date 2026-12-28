@@ -183,5 +183,6 @@ def run_family_engine(snapshot: Any, family: str) -> dict:
         "standalone_signal_authority": "FORBIDDEN",
         "publication": "PENDING_MANAGER_AND_CHIEF_APPROVAL",
         "execution": "PAPER_ONLY_AFTER_APPROVAL",
-        "trading": "NO_BROKER_ORDER_ROUTE",
+        "trading": "DISABLED",
+        "broker_execution": "DISABLED",
     }

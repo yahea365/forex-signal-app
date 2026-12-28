@@ -394,11 +394,6 @@ def fetch_market_calendar_evidence(
                 # No exact early-close time is inferred; close the session
                 # conservatively rather than inventing a trading cutoff.
                 session_days[session_id][early["date"]] = "CLOSED"
-        session_context = build_session_context(
-            current.isoformat(),
-            holiday_calendar={"version": calendar_version if "calendar_version" in locals() else "PENDING", "days": session_days},
-        )
-
         retrieved_at = min(entry[0] for entry in country_results.values())
         valid_until = min(entry[0] + CACHE_TTL for entry in country_results.values())
         if "GB" in countries:

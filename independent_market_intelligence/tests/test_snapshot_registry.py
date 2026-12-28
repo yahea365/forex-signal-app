@@ -165,6 +165,7 @@ def test_research_mirror_is_opt_in_and_redis_cache_is_safe(monkeypatch):
             store.pop(key, None)
     monkeypatch.setitem(sys.modules, "redis", SimpleNamespace(Redis=FakeRedis))
     monkeypatch.setenv("IMI_REDIS_CACHE_ENABLED", "true")
+    monkeypatch.setenv("IMI_REDIS_URL", "redis://localhost:6379/0")
     research_mirror._redis_client.cache_clear()
     assert research_mirror.set_cached_json("imi:test", {"ok": True}, ttl_seconds=10) is True
     assert research_mirror.get_cached_json("imi:test") == {"ok": True}

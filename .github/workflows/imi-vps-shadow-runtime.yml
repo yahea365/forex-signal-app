@@ -258,3 +258,90 @@ jobs:
           grep -q "MARKET INTELLIGENCE" "$RUNNER_TEMP/imi-root-dashboard.html"
           grep -q "page-candidates" "$RUNNER_TEMP/imi-legacy-dashboard.html"
           echo "IMI professional terminal, preserved research dashboard, candidate API and post-deploy checks passed."
+
+      - name: Smoke-test local Qwen and verify fifth-family delivery to Chief
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          status_file="$RUNNER_TEMP/imi-qwen-generator-status.json"
+          curl --fail --silent --show-error --max-time 10 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/independent-ai/generator/status -o "$status_file"
+          state="$(python3 - "$status_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          print("QWEN_GENERATOR_STATUS",data.get("status"),file=sys.stderr)
+          print("QWEN_PROVIDER",data.get("provider_id"),file=sys.stderr)
+          print("QWEN_MODEL",data.get("model_id"),file=sys.stderr)
+          if data.get("provider_id") != "OLLAMA" or data.get("local_provider") is False:
+              raise SystemExit("Local Ollama is not the configured fifth-family provider")
+          print(data.get("status",""))
+          PY
+          )"
+          if [[ "$state" == "CONFIGURED_NOT_TESTED" ]]; then
+            snapshot_id="$(python3 - "$HOME/imi-runtime/data/audits/market_scan_latest.json" <<'PY'
+          import json,sys
+          report=json.load(open(sys.argv[1],encoding="utf-8"))
+          row=next((x for x in report.get("items",[])
+                    if x.get("status")=="COMPLETED" and x.get("timeframe")=="M5"
+                    and x.get("snapshot_id")),None)
+          if row is None:
+              raise SystemExit("No completed M5 snapshot is available for the one-time Qwen smoke test")
+          print(row["snapshot_id"])
+          PY
+          )"
+            body="$(python3 -c 'import json,sys; print(json.dumps({"snapshot_id":sys.argv[1],"scope_id":"AI-SCOPE-SCALP-001"}))' "$snapshot_id")"
+            response_file="$RUNNER_TEMP/imi-qwen-candidate.json"
+            code="$(curl --silent --show-error --max-time 240 \
+              -H "Authorization: Bearer $IMI_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$body" -o "$response_file" -w '%{http_code}' \
+              http://127.0.0.1:8018/api/research/independent-ai/generate || true)"
+            echo "QWEN_CANDIDATE_GENERATION_HTTP=$code"
+            test "$code" = "200"
+            python3 - "$response_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          candidate=data.get("candidate") or {}
+          model=candidate.get("model") or {}
+          print("QWEN_CANDIDATE_ID",data.get("candidate_id"))
+          print("QWEN_CANDIDATE_PROVIDER",model.get("provider_id"))
+          print("QWEN_CANDIDATE_REVIEW_STATUS",data.get("review_status"))
+          if not data.get("candidate_id") or model.get("provider_id") != "OLLAMA":
+              raise SystemExit("Qwen candidate contract verification failed")
+          PY
+          elif [[ "$state" == "CONFIGURED_TESTED" ]]; then
+            echo "QWEN_INFERENCE_ALREADY_VERIFIED=YES; no duplicate candidate generated."
+          else
+            echo "QWEN_GENERATOR_NOT_READY=$state"
+            exit 1
+          fi
+          candidates_file="$RUNNER_TEMP/imi-qwen-candidates.json"
+          curl --fail --silent --show-error --max-time 10 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/independent-ai/candidates -o "$candidates_file"
+          python3 - "$candidates_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          items=data.get("items",[])
+          print("QWEN_CANDIDATE_LEDGER_COUNT",len(items))
+          if not items:
+              raise SystemExit("No local-Qwen candidate is present in the independent-AI ledger")
+          PY
+          chief_file="$RUNNER_TEMP/imi-chief-inbox.json"
+          curl --fail --silent --show-error --max-time 10 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/research/organization/chief/inbox -o "$chief_file"
+          python3 - "$chief_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          items=[x for x in data.get("items",[]) if x.get("event_type")=="INDEPENDENT_AI_SIGNAL_CANDIDATE"]
+          print("CHIEF_INBOX_AI_CANDIDATES",len(items))
+          if not items:
+              raise SystemExit("Local-Qwen candidate was not delivered to the authenticated Chief inbox")
+          PY
+

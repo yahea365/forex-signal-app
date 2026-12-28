@@ -96,7 +96,7 @@ test('Chief inbox exposes the report link for a pending Qwen system audit', asyn
         }
       }]
     });
-    await window.loadChiefInbox();
+    await window.loadChiefInbox(undefined, window.api);
   }, reportRef);
   const link = page.getByRole('link', { name: 'باز کردن گزارش ممیزی AI' });
   await expect(link).toBeVisible();

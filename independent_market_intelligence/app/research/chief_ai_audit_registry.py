@@ -155,12 +155,13 @@ class ChiefAIAuditReportRegistry:
             raise ValueError("limit must be a positive integer")
         with sqlite3.connect(self.path) as db:
             rows = db.execute(
-                "SELECT report_json, payload_sha256 FROM chief_ai_audit_reports ORDER BY recorded_at DESC LIMIT ?",
+                "SELECT report_json, payload_sha256, recorded_at FROM chief_ai_audit_reports ORDER BY recorded_at DESC LIMIT ?",
                 (min(limit, 2000),),
             ).fetchall()
         results = []
-        for encoded, digest in rows:
+        for encoded, digest, recorded_at in rows:
             item = json.loads(encoded)
+            item["recorded_at"] = recorded_at
             payload = {key: value for key, value in item.items() if key not in {"report_id", "payload_sha256"}}
             if canonical_sha256(payload) != digest or item.get("payload_sha256") != digest:
                 raise RuntimeError("Chief AI audit ledger integrity check failed")

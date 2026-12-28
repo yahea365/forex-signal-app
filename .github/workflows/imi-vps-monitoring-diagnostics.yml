@@ -68,7 +68,18 @@ jobs:
             PROMTOOL_OUT="$(promtool check config /etc/prometheus/prometheus.yml 2>&1)" && PROMTOOL_RC=0 || PROMTOOL_RC=$?
             printf '%s\n' "$PROMTOOL_OUT"
             echo "PROMTOOL_EXIT=$PROMTOOL_RC"
-          else PROMTOOL_RC=127; echo "PROMTOOL=NOT_FOUND"; fi
+            if [[ "$PROMTOOL_RC" -eq 0 ]]; then
+              echo "PROMTOOL_STATUS=VALID"
+            elif grep -qi 'permission denied' <<<"$PROMTOOL_OUT"; then
+              echo "PROMTOOL_STATUS=UNVERIFIED_PERMISSION"
+            else
+              echo "PROMTOOL_STATUS=INVALID_OR_UNREADABLE"
+            fi
+          else PROMTOOL_RC=127; echo "PROMTOOL=NOT_FOUND"; echo "PROMTOOL_STATUS=NOT_INSTALLED"; fi
+          section "LEGACY DISTRIBUTION SERVICE (NOT THE IMI SERVICE)"
+          safe_cmd systemctl show prometheus -p LoadState -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts -p ExecMainStartTimestamp -p ExecMainExitTimestamp -p StatusText -p ExecStart -p FragmentPath
+          safe_cmd systemctl status prometheus --no-pager -l
+          safe_cmd stat -c 'LEGACY_DEFAULTS_MODE=%a OWNER=%U GROUP=%G BYTES=%s MTIME=%y' /etc/default/prometheus
           section "PACKAGE AND EXECUTABLE"
           safe_cmd dpkg-query -W -f='${Package}=${Version} ${Status}\n' prometheus prometheus-node-exporter
           safe_cmd command -v prometheus
@@ -111,24 +122,18 @@ jobs:
             systemctl is-active "$service" 2>/dev/null || true
           done
           section "ONE-TIME SAFE RECOVERY"
-          if [[ "$PROMTOOL_RC" -eq 0 ]]; then
-            ACTIVE="$(systemctl is-active imi-prometheus 2>/dev/null || true)"
-            if [[ "$ACTIVE" != "active" ]]; then
-              echo "PROMETHEUS_BEFORE_RECOVERY=$ACTIVE"
-              if sudo -n -l 2>/dev/null | grep -Eq 'systemctl|imi-admin' ; then
-                if sudo -n systemctl restart imi-prometheus; then
-                  echo "PROMETHEUS_RESTART=SUCCESS"
-                else
-                  echo "PROMETHEUS_RESTART=FAILED"
-                fi
-              else
-                echo "PROMETHEUS_RESTART=BLOCKED_NO_AUTHORIZED_SUDO"
-              fi
+          ACTIVE="$(systemctl is-active imi-prometheus 2>/dev/null || true)"
+          if [[ "$ACTIVE" == "active" ]]; then
+            echo "PROMETHEUS_RESTART=NOT_NEEDED_SERVICE_ACTIVE"
+          elif [[ "$PROMTOOL_RC" -eq 0 ]]; then
+            echo "PROMETHEUS_BEFORE_RECOVERY=$ACTIVE"
+            if test -x /usr/local/sbin/imi-admin; then
+              echo "PROMETHEUS_RESTART=BLOCKED_REQUIRES_EXPLICIT_WRAPPER_COMMAND_REVIEW"
             else
-              echo "PROMETHEUS_RESTART=NOT_NEEDED_SERVICE_ACTIVE"
+              echo "PROMETHEUS_RESTART=BLOCKED_ADMIN_WRAPPER_UNAVAILABLE"
             fi
           else
-            echo "PROMETHEUS_RESTART=SKIPPED_INVALID_OR_UNAVAILABLE_CONFIG"
+            echo "PROMETHEUS_RESTART=BLOCKED_CONFIG_NOT_VALIDATED"
           fi
           sleep 3
           section "POST-RECOVERY VERIFICATION"

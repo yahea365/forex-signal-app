@@ -7,12 +7,12 @@ const activityPath = path.resolve(__dirname, '../../app/src/main/java/app/imi/te
 
 test('embedded terminal is one complete HTML document with valid inline JavaScript', async () => {
   const html = fs.readFileSync(htmlPath, 'utf8');
-  expect((html.match(/<html\\b[^>]*>/gi) || []).length).toBe(1);
-  expect((html.match(/<\\/html\\s*>/gi) || []).length).toBe(1);
-  expect((html.match(/<body\\b[^>]*>/gi) || []).length).toBe(1);
-  expect((html.match(/<\\/body\\s*>/gi) || []).length).toBe(1);
-  expect((html.match(/<script\\b[^>]*>/gi) || []).length).toBe(1);
-  expect((html.match(/<\\/script\\s*>/gi) || []).length).toBe(1);
+  expect((html.match(/<html\b[^>]*>/gi) || []).length).toBe(1);
+  expect((html.match(/<\/html\s*>/gi) || []).length).toBe(1);
+  expect((html.match(/<body\b[^>]*>/gi) || []).length).toBe(1);
+  expect((html.match(/<\/body\s*>/gi) || []).length).toBe(1);
+  expect((html.match(/<script\b[^>]*>/gi) || []).length).toBe(1);
+  expect((html.match(/<\/script\s*>/gi) || []).length).toBe(1);
 });
 
 test('terminal paints and all navigation pages open from their actual buttons', async ({ page }) => {
@@ -69,5 +69,5 @@ test('native WebView readiness and API bridge retain strict security checks', as
   expect(source).toContain('API token destination is not the user-approved IMI host');
   expect(source).toContain('path.equals("/api/research/organization/chief/inbox")');
   expect(source).toContain('path.equals("/api/paper-trading/positions/open")');
-  expect(source).not.toMatch(/value\\.contains\\("true"\\)/);
+  expect(source).not.toMatch(/value\.contains\("true"\)/);
 });

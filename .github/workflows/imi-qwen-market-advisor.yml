@@ -136,6 +136,7 @@ jobs:
             "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_market_advisor.py"
 
       - name: Persist the advisory receipt on the VPS
+        if: always()
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -147,6 +148,7 @@ jobs:
           echo "QWEN_MARKET_ADVISORY_RECEIPT=PERSISTED"
 
       - name: Upload non-secret Chief advisory receipt
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: imi-qwen-market-advisory-${{ github.sha }}

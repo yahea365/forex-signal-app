@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/imi-qwen-full-audit.yml
       - independent_market_intelligence/scripts/qwen_full_audit.py
+      - docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
+      - docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
 permissions:
   contents: read
   actions: read

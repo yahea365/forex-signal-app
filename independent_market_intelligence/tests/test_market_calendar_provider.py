@@ -187,3 +187,18 @@ def test_pinned_exchange_calendar_package_supports_all_required_market_calendars
         early = mcal.early_closes(schedule)
         assert hasattr(schedule, "index")
         assert hasattr(early, "index")
+
+
+def test_australia_and_swiss_holiday_coverage_is_available_for_currency_pairs():
+    for symbol in ("AUDUSD", "USDCHF"):
+        result = fetch_market_calendar_evidence(
+            symbol, "SCALP",
+            {"freshness": "FRESH", "age_seconds": 1, "bid": 1.0, "ask": 1.0001},
+            now=NOW,
+            http_get=make_fetcher(),
+            exchange_calendar_checker=exchange_checker,
+            cache={},
+        )
+        assert result is not None
+        assert set(result["covered_currencies"]) == {symbol[:3], symbol[3:]}
+        assert result["coverage_status"] == "COMPLETE"

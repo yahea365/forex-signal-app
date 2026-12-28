@@ -170,7 +170,7 @@ class ChiefAIAuditReportRegistry:
         for encoded, digest, recorded_at in rows:
             item = json.loads(encoded)
             item["recorded_at"] = recorded_at
-            payload = {key: value for key, value in item.items() if key not in {"report_id", "payload_sha256"}}
+            payload = {key: value for key, value in item.items() if key not in {"report_id", "payload_sha256", "recorded_at"}}
             if canonical_sha256(payload) != digest or item.get("payload_sha256") != digest:
                 raise RuntimeError("Chief AI audit ledger integrity check failed")
             expected_id = "IMI-AI-AUDIT-" + digest[:20].upper()

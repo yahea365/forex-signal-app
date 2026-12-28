@@ -26,6 +26,13 @@ from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
 from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
 from app.data.biquote_context import fetch_biquote_economic_calendar
+from app.data.market_calendar_provider import fetch_market_calendar_evidence
+from app.research.market_calendar_gate import evaluate_market_calendar_gate
+
+def get_market_calendar_evidence(
+    symbol: str, family: str, live_quote: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    return fetch_market_calendar_evidence(symbol, family, live_quote)
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -66,6 +73,47 @@ def family_engine_status(authorization: str | None = Header(default=None)):
             "chief_approval_required":True,
             "paper_trading_only":True,
         } for family in ("SCALP","SWING","MULTI_DAY","FUTURE_TURNING_POINT")],
+    }
+
+
+@router.get("/market-calendar/{symbol}")
+def market_calendar_status(
+    symbol: str,
+    family: str = Query(default="SCALP"),
+    authorization: str | None = Header(default=None),
+):
+    """Expose source-backed holiday/session evidence to the IMI calendar UI."""
+    _auth(authorization)
+    pair = str(symbol or "").strip().upper()
+    horizon = str(family or "").strip().upper()
+    if horizon not in FAMILY_TF:
+        raise HTTPException(status_code=400, detail="unsupported signal family")
+    evidence = get_market_calendar_evidence(pair, horizon, None)
+    if evidence is None:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "MARKET_CALENDAR_UNVERIFIED",
+                "signal_publication": "BLOCKED",
+                "reason": "one or more required holiday or exchange-calendar sources are unavailable or incomplete",
+            },
+        )
+    return {
+        "symbol": pair,
+        "family": horizon,
+        "calendar_status": "AVAILABLE",
+        "signal_publication_status": "NOT_EVALUATED_CALENDAR_ONLY",
+        "calendar_version": evidence["calendar_version"],
+        "retrieved_at": evidence["retrieved_at"],
+        "valid_until": evidence["valid_until"],
+        "timezone": evidence["timezone"],
+        "sources": evidence["sources"],
+        "source_timezones": evidence["source_timezones"],
+        "covered_currencies": evidence["covered_currencies"],
+        "covered_countries": evidence["covered_countries"],
+        "pair_status": evidence["pair_status"][pair],
+        "session_context": evidence["session_context"],
+        "spread_status": "NOT_EVALUATED_NO_LIVE_QUOTE",
     }
 
 
@@ -402,6 +450,29 @@ def generate_signals(authorization: str | None = Header(default=None),
                         "entry_side": "ASK" if result["direction"] == "BUY" else "BID",
                     }
                     result["entry_basis"] = "CURRENT_BIQUOTE_ASK_BID"
+                    try:
+                        calendar_evidence = get_market_calendar_evidence(symbol, family, live_quote)
+                    except Exception:
+                        calendar_evidence = None
+                    calendar_gate = evaluate_market_calendar_gate(
+                        calendar_evidence,
+                        symbol=symbol,
+                        family=family,
+                    )
+                    result["market_calendar_gate"] = calendar_gate
+                    if not calendar_gate["approved"]:
+                        items.append({
+                            "status": "NO_SIGNAL",
+                            "reason": "MARKET_CALENDAR_UNVERIFIED",
+                            "symbol": symbol,
+                            "family": family,
+                            "timeframe": timeframe,
+                            "snapshot_id": result.get("snapshot_id"),
+                            "candidate_direction": result.get("direction"),
+                            "market_calendar_gate": calendar_gate,
+                            "chief_review_warning": "CALENDAR_NOT_VERIFIED_NO_SIGNAL_PUBLISHED",
+                        })
+                        continue
                     result["validation_status"] = "NOT_YET_FORWARD_VALIDATED"
                     _save(result)
                 items.append(result)
@@ -439,6 +510,12 @@ def generate_signals(authorization: str | None = Header(default=None),
             "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),
             "signals": items, "provider_failures": failures,
             "economic_calendar_status": calendar_status,
+            "market_calendar_gate_policy": "REQUIRED_FAIL_CLOSED_FOR_ALL_FOUR_FAMILIES",
+            "market_calendar_provider_status": (
+                 "AVAILABLE" if any(x.get("market_calendar_gate", {}).get("approved") for x in items)
+                 else "NO_VALID_ATTESTATION" if any(x.get("reason") == "MARKET_CALENDAR_UNVERIFIED" for x in items)
+                 else "NOT_EVALUATED_NO_ACTIONABLE_SETUP"
+             ),
             "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
             "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
 

@@ -128,4 +128,73 @@ jobs:
               fi
             done
           done < <(find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' \) 2>/dev/null)
+          echo "===== POPEBOT AVAILABILITY (READ-ONLY) ====="
+          if command -v popebot >/dev/null 2>&1; then
+            echo "POPEBOT_CLI=AVAILABLE"
+            popebot --version 2>&1 | head -n 5 || true
+            popebot --help 2>&1 | head -n 30 || true
+          else
+            echo "POPEBOT_CLI=NOT_FOUND"
+          fi
+          systemctl --user is-active popebot.service 2>/dev/null || true
+          pgrep -a -u imi-runner -f '[p]opebot' || true
+          echo "===== LOCAL OLLAMA / QWEN INFERENCE SMOKE (LOOPBACK ONLY) ====="
+          python3 - <<'PY'
+          import json
+          import urllib.error
+          import urllib.request
+
+          base = "http://127.0.0.1:11434"
+          model = "qwen2.5-coder:3b"
+          local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          try:
+              with local_opener.open(base + "/api/tags", timeout=5) as response:
+                  catalog = json.loads(response.read().decode("utf-8"))
+          except Exception as exc:
+              print("OLLAMA_SERVICE=UNAVAILABLE")
+              print("OLLAMA_ERROR_TYPE=" + type(exc).__name__)
+              raise SystemExit(0)
+
+          names = {
+              item.get("name", "")
+              for item in catalog.get("models", [])
+              if isinstance(item, dict)
+          }
+          if model not in names and not any(name.startswith(model + ":") for name in names):
+              print("OLLAMA_SERVICE=AVAILABLE")
+              print("OLLAMA_MODEL=" + model)
+              print("OLLAMA_MODEL_STATUS=NOT_INSTALLED")
+              raise SystemExit(0)
+
+          payload = json.dumps({
+              "model": model,
+              "prompt": "Return exactly IMI_LOCAL_QWEN_SMOKE_OK and nothing else.",
+              "stream": False,
+              "options": {"temperature": 0, "num_predict": 24},
+          }).encode("utf-8")
+          request = urllib.request.Request(
+              base + "/api/generate",
+              data=payload,
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with local_opener.open(request, timeout=90) as response:
+                  result = json.loads(response.read().decode("utf-8"))
+          except Exception as exc:
+              print("OLLAMA_SERVICE=AVAILABLE")
+              print("OLLAMA_MODEL=" + model)
+              print("OLLAMA_INFERENCE_STATUS=FAILED")
+              print("OLLAMA_ERROR_TYPE=" + type(exc).__name__)
+              raise SystemExit(1)
+
+          output = str(result.get("response", "")).strip()
+          print("OLLAMA_SERVICE=AVAILABLE")
+          print("OLLAMA_MODEL=" + model)
+          if "IMI_LOCAL_QWEN_SMOKE_OK" not in output:
+              print("OLLAMA_INFERENCE_STATUS=UNEXPECTED_RESPONSE")
+              raise SystemExit(1)
+          print("OLLAMA_INFERENCE_STATUS=PASS")
+          print("OLLAMA_INFERENCE_OUTPUT=EXPECTED_MARKER")
+          PY
           echo "ENV_AUDIT_COMPLETE=YES"

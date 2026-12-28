@@ -218,6 +218,50 @@ def test_active_signal_reads_the_same_chief_ledger_used_by_approval_api(tmp_path
     assert not (tmp_path / "data" / "chief_decisions.sqlite3").exists()
 
 
+def test_active_signals_includes_live_research_store_cards_with_snapshot_evidence(tmp_path, monkeypatch):
+    import app.main as main
+    import app.research.trading_signal_api as api
+
+    class ResearchStore:
+        def list(self, limit=100):
+            return [{
+                "id": "LIVE-CARD-001", "family": "MULTI_DAY", "symbol": "EURUSD",
+                "direction": "SELL", "reference_price": 1.1, "entry_low": 1.099,
+                "entry_high": 1.101, "stop_loss": 1.102,
+                "targets": [1.099, 1.098, 1.097], "horizon": "D1",
+                "probability": None, "data_status": "VALID", "rationale": "Unvalidated live data card",
+                "status": "ACTIVE", "source": "BIQUOTE_PUBLIC_MT5_FEED",
+                "source_timestamp": "2026-12-28T05:00:00+00:00",
+                "snapshot_id": "snapshot-live-001", "tool_id": "imi-live-technical-v2",
+            }]
+
+    class SnapshotStore:
+        def get(self, snapshot_id):
+            assert snapshot_id == "snapshot-live-001"
+            return {
+                "checksum_sha256": "b" * 64,
+                "source_license_ref": "public-provider-terms",
+                "provider_dataset_id": "biquote-eurusd-d1-001",
+            }
+
+    monkeypatch.setattr(api, "_auth", lambda value: None)
+    monkeypatch.setattr(api, "BASE", tmp_path)
+    monkeypatch.setattr(api, "DB", tmp_path / "signals.sqlite3")
+    monkeypatch.setattr(main, "STORE", ResearchStore())
+    monkeypatch.setattr(main, "SNAPSHOTS", SnapshotStore())
+
+    result = api.active_signals(limit=10, authorization="Bearer test")
+
+    assert result["count"] == 1
+    item = result["items"][0]
+    assert item["signal_id"] == "LIVE-CARD-001"
+    assert item["chief_decision_status"] == "PENDING"
+    assert item["paper_trading_eligible"] is False
+    assert item["snapshot_sha256"] == "b" * 64
+    assert item["source_license_ref"] == "public-provider-terms"
+    assert item["provider_dataset_id"] == "biquote-eurusd-d1-001"
+
+
 def test_family_engine_disagreement_blocks_shared_directional_setup(monkeypatch):
     import app.research.trading_signal_api as api
     monkeypatch.setattr(api,"run_family_engine",lambda snapshot,family:{

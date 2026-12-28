@@ -128,6 +128,16 @@ jobs:
               fi
             done
           done < <(find /home/imi-runner/.config/imi /home/imi-runner/imi-runtime /home/imi-runner/backups /opt/imi -maxdepth 5 -type f \( -iname '*runtime*env*' -o -iname '*data*service*' -o -iname '*database*env*' \) 2>/dev/null)
+          echo "===== POPEBOT AVAILABILITY (READ-ONLY) ====="
+          if command -v popebot >/dev/null 2>&1; then
+            echo "POPEBOT_CLI=AVAILABLE"
+            popebot --version 2>&1 | head -n 5 || true
+            popebot --help 2>&1 | head -n 30 || true
+          else
+            echo "POPEBOT_CLI=NOT_FOUND"
+          fi
+          systemctl --user is-active popebot.service 2>/dev/null || true
+          pgrep -a -u imi-runner -f '[p]opebot' || true
           echo "===== LOCAL OLLAMA / QWEN INFERENCE SMOKE (LOOPBACK ONLY) ====="
           python3 - <<'PY'
           import json

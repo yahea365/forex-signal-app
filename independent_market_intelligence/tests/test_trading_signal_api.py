@@ -168,6 +168,10 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
         "valid_until": (calendar_now + timedelta(hours=12)).isoformat(),
         "coverage_status": "COMPLETE",
         "covered_currencies": ["EUR", "USD"],
+        "required_countries": ["DE", "US"],
+        "covered_countries": ["DE", "US"],
+        "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
+        "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
         "pair_status": {"EURUSD": {
             "market_status": "OPEN",
             "hours_status": "NORMAL",

@@ -216,11 +216,12 @@ jobs:
           for item in items:
               state=str(item.get("manager_state","UNKNOWN"))
               states[state]=states.get(state,0)+1
-          print("FAMILY_CANDIDATES",family,"COUNT",data.get("count",len(items)),"STATES",json.dumps(states,sort_keys=True))
+          print("FAMILY_CANDIDATES",family,"COUNT",data.get("count",len(items)),"STATES",json.dumps(states,sort_keys=True),file=sys.stderr)
           print(data.get("count",len(items)))
           PY
             )"
             count="$(printf '%s\n' "$count" | tail -n 1)"
+            echo "FAMILY_CANDIDATES_$family=$count"
             total_candidates=$((total_candidates + count))
           done
           echo "FAMILY_CANDIDATES_TOTAL=$total_candidates"
@@ -236,6 +237,22 @@ jobs:
           print("ORGANIZATION_ENDPOINT",route,"COUNT",data.get("count",len(data.get("items",[]))))
           PY
           done
+          echo "=== PAPER TRADING ACCOUNT ==="
+          paper_file="$RUNNER_TEMP/imi-paper-account.json"
+          curl --fail --silent --show-error --max-time 8 -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/paper-trading/account -o "$paper_file"
+          python3 - "$paper_file" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          print("PAPER_ACCOUNT_ID",data.get("account_id"))
+          print("PAPER_STARTING_BALANCE_USD",data.get("starting_balance_usd"))
+          print("PAPER_FIXED_LOT_SIZE",data.get("fixed_lot_size"))
+          print("PAPER_BROKER_EXECUTION",data.get("broker_execution"))
+          if float(data.get("starting_balance_usd",0)) != 100.0 or float(data.get("fixed_lot_size",0)) != 0.01:
+              raise SystemExit("Paper account is not configured for the approved $100 / 0.01-lot simulator")
+          if data.get("broker_execution") != "DISABLED":
+              raise SystemExit("Paper account must never enable broker execution")
+          PY
           echo "=== LOCAL OLLAMA STATUS ==="
           if command -v ollama >/dev/null 2>&1; then
             ollama --version

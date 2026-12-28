@@ -25,6 +25,12 @@ def make_calendar_evidence(**overrides):
         "covered_countries": ["DE", "US"],
         "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
         "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
+        "session_context": {
+            "session_id": "EUROPE_US_OVERLAP",
+            "active_sessions": ["EUROPE", "US"],
+            "holiday_calendar_status": "VERIFIED_VERSIONED_CALENDAR",
+            "holiday_calendar_version": "test-calendar-v1",
+        },
         "pair_status": {"EURUSD": {
             "market_status": "OPEN", "hours_status": "NORMAL",
             "holiday_status": "NONE", "liquidity_status": "NORMAL",

@@ -264,11 +264,21 @@ async function connectBackend(btn){
   renderConnection();
   $('backendMessage').textContent='اتصال موفق؛ وضعیت سرور: '+String(readiness.status||readiness.mode||'READY')+' · اجرای معامله: '+String(readiness.trading||'NOT_CONFIRMED');
   await loadSignals();
+  await loadCalendar();
  }catch(e){backendConnected=false;backendToken='';renderConnection();$('backendMessage').textContent='اتصال برقرار نشد: '+e.message+' · حالت محلی حفظ شد.'}
  finally{if(btn)btn.disabled=false}
 }
 function disconnectBackend(){backendConnected=false;backendToken='';backendBase='';backendReadiness=null;backendHealth=null;localStorage.removeItem('imi_backend_url');if($('backendToken'))$('backendToken').value='';if($('backendUrl'))$('backendUrl').value='';renderConnection()}
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path,options={}){
+ if(backendConnected&&backendBase&&backendToken){
+  const method=String(options.method||'GET').toUpperCase();
+  return await nativeApiRequest(backendBase,path,backendToken,method,options.body||'');
+ }
+ throw Error('اتصال امن به Backend برقرار نیست؛ برای داده و عملیات سروری ابتدا از صفحه اتصال، سرور IMI را متصل کنید.');
+}
+
 function nativeMarketGet(path){
  if(Date.now()<biquoteBackoffUntil)return Promise.reject(Error('BiQuote موقتاً در وقفهٔ محافظتی است؛ تلاش مجدد پس از '+Math.ceil((biquoteBackoffUntil-Date.now())/1000)+' ثانیه.'));
  if(!window.imiNative)return Promise.reject(Error('اتصال امن بومی بازار در دسترس نیست.'));
@@ -342,6 +352,35 @@ function macdValue(a){if(a.length<35)return NaN;return ema(a.slice(-100),12)-ema
 function stochastic(c,n=14){if(c.length<n)return NaN;const z=c.slice(-n),hi=Math.max(...z.map(x=>x.high)),lo=Math.min(...z.map(x=>x.low));return hi===lo?50:100*(z[z.length-1].close-lo)/(hi-lo)}
 function analyzeBars(data,quote){const c=data.candles,cl=c.map(x=>x.close),last=c[c.length-1],e20=ema(cl.slice(-220),20),e50=ema(cl.slice(-220),50),e200=ema(cl.slice(-260),200),rsi=rsi14(cl),atr=atr14(c),m=macdValue(cl),mid=sma(cl,20),sd=stddev(cl,20),bbU=mid+2*sd,bbL=mid-2*sd,stoch=stochastic(c),prev=c.slice(-21,-1),hi=Math.max(...prev.map(x=>x.high)),lo=Math.min(...prev.map(x=>x.low));return {symbol:data.symbol,timeframe:data.timeframe,count:c.length,last:last.close,e20,e50,e200,rsi,atr,macd:m,bbU,bbM:mid,bbL,stoch,hi,lo,trend:last.close>e20&&e20>e50?1:last.close<e20&&e20<e50?-1:0,momentum:rsi>=55?1:rsi<=45?-1:0,breakout:last.close>hi?1:last.close<lo?-1:0,quote}}
 async function runDataLab(btn,mode){const status=$('labStatus');if(status)status.textContent='در حال دریافت کندل بسته واقعی از BiQuote…';const symbol=$('labSymbol')?.value||'EURUSD',tf=$('labTf')?.value||'M15';if(btn)btn.disabled=true;try{const [data,qd]=await Promise.all([biquoteCandles(symbol,tf),biquoteQuotes()]);const q=(qd.quotes||[]).find(x=>x.symbol===symbol),a=analyzeBars(data,q),quoteOk=!!q&&q.freshness==='FRESH';if(status)status.innerHTML='<b class="'+(quoteOk?'good':'error')+'">'+(quoteOk?'Quote تازه':'Quote تازه در دسترس نیست')+'</b> · '+esc(data.dataset_id)+' · '+a.count+' کندل بسته · '+esc(data.data_type);$('labMetrics').innerHTML=[['قیمت آخرین کندل',fmtLab(a.last,symbol==='USDJPY'?3:5)],['EMA 20 / 50',fmtLab(a.e20)+' / '+fmtLab(a.e50)],['RSI 14',fmtLab(a.rsi,2)],['ATR 14',fmtLab(a.atr)],['MACD',fmtLab(a.macd)],['Stochastic %K',fmtLab(a.stoch,2)]].map(x=>'<div class="card metric"><div class="label">'+x[0]+'</div><div class="value">'+x[1]+'</div><div class="foot">محاسبه از '+a.count+' کندل واقعی</div></div>').join('');$('labIndicators').innerHTML='<div style="overflow:auto"><table class="table"><thead><tr><th>شاخص</th><th>مقدار</th><th>تفسیر خام</th></tr></thead><tbody>'+[['EMA 20',fmtLab(a.e20),'میانگین کوتاه‌مدت'],['EMA 50',fmtLab(a.e50),'میانگین میان‌مدت'],['EMA 200',fmtLab(a.e200),'روند بلندتر'],['RSI 14',fmtLab(a.rsi,2),a.rsi>70?'اشباع خرید':a.rsi<30?'اشباع فروش':'ناحیه میانی'],['ATR 14',fmtLab(a.atr),'دامنه نوسان؛ نه جهت'],['MACD 12/26',fmtLab(a.macd),a.macd>0?'مومنتوم مثبت':a.macd<0?'مومنتوم منفی':'خنثی'],['Bollinger Upper',fmtLab(a.bbU),'باند بالایی ۲۰، دو انحراف معیار'],['Bollinger Mid',fmtLab(a.bbM),'میانگین ۲۰'],['Bollinger Lower',fmtLab(a.bbL),'باند پایینی'],['Stochastic %K',fmtLab(a.stoch,2),'موقعیت در دامنه ۱۴ کندل'],['ساختار ۲۰ کندلی',fmtLab(a.hi)+' / '+fmtLab(a.lo),'سقف / کف کندل‌های قبلی']].map(x=>'<tr><td>'+x[0]+'</td><td>'+x[1]+'</td><td>'+x[2]+'</td></tr>').join('')+'</tbody></table></div>';$('labProvenance').innerHTML='<div class="report">منبع: BiQuote public MT5 feed · Dataset: '+esc(data.dataset_id)+'</div><div class="report">Quote: '+esc(q?.freshness||'MISSING')+' · سن quote: '+esc(q?.quote_age_seconds??'—')+' ثانیه · Spread: '+esc(q?.spread??'—')+'</div><div class="report">آخرین timestamp کندل: '+esc(data.candles[data.candles.length-1].timestamp)+' · کندل باز و backfilled حذف شده‌اند.</div>';const models=[['Trend Following',a.trend,'EMA20 / EMA50 / قیمت'],['Momentum',a.momentum,'RSI14'],['Volatility',0,'ATR14؛ جهت تولید نمی‌کند'],['Breakout',a.breakout,'شکست سقف/کف ۲۰ کندل قبلی']];if($('modelCards'))$('modelCards').innerHTML=models.map(x=>'<div class="card"><div class="section-head"><b>'+x[0]+'</b><span class="engine-status '+(x[1]?'ready':'')+'">'+(x[1]>0?'BULLISH':x[1]<0?'BEARISH':'NEUTRAL')+'</span></div><div class="value">'+(x[1]>0?'+1':x[1]<0?'−1':'0')+'</div><div class="small">'+x[2]+'</div></div>').join('');if($('modelStatus'))$('modelStatus').textContent='مدل‌های قاعده‌محور روی '+symbol+' / '+tf+' اجرا شدند. این خروجی پیش‌بینی کالیبره یا هوش مصنوعی خارجی نیست.';window.imiLastAnalysis=a}catch(e){if(status)status.innerHTML='<span class="error">'+esc(e.message)+'</span>';if($('modelStatus'))$('modelStatus').textContent='مدل‌ها اجرا نشدند: '+e.message}finally{if(btn)btn.disabled=false}}
+
+const families=[['SCALP','M5'],['SWING','H1'],['MULTI_DAY','D1'],['FUTURE_TURNING_POINT','M15']];
+function analyzeFamilyDiagnostic(snapshot,family){
+ const candles=snapshot?.candles||[],closes=candles.map(x=>Number(x.close));
+ if(closes.length<40||closes.some(x=>!Number.isFinite(x)||x<=0))throw Error('برای تشخیص خانواده، کندل‌های معتبر کافی نیست.');
+ const last=closes[closes.length-1],rsi=rsi14(closes);
+ let bias='WAIT',engine_version='unavailable';
+ if(family==='SCALP'){
+  const fast=ema(closes,9),slow=ema(closes,21),prior=candles.slice(-9,-1),high=Math.max(...prior.map(x=>Number(x.high))),low=Math.min(...prior.map(x=>Number(x.low)));
+  engine_version='scalp-ema9-21-rsi14-breakout8-atr16-v2';
+  if(fast>slow&&rsi>52&&last>high)bias='BUY';else if(fast<slow&&rsi<48&&last<low)bias='SELL';
+ }else if(family==='SWING'){
+  const fast=ema(closes,20),slow=ema(closes,50),recent=candles.slice(-15),prior=candles.slice(-30,-15);
+  engine_version='swing-ema20-50-rsi14-regime-atr16-v2';
+  const higherHigh=Math.max(...recent.map(x=>x.high))>Math.max(...prior.map(x=>x.high)),higherLow=Math.min(...recent.map(x=>x.low))>Math.min(...prior.map(x=>x.low));
+  const lowerHigh=Math.max(...recent.map(x=>x.high))<Math.max(...prior.map(x=>x.high)),lowerLow=Math.min(...recent.map(x=>x.low))<Math.min(...prior.map(x=>x.low));
+  if(last>fast&&fast>slow&&higherHigh&&higherLow)bias='BUY';else if(last<fast&&fast<slow&&lowerHigh&&lowerLow)bias='SELL';
+ }else if(family==='MULTI_DAY'){
+  const fast=ema(closes,50),slow=ema(closes,200),drift=last/closes[Math.max(0,closes.length-61)]-1;
+  engine_version='multiday-ema50-200-rsi14-regime-atr16-v2';
+  if(fast>slow&&drift>0)bias='BUY';else if(fast<slow&&drift<0)bias='SELL';
+ }else if(family==='FUTURE_TURNING_POINT'){
+  engine_version='turning-point-rsi-exhaustion-reversal-ema20-v2';
+  const prev=candles[candles.length-2],older=candles[candles.length-3],floor=prev.low<older.low&&prev.low<candles[candles.length-1].low,ceiling=prev.high>older.high&&prev.high>candles[candles.length-1].high;
+  if(floor&&last>prev.close&&rsi<35)bias='BUY';else if(ceiling&&last<prev.close&&rsi>65)bias='SELL';
+ }else throw Error('خانواده ناشناخته است.');
+ return {family,engine_version,diagnostic_bias:bias,diagnostic_only:true,signal_voting:'FORBIDDEN',signal_emission:'DISABLED',trading:'DISABLED'};
+}
+
 function renderAICouncil(){const configured=backendConnected&&backendHealth?.external_ai_reviewer==='CONFIGURED';const roles=[['DATA_STEWARD','مسئول داده و منشأ'],['TREND_STRUCTURE','ساختار روند و موج'],['VOLATILITY','نوسان و ATR'],['REVERSAL','برگشت و شکست ناموفق'],['NEWS','اخبار بازار'],['MACRO','تقویم و اقتصاد کلان'],['CROSS_ASSET','DXY و بین‌بازاری'],['MICROSTRUCTURE','پروکسی نقدینگی و wick'],['SESSION','سشن و زمان بازار'],['QUANT_STATISTICIAN','آمار و کالیبراسیون'],['RISK_EXECUTION','ریسک و هزینه'],['ADVERSARIAL_AUDITOR','ممیز مخالف‌خوان']];$('aiCouncilCards').innerHTML=roles.map(x=>'<div class="card"><div class="section-head"><b>'+x[1]+'</b><span class="engine-status '+(configured?'ready':'off')+'">'+(configured?'ROUTE CONFIGURED':'CHECK SERVER')+'</span></div><div class="small">'+x[0]+' · '+(configured?'مسیر خارجی در health بررسی شده است.':'برای تأیید مسیر به سرور متصل شوید.')+'</div></div>').join('');const d=$('aiCouncilDisclaimer');if(d)d.textContent=configured?'هیئت ۱۲نقشی به‌عنوان مشاور همه خانواده‌ها و رئیس در دسترس است. برای کاندید معتبر، از صف مدیر خانواده/رئیس مشاوره را اجرا کنید. AI حق تأیید نهایی ندارد.':'به سرور وصل شوید تا وضعیت واقعی ارائه‌دهنده خارجی و پوشش نقش‌ها خوانده شود.'}
 async function renderFamilyEngines(){
  const box=$('familyEngines');if(!box)return;box.innerHTML='<div class="empty">دریافت وضعیت واقعی موتورهای چهار خانواده از Backend…</div>';
@@ -443,6 +482,35 @@ function checkAppUpdates(){
   setTimeout(()=>{if(button){button.disabled=false;button.textContent='⬆ به‌روزرسانی برنامه'}},2500);
  }
 }
+
+async function generateRealSignals(button){
+ const box=$('realSignalList'),status=$('realSignalStatus');
+ if(button)button.disabled=true;
+ if(box)box.innerHTML='<div class="empty">در حال درخواست تحلیل واقعی از Backend…</div>';
+ try{
+  const d=await api('/api/signals/generate',{method:'POST'});
+  const items=d.signals||[],active=items.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL');
+  if(status)status.textContent='نتیجه Backend: '+active.length+' طرح فعال از '+items.length+' خانواده · اجرای بروکر خاموش · اعتبار آینده‌نگر اثبات نشده';
+  if(box)box.innerHTML=items.length?items.map(x=>'<article class="newsitem"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status||'NO_SIGNAL')+'</span><div class="small">'+esc(x.direction||'WAIT')+' · '+esc(x.reason||x.validation_status||'بدون دلیل اضافی')+'</div><div class="small">Snapshot: '+esc(x.snapshot_id||'—')+' · منبع: '+esc(x.source||'BiQuote')+'</div></article>').join(''):'<div class="empty">Backend هیچ طرح سیگنالی برنگرداند.</div>';
+  await loadSignals();
+ }catch(e){if(status)status.textContent='تولید سیگنال انجام نشد: '+e.message;if(box)box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+ finally{if(button)button.disabled=false}
+}
+async function loadCalendar(){
+ const meta=$('calendarMeta'),list=$('calendarList'),alerts=$('calendarAlerts');
+ if(!backendConnected){if(meta)meta.textContent='برای دریافت تقویم معتبر، اتصال امن به Backend لازم است؛ مقدار فرضی نمایش داده نمی‌شود.';return}
+ if(meta)meta.textContent='در حال دریافت تقویم اقتصادی و هشدارهای ثبت‌شده…';
+ try{
+  const from=$('calendarFrom')?.value||'',to=$('calendarTo')?.value||'',countries=$('calendarCountries')?.value||'US,DE,GB,JP',currencies=$('calendarCurrencies')?.value||'USD,EUR,GBP,JPY',importance=$('calendarImportance')?.value||'';
+  const d=await api('/api/economic-calendar?from_date='+encodeURIComponent(from)+'&to_date='+encodeURIComponent(to)+'&countries='+encodeURIComponent(countries)+'&currencies='+encodeURIComponent(currencies)+'&importance='+encodeURIComponent(importance)+'&limit=200');
+  const a=await api('/api/economic-calendar/alerts?window_minutes=120');
+  const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if(meta)meta.textContent=(d.provider_id||'Provider نامشخص')+' · '+(d.count??(d.items||[]).length)+' رویداد · '+(d.coverage_status||'coverage unknown')+' · '+(d.ledger_status||'ledger unknown')+' · '+(d.retrieved_at||'')+' · '+timezone;
+  if(alerts)alerts.innerHTML=(a.items||[]).map(x=>'<article class="newsitem"><b>'+esc(x.title)+'</b><span class="tag">'+esc(x.alert_stage||x.event_risk||'ALERT')+'</span><div class="meta">'+esc(x.currency)+' · '+esc(new Date(x.scheduled_at||x.timestamp).toLocaleString())+' · '+esc(x.minutes_to_event??'—')+' دقیقه</div></article>').join('')||'<div class="empty">هشدار ثبت‌شده‌ای در پنجره ۱۲۰ دقیقه‌ای نیست.</div>';
+  if(list)list.innerHTML=(d.items||[]).map(x=>'<article class="newsitem"><b>'+esc(x.title||x.event||'رویداد اقتصادی')+'</b><span class="tag">'+esc(x.importance||'—')+' · '+esc(x.currency||'—')+'</span><div class="meta">'+esc(new Date(x.scheduled_at||x.timestamp).toLocaleString())+' · '+esc(x.country||'—')+' · '+(x.time_is_exact===true?'زمان دقیق':'دقت زمان تأییدنشده')+'</div><div class="small">Actual: '+esc(x.actual??'منتشر نشده')+' · Forecast: '+esc(x.forecast??'منتشر نشده')+' · Previous: '+esc(x.previous??'منتشر نشده')+'</div></article>').join('')||'<div class="empty">رویدادی برای فیلتر انتخاب‌شده دریافت نشد.</div>';
+ }catch(e){if(meta)meta.textContent='تقویم در دسترس نیست: '+e.message;if(list)list.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
+}
+
 async function refreshAll(){
  $('connectionState').textContent='BiQuote · در حال دریافت';$('connectionState').className='status';
  await loadLiveQuotes();

@@ -21,8 +21,8 @@ def evidence(**overrides):
         "covered_currencies": ["EUR", "USD"],
         "required_countries": ["DE", "US"],
         "covered_countries": ["DE", "US"],
-        "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
-        "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
+        "required_exchange_calendars": ["EUREX", "NYSE", "CME_FX"],
+        "covered_exchange_calendars": ["EUREX", "NYSE", "CME_FX"],
         "session_context": {
             "session_id": "EUROPE_US_OVERLAP",
             "active_sessions": ["EUROPE", "US"],

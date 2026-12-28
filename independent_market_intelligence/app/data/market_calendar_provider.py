@@ -25,7 +25,7 @@ NAGER_BASE = "https://date.nager.at/api/v3"
 UK_BANK_HOLIDAYS_URL = "https://www.gov.uk/bank-holidays.json"
 
 EUROZONE_COUNTRIES = (
-    "AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR",
+    "AT", "BE", "BG", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR",
     "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK",
 )
 CURRENCY_COUNTRIES = {
@@ -37,8 +37,8 @@ CURRENCY_COUNTRIES = {
     "CHF": ("CH",),
 }
 COUNTRY_TIMEZONES = {
-    "AT": "Europe/Vienna", "BE": "Europe/Brussels", "CY": "Asia/Nicosia",
-    "DE": "Europe/Berlin", "EE": "Europe/Tallinn", "ES": "Europe/Madrid",
+    "AT": "Europe/Vienna", "BE": "Europe/Brussels", "BG": "Europe/Sofia",
+    "CY": "Asia/Nicosia", "DE": "Europe/Berlin", "EE": "Europe/Tallinn", "ES": "Europe/Madrid",
     "FI": "Europe/Helsinki", "FR": "Europe/Paris", "GR": "Europe/Athens",
     "HR": "Europe/Zagreb", "IE": "Europe/Dublin", "IT": "Europe/Rome",
     "LT": "Europe/Vilnius", "LU": "Europe/Luxembourg", "LV": "Europe/Riga",

@@ -172,3 +172,18 @@ def test_missing_or_stale_quote_blocks_spread_status():
     assert result is not None
     assert result["pair_status"]["EURUSD"]["spread_status"] == "UNKNOWN"
     assert result["pair_status"]["EURUSD"]["liquidity_status"] == "REDUCED"
+
+
+
+def test_pinned_exchange_calendar_package_supports_all_required_market_calendars():
+    import pandas_market_calendars as mcal
+
+    for exchange in ("NYSE", "CME", "LSE", "EUREX", "JPX", "ASX", "SIX"):
+        calendar = mcal.get_calendar(exchange)
+        schedule = calendar.schedule(
+            start_date="2026-12-28",
+            end_date="2026-12-31",
+        )
+        early = mcal.early_closes(schedule)
+        assert hasattr(schedule, "index")
+        assert hasattr(early, "index")

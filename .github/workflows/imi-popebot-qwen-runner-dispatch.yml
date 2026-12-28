@@ -1,0 +1,143 @@
+name: IMI Popebot and Qwen Runner Dispatch
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - ".imi-commands/**"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: imi-command-runner
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: >-
+      github.repository == 'yahea365/forex-signal-app' &&
+      github.ref == 'refs/heads/independent-market-intelligence/bootstrap' &&
+      (github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT' ||
+       github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT')
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 360
+    steps:
+      - name: Checkout the exact command commit in an isolated workspace
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: imi-command-source-${{ github.run_id }}
+          clean: true
+          persist-credentials: false
+
+      - name: Verify command, IMI runner and source revision
+        id: verify
+        shell: bash
+        env:
+          COMMAND_MESSAGE: ${{ github.event.head_commit.message }}
+          COMMAND_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          SOURCE="$GITHUB_WORKSPACE/imi-command-source-$GITHUB_RUN_ID"
+          test -d "$SOURCE/.git"
+          test "$(git -C "$SOURCE" rev-parse HEAD)" = "$COMMAND_SHA"
+          test -f "$SOURCE/.imi-commands/dispatch.json"
+          python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
+          import json, pathlib, sys
+          payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit"}
+          expected=allowed.get(sys.argv[2])
+          if expected is None or payload != {"operation": expected}:
+              raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
+          print("ALLOWLISTED_OPERATION="+expected)
+          PY
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "Runner user: $(id -un)"
+            echo "Runner host: $(hostname)"
+            echo "Command: $COMMAND_MESSAGE"
+            echo "Command commit: $COMMAND_SHA"
+            echo "Source checkout: isolated temporary workflow workspace"
+            echo "Persistent IMI checkout: not modified"
+            echo "ELIA projects: not accessed"
+            echo "Live trading: disabled"
+          } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
+          echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
+          echo "IMI_SHA=$COMMAND_SHA" >> "$GITHUB_ENV"
+
+      - name: Inspect Popebot CLI without launching a task
+        id: popebot
+        if: github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CAPABILITY_INSPECTION.txt"
+          BOT="$HOME/.local/bin/thepopebot"
+          {
+            echo "POPEBOT CAPABILITY INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if test -x "$BOT"; then
+              echo "Binary: $BOT"
+              echo "Version:"
+              "$BOT" --version 2>&1 || true
+              echo
+              echo "CLI help:"
+              "$BOT" --help 2>&1 || true
+              echo
+              echo "Installed package metadata:"
+              PKG="$HOME/.local/lib/node_modules/thepopebot/package.json"
+              if test -f "$PKG"; then
+                node -e 'const p=require(process.argv[1]); console.log(JSON.stringify({name:p.name,version:p.version,bin:p.bin,scripts:p.scripts},null,2))' "$PKG"
+              else
+                echo "Package metadata not found at expected path."
+              fi
+            else
+              echo "Popebot executable missing: $BOT"
+              command -v thepopebot || true
+            fi
+            echo
+            echo "No Popebot task was launched. No persistent repository files were changed."
+          } > "$REPORT"
+          cat "$REPORT"
+          test -s "$REPORT"
+
+      - name: Run independent full-project Qwen audit (read-only)
+        id: qwen
+        if: github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://127.0.0.1:11434
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          curl --fail --silent --show-error --max-time 15 "$OLLAMA_URL/api/tags" > "$RUNNER_TEMP/imi-command/ollama-tags.json"
+          python3 - <<'PY'
+          import json, os
+          p=os.path.join(os.environ["RUNNER_TEMP"], "imi-command", "ollama-tags.json")
+          names=[m.get("name","") for m in json.load(open(p)).get("models",[])]
+          print("Installed Ollama models:", ", ".join(names))
+          if os.environ["IMI_QWEN_MODEL"] not in names:
+              raise SystemExit("Required exact Qwen model is missing; no fallback will be used.")
+          PY
+          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_full_audit.py"
+          test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
+          echo "Qwen completed a read-only audit. It did not edit code or configuration."
+
+      - name: Upload command evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-command-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/imi-command/
+          if-no-files-found: warn
+          retention-days: 30

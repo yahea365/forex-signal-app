@@ -25,6 +25,7 @@ from app.research.outcome_api import register_discovery_candidates
 from app.research.signal_delivery import send_research_candidate
 from app.research.technical_signal_engine import build_technical_signal
 from app.research.live_signal_emitter import emit_live_data_signal
+from app.data.market_calendar_provider import fetch_market_calendar_evidence
 from app.data.biquote_live import fetch_biquote_live_quotes, LIVE_SYMBOLS
 
 _SYMBOL = re.compile(r"^[A-Z]{6}$")
@@ -82,7 +83,7 @@ def run_scheduled_market_scan(
     now: datetime | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     signal_store: Any | None = None,
-    calendar_provider: Callable[[str, str], dict[str, Any]] | None = None,
+    calendar_provider: Callable[[str, str, dict[str, Any] | None], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
     if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
@@ -204,14 +205,15 @@ def run_scheduled_market_scan(
                         technical_signal_status = type(quote_exc).__name__
                 signal_record = {"status": "DISABLED_NOT_CONFIGURED"}
                 if technical_signal is not None and signal_store is not None:
-                    calendar_evidence = None
-                    if calendar_provider is not None:
-                        try:
-                            calendar_evidence = calendar_provider(symbol, family)
-                        except Exception:
-                            # Provider failure is represented as missing evidence and
-                            # the signal publisher's calendar gate fails closed.
-                            calendar_evidence = None
+                    provider = calendar_provider or fetch_market_calendar_evidence
+                    try:
+                        calendar_evidence = provider(
+                            symbol, family, technical_signal.get("live_quote")
+                        )
+                    except Exception:
+                        # Provider failure is represented as missing evidence and
+                        # the signal publisher's calendar gate fails closed.
+                        calendar_evidence = None
                     signal_record = emit_live_data_signal(
                         snapshot,
                         technical_signal,
@@ -288,12 +290,12 @@ def run_scheduled_market_scan(
         "interpretation": "VERIFIED_PROVIDER_SNAPSHOTS_WITH_RULE_BASED_TECHNICAL_SETUP_CANDIDATES",
         "scientific_approval": "NOT_GRANTED",
         "market_calendar_gate_policy": "REQUIRED_FAIL_CLOSED",
-        "market_calendar_provider_status": "CONFIGURED" if calendar_provider is not None else "NOT_CONFIGURED",
+        "market_calendar_provider_status": "INJECTED" if calendar_provider is not None else "BUILT_IN_COMPOSITE_PROVIDER",
         "signal_emission": (
             "LIVE_DATA_SIGNAL_CARDS_UNVALIDATED"
             if any(item.get("signal_record", {}).get("status") == "LIVE_DATA_SIGNAL_CARD_CREATED" for item in completed_items)
-            else "BLOCKED_CALENDAR_PROVIDER_NOT_CONFIGURED"
-            if signal_store is not None and calendar_provider is None
+            else "BLOCKED_MARKET_CALENDAR_GATE"
+            if any(item.get("signal_record", {}).get("status") == "SKIPPED_MARKET_CALENDAR_GATE" for item in completed_items)
             else "NO_QUALIFIED_LIVE_SIGNAL" if signal_store is not None else "DISABLED"
         ),
         "live_data_signal_count": sum(

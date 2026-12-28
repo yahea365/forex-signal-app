@@ -109,6 +109,24 @@ def evaluate_market_calendar_gate(
 
     if evidence.get("coverage_status") != "COMPLETE":
         reasons.append("CALENDAR_COVERAGE_NOT_VERIFIED")
+    required_countries = evidence.get("required_countries")
+    covered_countries = evidence.get("covered_countries")
+    if (
+        not isinstance(required_countries, list)
+        or not required_countries
+        or not isinstance(covered_countries, list)
+        or not set(required_countries).issubset(set(covered_countries))
+    ):
+        reasons.append("COUNTRY_COVERAGE_INCOMPLETE")
+    required_exchanges = evidence.get("required_exchange_calendars")
+    covered_exchanges = evidence.get("covered_exchange_calendars")
+    if (
+        not isinstance(required_exchanges, list)
+        or not required_exchanges
+        or not isinstance(covered_exchanges, list)
+        or not set(required_exchanges).issubset(set(covered_exchanges))
+    ):
+        reasons.append("EXCHANGE_CALENDAR_COVERAGE_INCOMPLETE")
     base, quote = pair[:3], pair[3:]
     covered = evidence.get("covered_currencies")
     if not isinstance(covered, list) or not {base, quote}.issubset(

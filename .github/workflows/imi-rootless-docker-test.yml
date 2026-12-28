@@ -1,0 +1,56 @@
+name: IMI Rootless Docker Verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-rootless-docker-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner identity and Docker environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "USER=$(id -un)"
+          echo "DOCKER_HOST=${DOCKER_HOST:-<unset>}"
+          echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
+          test "$(id -un)" = "imi-runner"
+          test "${DOCKER_HOST:-}" = "unix:///run/user/1000/docker.sock"
+          test "${XDG_RUNTIME_DIR:-}" = "/run/user/1000"
+
+      - name: Verify Rootless Docker daemon
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker info --format 'SERVER={{.ServerVersion}} ROOT={{.DockerRootDir}} SECURITY={{json .SecurityOptions}}'
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          test "$(docker info --format '{{.DockerRootDir}}')" = "/home/imi-runner/.local/share/docker"
+
+      - name: Execute disposable container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm hello-world
+
+      - name: Verify IMI API remains healthy
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8018/
+          echo "IMI API reachable: HTTP 200"
+
+      - name: Confirm no test containers remain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(docker ps -aq)"
+          echo "No test containers remain."

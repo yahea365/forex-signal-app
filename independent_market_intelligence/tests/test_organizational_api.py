@@ -250,3 +250,99 @@ def test_chief_inbox_requires_authentication(monkeypatch):
     monkeypatch.delenv("IMI_API_TOKEN", raising=False)
     response = TestClient(app).get("/api/research/organization/chief/inbox")
     assert response.status_code == 401
+
+
+
+def test_live_signal_cards_flow_through_family_manager_and_chief_review(monkeypatch, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from app.data.snapshot_registry import SnapshotRegistry
+    from app.signals import SignalStore
+    from app.research import organizational_api as organization_api
+    from app.research.chief_decision_registry import ChiefDecisionRegistry
+    from app.research.family_manager_decision_registry import FamilyManagerDecisionRegistry
+
+    monkeypatch.setenv("IMI_ENV", "development")
+    monkeypatch.delenv("IMI_API_TOKEN", raising=False)
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    organization_api.DATA_DIR = data_dir
+    organization_api.SIGNAL_STORE = SignalStore(str(data_dir / "signals.sqlite3"))
+    organization_api.SNAPSHOT_REGISTRY = SnapshotRegistry(str(data_dir / "snapshots.sqlite3"))
+    organization_api.FAMILY_MANAGER_DECISION_REGISTRY = FamilyManagerDecisionRegistry(
+        str(data_dir / "family_manager_signal_decisions.sqlite3")
+    )
+    organization_api.CHIEF_DECISION_REGISTRY = ChiefDecisionRegistry(
+        str(data_dir / "chief_signal_decisions.sqlite3")
+    )
+
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    candles = []
+    price = 1.1
+    for index in range(120):
+        close = price + 0.00001
+        candles.append({
+            "timestamp": (start + timedelta(minutes=5 * index)).isoformat(),
+            "open": price, "high": close + 0.00002,
+            "low": price - 0.00002, "close": close,
+        })
+        price = close
+    snapshot_payload = {
+        "snapshot_id": "ORG-LIVE-CANDIDATE-001",
+        "symbol": "EURUSD",
+        "timeframe": "M5",
+        "source": "BIQUOTE_PUBLIC_MT5_FEED",
+        "source_timestamp": "2026-01-01T10:00:00+00:00",
+        "provider_dataset_id": "biquote-public",
+        "source_license_ref": "public-feed-terms-review-pending",
+        "candles": candles,
+    }
+    stored = organization_api.SNAPSHOT_REGISTRY.save(snapshot_payload)
+    signal = organization_api.SIGNAL_STORE.add({
+        "family": "SCALP", "symbol": "EURUSD", "direction": "BUY",
+        "reference_price": 1.101, "entry_low": 1.1009, "entry_high": 1.1011,
+        "stop_loss": 1.100, "targets": [1.102, 1.103, 1.104],
+        "horizon": "M5", "probability": None, "data_status": "VALID",
+        "rationale": "Verified snapshot-bound technical research candidate",
+        "source": snapshot_payload["source"],
+        "source_timestamp": snapshot_payload["source_timestamp"],
+        "snapshot_id": snapshot_payload["snapshot_id"], "tool_id": "test-live-card",
+    })
+
+    client = TestClient(app)
+    listing = client.get("/api/research/organization/families/SCALP/candidates")
+    assert listing.status_code == 200
+    assert listing.json()["count"] == 1
+    candidate = listing.json()["items"][0]["candidate"]
+    assert candidate["signal_id"] == signal["id"]
+    assert candidate["snapshot_sha256"] == stored["checksum_sha256"]
+    assert listing.json()["items"][0]["manager_state"] == "MANAGER_REVIEW_REQUIRED"
+
+    evidence_refs = [candidate["snapshot_id"], candidate["snapshot_sha256"]]
+    manager = client.post(
+        "/api/research/organization/families/SCALP/decisions",
+        json={
+            "signal_id": signal["id"], "decision": "APPROVE",
+            "rationale": "Family manager approves this verified research candidate for Chief review.",
+            "evidence_refs": evidence_refs,
+        },
+    )
+    assert manager.status_code == 200, manager.text
+    chief_refs = evidence_refs + [
+        manager.json()["decision_id"], manager.json()["payload_sha256"],
+    ]
+    chief = client.post(
+        "/api/research/organization/chief/decisions",
+        json={
+            "signal_id": signal["id"], "origin_family": "SCALP",
+            "decision": "APPROVE",
+            "rationale": "Chief approves this candidate for research-app output only.",
+            "evidence_refs": chief_refs,
+        },
+    )
+    assert chief.status_code == 200, chief.text
+    output = client.get("/api/research/organization/chief/approved-output")
+    assert output.status_code == 200
+    assert output.json()["count"] == 1
+    assert output.json()["items"][0]["candidate"]["signal_id"] == signal["id"]
+    assert output.json()["items"][0]["broker_execution"] == "DISABLED"

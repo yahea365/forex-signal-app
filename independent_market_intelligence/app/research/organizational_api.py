@@ -8,6 +8,8 @@ from pathlib import Path
 from fastapi import APIRouter, Header, HTTPException, Query
 
 from app.core.readiness import operational_readiness
+from app.data.snapshot_registry import SnapshotRegistry
+from app.signals import SignalStore
 
 from app.research.organizational_self_audit import (
     OrganizationSelfAuditRegistry, audit_family_report,
@@ -31,6 +33,10 @@ from app.research.organizational import (
 BASE = Path(__file__).resolve().parents[2]
 DATA_DIR = BASE / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+# Rule-based live-data cards are written by the market scanner to signals.sqlite3.
+# The separate active_signal_ledger.sqlite3 remains supported for legacy records.
+SIGNAL_STORE = SignalStore(str(DATA_DIR / "signals.sqlite3"))
+SNAPSHOT_REGISTRY = SnapshotRegistry(str(DATA_DIR / "snapshots.sqlite3"))
 REGISTRY = OrganizationReportRegistry(str(DATA_DIR / "organization_reports.sqlite3"))
 SELF_AUDIT_REGISTRY = OrganizationSelfAuditRegistry(str(DATA_DIR / "organization_self_audits.sqlite3"))
 QUALITY_OFFICE_REGISTRY = WeeklyQualityOfficeRegistry(str(DATA_DIR / "weekly_quality_office.sqlite3"))
@@ -332,11 +338,138 @@ def list_weekly_quality_office(limit: int = Query(default=52, ge=1, le=200), aut
         raise HTTPException(status_code=500, detail="Weekly quality office ledger integrity error") from exc
 
 
-def _resolve_chief_candidate(signal_id: str, origin_family: str) -> dict:
-    """Resolve the actual immutable candidate before Chief review; reject invented IDs."""
+def _load_rule_candidate_packet(signal_id: str, origin_family: str) -> dict:
+    """Resolve legacy active-ledger records or verified live cards from signals.sqlite3."""
     import json
     import sqlite3
 
+    family = str(origin_family).strip().upper()
+    if family not in FAMILIES:
+        raise HTTPException(status_code=422, detail="Unknown Chief review origin family")
+
+    legacy_db = DATA_DIR / "active_signal_ledger.sqlite3"
+    if legacy_db.exists():
+        try:
+            with sqlite3.connect(legacy_db) as db:
+                row = db.execute(
+                    "SELECT family,payload FROM signals WHERE signal_id=?",
+                    (signal_id,),
+                ).fetchone()
+        except sqlite3.Error:
+            row = None
+        if row is not None:
+            if str(row[0]).strip().upper() != family:
+                raise HTTPException(status_code=409, detail="Candidate family does not match stored record")
+            try:
+                packet = json.loads(row[1])
+            except (TypeError, ValueError) as exc:
+                raise HTTPException(status_code=503, detail="Candidate payload failed integrity parsing") from exc
+            if packet.get("signal_id") != signal_id or str(packet.get("family", "")).upper() != family:
+                raise HTTPException(status_code=503, detail="Candidate identity binding failed")
+            snapshot_id = packet.get("snapshot_id")
+            if not snapshot_id:
+                raise HTTPException(status_code=503, detail="Candidate snapshot identity is missing")
+            snapshot = SNAPSHOT_REGISTRY.get(snapshot_id)
+            if snapshot is None:
+                raise HTTPException(status_code=404, detail="Candidate source snapshot is unavailable")
+            checksum = snapshot.get("checksum_sha256")
+            if not checksum or (packet.get("snapshot_sha256") and packet["snapshot_sha256"] != checksum):
+                raise HTTPException(status_code=503, detail="Candidate snapshot checksum binding failed")
+            packet["snapshot_sha256"] = checksum
+            return packet
+
+    record = SIGNAL_STORE.get(signal_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Signal candidate does not exist in the verified signal store")
+    if str(record.get("family", "")).strip().upper() != family:
+        raise HTTPException(status_code=409, detail="Chief review origin family does not match stored candidate")
+    snapshot_id = record.get("snapshot_id")
+    if not snapshot_id:
+        raise HTTPException(status_code=503, detail="Signal candidate has no verified source snapshot")
+    snapshot = SNAPSHOT_REGISTRY.get(snapshot_id)
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Signal candidate source snapshot is unavailable")
+    if (
+        str(snapshot.get("symbol", "")).upper() != str(record.get("symbol", "")).upper()
+        or str(snapshot.get("timeframe", "")).upper() != str(record.get("horizon", "")).upper()
+        or snapshot.get("source") != record.get("source")
+        or snapshot.get("source_timestamp") != record.get("source_timestamp")
+    ):
+        raise HTTPException(status_code=503, detail="Signal candidate does not match its verified source snapshot")
+
+    checksum = snapshot.get("checksum_sha256")
+    if not checksum:
+        raise HTTPException(status_code=503, detail="Verified source snapshot has no checksum")
+    return {
+        "signal_id": record["id"],
+        "family": family,
+        "symbol": record["symbol"],
+        "direction": record["direction"],
+        "timeframe": record["horizon"],
+        "horizon": record["horizon"],
+        "snapshot_id": snapshot_id,
+        "snapshot_sha256": checksum,
+        "source": record.get("source"),
+        "source_timestamp": record.get("source_timestamp"),
+        "reference_price": record.get("reference_price"),
+        "entry_low": record.get("entry_low"),
+        "entry_high": record.get("entry_high"),
+        "stop_loss": record.get("stop_loss"),
+        "take_profits": record.get("targets", []),
+        "probability": record.get("probability"),
+        "data_status": record.get("data_status"),
+        "status": record.get("status"),
+        "rationale": record.get("rationale"),
+        "tool_id": record.get("tool_id"),
+        "created_at": record.get("created_at"),
+        "evidence_refs": [snapshot_id, checksum],
+        "decision_authority": "RESEARCH_CANDIDATE_ONLY",
+        "scientific_status": "UNVALIDATED_RESEARCH",
+        "promotion": "FORBIDDEN",
+        "broker_execution": "DISABLED",
+        "trading": "DISABLED",
+    }
+
+
+def _list_rule_candidate_packets(family: str, limit: int) -> list[dict]:
+    """Merge legacy candidate packets with verified live-data signal cards."""
+    import json
+    import sqlite3
+
+    key = str(family).strip().upper()
+    signal_ids: list[str] = []
+    seen: set[str] = set()
+    legacy_db = DATA_DIR / "active_signal_ledger.sqlite3"
+    if legacy_db.exists():
+        try:
+            with sqlite3.connect(legacy_db) as db:
+                rows = db.execute(
+                    "SELECT signal_id FROM signals WHERE family=? ORDER BY created_at DESC LIMIT ?",
+                    (key, limit),
+                ).fetchall()
+            for row in rows:
+                signal_id = str(row[0])
+                if signal_id and signal_id not in seen:
+                    seen.add(signal_id)
+                    signal_ids.append(signal_id)
+        except sqlite3.Error:
+            pass
+    for record in SIGNAL_STORE.list(key, limit):
+        signal_id = str(record.get("id", ""))
+        if signal_id and signal_id not in seen:
+            seen.add(signal_id)
+            signal_ids.append(signal_id)
+    packets = []
+    for signal_id in signal_ids[:limit]:
+        try:
+            packets.append(_load_rule_candidate_packet(signal_id, key))
+        except HTTPException:
+            continue
+    return packets
+
+
+def _resolve_chief_candidate(signal_id: str, origin_family: str) -> dict:
+    """Resolve the actual immutable candidate before Chief review; reject invented IDs."""
     family = origin_family.strip().upper()
     if family == "AI":
         candidate = INDEPENDENT_AI_REGISTRY.get_candidate(signal_id)
@@ -351,36 +484,15 @@ def _resolve_chief_candidate(signal_id: str, origin_family: str) -> dict:
             "symbol": packet.get("symbol"), "direction": packet.get("direction"),
             "horizon": packet.get("horizon"), "status": candidate.get("review_status"),
         }
-    if family not in FAMILIES:
-        raise HTTPException(status_code=422, detail="Unknown Chief review origin family")
-    signal_db = DATA_DIR / "active_signal_ledger.sqlite3"
-    if not signal_db.exists():
-        raise HTTPException(status_code=404, detail="Rule-based candidate ledger is not available")
-    try:
-        with sqlite3.connect(signal_db) as db:
-            row = db.execute("SELECT family,payload FROM signals WHERE signal_id=?", (signal_id,)).fetchone()
-    except sqlite3.Error as exc:
-        raise HTTPException(status_code=503, detail="Candidate ledger could not be read") from exc
-    if row is None:
-        raise HTTPException(status_code=404, detail="Signal candidate does not exist in the candidate ledger")
-    if row[0].strip().upper() != family:
-        raise HTTPException(status_code=409, detail="Chief review origin family does not match stored candidate")
-    try:
-        packet = json.loads(row[1])
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail="Candidate payload failed integrity parsing") from exc
-    if packet.get("signal_id") != signal_id or packet.get("family", "").upper() != family:
-        raise HTTPException(status_code=503, detail="Candidate identity binding failed")
+    packet = _load_rule_candidate_packet(signal_id, family)
     return {
         "signal_id": signal_id, "origin_family": family,
         "snapshot_id": packet.get("snapshot_id"),
         "snapshot_sha256": packet.get("snapshot_sha256"),
         "symbol": packet.get("symbol"), "direction": packet.get("direction"),
-        "horizon": packet.get("timeframe"), "status": packet.get("status"),
+        "horizon": packet.get("timeframe") or packet.get("horizon"),
+        "status": packet.get("status"),
     }
-
-
-
 
 
 @router.get("/families/{family}/candidates")
@@ -391,26 +503,11 @@ def list_family_manager_candidates(
 ):
     """List only stored candidates for a family, with their latest manager sign-off."""
     _authorize(authorization)
-    import json
-    import sqlite3
-
     key = family.strip().upper()
     if key not in FAMILY_SPECS:
         raise HTTPException(status_code=404, detail="Unknown research family")
-    database = DATA_DIR / "active_signal_ledger.sqlite3"
-    if not database.exists():
-        return {"family": key, "manager_role_id": FAMILY_SPECS[key]["manager_id"], "items": []}
-    with sqlite3.connect(database) as db:
-        rows = db.execute(
-            "SELECT payload FROM signals WHERE family=? ORDER BY created_at DESC LIMIT ?",
-            (key, limit),
-        ).fetchall()
     items = []
-    for row in rows:
-        try:
-            candidate = json.loads(row[0])
-        except (TypeError, ValueError):
-            continue
+    for candidate in _list_rule_candidate_packets(key, limit):
         latest = FAMILY_MANAGER_DECISION_REGISTRY.latest_for_signal(candidate.get("signal_id", ""))
         items.append({
             "candidate": candidate,
@@ -588,11 +685,7 @@ def chief_approved_research_output(
                     continue
                 packet = {**packet, "signal_id": signal_id, "signal_index": "AI"}
             else:
-                with sqlite3.connect(DATA_DIR / "active_signal_ledger.sqlite3") as db:
-                    row = db.execute("SELECT payload FROM signals WHERE signal_id=?", (signal_id,)).fetchone()
-                if not row:
-                    continue
-                packet = json.loads(row[0])
+                packet = _load_rule_candidate_packet(signal_id, decision["origin_family"])
             approved.append({
                 "signal_id": signal_id, "origin_family": decision["origin_family"],
                 "decision_id": decision["decision_id"], "chief_decision": "APPROVE",

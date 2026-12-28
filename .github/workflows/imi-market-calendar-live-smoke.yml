@@ -89,6 +89,7 @@ jobs:
                   "covered_exchange_calendars": evidence["covered_exchange_calendars"],
                   "source_timezones": evidence["source_timezones"],
                   "sources": evidence["sources"],
+                  "session_context": evidence["session_context"],
                   "pair_status": pair_status,
               }
           Path("market-calendar-source-health.json").write_text(

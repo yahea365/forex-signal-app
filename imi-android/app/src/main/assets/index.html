@@ -489,8 +489,8 @@ async function generateRealSignals(button){
  if(box)box.innerHTML='<div class="empty">در حال درخواست تحلیل واقعی از Backend…</div>';
  try{
   const d=await api('/api/signals/generate',{method:'POST'});
-  const items=d.signals||[],active=items.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL'),chiefPending='PENDING_CHIEF_REVIEW';
-  if(status)status.textContent='نتیجه Backend: '+active.length+' طرح فعال از '+items.length+' خانواده · اجرای بروکر خاموش · اعتبار آینده‌نگر اثبات نشده';
+  const items=d.signals||[],active=items.filter(x=>x.status==='ACTIVE_RULE_BASED_SIGNAL'),chiefPending='PENDING_CHIEF_REVIEW',integrityNotice='هیچ داده محلی یا شبیه‌سازی‌شده به‌عنوان داده واقعی نمایش داده نمی‌شود.';
+  if(status)status.textContent='نتیجه Backend: '+active.length+' طرح فعال از '+items.length+' خانواده · '+integrityNotice+' · اجرای بروکر خاموش · اعتبار آینده‌نگر اثبات نشده';
   if(box)box.innerHTML=items.length?items.map(x=>'<article class="newsitem"><b>'+esc(x.symbol)+' · '+esc(x.family)+' · '+esc(x.timeframe)+'</b><span class="tag">'+esc(x.status==='ACTIVE_RULE_BASED_SIGNAL'?chiefPending:(x.status||'NO_SIGNAL'))+'</span><div class="small">'+esc(x.direction||'WAIT')+' · '+esc(x.reason||x.validation_status||'بدون دلیل اضافی')+'</div><div class="small">Snapshot: '+esc(x.snapshot_id||'—')+' · منبع: '+esc(x.source||'BiQuote')+'</div></article>').join(''):'<div class="empty">Backend هیچ طرح سیگنالی برنگرداند.</div>';
   await loadSignals();
  }catch(e){if(status)status.textContent='تولید سیگنال انجام نشد: '+e.message;if(box)box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}

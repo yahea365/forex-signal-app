@@ -283,14 +283,17 @@ jobs:
           PY
           )"
           if [[ "$state" == "CONFIGURED_NOT_TESTED" ]]; then
-            snapshot_id="$(python3 - "$HOME/imi-runtime/data/audits/market_scan_latest.json" <<'PY'
-          import json,sys
-          report=json.load(open(sys.argv[1],encoding="utf-8"))
-          row=next((x for x in report.get("items",[])
-                    if x.get("status")=="COMPLETED" and x.get("timeframe")=="M5"
-                    and x.get("snapshot_id")),None)
+            snapshot_id="$(cd "$HOME/imi-runtime" && "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          from app.data.snapshot_registry import SnapshotRegistry
+          registry=SnapshotRegistry("data/snapshots.sqlite3")
+          rows=registry.list(limit=100)
+          row=next((item for item in rows if item.get("timeframe")=="M5"
+                    and item.get("source")=="BIQUOTE_PUBLIC_MT5_FEED"),None)
           if row is None:
-              raise SystemExit("No completed M5 snapshot is available for the one-time Qwen smoke test")
+              raise SystemExit("No verified BiQuote M5 snapshot exists in the append-only snapshot registry")
+          snapshot=registry.get(row["snapshot_id"])
+          if snapshot is None or len(snapshot.get("candles",[])) < 120:
+              raise SystemExit("Selected Qwen smoke-test snapshot failed registry verification")
           print(row["snapshot_id"])
           PY
           )"
@@ -302,7 +305,17 @@ jobs:
               -d "$body" -o "$response_file" -w '%{http_code}' \
               http://127.0.0.1:8018/api/research/independent-ai/generate || true)"
             echo "QWEN_CANDIDATE_GENERATION_HTTP=$code"
-            test "$code" = "200"
+            if [[ "$code" != "200" ]]; then
+              python3 - "$response_file" <<'PY'
+          import json,sys
+          try:
+              data=json.load(open(sys.argv[1],encoding="utf-8"))
+              print("QWEN_CANDIDATE_GENERATION_ERROR",data.get("detail",data))
+          except Exception:
+              print("QWEN_CANDIDATE_GENERATION_ERROR","response was not valid JSON")
+          PY
+              exit 1
+            fi
             python3 - "$response_file" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))

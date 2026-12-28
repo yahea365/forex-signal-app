@@ -370,7 +370,7 @@ def start_daily_audit(signal_store, experiment_store=None, snapshot_store=None,
     try:
         scan_config = market_scan_config()
         if scan_config is not None:
-            provider_kind = os.getenv("IMI_MARKET_DATA_PROVIDER", "generic").strip().lower()
+            provider_kind = os.getenv("IMI_MARKET_DATA_PROVIDER", "biquote").strip().lower()
             approved_sources = {
                 item.strip().casefold()
                 for item in os.getenv("IMI_APPROVED_DATA_SOURCES", "").split(",")

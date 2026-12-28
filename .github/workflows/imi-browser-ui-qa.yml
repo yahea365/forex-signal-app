@@ -42,9 +42,11 @@ jobs:
         run: |
           set -euo pipefail
           health="$RUNNER_TEMP/imi-ui-health.json"
+          expected_app_sha="$(git log -1 --format=%H -- independent_market_intelligence/app/professional_terminal.html)"
+          test -n "$expected_app_sha"
           for attempt in $(seq 1 60); do
             if curl --fail --silent --show-error --max-time 8 http://127.0.0.1:8018/health -o "$health"; then
-              if python3 - "$health" "$GITHUB_SHA" <<'PY'
+              if python3 - "$health" "$expected_app_sha" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))
           sys.exit(0 if data.get("build_commit")==sys.argv[2] else 1)

@@ -78,7 +78,10 @@ jobs:
           npm install --prefix "$HOME/.local" --global thepopebot@latest
           export PATH="$HOME/.local/bin:$PATH"
           command -v thepopebot
-          thepopebot --help
+          help_status=0
+          thepopebot --help > "$RUNNER_TEMP/thepopebot-help.txt" 2>&1 || help_status=$?
+          grep -F "Usage: thepopebot" "$RUNNER_TEMP/thepopebot-help.txt"
+          test "$help_status" -eq 1
           npm list --prefix "$HOME/.local" --global --depth=0
 
       - name: Verify Docker prerequisite and report safe blocker

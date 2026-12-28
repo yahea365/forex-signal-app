@@ -1,0 +1,40 @@
+name: IMI Restricted Admin Capability Audit
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-admin-capability-audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-admin-capability-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 3
+    steps:
+      - name: Inspect restricted admin capabilities (read-only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          echo "=== IMI ADMIN WRAPPER ==="
+          if test -x /usr/local/sbin/imi-admin; then
+            /usr/local/sbin/imi-admin --help 2>&1 || true
+            /usr/local/sbin/imi-admin help 2>&1 || true
+          else
+            echo "imi-admin wrapper missing or not executable"
+          fi
+          echo "=== NON-INTERACTIVE SUDO PERMISSIONS ==="
+          sudo -n -l 2>&1 || true
+          echo "=== DOCKER PACKAGE / SERVICE STATE ==="
+          dpkg-query -W -f='${Status} ${Version}\n' docker-ce docker.io docker-compose-plugin 2>/dev/null || true
+          systemctl is-active docker 2>/dev/null || true
+          echo "=== AUDIT COMPLETE ==="

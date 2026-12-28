@@ -51,4 +51,11 @@ if [ "$SCREEN_BYTES" -lt 1000 ]; then
   exit 1
 fi
 
-echo "IMI rendered-page startup verification passed."
+if ! grep -E "IMI_UI_BUTTON_SELFTEST_PASS [0-9]+/[0-9]+" "$LOG" >/dev/null; then
+  echo "IMI navigation button self-test did not pass."
+  grep -E "IMI_UI_BUTTON_SELFTEST_(PASS|FAIL)" "$LOG" || true
+  cat "$LOG"
+  exit 1
+fi
+
+echo "IMI rendered-page startup and navigation button verification passed."

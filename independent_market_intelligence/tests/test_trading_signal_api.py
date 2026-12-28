@@ -151,6 +151,33 @@ def test_generation_anchors_trade_plan_to_fresh_biquote_ask_and_bid(monkeypatch)
     saved = []
     monkeypatch.setattr(api, "_save", saved.append)
 
+    blocked = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
+    assert blocked["active_signals"] == 0
+    assert blocked["no_signal"] == 4
+    assert all(item["reason"] == "MARKET_CALENDAR_UNVERIFIED" for item in blocked["signals"])
+    assert saved == []
+
+    calendar_now = datetime.now(timezone.utc)
+    calendar_evidence = {
+        "provider_id": "TEST_OFFICIAL_CALENDAR",
+        "source_id": "test-eurusd-calendar",
+        "source_url": "https://calendar.example.test/forex",
+        "calendar_version": "test-2026.12.28.1",
+        "timezone": "Europe/Berlin",
+        "retrieved_at": (calendar_now - timedelta(minutes=5)).isoformat(),
+        "valid_until": (calendar_now + timedelta(hours=12)).isoformat(),
+        "coverage_status": "COMPLETE",
+        "covered_currencies": ["EUR", "USD"],
+        "pair_status": {"EURUSD": {
+            "market_status": "OPEN",
+            "hours_status": "NORMAL",
+            "holiday_status": "NONE",
+            "liquidity_status": "NORMAL",
+            "spread_status": "NORMAL",
+        }},
+    }
+    monkeypatch.setattr(api, "get_market_calendar_evidence",
+                        lambda symbol, family: calendar_evidence)
     result = api.generate_signals(authorization="Bearer test", symbols="EURUSD")
 
     assert result["provider_failures"] == [], result["provider_failures"]

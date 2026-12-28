@@ -84,6 +84,13 @@ jobs:
             printf '%s=' "$svc"
             systemctl is-active "$svc" 2>/dev/null || true
           done
+          echo "=== PROMETHEUS DIAGNOSTICS ==="
+          systemctl show prometheus -p FragmentPath -p ExecStart -p ActiveState -p SubState 2>/dev/null || true
+          systemctl --no-pager -l status prometheus 2>&1 || true
+          journalctl -u prometheus -p err -n 30 --no-pager 2>&1 || true
+          if command -v promtool >/dev/null 2>&1 && test -f /etc/prometheus/prometheus.yml; then
+            promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
+          fi
           echo "=== LISTENING PORTS ==="
           ss -ltn 2>/dev/null | awk 'NR==1 || /:80 |:443 |:3000 |:8018 |:11434 |:5432 |:6379 /'
           echo "=== IMI RUNNER ==="

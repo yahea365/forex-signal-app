@@ -375,9 +375,13 @@ def fetch_market_calendar_evidence(
             "ASIA": {}, "EUROPE": {}, "US": {},
         }
         for hit in holiday_hits:
-            if hit["date"] == current.astimezone(
-                ZoneInfo(COUNTRY_TIMEZONES[hit["country"]][0] if isinstance(COUNTRY_TIMEZONES[hit["country"]], tuple) else COUNTRY_TIMEZONES[hit["country"]])
-            ).date().isoformat():
+            country_zones = COUNTRY_TIMEZONES[hit["country"]]
+            country_zones = (country_zones,) if isinstance(country_zones, str) else tuple(country_zones)
+            is_current_local_date = any(
+                hit["date"] == current.astimezone(ZoneInfo(zone_name)).date().isoformat()
+                for zone_name in country_zones
+            )
+            if is_current_local_date:
                 for session_id, relevant_countries in SESSION_COUNTRIES.items():
                     if hit["country"] in relevant_countries:
                         session_days[session_id][hit["date"]] = "CLOSED"

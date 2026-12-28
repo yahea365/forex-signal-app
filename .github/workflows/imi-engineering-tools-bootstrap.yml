@@ -83,6 +83,15 @@ jobs:
           grep -F "Usage: thepopebot" "$RUNNER_TEMP/thepopebot-help.txt"
           test "$help_status" -eq 1
           npm list --prefix "$HOME/.local" --global --depth=0
+          npm config set prefix "$HOME/.local"
+          for rc in "$HOME/.profile" "$HOME/.bashrc"; do
+            touch "$rc"
+            if ! grep -Fq "# IMI_USER_TOOLS_PATH" "$rc"; then
+              printf '\n# IMI_USER_TOOLS_PATH\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$rc"
+            fi
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "USER_PATH_ACTIVATION=CONFIGURED"
 
       - name: Verify Docker prerequisite and report safe blocker
         shell: bash

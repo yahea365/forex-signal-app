@@ -77,6 +77,7 @@ test('native WebView readiness and API bridge retain strict security checks', as
 test('Chief inbox exposes the report link for a pending Qwen system audit', async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
   await page.goto('http://127.0.0.1:4173/index.html', { waitUntil: 'load' });
+  await page.locator('.nav button[data-page="organization"]').click();
   const reportRef = 'https://github.com/yahea365/forex-signal-app/blob/test/IMI_QWEN_AUDIT.md';
   await page.evaluate(async (ref) => {
     window.api = async () => ({

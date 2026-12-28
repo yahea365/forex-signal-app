@@ -221,6 +221,7 @@ function page(id){
  if(!target||!target.classList.contains('page'))return false;
  document.querySelectorAll('.page').forEach(section=>section.classList.toggle('active',section.id===id));
  document.querySelectorAll('.nav button[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===id));
+ if(window.__imiUiSelfTest===true)return true;
  try{
   if(id==='live')loadLiveQuotes();
   else if(id==='signals')loadSignals();
@@ -765,4 +766,27 @@ async function refreshAll(){
 setInterval(()=>{if(document.visibilityState==='visible')loadLiveQuotes()},30000);
 
 refreshAll();
+
+(function runIMINavigationButtonSelfTest(){
+ const buttons=Array.from(document.querySelectorAll('.nav button[data-page]'));
+ let passed=0;
+ try{
+  window.__imiUiSelfTest=true;
+  for(const button of buttons){
+   const id=button.dataset.page,target=document.getElementById(id);
+   if(!target)throw Error('Missing page section: '+id);
+   button.click();
+   if(!target.classList.contains('active'))throw Error('Navigation click did not activate page: '+id);
+   if(!button.classList.contains('active'))throw Error('Navigation click did not activate button: '+id);
+   passed++;
+  }
+  const home=buttons.find(button=>button.dataset.page==='overview');
+  if(home)home.click();
+  console.log('IMI_UI_BUTTON_SELFTEST_PASS '+passed+'/'+buttons.length);
+ }catch(error){
+  console.error('IMI_UI_BUTTON_SELFTEST_FAIL '+error.message);
+ }finally{
+  window.__imiUiSelfTest=false;
+ }
+})();
 </script></body></html>

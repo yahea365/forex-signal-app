@@ -318,7 +318,7 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
         output_dir=tmp_path / "audits",
         now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
         signal_store=signal_store,
-        calendar_provider=lambda symbol, family: {
+        calendar_provider=lambda symbol, family, live_quote: {
             "provider_id": "TEST_OFFICIAL_CALENDAR",
             "source_id": f"test-{symbol}-{family}-2026-01-01",
             "source_url": "https://calendar.example.test/forex",
@@ -328,6 +328,10 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
             "valid_until": "2026-01-01T15:55:00+00:00",
             "coverage_status": "COMPLETE",
             "covered_currencies": ["EUR", "USD"],
+            "required_countries": ["DE", "US"],
+            "covered_countries": ["DE", "US"],
+            "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
+            "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
             "required_countries": ["DE", "US"],
             "covered_countries": ["DE", "US"],
             "required_exchange_calendars": ["EUREX", "NYSE", "CME"],

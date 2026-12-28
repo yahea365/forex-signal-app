@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches: [independent-market-intelligence/bootstrap]
-    paths: [.github/workflows/imi-vps-runtime-env-audit.yml]
+    paths:
+      - .github/workflows/imi-vps-runtime-env-audit.yml
+      - "independent_market_intelligence/**"
+      - "imi-android/**"
 permissions:
   contents: read
 concurrency:

@@ -101,7 +101,7 @@ def test_stale_quote_never_emits_signal(tmp_path):
     store = SignalStore(str(tmp_path / "signals.sqlite3"))
     plan = make_plan()
     plan["live_quote"]["age_seconds"] = 181
-    assert emit_live_data_signal(make_snapshot(), plan, store)["status"] == "SKIPPED_LIVE_QUOTE_STALE"
+    assert emit_live_data_signal(make_snapshot(), plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)["status"] == "SKIPPED_LIVE_QUOTE_STALE"
     assert store.list() == []
 
 
@@ -110,7 +110,7 @@ def test_emission_is_idempotent_for_snapshot_family_pair(tmp_path):
     snapshot = make_snapshot()
     plan = make_plan()
     first = emit_live_data_signal(snapshot, plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
-    second = emit_live_data_signal(snapshot, plan, store)
+    second = emit_live_data_signal(snapshot, plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
     assert first["status"] == "LIVE_DATA_SIGNAL_CARD_CREATED"
     assert second["status"] == "ALREADY_EMITTED"
     assert len(store.list()) == 1
@@ -121,7 +121,7 @@ def test_mismatched_entry_side_is_rejected(tmp_path):
     plan = make_plan()
     plan["live_quote"]["entry_side"] = "BID"
     with pytest.raises(ValueError, match="entry side"):
-        emit_live_data_signal(make_snapshot(), plan, store)
+        emit_live_data_signal(make_snapshot(), plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
 
 def test_missing_calendar_blocks_actionable_signal(tmp_path):
     store = SignalStore(str(tmp_path / "signals.sqlite3"))

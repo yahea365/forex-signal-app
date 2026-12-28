@@ -181,7 +181,7 @@ def test_missing_or_stale_quote_blocks_spread_status():
 def test_pinned_exchange_calendar_package_supports_all_required_market_calendars():
     import pandas_market_calendars as mcal
 
-    for exchange in ("NYSE", "CME", "LSE", "EUREX", "JPX", "ASX", "SIX"):
+    for exchange in ("NYSE", "CME_FX", "LSE", "EUREX", "JPX", "ASX", "SIX"):
         calendar = mcal.get_calendar(exchange)
         schedule = calendar.schedule(
             start_date="2026-12-28",

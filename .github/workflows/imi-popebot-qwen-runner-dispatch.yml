@@ -17,11 +17,7 @@ concurrency:
 
 jobs:
   dispatch:
-    if: >-
-      github.repository == 'yahea365/forex-signal-app' &&
-      github.ref == 'refs/heads/independent-market-intelligence/bootstrap' &&
-      (github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT' ||
-       github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT')
+    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 360
     steps:

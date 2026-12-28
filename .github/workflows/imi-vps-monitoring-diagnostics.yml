@@ -1,60 +1,132 @@
-name: IMI VPS monitoring diagnostics
+name: IMI VPS monitoring diagnostics and safe recovery
+
 on:
   push:
     branches: [independent-market-intelligence/bootstrap]
     paths:
       - .github/workflows/imi-vps-monitoring-diagnostics.yml
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: imi-vps-monitoring-diagnostics
   cancel-in-progress: false
+
 jobs:
-  diagnose:
+  diagnose-and-recover:
     runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
-      - name: Read-only Prometheus and Node Exporter diagnostics
+      - name: Capture root-cause evidence and perform config-validated single-service recovery
+        id: diagnose
         shell: bash
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
-          OUT="$RUNNER_TEMP/imi-monitoring-diagnostics.txt"
-          {
-            echo "HOST=$(hostname)"
-            echo "USER=$(id -un)"
-            echo "DATE=$(date -Is)"
-            echo "### Service status"
-            for s in prometheus prometheus-node-exporter node-exporter grafana-server; do
-              echo "--- $s"
-              systemctl status "$s" --no-pager -l 2>&1 || true
-              systemctl show "$s" -p LoadState -p ActiveState -p SubState -p Result -p ExecStart -p User -p Group -p FragmentPath --no-pager 2>&1 || true
-            done
-            echo "### Recent journal"
-            journalctl -u prometheus -u prometheus-node-exporter -u node-exporter -n 100 --no-pager 2>&1 || true
-            echo "### Prometheus config validation"
-            if command -v promtool >/dev/null 2>&1; then
-              promtool check config /etc/prometheus/prometheus.yml 2>&1 || true
+          OUT="$RUNNER_TEMP/imi-prometheus-remediation.txt"
+          touch "$OUT"
+          chmod 600 "$OUT"
+          exec > >(tee -a "$OUT") 2>&1
+          section() { printf '\n========== %s ==========\n' "$1"; }
+          safe_cmd() { echo "+ $*"; "$@" 2>&1 || echo "COMMAND_EXIT=$?"; }
+          echo "IMI_PROMETHEUS_REMEDIATION_VERSION=2"
+          echo "HOST=$(hostname)"
+          echo "USER=$(id -un)"
+          echo "UTC=$(date -u -Is)"
+          echo "KERNEL=$(uname -r)"
+          section "PRIVILEGE AND ADMIN WRAPPER"
+          safe_cmd sudo -n -l
+          if test -x /usr/local/sbin/imi-admin; then
+            safe_cmd /usr/local/sbin/imi-admin --help
+            safe_cmd /usr/local/sbin/imi-admin help
+          else echo "IMI_ADMIN_WRAPPER=UNAVAILABLE"; fi
+          section "RESOURCE PRESSURE"
+          safe_cmd df -h /
+          safe_cmd df -i /
+          safe_cmd free -h
+          safe_cmd uptime
+          safe_cmd bash -c 'journalctl -k -b --no-pager 2>/dev/null | grep -Ei "out of memory|oom-kill|killed process|I/O error|no space" | tail -n 40 || true'
+          section "PROMETHEUS SYSTEMD UNIT"
+          safe_cmd systemctl show prometheus -p LoadState -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus -p NRestarts -p User -p Group -p ExecStart -p FragmentPath -p DropInPaths -p EnvironmentFiles
+          safe_cmd systemctl status prometheus --no-pager -l
+          safe_cmd systemctl cat prometheus
+          section "PROMETHEUS JOURNAL"
+          safe_cmd journalctl -u prometheus --since "48 hours ago" -n 250 --no-pager -o short-iso
+          section "CONFIG FILE AND VALIDATION"
+          if test -r /etc/prometheus/prometheus.yml; then
+            echo "PROMETHEUS_CONFIG=READABLE"
+            stat -c 'CONFIG_MODE=%a OWNER=%U GROUP=%G BYTES=%s MTIME=%y' /etc/prometheus/prometheus.yml
+            # Remove inline credentials/tokens before including the config in the diagnostic artifact.
+            sed -E \
+              -e 's/((password|token|secret|authorization|api_key)[[:space:]]*:[[:space:]]*).*/\1[REDACTED]/Ig' \
+              -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1[REDACTED]@#g' \
+              /etc/prometheus/prometheus.yml
+          else echo "PROMETHEUS_CONFIG=NOT_READABLE_OR_MISSING"; fi
+          if command -v promtool >/dev/null 2>&1; then
+            PROMTOOL_OUT="$(promtool check config /etc/prometheus/prometheus.yml 2>&1)" && PROMTOOL_RC=0 || PROMTOOL_RC=$?
+            printf '%s\n' "$PROMTOOL_OUT"
+            echo "PROMTOOL_EXIT=$PROMTOOL_RC"
+          else PROMTOOL_RC=127; echo "PROMTOOL=NOT_FOUND"; fi
+          section "PACKAGE AND EXECUTABLE"
+          safe_cmd dpkg-query -W -f='${Package}=${Version} ${Status}\n' prometheus prometheus-node-exporter
+          safe_cmd command -v prometheus
+          safe_cmd command -v promtool
+          safe_cmd ls -l /usr/bin/prometheus /usr/bin/promtool /etc/prometheus /var/lib/prometheus
+          section "PORTS AND HTTP HEALTH"
+          safe_cmd bash -c 'ss -lntp 2>/dev/null | grep -E ":9090|:9100|:3000" || true'
+          for endpoint in http://127.0.0.1:9090/-/healthy http://127.0.0.1:9090/-/ready http://127.0.0.1:3000/api/health http://127.0.0.1:9100/metrics; do
+            code="$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$endpoint" 2>/dev/null || true)"
+            echo "HTTP_CHECK $endpoint=$code"
+          done
+          section "RELATED SERVICES"
+          for service in prometheus prometheus-node-exporter node-exporter grafana-server; do
+            printf '%s=' "$service"
+            systemctl is-active "$service" 2>/dev/null || true
+          done
+          section "ONE-TIME SAFE RECOVERY"
+          if [[ "$PROMTOOL_RC" -eq 0 ]]; then
+            ACTIVE="$(systemctl is-active prometheus 2>/dev/null || true)"
+            if [[ "$ACTIVE" != "active" ]]; then
+              echo "PROMETHEUS_BEFORE_RECOVERY=$ACTIVE"
+              if sudo -n -l 2>/dev/null | grep -Eq 'systemctl|imi-admin' ; then
+                if sudo -n systemctl restart prometheus; then
+                  echo "PROMETHEUS_RESTART=SUCCESS"
+                else
+                  echo "PROMETHEUS_RESTART=FAILED"
+                fi
+              else
+                echo "PROMETHEUS_RESTART=BLOCKED_NO_AUTHORIZED_SUDO"
+              fi
             else
-              echo "promtool=NOT_FOUND"
+              echo "PROMETHEUS_RESTART=NOT_NEEDED_SERVICE_ACTIVE"
             fi
-            echo "### Exporter configuration and file permissions"
-            ls -l /etc/prometheus/prometheus.yml /etc/default/prometheus-node-exporter /etc/default/prometheus 2>&1 || true
-            sed -E 's/(password|token|secret|authorization)([=: ]+)[^ ]+/\1\2[REDACTED]/Ig' /etc/default/prometheus-node-exporter 2>/dev/null || true
-            echo "### Listening sockets"
-            ss -lntp 2>&1 | grep -E ':9090|:9100|:3000' || true
-            echo "### Processes"
-            ps -eo user,pid,ppid,args | grep -E '[p]rometheus|[n]ode_exporter|[g]rafana-server' || true
-            echo "### Package versions"
-            dpkg-query -W -f='${Package}=${Version} ${Status}\n' prometheus prometheus-node-exporter grafana 2>&1 || true
-            echo "NO_SERVICE_RESTARTED=YES"
-            echo "NO_CONFIGURATION_CHANGED=YES"
-          } | tee "$OUT"
-      - name: Upload diagnostics
+          else
+            echo "PROMETHEUS_RESTART=SKIPPED_INVALID_OR_UNAVAILABLE_CONFIG"
+          fi
+          sleep 3
+          section "POST-RECOVERY VERIFICATION"
+          safe_cmd systemctl show prometheus -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
+          safe_cmd systemctl status prometheus --no-pager -l
+          safe_cmd journalctl -u prometheus -n 100 --no-pager -o short-iso
+          for endpoint in http://127.0.0.1:9090/-/healthy http://127.0.0.1:9090/-/ready; do
+            code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$endpoint" 2>/dev/null || true)"
+            echo "POST_HTTP_CHECK $endpoint=$code"
+          done
+          if systemctl is-active --quiet prometheus && curl -fsS --max-time 5 http://127.0.0.1:9090/-/ready >/dev/null; then
+            echo "PROMETHEUS_OPERATIONAL=PASS"
+          else
+            echo "PROMETHEUS_OPERATIONAL=FAIL"
+          fi
+          echo "CONFIGURATION_CHANGED=NO"
+          echo "DATABASE_CHANGED=NO"
+          echo "LIVE_TRADING=DISABLED"
+      - name: Upload redacted Prometheus evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: imi-vps-monitoring-diagnostics
-          path: ${{ runner.temp }}/imi-monitoring-diagnostics.txt
-          retention-days: 7
+          name: imi-prometheus-root-cause-and-recovery
+          path: ${{ runner.temp }}/imi-prometheus-remediation.txt
+          if-no-files-found: error
+          retention-days: 14

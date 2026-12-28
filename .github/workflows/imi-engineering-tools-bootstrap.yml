@@ -25,7 +25,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
-          test "$(hostname)" = "azar.win2612211"
+          test "$(hostname -s)" = "azar"
           echo "RUNNER_IDENTITY=VERIFIED"
           free -h
           df -h "$HOME"

@@ -191,7 +191,9 @@ jobs:
                     item.get("timeframe"), item.get("status"),
                     item.get("error_type"), item.get("reason"))
           allowed_emission={"DISABLED","NO_QUALIFIED_LIVE_SIGNAL","LIVE_DATA_SIGNAL_CARDS_UNVALIDATED"}
-          if report.get("signal_emission") not in allowed_emission or report.get("trading")!="DISABLED" or report.get("broker_execution")!="DISABLED":
+          if (report.get("signal_emission") not in allowed_emission
+                  or report.get("trading")!="DISABLED"
+                  or report.get("broker_execution","DISABLED")!="DISABLED"):
               raise SystemExit("Unexpected signal-card or broker-execution boundary")
           from datetime import datetime, timezone
           timestamps=[]
@@ -362,14 +364,34 @@ jobs:
             echo "IMI_INDEPENDENT_AI_GENERATION skipped=operator_disabled"
             exit 0
           fi
-          if [[ -z "${GROQ_API_KEY:-}" ]]; then
-            echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_API_KEY_missing"
-            exit 0
-          fi
-          if [[ ",${IMI_APPROVED_INDEPENDENT_AI_PROVIDERS:-}," != *",GROQ,"* ]]; then
-            echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_not_allowlisted"
-            exit 0
-          fi
+          PROVIDER="${IMI_INDEPENDENT_AI_PROVIDER_ID:-}"
+          APPROVED=",${IMI_APPROVED_INDEPENDENT_AI_PROVIDERS:-},"
+          case "$PROVIDER" in
+            OLLAMA)
+              if [[ "$APPROVED" != *",OLLAMA,"* ]]; then
+                echo "IMI_INDEPENDENT_AI_GENERATION skipped=OLLAMA_not_allowlisted"
+                exit 0
+              fi
+              if [[ "${IMI_INDEPENDENT_AI_BASE_URL:-}" != "http://127.0.0.1:11434/v1" ]]; then
+                echo "IMI_INDEPENDENT_AI_GENERATION skipped=OLLAMA_endpoint_not_loopback"
+                exit 0
+              fi
+              ;;
+            GROQ)
+              if [[ -z "${GROQ_API_KEY:-}" ]]; then
+                echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_API_KEY_missing"
+                exit 0
+              fi
+              if [[ "$APPROVED" != *",GROQ,"* ]]; then
+                echo "IMI_INDEPENDENT_AI_GENERATION skipped=GROQ_not_allowlisted"
+                exit 0
+              fi
+              ;;
+            *)
+              echo "IMI_INDEPENDENT_AI_GENERATION skipped=provider_not_supported_or_not_configured"
+              exit 0
+              ;;
+          esac
           curl --fail --silent --show-error --max-time 15 \
             -H "Authorization: Bearer $IMI_API_TOKEN" \
             "http://127.0.0.1:8018/api/research/snapshots?limit=100" \

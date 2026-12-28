@@ -55,6 +55,9 @@ jobs:
           source "$HOME/.config/imi/runtime.env"
           set +a
           # Wait until the shadow-runtime deployment for this exact commit is live.
+          expected_code_sha="$IMI_DEPLOYED_GIT_SHA"
+          test -n "$expected_code_sha"
+          echo "QWEN_EXPECTED_DEPLOYED_CODE_SHA=$expected_code_sha"
           deployed=false
           for attempt in $(seq 1 90); do
             if curl --fail --silent --max-time 3 http://127.0.0.1:8018/health -o "$RUNNER_TEMP/imi-qwen-health.json"; then
@@ -63,7 +66,7 @@ jobs:
           print(json.load(open(sys.argv[1],encoding="utf-8")).get("build_commit",""))
           PY
           )"
-              if [[ "$live_sha" == "$GITHUB_SHA" ]]; then deployed=true; break; fi
+              if [[ "$live_sha" == "$expected_code_sha" ]]; then deployed=true; break; fi
             fi
             sleep 2
           done

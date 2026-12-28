@@ -14,6 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -22,6 +23,8 @@ concurrency:
 
 jobs:
   build:
+    # Publishing is never an automatic side effect of ordinary source or documentation pushes.
+    if: github.ref == 'refs/heads/independent-market-intelligence/bootstrap' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[publish-android]'))
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 45
     steps:
@@ -29,6 +32,47 @@ jobs:
         uses: actions/checkout@v4
         with:
           clean: true
+
+      - name: Require exact-commit acceptance checks before APK publication
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            -o "$RUNNER_TEMP/imi-android-acceptance-runs.json"
+          python3 - "$RUNNER_TEMP/imi-android-acceptance-runs.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          required={
+              "Independent Market Intelligence tests and package",
+              "IMI engineering quality gates",
+              "IMI VPS Final Read-Only Operations Audit",
+              "IMI VPS self-hosted runner validation",
+              "IMI Android WebView diagnostics (no release)",
+          }
+          runs=data.get("workflow_runs",[])
+          failures=[]
+          for name in sorted(required):
+              matches=[r for r in runs if r.get("name")==name]
+              if not matches:
+                  failures.append(f"{name}: MISSING")
+                  continue
+              latest=max(matches,key=lambda r:r.get("created_at",""))
+              state=f"{latest.get('status')}/{latest.get('conclusion')}"
+              print(f"ANDROID_PUBLISH_GATE {name}={state}")
+              if latest.get("status")!="completed" or latest.get("conclusion")!="success":
+                  failures.append(f"{name}: {state}")
+          if failures:
+              print("ANDROID_PUBLISH_BLOCKED: exact-commit acceptance checks are not all green")
+              for item in failures: print(" -",item)
+              raise SystemExit(1)
+          print("ANDROID_PUBLISH_ACCEPTANCE_GATES=PASS")
+          PY
 
       - name: Set up Java 17
         uses: actions/setup-java@v4

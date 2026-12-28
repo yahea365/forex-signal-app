@@ -18,19 +18,13 @@ permissions:
 
 concurrency:
   group: imi-qwen-market-advisor
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
-  qwen-market-advisory:
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 25
+  cancel-stale-engineering-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - name: Checkout IMI advisory orchestration
-        uses: actions/checkout@v4
-        with:
-          ref: independent-market-intelligence/bootstrap
-          clean: true
-
       - name: Cancel only stale whole-project Qwen audit holding the local model
         shell: bash
         env:
@@ -50,8 +44,7 @@ jobs:
           now=datetime.now(timezone.utc)
           for run in data.get("workflow_runs",[]):
               updated=datetime.fromisoformat(run["updated_at"].replace("Z","+00:00"))
-              age=now-updated.astimezone(timezone.utc)
-              if age < timedelta(minutes=25):
+              if now-updated.astimezone(timezone.utc) < timedelta(minutes=25):
                   print("QWEN_FULL_AUDIT_ACTIVE_RECENTLY; leaving it untouched",run["id"])
                   continue
               url=f"{api}/repos/{repo}/actions/runs/{run['id']}/cancel"
@@ -60,13 +53,20 @@ jobs:
                   "Accept":"application/vnd.github+json",
                   "X-GitHub-Api-Version":"2022-11-28",
               })
-              try:
-                  with urllib.request.urlopen(request,timeout=15) as response:
-                      print("STALE_QWEN_AUDIT_CANCEL_REQUESTED",run["id"],response.status)
-              except Exception as exc:
-                  print("STALE_QWEN_AUDIT_CANCEL_FAILED",run["id"],type(exc).__name__)
-                  raise
+              with urllib.request.urlopen(request,timeout=15) as response:
+                  print("STALE_QWEN_AUDIT_CANCEL_REQUESTED",run["id"],response.status)
           PY
+
+  qwen-market-advisory:
+    needs: cancel-stale-engineering-audit
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
+    steps:
+      - name: Checkout IMI advisory orchestration
+        uses: actions/checkout@v4
+        with:
+          ref: independent-market-intelligence/bootstrap
+          clean: true
 
       - name: Verify local Qwen, runtime and API configuration without exposing credentials
         shell: bash

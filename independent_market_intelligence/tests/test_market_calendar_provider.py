@@ -205,3 +205,19 @@ def test_australia_and_swiss_holiday_coverage_is_available_for_currency_pairs():
         assert result is not None
         assert set(result["covered_currencies"]) == {symbol[:3], symbol[3:]}
         assert result["coverage_status"] == "COMPLETE"
+
+
+def test_uk_bank_holiday_divisions_are_deduplicated_with_all_regions_preserved():
+    result = fetch_market_calendar_evidence(
+        "GBPUSD", "SCALP", quote(), now=NOW,
+        http_get=make_fetcher(), exchange_calendar_checker=exchange_checker, cache={},
+    )
+    assert result is not None
+    hits = [
+        item for item in result["pair_status"]["GBPUSD"]["holiday_hits"]
+        if item["source"] == "UK_GOV_BANK_HOLIDAYS" and item["date"] == "2026-12-28"
+    ]
+    assert len(hits) == 1
+    assert set(hits[0]["counties"]) == {
+        "england-and-wales", "scotland", "northern-ireland"
+    }

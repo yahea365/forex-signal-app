@@ -1,0 +1,77 @@
+name: IMI ThePopebot VPS Compatibility Audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-thepopebot-compatibility-audit.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-thepopebot-compatibility-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Read-only host and resource audit
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          echo "=== HOST ==="
+          printf 'HOSTNAME='; hostname
+          printf 'OS='; . /etc/os-release; echo "${PRETTY_NAME:-unknown}"
+          printf 'KERNEL='; uname -r
+          printf 'USER='; id -un
+          printf 'GROUPS='; id -nG
+          echo "=== CAPACITY ==="
+          nproc
+          free -b
+          uptime
+          df -h / /opt/imi /home/imi-runner 2>/dev/null || df -h /
+          echo "=== CGROUP LIMITS ==="
+          for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/cpu.max; do
+            if test -r "$f"; then echo "$f=$(cat "$f")"; fi
+          done
+          echo "=== REQUIRED TOOLCHAIN ==="
+          for tool in node npm git gh docker; do
+            if command -v "$tool" >/dev/null 2>&1; then
+              printf '%s=' "$tool"
+              case "$tool" in
+                node) node --version ;;
+                npm) npm --version ;;
+                git) git --version ;;
+                gh) gh --version | head -n1 ;;
+                docker) docker --version ;;
+              esac
+            else
+              echo "$tool=NOT_INSTALLED"
+            fi
+          done
+          if command -v docker >/dev/null 2>&1; then
+            docker compose version 2>&1 || echo "DOCKER_COMPOSE=UNAVAILABLE"
+            if docker info --format 'DOCKER_SERVER={{.ServerVersion}} CPUS={{.NCPU}} MEMORY_BYTES={{.MemTotal}} ROOT={{.DockerRootDir}} DRIVER={{.Driver}}' 2>&1; then
+              echo "DOCKER_DAEMON_ACCESS=PASS"
+            else
+              echo "DOCKER_DAEMON_ACCESS=FAIL_OR_NOT_RUNNING"
+            fi
+            docker ps --format 'CONTAINER={{.Names}} STATUS={{.Status}} PORTS={{.Ports}}' 2>&1 || true
+            docker system df 2>&1 || true
+          fi
+          echo "=== SERVICES ==="
+          for svc in docker postgresql redis-server ollama grafana-server prometheus actions.runner.yahea365-forex-signal-app.IMI-RUNNER; do
+            printf '%s=' "$svc"
+            systemctl is-active "$svc" 2>/dev/null || true
+          done
+          echo "=== LISTENING PORTS ==="
+          ss -ltn 2>/dev/null | awk 'NR==1 || /:80 |:443 |:3000 |:8018 |:11434 |:5432 |:6379 /'
+          echo "=== IMI RUNNER ==="
+          systemctl show actions.runner.yahea365-forex-signal-app.IMI-RUNNER.service -p ActiveState -p SubState -p User 2>/dev/null || true
+          echo "=== AUDIT COMPLETE ==="

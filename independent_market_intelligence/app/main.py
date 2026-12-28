@@ -201,6 +201,8 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "signal_pipeline_status": report.get("candidate_capture_status","UNKNOWN"),
             "approved_signal_publication":"AWAITING_FAMILY_MANAGER_AND_CHIEF",
             "broker_execution":"DISABLED",
+            "signal_emission":"DISABLED",
+            "trading":"DISABLED",
         })
         _write_scan_job(job)
     except Exception as exc:
@@ -212,6 +214,8 @@ def _execute_market_scan_job(job_id:str,symbols:list[str]):
             "signal_pipeline_status":"FAILED_CLOSED",
             "approved_signal_publication":"NOT_PERFORMED_AFTER_SCAN_FAILURE",
             "broker_execution":"DISABLED",
+            "signal_emission":"DISABLED",
+            "trading":"DISABLED",
         })
         _write_scan_job(job)
     finally:

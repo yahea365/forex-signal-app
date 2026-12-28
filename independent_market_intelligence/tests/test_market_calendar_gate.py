@@ -19,6 +19,10 @@ def evidence(**overrides):
         "valid_until": (NOW + timedelta(hours=12)).isoformat(),
         "coverage_status": "COMPLETE",
         "covered_currencies": ["EUR", "USD"],
+        "required_countries": ["DE", "US"],
+        "covered_countries": ["DE", "US"],
+        "required_exchange_calendars": ["EUREX", "NYSE", "CME"],
+        "covered_exchange_calendars": ["EUREX", "NYSE", "CME"],
         "pair_status": {
             "EURUSD": {
                 "market_status": "OPEN",

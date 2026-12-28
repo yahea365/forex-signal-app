@@ -21,6 +21,7 @@ from app.research.opportunity_intelligence import discover_opportunities
 from app.research.scanner_suite import run_specialist_scanners
 from app.research.outcome_api import register_discovery_candidates
 from app.research.signal_delivery import send_research_candidate
+from app.research.paper_signal_emitter import emit_paper_signal
 
 FAMILY_TIMEFRAMES = {
     "SCALP": "M5",
@@ -82,6 +83,7 @@ def run_scheduled_market_scan(
     output_dir: str | Path | None = None,
     now: datetime | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
+    signal_store: Any | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
     if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
@@ -192,6 +194,7 @@ def run_scheduled_market_scan(
                     })
                 candidate_result = candidate_registrar(verified, selected)
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
+                paper_signal = emit_paper_signal(snapshot, selected[0], signal_store) if signal_store is not None else {"status": "DISABLED_NOT_CONFIGURED"}
                 item.update({
                     "status": "COMPLETED",
                     "snapshot_id": verified["snapshot_id"],
@@ -200,7 +203,8 @@ def run_scheduled_market_scan(
                     "scanner_suite": scanner_result,
                     "opportunity_discovery": selected[0],
                     "candidate_registration": candidate_result,
-                    "signal_emission": "RESEARCH_ALERT_ONLY",
+                    "signal_emission": "PAPER_ONLY_UNVALIDATED" if paper_signal.get("status") == "PAPER_SIGNAL_CREATED" else "PAPER_ONLY_NO_QUALIFIED_SETUP",
+                    "paper_signal": paper_signal,
                     "research_alert_delivery": alert_delivery,
                     "broker_execution": "DISABLED",
                 })
@@ -253,7 +257,8 @@ def run_scheduled_market_scan(
         "items": items,
         "interpretation": "CONFIGURED_PROVIDER_SNAPSHOTS_AND_RESEARCH_DIAGNOSTICS_ONLY",
         "scientific_approval": "NOT_GRANTED",
-        "signal_emission": "DISABLED",
+        "signal_emission": "PAPER_ONLY_UNVALIDATED" if any(item.get("paper_signal", {}).get("status") == "PAPER_SIGNAL_CREATED" for item in completed_items) else "PAPER_ONLY_NO_QUALIFIED_SETUP",
+        "paper_signal_count": sum(1 for item in completed_items if item.get("paper_signal", {}).get("status") == "PAPER_SIGNAL_CREATED"),
         "broker_execution": "DISABLED",
         "trading": "DISABLED",
         "limitations": [

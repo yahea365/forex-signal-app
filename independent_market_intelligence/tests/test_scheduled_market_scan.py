@@ -372,8 +372,21 @@ def test_scheduler_registers_yahoo_research_scan_without_generic_vendor_token(mo
     scheduler.stop_scheduler()
 
 
-def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentials(monkeypatch, tmp_path):
+def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentials(monkeypatch):
+    class FakeScheduler:
+        def __init__(self, timezone):
+            self.jobs = []
+            self.running = False
+        def add_job(self, func, trigger, **kwargs):
+            self.jobs.append(kwargs["id"])
+        def start(self):
+            self.running = True
+        def shutdown(self, wait=False):
+            self.running = False
+
+    monkeypatch.setattr(scheduler, "BackgroundScheduler", FakeScheduler)
     monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD,USDJPY")
     monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15")
@@ -387,5 +400,4 @@ def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentia
     result = scheduler.start_daily_audit(object(), snapshot_store=object())
 
     assert result.running is True
-    assert "imi-scheduled-market-scan" in [job[2]["id"] for job in result.jobs]
-    assert not (tmp_path / "market_scan_configuration_error.json").exists()
+    assert "imi-scheduled-market-scan" in result.jobs

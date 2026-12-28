@@ -3,7 +3,7 @@
 This file documents the standalone Android release target.
 
 - Application ID: `app.imi.terminal`
-- Native version: `1.3.7` (`versionCode 20`)
+- Native version: `1.4.4` (`versionCode 27`)
 - Primary UI: `app/src/main/assets/index.html`
 - Build workflow: `.github/workflows/imi-android-apk.yml`
 - Release build: signed APK using the persistent IMI release keystore on the self-hosted GitHub Actions runner.
@@ -21,3 +21,13 @@ Web-only changes can be delivered through the in-app update action without repla
 
 - UI design source: existing IMI Subframe project (`45a22b3b84e4`), Institutional Dark tokens and IBM Plex typography; shared design system applied to every Android workspace and control without removing existing workflows.
 - Two-week Chief mandate: SCALP 15–20/day, SWING 1–3/day, MULTI-DAY 1/day, conditional FUTURE TURNING POINT; >70% matured out-of-sample net win-rate objective after costs. Volume is a target, never a forced-signal quota.
+
+
+## Subframe-to-APK implementation and device QA status — 2026-12-28
+
+- The connected Subframe project `45a22b3b84e4` contains 18 IMI design pages, including Command Dashboard, Chief Review Room, Signal Families, AI Advisory Hub, Paper Trading Desk, Premium Signal Card System, and the newer Signal Home/Feed/Chart/News/Chief/Registry/History pages.
+- The latest Subframe visual changes are design-source material only. They have **not** been fully ported into `app/src/main/assets/index.html`; no pixel-parity claim is permitted.
+- The latest Subframe screens have not been installed and verified on the owner's physical Samsung Galaxy A34. Android emulator and Playwright QA are separate evidence and do not replace physical-device acceptance.
+- The current native release source is 1.4.4 / versionCode 27. The signed WebView diagnostic workflow must validate against this exact release, not the superseded 1.3.6 artifact.
+- Acceptance requires a page-by-page design-to-APK comparison at 390px, Playwright interaction checks, Android 14 startup and no-black-screen evidence, then a physical-device check before declaring the UI complete.
+- The pinned Subframe design guideline is the visual source of truth: institutional dark palette, IBM Plex typography, restrained semantic colors, no unsupported performance values, and no trade action before server-verified family-manager and Chief approvals.

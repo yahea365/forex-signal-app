@@ -212,6 +212,41 @@ jobs:
           name: imi-release-bundle
           path: imi-release-bundle
 
+      - name: Verify BiQuote public endpoints from hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, math, urllib.request
+
+          def get_json(url):
+              request = urllib.request.Request(url, headers={"User-Agent": "IMI-Android-Release-QA/1.0", "Accept": "application/json"})
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  if response.status != 200:
+                      raise SystemExit(f"HTTP {response.status}: {url}")
+                  return json.loads(response.read().decode("utf-8"))
+
+          quotes = get_json("https://biquote.io/api/latest?symbols=EURUSD&symbols=GBPUSD&symbols=USDJPY")
+          if not isinstance(quotes, dict) or not isinstance(quotes.get("EURUSD"), dict):
+              raise SystemExit("BiQuote latest-ticks response shape is invalid")
+          eur = quotes["EURUSD"]
+          if not all(math.isfinite(float(eur.get(k, float("nan")))) and float(eur[k]) > 0 for k in ("bid", "ask", "mid")):
+              raise SystemExit("BiQuote EURUSD quote is missing valid bid/ask/mid")
+          print("IMI_HOST_BIQUOTE_QUOTES_PASS", eur.get("timestamp"), eur.get("marketState"))
+
+          candles = get_json("https://biquote.io/api/EURUSD/ohlc?interval=15m&limit=192")
+          bars = candles.get("bars") if isinstance(candles, dict) else None
+          closed = [b for b in (bars or []) if not b.get("isOpen") and not b.get("backfilled")]
+          if str(candles.get("symbol", "")).upper() != "EURUSD" or str(candles.get("interval", "")).lower() != "15m" or len(closed) < 120:
+              raise SystemExit(f"BiQuote EURUSD M15 OHLC invalid: closed bars={len(closed)}")
+          print("IMI_HOST_BIQUOTE_OHLC_PASS", len(closed))
+
+          news = get_json("https://biquote.io/api/news/market?language=en&country=US&maxResults=5")
+          if not isinstance(news, list):
+              raise SystemExit("BiQuote news response is not a JSON array")
+          print("IMI_HOST_BIQUOTE_NEWS_PASS", len(news))
+          PY
+
       - name: Enable KVM permissions for emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

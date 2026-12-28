@@ -1,0 +1,161 @@
+name: IMI Issue Command Bridge — Popebot and Qwen
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: imi-issue-command-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  execute-approved-command:
+    if: >-
+      github.repository == 'yahea365/forex-signal-app' &&
+      github.event.issue.user.login == 'yahea365' &&
+      github.event.issue.author_association == 'OWNER' &&
+      (github.event.issue.title == 'IMI-CMD: POPEBOT_INSPECT' ||
+       github.event.issue.title == 'IMI-CMD: QWEN_AUDIT')
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 360
+    steps:
+      - name: Verify the dedicated IMI runner and preserve workspace
+        id: verify
+        shell: bash
+        env:
+          COMMAND_TITLE: ${{ github.event.issue.title }}
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          IMI_REPO="/opt/imi/repo/independent_market_intelligence"
+          test -d "$IMI_REPO/.git"
+          BRANCH="$(git -C "$IMI_REPO" branch --show-current)"
+          SHA="$(git -C "$IMI_REPO" rev-parse HEAD)"
+          test "$BRANCH" = "independent-market-intelligence/bootstrap"
+          echo "IMI_REPO=$IMI_REPO" >> "$GITHUB_ENV"
+          echo "IMI_BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          echo "IMI_SHA=$SHA" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "Runner user: $(id -un)"
+            echo "Runner host: $(hostname)"
+            echo "IMI branch: $BRANCH"
+            echo "IMI HEAD: $SHA"
+            echo "Working tree status (read-only):"
+            git -C "$IMI_REPO" status --short
+            echo "Command title: $COMMAND_TITLE"
+            echo "ELIA projects: not accessed"
+            echo "Live trading: disabled"
+          } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
+          echo "Runner identity and IMI branch verified. No checkout, reset, clean, migration or restart performed."
+
+      - name: Inspect Popebot CLI without starting a task
+        id: popebot
+        if: github.event.issue.title == 'IMI-CMD: POPEBOT_INSPECT'
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CAPABILITY_INSPECTION.txt"
+          BOT="$HOME/.local/bin/thepopebot"
+          {
+            echo "POPEBOT CAPABILITY INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if test -x "$BOT"; then
+              echo "Binary: $BOT"
+              echo "Version:"
+              "$BOT" --version 2>&1 || true
+              echo
+              echo "CLI help:"
+              "$BOT" --help 2>&1 || true
+              echo
+              echo "Installed package metadata:"
+              PKG="$HOME/.local/lib/node_modules/thepopebot/package.json"
+              if test -f "$PKG"; then
+                node -e 'const p=require(process.argv[1]); console.log(JSON.stringify({name:p.name,version:p.version,bin:p.bin,scripts:p.scripts},null,2))' "$PKG"
+              else
+                echo "Package metadata not found at expected path."
+              fi
+            else
+              echo "Popebot executable missing: $BOT"
+              command -v thepopebot || true
+            fi
+            echo
+            echo "No Popebot task was launched. No repository files were changed."
+          } > "$REPORT"
+          cat "$REPORT"
+          test -s "$REPORT"
+
+      - name: Run independent read-only Qwen audit
+        id: qwen
+        if: github.event.issue.title == 'IMI-CMD: QWEN_AUDIT'
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://127.0.0.1:11434
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-command
+          GITHUB_WORKSPACE: /opt/imi/repo/independent_market_intelligence
+        run: |
+          set -Eeuo pipefail
+          cd "$IMI_REPO"
+          export GITHUB_SHA="$IMI_SHA"
+          curl --fail --silent --show-error --max-time 15 "$OLLAMA_URL/api/tags" > "$RUNNER_TEMP/imi-command/ollama-tags.json"
+          python3 - <<'PY'
+          import json, os
+          p=os.path.join(os.environ["RUNNER_TEMP"], "imi-command", "ollama-tags.json")
+          names=[m.get("name","") for m in json.load(open(p)).get("models",[])]
+          print("Installed Ollama models:", ", ".join(names))
+          if os.environ["IMI_QWEN_MODEL"] not in names:
+              raise SystemExit("Required exact Qwen model is missing; no fallback will be used.")
+          PY
+          python3 "$IMI_REPO/independent_market_intelligence/scripts/qwen_full_audit.py"
+          test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
+          echo "Qwen completed a read-only audit. It did not edit code or configuration."
+
+      - name: Upload command evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-command-evidence-issue-${{ github.event.issue.number }}
+          path: ${{ runner.temp }}/imi-command/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Post execution receipt to the command issue
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = context.payload.issue.title;
+            const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const verify = ${{ toJSON(steps.verify.outcome) }};
+            const popebot = ${{ toJSON(steps.popebot.outcome) }};
+            const qwen = ${{ toJSON(steps.qwen.outcome) }};
+            const body = [
+              "## IMI Runner execution receipt",
+              "",
+              `Command: ${title}`,
+              `Runner verification: ${verify}`,
+              `Popebot inspection: ${popebot}`,
+              `Qwen audit: ${qwen}`,
+              `IMI branch: ${process.env.IMI_BRANCH || "see workflow log"}`,
+              `IMI SHA: ${process.env.IMI_SHA || "see workflow log"}`,
+              "",
+              "Evidence and full report (if generated): workflow artifact attached to this run.",
+              "No live trading, ELIA changes, destructive reset, migration, or service restart was authorized.",
+              "",
+              `[Open workflow run](${runUrl})`
+            ].join("\n");
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body
+            });

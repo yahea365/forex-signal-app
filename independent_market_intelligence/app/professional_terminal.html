@@ -394,7 +394,6 @@ async function generateAllIndependentAI(button){
  }catch(e){box.innerHTML='<div class="empty error">'+esc(e.message)+'</div>'}
  finally{if(button){button.disabled=false;button.textContent='تولید چهار Candidate'}}
 }
-async 
 async function renderOffice(target,url,label){const box=$(target);box.innerHTML='<div class="loading">در حال دریافت داده ثبت‌شده…</div>';try{const d=await api(url);box.innerHTML='<div class="newsitem"><b>'+esc(label)+'</b><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;color:#b9d2e8">'+esc(JSON.stringify(d,null,2))+'</pre></div>'}catch(e){box.innerHTML='<div class="newsitem error">'+esc(e.message)+'<p class="small">این وضعیت به معنی نبود داده یا نیاز به توکن معتبر است؛ گزارش ساختگی نمایش داده نمی‌شود.</p></div>'}}
 async function loadOrganizationManifest(button){
  const status=$('orgManifestStatus'),cards=$('orgManifestCards'),central=$('orgManifestCentral');

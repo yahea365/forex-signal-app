@@ -82,6 +82,7 @@ def run_scheduled_market_scan(
     now: datetime | None = None,
     progress_callback: Callable[[dict[str, Any]], None] | None = None,
     signal_store: Any | None = None,
+    calendar_provider: Callable[[str, str], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Poll every family/symbol timeframe; isolate failures and persist the report."""
     if not isinstance(symbols, list) or not symbols or len(symbols) > 20:
@@ -203,7 +204,21 @@ def run_scheduled_market_scan(
                         technical_signal_status = type(quote_exc).__name__
                 signal_record = {"status": "DISABLED_NOT_CONFIGURED"}
                 if technical_signal is not None and signal_store is not None:
-                    signal_record = emit_live_data_signal(snapshot, technical_signal, signal_store)
+                    calendar_evidence = None
+                    if calendar_provider is not None:
+                        try:
+                            calendar_evidence = calendar_provider(symbol, family)
+                        except Exception:
+                            # Provider failure is represented as missing evidence and
+                            # the signal publisher's calendar gate fails closed.
+                            calendar_evidence = None
+                    signal_record = emit_live_data_signal(
+                        snapshot,
+                        technical_signal,
+                        signal_store,
+                        calendar_evidence=calendar_evidence,
+                        now=reference_now,
+                    )
                 alert_delivery = send_research_candidate({**selected[0], "symbol": symbol, "family": family, "timeframe": timeframe, "snapshot_id": verified["snapshot_id"]})
                 item.update({
                     "status": "COMPLETED",

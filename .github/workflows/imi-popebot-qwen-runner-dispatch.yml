@@ -46,7 +46,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -128,6 +128,38 @@ jobs:
           python3 "$SOURCE/independent_market_intelligence/scripts/qwen_full_audit.py"
           test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
           echo "Qwen completed a read-only audit. It did not edit code or configuration."
+
+      - name: Install Red Queen and verify worker prerequisites
+        id: redqueen
+        if: github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/REDQUEEN_INSTALL_REPORT.txt"
+          {
+            echo "RED QUEEN INSTALLATION — IMI"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            echo "Persistent IMI checkout: $SOURCE"
+            echo "Node: $(node --version 2>&1 || true)"
+            echo "npm: $(npm --version 2>&1 || true)"
+            echo "Claude Code: $(claude --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Codex: $(codex --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Popebot: $("$HOME/.local/bin/thepopebot" --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Qwen CLI: $(qwen --version 2>&1 || echo NOT_INSTALLED)"
+          } | tee "$REPORT"
+          NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+          if [ "$NODE_MAJOR" -lt 24 ]; then
+            echo "BLOCKED: Red Queen requires Node.js >=24; no system Node upgrade was attempted." | tee -a "$REPORT"
+            exit 2
+          fi
+          npm install --global redqueen 2>&1 | tee -a "$REPORT"
+          redqueen --version 2>&1 | tee -a "$REPORT"
+          echo "PACKAGE_INSTALLED=1" | tee -a "$REPORT"
+          echo "No redqueen init, service install, GitHub token creation, or worker launch was performed." | tee -a "$REPORT"
+          echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
+          test -s "$REPORT"
 
       - name: Upload command evidence
         if: always()

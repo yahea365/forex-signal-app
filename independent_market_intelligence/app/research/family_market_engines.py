@@ -177,6 +177,8 @@ def run_family_engine(snapshot: Any, family: str) -> dict:
     return {
         **result,
         "diagnostic_only": True,
+        "signal_voting": "FORBIDDEN",
+        "signal_emission": "DISABLED",
         "signal_role": "FAMILY_SPECIFIC_CANDIDATE_GATE_OR_CONFIRMED_PIVOT_RESEARCH",
         "standalone_signal_authority": "FORBIDDEN",
         "publication": "PENDING_MANAGER_AND_CHIEF_APPROVAL",

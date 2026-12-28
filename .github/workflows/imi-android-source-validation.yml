@@ -8,6 +8,7 @@ on:
       - ".github/workflows/imi-android-source-validation.yml"
   push:
     branches:
+      - "independent-market-intelligence/**"
       - "imi/**"
     paths:
       - "imi-android/**"

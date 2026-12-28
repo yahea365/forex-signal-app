@@ -283,21 +283,36 @@ jobs:
           PY
           )"
           if [[ "$state" == "CONFIGURED_NOT_TESTED" ]]; then
-            snapshot_id="$(cd "$HOME/imi-runtime" && "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+            selection="$(cd "$HOME/imi-runtime" && "$HOME/imi-runtime/.venv/bin/python" - <<'PY'
+          from datetime import datetime,timezone
+          import json
           from app.data.snapshot_registry import SnapshotRegistry
           registry=SnapshotRegistry("data/snapshots.sqlite3")
-          rows=registry.list(limit=100)
-          row=next((item for item in rows if item.get("timeframe")=="M5"
-                    and item.get("source")=="BIQUOTE_PUBLIC_MT5_FEED"),None)
-          if row is None:
-              raise SystemExit("No verified BiQuote M5 snapshot exists in the append-only snapshot registry")
-          snapshot=registry.get(row["snapshot_id"])
-          if snapshot is None or len(snapshot.get("candles",[])) < 120:
-              raise SystemExit("Selected Qwen smoke-test snapshot failed registry verification")
-          print(row["snapshot_id"])
+          scope_by_timeframe={"M5":"AI-SCOPE-SCALP-001","M15":"AI-SCOPE-SWING-001",
+                              "H1":"AI-SCOPE-MULTI-DAY-001","D1":"AI-SCOPE-TURNING-POINT-001"}
+          max_age_hours={"M5":6,"M15":36,"H1":72,"D1":168}
+          now=datetime.now(timezone.utc)
+          for row in registry.list(limit=200):
+              timeframe=str(row.get("timeframe","")).upper()
+              if timeframe not in scope_by_timeframe or str(row.get("source","")).casefold()!="biquote_public_mt5_feed":
+                  continue
+              source_time=datetime.fromisoformat(str(row["source_timestamp"]).replace("Z","+00:00"))
+              if source_time.tzinfo is None or (now-source_time.astimezone(timezone.utc)).total_seconds()>max_age_hours[timeframe]*3600:
+                  continue
+              snapshot=registry.get(row["snapshot_id"])
+              if snapshot is None or len(snapshot.get("candles",[]))<120:
+                  continue
+              print(json.dumps({"snapshot_id":row["snapshot_id"],"scope_id":scope_by_timeframe[timeframe],"timeframe":timeframe}))
+              break
+          else:
+              available=sorted({str(row.get("timeframe")) for row in registry.list(limit=200)})
+              raise SystemExit("No fresh verified BiQuote snapshot for an enabled AI scope; available timeframes="+",".join(available))
           PY
           )"
-            body="$(python3 -c 'import json,sys; print(json.dumps({"snapshot_id":sys.argv[1],"scope_id":"AI-SCOPE-SCALP-001"}))' "$snapshot_id")"
+            snapshot_id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["snapshot_id"])' "$selection")"
+            scope_id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["scope_id"])' "$selection")"
+            echo "QWEN_SMOKE_SCOPE=$scope_id"
+            body="$(python3 -c 'import json,sys; print(json.dumps({"snapshot_id":sys.argv[1],"scope_id":sys.argv[2]}))' "$snapshot_id" "$scope_id")"
             response_file="$RUNNER_TEMP/imi-qwen-candidate.json"
             code="$(curl --silent --show-error --max-time 240 \
               -H "Authorization: Bearer $IMI_API_TOKEN" \

@@ -19,8 +19,7 @@ def test_scan_now_queues_background_job_and_returns_without_running_it(tmp_path,
 
     assert result["status"] == "QUEUED"
     assert result["job_id"]
-    assert result["signal_emission"] == "NO_QUALIFIED_LIVE_SIGNAL"
-    assert result["live_data_signal_count"] == 0
+    assert result["signal_emission"] == "DISABLED"
     assert result["trading"] == "DISABLED"
     assert len(tasks.tasks) == 1
     assert tasks.tasks[0].func == main._execute_market_scan_job
@@ -80,7 +79,8 @@ def test_background_scan_persists_fail_closed_result(tmp_path, monkeypatch):
     assert result["status"] == "PARTIAL"
     assert result["completed_scans"] == 2
     assert result["failed_scans"] == 1
-    assert result["signal_emission"] == "DISABLED"
+    assert result["signal_emission"] == "NO_QUALIFIED_LIVE_SIGNAL"
+    assert result["live_data_signal_count"] == 0
     assert result["trading"] == "DISABLED"
 
 def test_interrupted_running_scan_is_recovered_after_process_restart(tmp_path, monkeypatch):

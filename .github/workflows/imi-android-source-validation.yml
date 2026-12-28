@@ -136,7 +136,7 @@ jobs:
             sleep 8
             adb logcat -d -v threadtime > imi-android/qa/test-results/imi-debug-startup-logcat.txt
             adb shell dumpsys activity activities > imi-android/qa/test-results/imi-debug-activities.txt
-            PID=$(adb shell pidof app.imi.terminal | tr -d '\\r')
+            PID=$(adb shell pidof app.imi.terminal | awk '{print $1}')
             if [ -z "$PID" ]; then
               echo "IMI_ANDROID_EMULATOR_PID=NOT_RUNNING_AFTER_LAUNCH"
               grep -E -i 'FATAL EXCEPTION|AndroidRuntime|Process app.imi.terminal|crash|WebView|chromium|onCreate' imi-android/qa/test-results/imi-debug-startup-logcat.txt | tail -n 160 || true

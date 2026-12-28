@@ -346,6 +346,20 @@ def fetch_market_calendar_evidence(
                     elif any(event_day > local_start for local_start, _ in matching_ranges):
                         upcoming_holiday = True
 
+        deduplicated_holidays: dict[tuple[Any, ...], dict[str, Any]] = {}
+        for hit in holiday_hits:
+            identity = (
+                hit["country"], hit["date"], hit["name"],
+                tuple(sorted(hit["types"])), hit["source"],
+            )
+            if identity not in deduplicated_holidays:
+                deduplicated_holidays[identity] = dict(hit)
+            else:
+                merged_counties = set(deduplicated_holidays[identity].get("counties") or [])
+                merged_counties.update(hit.get("counties") or [])
+                deduplicated_holidays[identity]["counties"] = sorted(merged_counties)
+        holiday_hits = list(deduplicated_holidays.values())
+
         closed_today = exchange_flags.get("closed_today", [])
         early_dates = exchange_flags.get("early_close_dates", [])
         if not isinstance(closed_today, list) or not isinstance(early_dates, list):

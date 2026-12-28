@@ -1,6 +1,12 @@
 name: IMI Qwen full independent software audit
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - .github/workflows/imi-qwen-full-audit.yml
+      - independent_market_intelligence/scripts/qwen_full_audit.py
 permissions:
   contents: read
   actions: read
@@ -44,6 +50,8 @@ jobs:
           test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
       - name: Preserve audit report on VPS runtime and as workflow artifact
         shell: bash
+        env:
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-qwen-audit
         run: |
           set -euo pipefail
           AUDIT_DIR="$HOME/imi-runtime/audits/qwen"

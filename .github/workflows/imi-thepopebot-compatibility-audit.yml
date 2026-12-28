@@ -70,6 +70,7 @@ jobs:
           printf 'XDG_RUNTIME_DIR=%s\n' "${XDG_RUNTIME_DIR:-UNSET}"
           if command -v docker >/dev/null 2>&1; then
             docker compose version 2>&1 || echo "DOCKER_COMPOSE=UNAVAILABLE"
+            docker compose ls --format json 2>&1 || echo "DOCKER_COMPOSE_LIST=UNAVAILABLE"
             if docker info --format 'DOCKER_SERVER={{.ServerVersion}} CPUS={{.NCPU}} MEMORY_BYTES={{.MemTotal}} ROOT={{.DockerRootDir}} DRIVER={{.Driver}} SECURITY={{json .SecurityOptions}}' 2>&1; then
               docker info --format '{{json .SecurityOptions}}' | grep -q rootless && echo "DOCKER_ROOTLESS=PASS" || echo "DOCKER_ROOTLESS=NOT_CONFIRMED"
               docker ps --format 'CONTAINER={{.Names}} STATUS={{.Status}} PORTS={{.Ports}}' 2>&1 || true

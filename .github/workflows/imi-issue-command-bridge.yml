@@ -1,8 +1,8 @@
 name: IMI Issue Command Bridge — Popebot and Qwen
 
 on:
-  issues:
-    types: [opened]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -18,9 +18,10 @@ jobs:
     if: >-
       github.repository == 'yahea365/forex-signal-app' &&
       github.event.issue.user.login == 'yahea365' &&
-      github.event.issue.author_association == 'OWNER' &&
-      (github.event.issue.title == 'IMI-CMD: POPEBOT_INSPECT' ||
-       github.event.issue.title == 'IMI-CMD: QWEN_AUDIT')
+      github.event.comment.user.login == 'yahea365' &&
+      github.event.comment.author_association == 'OWNER' &&
+      (github.event.comment.body == '/imi popebot-inspect' ||
+       github.event.comment.body == '/imi qwen-audit')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 360
     steps:
@@ -28,7 +29,7 @@ jobs:
         id: verify
         shell: bash
         env:
-          COMMAND_TITLE: ${{ github.event.issue.title }}
+          COMMAND_TITLE: ${{ github.event.comment.body }}
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
@@ -57,7 +58,7 @@ jobs:
 
       - name: Inspect Popebot CLI without starting a task
         id: popebot
-        if: github.event.issue.title == 'IMI-CMD: POPEBOT_INSPECT'
+        if: github.event.comment.body == '/imi popebot-inspect'
         shell: bash
         run: |
           set -uo pipefail
@@ -95,7 +96,7 @@ jobs:
 
       - name: Run independent read-only Qwen audit
         id: qwen
-        if: github.event.issue.title == 'IMI-CMD: QWEN_AUDIT'
+        if: github.event.comment.body == '/imi qwen-audit'
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
@@ -133,7 +134,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            const title = context.payload.issue.title;
+            const title = context.payload.comment.body;
             const runUrl = `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const verify = ${{ toJSON(steps.verify.outcome) }};
             const popebot = ${{ toJSON(steps.popebot.outcome) }};

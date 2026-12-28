@@ -218,9 +218,25 @@ window.imiCallbacks=window.imiCallbacks||{};
 window.imiNativeResult=function(id,result){const cb=window.imiCallbacks[id];if(cb)cb(result)};
 function page(id){
  const target=$(id);
- if(!target||!target.classList.contains('page'))return false;
- document.querySelectorAll('.page').forEach(section=>section.classList.toggle('active',section.id===id));
- document.querySelectorAll('.nav button[data-page]').forEach(button=>button.classList.toggle('active',button.dataset.page===id));
+ if(!target||!target.classList.contains('page')){
+  console.error('IMI navigation target missing or invalid:',id);
+  return false;
+ }
+ // Apply visibility directly as well as the active class. This avoids WebView
+ // CSS-cache/layout edge cases that can leave the first section painted.
+ document.querySelectorAll('.page').forEach(section=>{
+  const active=section===target;
+  section.classList.toggle('active',active);
+  section.style.setProperty('display',active?'block':'none','important');
+  section.setAttribute('aria-hidden',active?'false':'true');
+ });
+ document.querySelectorAll('.nav button[data-page]').forEach(button=>{
+  const active=button.dataset.page===id;
+  button.classList.toggle('active',active);
+  if(active)button.setAttribute('aria-current','page');
+  else button.removeAttribute('aria-current');
+ });
+ window.__imiCurrentPage=id;
  if(window.__imiUiSelfTest===true)return true;
  try{
   if(id==='live')loadLiveQuotes();
@@ -237,6 +253,7 @@ function page(id){
  }catch(error){console.error('IMI navigation error',id,error)}
  return true;
 }
+window.page=page;
 async function loadLiveQuotes(){
  const box=$('liveCards'),status=$('liveStatus');
  if(!box||!status)return;
@@ -821,6 +838,7 @@ async function refreshAll(){
 
 (function runIMINavigationButtonSelfTest(){
  const buttons=Array.from(document.querySelectorAll('.nav button[data-page]'));
+ const sections=Array.from(document.querySelectorAll('.page'));
  let passed=0;
  try{
   window.__imiUiSelfTest=true;
@@ -830,13 +848,21 @@ async function refreshAll(){
    button.click();
    if(!target.classList.contains('active'))throw Error('Navigation click did not activate page: '+id);
    if(!button.classList.contains('active'))throw Error('Navigation click did not activate button: '+id);
+   const visible=sections.filter(section=>getComputedStyle(section).display!=='none'&&section.getBoundingClientRect().height>0);
+   if(!visible.includes(target))throw Error('Navigation target is not visibly rendered: '+id);
+   if(visible.length!==1)throw Error('Expected exactly one visible page; got '+visible.length+' after '+id);
+   if(window.__imiCurrentPage!==id)throw Error('Current page state mismatch: '+id);
    passed++;
   }
   const home=buttons.find(button=>button.dataset.page==='overview');
   if(home)home.click();
+  const visibleHome=sections.filter(section=>getComputedStyle(section).display!=='none'&&section.getBoundingClientRect().height>0);
+  if(visibleHome.length!==1||visibleHome[0].id!=='overview')throw Error('Could not restore visible overview page');
   console.log('IMI_UI_BUTTON_SELFTEST_PASS '+passed+'/'+buttons.length);
+  console.log('IMI_UI_NAVIGATION_VISIBILITY_PASS '+visibleHome[0].id);
  }catch(error){
   console.error('IMI_UI_BUTTON_SELFTEST_FAIL '+error.message);
+  throw error;
  }finally{
   window.__imiUiSelfTest=false;
  }

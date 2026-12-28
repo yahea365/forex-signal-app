@@ -75,9 +75,12 @@ def fetch_biquote_economic_calendar(
     """Fetch upcoming macro releases; null actual/forecast values remain null."""
     if isinstance(limit, bool) or not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
-    selected_importance = (importance or "").strip().lower() or None
-    if selected_importance not in {None, "low", "medium", "high"}:
-        raise ValueError("importance must be low, medium, high or omitted")
+    if importance is None:
+        selected_importance = None
+    else:
+        selected_importance = str(importance).strip().lower()
+        if selected_importance not in {"low", "medium", "high"}:
+            raise ValueError("importance must be low, medium, high or omitted")
     selected_countries = None
     if countries:
         values = [part.strip().upper() for part in countries.split(",") if part.strip()]

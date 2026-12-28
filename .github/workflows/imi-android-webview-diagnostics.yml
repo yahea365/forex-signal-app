@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "imi-android-webview-diagnostics-20261226"
+      - "independent-market-intelligence/bootstrap"
     paths:
       - "imi-android/**"
       - "scripts/imi-android-qa-emulator.sh"
@@ -112,7 +113,7 @@ jobs:
       - name: Download current public release for certificate comparison
         run: |
           curl --fail --location --silent --show-error \
-            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.3.6/imi-release.apk" \
+            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.4.4/imi-release.apk" \
             --output "$RUNNER_TEMP/imi-current-release.apk"
           test -s "$RUNNER_TEMP/imi-current-release.apk"
       - name: Build signed test APK with the existing key (no release/publish)
@@ -141,19 +142,19 @@ jobs:
           test "$OLD_CERT" = "$NEW_CERT"
           BADGING="$("$AAPT" dump badging "$APK")"
           echo "$BADGING" | grep -q "package: name='app.imi.terminal'"
-          echo "$BADGING" | grep -q "versionCode='19' versionName='1.3.6'"
+          echo "$BADGING" | grep -q "versionCode='27' versionName='1.4.4'"
           mkdir -p imi-android/qa/test-results
-          cp "$APK" imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk
-          sha256sum imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk > imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk.sha256
+          cp "$APK" imi-android/qa/test-results/imi-android-1.4.4-signed-test.apk
+          sha256sum imi-android/qa/test-results/imi-android-1.4.4-signed-test.apk > imi-android/qa/test-results/imi-android-1.4.4-signed-test.apk.sha256
           echo "IMI_RELEASE_CERTIFICATE_MATCH=YES"
           echo "IMI_SIGNED_TEST_APK_READY=YES"
       - name: Upload signed test APK (not a GitHub Release)
         uses: actions/upload-artifact@v4
         with:
-          name: imi-android-1.3.6-signed-test-apk
+          name: imi-android-1.4.4-signed-test-apk
           path: |
-            imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk
-            imi-android/qa/test-results/imi-android-1.3.6-signed-test.apk.sha256
+            imi-android/qa/test-results/imi-android-1.4.4-signed-test.apk
+            imi-android/qa/test-results/imi-android-1.4.4-signed-test.apk.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -173,12 +174,12 @@ jobs:
       - name: Download the signed test APK artifact
         uses: actions/download-artifact@v4
         with:
-          name: imi-android-1.3.6-signed-test-apk
+          name: imi-android-1.4.4-signed-test-apk
           path: signed-test
       - name: Download current public release APK
         run: |
           curl --fail --location --silent --show-error \
-            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.3.6/imi-release.apk" \
+            "https://github.com/yahea365/forex-signal-app/releases/download/imi-v1.4.4/imi-release.apk" \
             --output "$RUNNER_TEMP/imi-current-release.apk"
           test -s "$RUNNER_TEMP/imi-current-release.apk"
       - name: Enable KVM permissions for emulator

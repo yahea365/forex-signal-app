@@ -7,6 +7,8 @@ on:
       - independent-market-intelligence/bootstrap
     paths:
       - .github/workflows/imi-thepopebot-compatibility-audit.yml
+      - docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
+      - docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
 
 permissions:
   contents: read

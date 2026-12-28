@@ -372,8 +372,9 @@ def test_scheduler_registers_yahoo_research_scan_without_generic_vendor_token(mo
     scheduler.stop_scheduler()
 
 
-def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentials(monkeypatch, tmp_path):
+def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentials(monkeypatch):
     monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setenv("IMI_ENABLE_SCHEDULER", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
     monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD,USDJPY")
     monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15")
@@ -388,4 +389,3 @@ def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentia
 
     assert result.running is True
     assert "imi-scheduled-market-scan" in [job[2]["id"] for job in result.jobs]
-    assert not (tmp_path / "market_scan_configuration_error.json").exists()

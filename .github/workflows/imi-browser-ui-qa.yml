@@ -125,6 +125,36 @@ jobs:
             await page.screenshot({ path: process.env.RUNNER_TEMP + '/imi-terminal-mobile.png', fullPage: true });
             expect(pageErrors, 'uncaught mobile browser errors').toEqual([]);
           });
+
+          test('every inline button handler resolves to a real function', async ({ page }) => {
+            await page.goto('http://127.0.0.1:8018/', { waitUntil: 'domcontentloaded' });
+            const missing = await page.evaluate(() => [...document.querySelectorAll('[onclick]')]
+              .map(el => {
+                const source = el.getAttribute('onclick') || '';
+                const match = source.match(/^\\s*([A-Za-z_$][\\w$]*)\\s*\\(/);
+                if (!match) return null;
+                return typeof window[match[1]] === 'function' ? null : { handler: match[1], source };
+              }).filter(Boolean));
+            expect(missing, 'every static inline control must resolve to a defined handler').toEqual([]);
+          });
+
+          test('read-only page loaders execute without uncaught browser errors', async ({ page }) => {
+            const pageErrors = [];
+            page.on('pageerror', error => pageErrors.push(error.message));
+            await page.goto('http://127.0.0.1:8018/', { waitUntil: 'domcontentloaded' });
+            await page.evaluate(async () => {
+              const calls = [
+                () => loadLiveQuotes(), () => loadChart('EURUSD'), () => loadSignals(),
+                () => loadIndependentAI(), () => loadChiefApprovedSignals(), () => loadDxy(),
+                () => loadNews(), () => loadCalendar(), () => loadAudit(), () => loadReports(),
+                () => loadFamilyManagerCandidates(null), () => loadChiefDecisionLedger(),
+                () => loadChiefInbox(), () => loadOrganizationManifest(null),
+                () => loadOrganizationReports(), () => loadNightlyOffice(), () => loadWeeklyOffice()
+              ];
+              await Promise.all(calls.map(call => Promise.resolve().then(call).catch(() => null)));
+            });
+            expect(pageErrors, 'read-only controls must not raise uncaught JavaScript errors').toEqual([]);
+          });
           EOF
           cat > "$TOOL_HOME/imi-professional-terminal.playwright.config.cjs" <<'EOF'
           module.exports = {

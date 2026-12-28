@@ -26,6 +26,19 @@ from app.research.family_contract import FAMILY_TIMEFRAMES
 from app.research.chief_decision_registry import ChiefDecisionRegistry
 from app.research.family_market_engines import run_family_engine, ENGINE_VERSIONS
 from app.data.biquote_context import fetch_biquote_economic_calendar
+from app.research.market_calendar_gate import evaluate_market_calendar_gate
+
+# A production provider must be registered explicitly. Absence is never treated
+# as proof that the relevant currency markets are open.
+MARKET_CALENDAR_EVIDENCE_PROVIDER = None
+
+
+def get_market_calendar_evidence(symbol: str, family: str) -> dict[str, Any] | None:
+    provider = MARKET_CALENDAR_EVIDENCE_PROVIDER
+    if not callable(provider):
+        return None
+    return provider(symbol, family)
+
 
 router = APIRouter(prefix="/api/signals", tags=["verified-data trading signal plans"])
 BASE = Path(__file__).resolve().parents[2]
@@ -368,6 +381,29 @@ def generate_signals(authorization: str | None = Header(default=None),
                 if calendar_status != "AVAILABLE":
                     result["chief_review_warning"]="ECONOMIC_CALENDAR_UNAVAILABLE_RISK_UNKNOWN"
                 if result.get("status") == "ACTIVE_RULE_BASED_SIGNAL":
+                    try:
+                        calendar_evidence = get_market_calendar_evidence(symbol, family)
+                    except Exception:
+                        calendar_evidence = None
+                    calendar_gate = evaluate_market_calendar_gate(
+                        calendar_evidence,
+                        symbol=symbol,
+                        family=family,
+                    )
+                    result["market_calendar_gate"] = calendar_gate
+                    if not calendar_gate["approved"]:
+                        items.append({
+                            "status": "NO_SIGNAL",
+                            "reason": "MARKET_CALENDAR_UNVERIFIED",
+                            "symbol": symbol,
+                            "family": family,
+                            "timeframe": timeframe,
+                            "snapshot_id": result.get("snapshot_id"),
+                            "candidate_direction": result.get("direction"),
+                            "market_calendar_gate": calendar_gate,
+                            "chief_review_warning": "CALENDAR_NOT_VERIFIED_NO_SIGNAL_PUBLISHED",
+                        })
+                        continue
                     # Use current provider Bid/Ask for the actual entry, never the last
                     # historical candle close. Re-anchor all risk levels to that quote.
                     entry = float(live_quote["ask"] if result["direction"] == "BUY" else live_quote["bid"])
@@ -439,6 +475,8 @@ def generate_signals(authorization: str | None = Header(default=None),
             "no_signal": sum(x.get("status") == "NO_SIGNAL" for x in items),
             "signals": items, "provider_failures": failures,
             "economic_calendar_status": calendar_status,
+            "market_calendar_gate_policy": "REQUIRED_FAIL_CLOSED_FOR_ALL_FOUR_FAMILIES",
+            "market_calendar_provider_status": "CONFIGURED" if callable(MARKET_CALENDAR_EVIDENCE_PROVIDER) else "NOT_CONFIGURED",
             "execution": "DISABLED_BY_REQUEST_UNTIL_DEMO_BRIDGE_IS_SEPARATELY_VALIDATED",
             "performance_claim": "NONE; rule-based signal plan requires forward testing and all-in-cost outcome audit"}
 

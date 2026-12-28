@@ -318,6 +318,24 @@ def test_market_scan_attaches_real_ohlc_technical_plan_only_for_directional_setu
         output_dir=tmp_path / "audits",
         now=datetime(2026, 1, 1, 4, 0, tzinfo=timezone.utc),
         signal_store=signal_store,
+        calendar_provider=lambda symbol, family: {
+            "provider_id": "TEST_OFFICIAL_CALENDAR",
+            "source_id": f"test-{symbol}-{family}-2026-01-01",
+            "source_url": "https://calendar.example.test/forex",
+            "calendar_version": "2026.01.01.1",
+            "timezone": "Europe/Berlin",
+            "retrieved_at": "2026-01-01T03:55:00+00:00",
+            "valid_until": "2026-01-01T15:55:00+00:00",
+            "coverage_status": "COMPLETE",
+            "covered_currencies": ["EUR", "USD"],
+            "pair_status": {symbol: {
+                "market_status": "OPEN",
+                "hours_status": "NORMAL",
+                "holiday_status": "NONE",
+                "liquidity_status": "NORMAL",
+                "spread_status": "NORMAL",
+            }},
+        },
     )
 
     assert report["status"] == "COMPLETED"

@@ -87,3 +87,70 @@ jobs:
             imi-android/app/build/outputs/apk/debug/app-debug.apk.sha256
           if-no-files-found: error
           retention-days: 14
+
+  android-debug-install:
+    needs: [android-debug-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android 14 emulator image
+        run: |
+          sdkmanager "platform-tools" "emulator" "system-images;android-34;google_apis;x86_64"
+      - name: Download the exact debug APK produced by this workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: imi-android-debug-apk
+          path: artifacts
+      - name: Enable KVM permissions for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: Install, launch and capture the exact APK on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: false
+          disable-animations: true
+          cores: 2
+          ram-size: 2048
+          heap-size: 512
+          script: |
+            set -euo pipefail
+            test -s artifacts/app-debug.apk
+            adb install -r artifacts/app-debug.apk
+            adb shell monkey -p app.imi.terminal 1
+            for attempt in $(seq 1 30); do
+              if adb shell pidof app.imi.terminal | tr -d '\r' | grep -q '[0-9]'; then
+                break
+              fi
+              sleep 2
+            done
+            PID="$(adb shell pidof app.imi.terminal | tr -d '\r')"
+            test -n "$PID"
+            adb shell dumpsys activity activities | grep -q 'app.imi.terminal'
+            mkdir -p imi-android/qa/test-results
+            adb shell screencap -p /sdcard/imi-debug-startup.png
+            adb pull /sdcard/imi-debug-startup.png imi-android/qa/test-results/imi-debug-startup.png
+            test -s imi-android/qa/test-results/imi-debug-startup.png
+            echo "IMI_EXACT_DEBUG_APK_INSTALL=PASS"
+            echo "IMI_EXACT_DEBUG_APK_LAUNCH=PASS"
+            echo "IMI_ANDROID_EMULATOR_PID=$PID"
+      - name: Upload exact APK installation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-android-debug-install-evidence
+          path: imi-android/qa/test-results/imi-debug-startup.png
+          if-no-files-found: warn
+          retention-days: 7

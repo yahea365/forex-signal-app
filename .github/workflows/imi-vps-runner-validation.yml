@@ -231,10 +231,26 @@ jobs:
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
-          curl --fail --silent --show-error --max-time 120 -X POST \
-            -H "Authorization: Bearer $IMI_API_TOKEN" \
-            "http://127.0.0.1:8018/api/signals/generate?symbols=EURUSD" \
-            -o /tmp/imi-signal-generation.json
+          # Public OHLC providers can transiently rate-limit or time out. Retry the
+          # same real-data request with bounded backoff; never substitute synthetic data.
+          for attempt in 1 2 3; do
+            http_code="$(curl --silent --show-error --max-time 120 -X POST \
+              -H "Authorization: Bearer $IMI_API_TOKEN" \
+              "http://127.0.0.1:8018/api/signals/generate?symbols=EURUSD" \
+              -o /tmp/imi-signal-generation.json -w '%{http_code}' || true)"
+            echo "IMI_SIGNAL_PLAN_HTTP=$http_code attempt=$attempt"
+            if [[ "$http_code" == "200" ]]; then
+              clean="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/imi-signal-generation.json").read_text())
+          print("yes" if data.get("count")==4 and not data.get("provider_failures") else "no")
+          PY
+              )"
+              if [[ "$clean" == "yes" ]]; then break; fi
+            fi
+            if [[ "$attempt" != "3" ]]; then sleep $((attempt * 10)); fi
+          done
           python - <<'PY'
           import json
           from pathlib import Path

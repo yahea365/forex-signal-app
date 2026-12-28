@@ -221,3 +221,22 @@ def test_uk_bank_holiday_divisions_are_deduplicated_with_all_regions_preserved()
     assert set(hits[0]["counties"]) == {
         "england-and-wales", "scotland", "northern-ireland"
     }
+
+
+def test_provider_supports_each_of_the_four_signal_family_horizons():
+    expected = {
+        "SCALP": 1,
+        "SWING": 3,
+        "MULTI_DAY": 7,
+        "FUTURE_TURNING_POINT": 3,
+    }
+    for family, horizon_days in expected.items():
+        result = fetch_market_calendar_evidence(
+            "EURUSD", family, quote(), now=NOW,
+            http_get=make_fetcher(),
+            exchange_calendar_checker=exchange_checker,
+            cache={},
+        )
+        assert result is not None
+        assert result["horizon_days"] == horizon_days
+        assert result["session_context"]["holiday_calendar_status"] == "VERIFIED_VERSIONED_CALENDAR"

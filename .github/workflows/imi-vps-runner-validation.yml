@@ -254,6 +254,36 @@ jobs:
               raise SystemExit("Signal generation must state its performance-validation limitation")
           PY
 
+      - name: Verify persistent paper account and broker isolation
+        if: always()
+        run: |
+          set -euo pipefail
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          curl --fail --silent --show-error --max-time 15 \
+            -H "Authorization: Bearer $IMI_API_TOKEN" \
+            http://127.0.0.1:8018/api/paper-trading/account \
+            -o /tmp/imi-paper-account.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("/tmp/imi-paper-account.json").read_text())
+          print("IMI_PAPER_ACCOUNT", data.get("account_id"),
+                "starting_balance_usd", data.get("starting_balance_usd"),
+                "balance_usd", data.get("balance_usd"),
+                "equity_usd", data.get("equity_usd"),
+                "fixed_lot_size", data.get("fixed_lot_size"),
+                "open_positions", len(data.get("open_positions",[])),
+                "closed_positions", len(data.get("closed_positions",[])),
+                "ledger", data.get("ledger"),
+                "broker_execution", data.get("broker_execution"))
+          if data.get("starting_balance_usd") != 100.0 or data.get("fixed_lot_size") != 0.01:
+              raise SystemExit("Paper account does not match the approved $100 / 0.01 lot baseline")
+          if data.get("broker_execution") != "DISABLED":
+              raise SystemExit("Paper account must never route broker orders")
+          PY
+
       - name: Verify end-to-end external AI advisory review (non-gating)
         if: always()
         continue-on-error: true

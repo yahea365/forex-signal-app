@@ -159,6 +159,7 @@ def test_scheduler_registers_market_polling_only_after_explicit_enable(monkeypat
     assert "imi-scheduled-market-scan" not in scheduler._scheduler.jobs
     scheduler.stop_scheduler()
 
+    monkeypatch.setenv("IMI_MARKET_DATA_PROVIDER", "generic")
     monkeypatch.setattr(scheduler.ProviderConfig, "from_env", classmethod(lambda cls: type("Cfg", (), {"provider_id": "approved-test"})()))
     monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "approved-test")
     monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
@@ -369,3 +370,22 @@ def test_scheduler_registers_yahoo_research_scan_without_generic_vendor_token(mo
     scheduler.start_daily_audit(object(), snapshot_store=object())
     assert "imi-scheduled-market-scan" in scheduler._scheduler.jobs
     scheduler.stop_scheduler()
+
+
+def test_scheduler_defaults_to_approved_biquote_without_generic_vendor_credentials(monkeypatch, tmp_path):
+    monkeypatch.setattr(scheduler, "_scheduler", None)
+    monkeypatch.setenv("IMI_MARKET_SCAN_ENABLED", "true")
+    monkeypatch.setenv("IMI_MARKET_SCAN_SYMBOLS", "EURUSD,GBPUSD,USDJPY")
+    monkeypatch.setenv("IMI_MARKET_SCAN_INTERVAL_MINUTES", "15")
+    monkeypatch.delenv("IMI_MARKET_DATA_PROVIDER", raising=False)
+    monkeypatch.setenv("IMI_APPROVED_DATA_SOURCES", "BIQUOTE_PUBLIC_MT5_FEED")
+    monkeypatch.setattr(
+        scheduler.ProviderConfig, "from_env",
+        classmethod(lambda cls: (_ for _ in ()).throw(AssertionError("BiQuote must not require generic vendor credentials"))),
+    )
+
+    result = scheduler.start_daily_audit(object(), snapshot_store=object())
+
+    assert result.running is True
+    assert "imi-scheduled-market-scan" in [job[2]["id"] for job in result.jobs]
+    assert not (tmp_path / "market_scan_configuration_error.json").exists()

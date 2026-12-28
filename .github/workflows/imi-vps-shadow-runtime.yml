@@ -132,7 +132,7 @@ jobs:
           set_runtime_var IMI_SPECIALIST_ROLE_ROUTES ""
           set_runtime_var IMI_ALLOWED_SPECIALIST_GATEWAY_HOSTS ""
           set_runtime_var IMI_SPECIALIST_GATEWAY_PROTOCOL ""
-          set_runtime_var IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL ""
+          set_runtime_var IMI_SPECIALIST_ESTIMATED_COST_USD_PER_CALL 0.0
           set_runtime_var GROQ_API_KEY ""
 
           curl --fail --silent --show-error --max-time 3 http://127.0.0.1:11434/api/tags |

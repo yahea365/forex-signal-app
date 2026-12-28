@@ -7,6 +7,30 @@ from app.research.live_signal_emitter import emit_live_data_signal
 from app.signals import SignalStore
 
 
+TEST_NOW = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
+
+
+def make_calendar_evidence(**overrides):
+    value = {
+        "provider_id": "TEST_OFFICIAL_CALENDAR",
+        "source_id": "test-calendar-2026-12-24",
+        "source_url": "https://calendar.example.test/forex",
+        "calendar_version": "2026.12.24.1",
+        "timezone": "Europe/Berlin",
+        "retrieved_at": (TEST_NOW - timedelta(minutes=5)).isoformat(),
+        "valid_until": (TEST_NOW + timedelta(hours=12)).isoformat(),
+        "coverage_status": "COMPLETE",
+        "covered_currencies": ["EUR", "USD"],
+        "pair_status": {"EURUSD": {
+            "market_status": "OPEN", "hours_status": "NORMAL",
+            "holiday_status": "NONE", "liquidity_status": "NORMAL",
+            "spread_status": "NORMAL",
+        }},
+    }
+    value.update(overrides)
+    return value
+
+
 def make_snapshot():
     start = datetime(2026, 12, 1, tzinfo=timezone.utc)
     candles = []
@@ -49,7 +73,7 @@ def make_plan(direction="BUY"):
 
 def test_emits_live_quote_anchored_signal_card(tmp_path):
     store = SignalStore(str(tmp_path / "signals.sqlite3"))
-    result = emit_live_data_signal(make_snapshot(), make_plan(), store)
+    result = emit_live_data_signal(make_snapshot(), make_plan(), store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
     assert result["status"] == "LIVE_DATA_SIGNAL_CARD_CREATED"
     signal = store.get(result["signal_id"])
     assert signal["direction"] == "BUY"
@@ -66,7 +90,7 @@ def test_sell_signal_uses_bid_and_correct_level_geometry(tmp_path):
     plan["entry"] = plan["live_quote"]["bid"]
     plan["stop_loss"] = plan["entry"] + 0.0015
     plan["take_profits"] = [plan["entry"] - 0.0015 * n for n in (1, 2, 3)]
-    result = emit_live_data_signal(make_snapshot(), plan, store)
+    result = emit_live_data_signal(make_snapshot(), plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
     assert result["status"] == "LIVE_DATA_SIGNAL_CARD_CREATED"
     signal = store.get(result["signal_id"])
     assert signal["reference_price"] == plan["live_quote"]["bid"]
@@ -85,7 +109,7 @@ def test_emission_is_idempotent_for_snapshot_family_pair(tmp_path):
     store = SignalStore(str(tmp_path / "signals.sqlite3"))
     snapshot = make_snapshot()
     plan = make_plan()
-    first = emit_live_data_signal(snapshot, plan, store)
+    first = emit_live_data_signal(snapshot, plan, store, calendar_evidence=make_calendar_evidence(), now=TEST_NOW)
     second = emit_live_data_signal(snapshot, plan, store)
     assert first["status"] == "LIVE_DATA_SIGNAL_CARD_CREATED"
     assert second["status"] == "ALREADY_EMITTED"
@@ -98,3 +122,25 @@ def test_mismatched_entry_side_is_rejected(tmp_path):
     plan["live_quote"]["entry_side"] = "BID"
     with pytest.raises(ValueError, match="entry side"):
         emit_live_data_signal(make_snapshot(), plan, store)
+
+def test_missing_calendar_blocks_actionable_signal(tmp_path):
+    store = SignalStore(str(tmp_path / "signals.sqlite3"))
+    result = emit_live_data_signal(make_snapshot(), make_plan(), store, now=TEST_NOW)
+    assert result["status"] == "SKIPPED_MARKET_CALENDAR_GATE"
+    assert result["calendar_gate"]["approved"] is False
+    assert "CALENDAR_EVIDENCE_MISSING" in result["calendar_gate"]["reasons"]
+    assert store.list() == []
+
+
+def test_holiday_or_early_close_blocks_actionable_signal(tmp_path):
+    store = SignalStore(str(tmp_path / "signals.sqlite3"))
+    calendar = make_calendar_evidence()
+    calendar["pair_status"]["EURUSD"]["hours_status"] = "EARLY_CLOSE"
+    result = emit_live_data_signal(
+        make_snapshot(), make_plan(), store,
+        calendar_evidence=calendar, now=TEST_NOW,
+    )
+    assert result["status"] == "SKIPPED_MARKET_CALENDAR_GATE"
+    assert "NON_STANDARD_MARKET_HOURS" in result["calendar_gate"]["reasons"]
+    assert store.list() == []
+

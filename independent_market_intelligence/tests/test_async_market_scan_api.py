@@ -49,6 +49,40 @@ def test_scan_now_reuses_existing_running_job(tmp_path, monkeypatch):
     assert tasks.tasks == []
 
 
+def test_latest_candidates_exposes_live_signal_card_state_without_promoting_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "ENV", "development")
+    monkeypatch.setattr(main, "API_TOKEN", "")
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    audits = tmp_path / "audits"
+    audits.mkdir()
+    report = {
+        "status": "COMPLETED", "run_id": "scan-001",
+        "interpretation": "VERIFIED_PROVIDER_SNAPSHOTS",
+        "requested_scans": 1, "completed_scans": 1, "failed_scans": 0,
+        "signal_emission": "LIVE_DATA_SIGNAL_CARDS_UNVALIDATED",
+        "live_data_signal_count": 1, "broker_execution": "DISABLED",
+        "trading": "DISABLED", "scientific_approval": "NOT_GRANTED",
+        "items": [{
+            "status": "COMPLETED", "symbol": "EURUSD", "family": "SCALP",
+            "timeframe": "M5", "snapshot_id": "snapshot-001",
+            "snapshot_sha256": "a" * 64,
+            "source_timestamp": "2026-12-28T05:00:00+00:00",
+            "opportunity_discovery": {"candidate_direction": "BUY"},
+            "technical_signal": {"direction": "BUY"},
+            "signal_record": {"status": "LIVE_DATA_SIGNAL_CARD_CREATED", "signal_id": "signal-001"},
+        }],
+    }
+    (audits / "market_scan_latest.json").write_text(json.dumps(report))
+
+    result = main.latest_research_candidates(authorization=None)
+
+    assert result["live_data_signal_count"] == 1
+    assert result["signal_emission"] == "LIVE_DATA_SIGNAL_CARDS_UNVALIDATED"
+    assert result["broker_execution"] == "DISABLED"
+    assert result["trading"] == "DISABLED"
+    assert result["items"][0]["signal_record"]["signal_id"] == "signal-001"
+
+
 def test_scan_job_status_is_authorized_and_returns_persisted_state(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "ENV", "development")
     monkeypatch.setattr(main, "API_TOKEN", "")

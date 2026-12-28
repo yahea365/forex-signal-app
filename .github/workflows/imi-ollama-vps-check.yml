@@ -75,15 +75,14 @@ jobs:
           state="$(python3 - "$status_file" <<'PY'
           import json,sys
           data=json.load(open(sys.argv[1],encoding="utf-8"))
-          print("QWEN_GENERATOR_STATUS",data.get("status"))
-          print("QWEN_PROVIDER",data.get("provider_id"))
-          print("QWEN_MODEL",data.get("model_id"))
+          print("QWEN_GENERATOR_STATUS",data.get("status"),file=sys.stderr)
+          print("QWEN_PROVIDER",data.get("provider_id"),file=sys.stderr)
+          print("QWEN_MODEL",data.get("model_id"),file=sys.stderr)
           if data.get("provider_id") != "OLLAMA" or data.get("local_provider") is False:
               raise SystemExit("Local Ollama is not the configured fifth-family provider")
           print(data.get("status",""))
           PY
           )"
-          state="$(printf '%s\\n' "$state" | tail -n 1)"
           if [[ "$state" == "CONFIGURED_NOT_TESTED" ]]; then
             snapshot_id="$(python3 - "$HOME/imi-runtime/data/audits/market_scan_latest.json" <<'PY'
           import json,sys

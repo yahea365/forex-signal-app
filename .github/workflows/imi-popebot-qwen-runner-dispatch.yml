@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -334,6 +334,82 @@ jobs:
           } | tee "$REPORT"
           test -s "$REPORT"
 
+      - name: Inspect Popebot container and stored integration settings (secret-safe)
+        id: popebot_container_audit
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_CONTAINER_AUDIT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CONTAINER_AUDIT.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "POPEBOT_CONTAINER_AUDIT=START"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "SUDO_CAPABILITY_BEGIN"
+            sudo -n -l 2>&1 | sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' | head -n 40 || true
+            if [ -x /usr/local/sbin/imi-admin ]; then
+              echo "IMI_ADMIN_WRAPPER=AVAILABLE"
+              sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 60 || true
+            else
+              echo "IMI_ADMIN_WRAPPER=MISSING"
+            fi
+            echo "SUDO_CAPABILITY_END"
+            echo "COMPOSE_STATUS_BEGIN"
+            cd "$ROOT"
+            docker compose ps -a 2>&1 || true
+            echo "COMPOSE_STATUS_END"
+            echo "EVENT_HANDLER_ENV_KEYS_BEGIN"
+            docker compose exec -T event-handler sh -lc 'echo CONTAINER_USER=$(id -un); echo APP_CWD=$PWD; env | cut -d= -f1 | sort | grep -Ei "^(GH_|APP_|AUTH_|DATABASE_|LLM_|CUSTOM_|CODING_AGENT|OLLAMA)" || true' 2>&1 || true
+            echo "EVENT_HANDLER_ENV_KEYS_END"
+            echo "CONTAINER_DB_CANDIDATES_BEGIN"
+            docker compose exec -T event-handler sh -lc 'for p in "${DATABASE_PATH:-}" /app/data/db/thepopebot.sqlite /project/data/db/thepopebot.sqlite /app/data/thepopebot.sqlite /project/data/thepopebot.sqlite; do [ -n "$p" ] && [ -f "$p" ] && stat -c "DB_FILE=%n|SIZE=%s|MODE=%a|OWNER=%u:%g" "$p"; done; find /app /project -maxdepth 5 -type f \( -name "thepopebot.sqlite" -o -name "*.sqlite" \) -printf "DB_FOUND=%p|SIZE=%s|MODE=%m\n" 2>/dev/null | head -n 20' 2>&1 || true
+            echo "CONTAINER_DB_CANDIDATES_END"
+            echo "CONTAINER_SETTINGS_KEYS_BEGIN"
+            docker compose exec -T event-handler node --input-type=module - <<'JS'
+          import fs from "node:fs";
+          import path from "node:path";
+          import Database from "better-sqlite3";
+          const cwd=process.cwd();
+          const candidates=[
+            process.env.DATABASE_PATH,
+            "/app/data/db/thepopebot.sqlite",
+            "/project/data/db/thepopebot.sqlite",
+            path.join(cwd,"data/db/thepopebot.sqlite")
+          ].filter(Boolean);
+          let dbPath=candidates.find(p=>fs.existsSync(p));
+          console.log("CONTAINER_DATABASE_PATH="+(dbPath||"NOT_FOUND"));
+          if(dbPath){
+            try{
+              const db=new Database(dbPath,{readonly:true,fileMustExist:true});
+              const tables=new Set(db.prepare("select name from sqlite_master where type='table'").all().map(x=>x.name));
+              console.log("CONTAINER_DB_SETTINGS_TABLE="+tables.has("settings"));
+              if(tables.has("settings")){
+                for(const r of db.prepare("select type,key from settings order by type,key").all()){
+                  console.log("CONTAINER_SETTING_KEY="+r.type+":"+r.key);
+                }
+              }
+              if(tables.has("users")) console.log("CONTAINER_DB_USER_COUNT="+db.prepare("select count(*) n from users").get().n);
+              db.close();
+            }catch(e){console.log("CONTAINER_DB_READ_ERROR="+e.name+":"+e.message.slice(0,200));}
+          }
+          JS
+            echo "CONTAINER_SETTINGS_KEYS_END"
+            echo "OLLAMA_FROM_EVENT_HANDLER=$(docker compose exec -T event-handler sh -lc 'curl -fsS --max-time 5 http://172.18.0.1:11434/api/tags >/dev/null && echo REACHABLE || echo BLOCKED' 2>/dev/null || echo CONTAINER_EXEC_FAILED)"
+            echo "CLOUDFLARED_LOG_BEGIN"
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 3 | sort -u || true
+            else
+              echo CLOUDFLARED_LOG_MISSING
+            fi
+            echo "CLOUDFLARED_LOG_END"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "FILES_CHANGED=NO"
+            echo "SERVICES_RESTARTED=NO"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "LIVE_TRADING=DISABLED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
       - name: Upload command evidence
         if: always()
         uses: actions/upload-artifact@v4

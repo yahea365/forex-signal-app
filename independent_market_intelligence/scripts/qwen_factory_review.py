@@ -75,10 +75,10 @@ def evidence_is_real(item: dict, sources: dict[str, list[str]]) -> bool:
     rel = item.get("file")
     line = item.get("line")
     snippet = item.get("evidence", "").strip()
-    if rel not in sources or not isinstance(line, int) or line < 1 or line > len(sources[rel]) or not snippet:
+    if rel not in sources or type(line) is not int or line < 1 or line > len(sources[rel]) or len(snippet) < 8:
         return False
     source_line = sources[rel][line - 1].strip()
-    return snippet in source_line or source_line in snippet
+    return bool(source_line) and snippet in source_line
 
 def main() -> int:
     chunks, sources = [], {}
@@ -133,8 +133,12 @@ def main() -> int:
         for item in review["findings"] + review["security_checks"]:
             if not isinstance(item, dict) or not evidence_is_real(item, sources):
                 raise ValueError("evidence does not match the cited source line")
-        if any(x.get("result") != "PASS" for x in review["security_checks"]) and review["verdict"] == "PASS":
-            raise ValueError("PASS verdict conflicts with security check results")
+        failed_checks = any(x.get("result") != "PASS" for x in review["security_checks"])
+        serious_findings = any(x.get("severity") in {"HIGH", "CRITICAL"} for x in review["findings"])
+        if review["verdict"] == "PASS" and (failed_checks or serious_findings or review["findings"] or review["test_gaps"]):
+            raise ValueError("PASS requires zero findings, zero test gaps, and all checks PASS")
+        if review["verdict"] == "PASS_WITH_NOTES" and (failed_checks or serious_findings):
+            raise ValueError("PASS_WITH_NOTES cannot contain failed checks or high/critical findings")
     except Exception as exc:
         reason = str(exc)
         review = {

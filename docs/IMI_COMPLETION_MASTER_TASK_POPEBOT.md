@@ -1,41 +1,50 @@
-# IMI COMPLETION MASTER TASK — QWEN / POPEBOT
+# IMI — POPEBOT IMPLEMENTATION ORDER
 
-## Assignment
-Independently assess whether you can directly implement, test, and take Independent Market Intelligence (IMI) to a professional, operational, user-testable state. This is an execution task, not a generic roadmap or documentation-only PR.
+Repository: yahea365/forex-signal-app
+ONLY integration branch: imi/popebot-qwen-workbench
+Runtime baseline: independent-market-intelligence/bootstrap
+Owner: Chief / project owner. Implementer: Popebot. Independent reviewer: Qwen/Ollama.
 
-## Repo and safety
-- Repo: https://github.com/yahea365/forex-signal-app
-- Branch: independent-market-intelligence/bootstrap
-- Work only in IMI-owned source, workflow, config-template, test and docs paths.
-- Absolutely do not modify ELIA QUANT, ELIA98, ELIA65, their APKs, branches, packages, runtime or data.
-- No live trading, broker orders, fabricated quotes/signals/win rates/test evidence, secret disclosure, destructive migration/reset, production deployment or service restart without explicit approval.
-- Preserve current data and compatibility; use incremental fixes and tests.
+## Mission — execute, do not write another roadmap
+Consolidate all useful, non-duplicative IMI improvements from the source branches and open PRs below into this branch. Reconcile against the latest baseline. Then run the full relevant test suite and prepare a verified result for Qwen. Do not merge PR heads wholesale: several are stale/divergent and GitHub reports them non-mergeable. Cherry-pick useful commits or port file-level changes, resolving overlaps against the newest source.
 
-## First deliverable: capability proof + immediate execution
-Inspect actual repository, branch/SHA, workflows, source, test suite, VPS/Runner/Ollama availability, market providers and current APK/build/runtime evidence. State what you can actually read/write/run/build/dispatch/deploy and what exact permission/tool is missing. Identify defects with evidence, file/symbol/line, severity, impact and fix. Then begin safe, concrete code/test fixes immediately; do not stop at an audit or plan.
+## Source queue
+- PR #89 merged: pair-specific fail-closed market calendar/session gate. Verify present in baseline; do not duplicate.
+- PR #90 merged: deterministic Chief/Qwen inbox test. Verify present; do not duplicate.
+- PR #88 merged: user-scoped GitHub CLI + ThePopebot CLI bootstrap. Verify actual runtime capability; CLI install is not proof Docker-backed Popebot service works.
+- PR #86 merged: current Android WebView regression suite. Verify and preserve.
+- PR #74 / imi/security-office-external-ai-governance-2026-12-26: integrate security office, classification, fail-closed egress and sanitized external-review governance. No external provider activation.
+- PR #65 / feat/imi-live-data-signal-cards-20261224: selectively integrate real-data signal emitter, append-only persistence, provenance, idempotency, scan wiring, quality objectives and roadmap. Preserve no-fabrication, no-performance-claim, Chief gate and no-broker rules.
+- PR #63 / feat/imi-chief-led-organization-command-center: integrate Chief authority, four independent family reporting, advisory AI and append-only decision ledger. Reconcile with more complete existing organization implementation; no duplicate parallel systems.
+- PR #62 / fix/imi-android-launch-smoke-required: enforce emulator install/launch success before APK publication. Keep it blocking.
+- PR #51 / imi/1.2.4-network-resilience: integrate per-route feed isolation, bounded network recovery and correct provenance only if newer/better than baseline.
+- PR #43 / fix/imi-vps-scan-progress-and-timeout: integrate durable scan progress and stale-job recovery only after reviewing all 35 commits and workflow changes. Do not copy unrelated Android secret injection or broaden workflow triggers.
+- PR #41 native Android shell: review security allowlist, UX, API wiring and build; port only useful compatible pieces after comparing current Android 1.4.4 implementation.
+- PR #19 / imi/ollama-local-runtime: integrate loopback-only Ollama adapter and tests; no public endpoint or external fallback.
+- PR #15 four-family research dashboard: inspect all latest commits; large draft may contain already-present baseline improvements. Select only missing, useful, non-duplicative code.
+- PR #18 Windows bootstrap: defer unless a concrete IMI requirement justifies it; active deployment target is Ubuntu/VPS.
+- PR #64: selectively review tool-routing improvements. Reject its non-blocking emulator-smoke relaxation; PR #62's successful launch gate remains mandatory.
+- Also inspect all other IMI-scoped branches and open PRs, including fail-closed calendar, Android terminal, paper-signal lifecycle, live-data adapters, VPS fixes and WebView repairs. Detect duplicates and superseded branches.
 
-## Required operational IMI
-1. **Real market data:** app/backend connection; valid provider data with source, timestamp, timezone, freshness, spread/quality and provider health. Fail closed on missing/stale/invalid/closed-market/low-quality prices; explain scan blockers. No fallbacks that silently fake data.
-2. **Calendar/sessions:** economic calendar, trading sessions and official holidays across major forex centers; closures, reduced liquidity, altered hours and stale prices; store source/timezone/update/freshness.
-3. **Four independent signal engines:** SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT; distinct logic/manager/config, tests and reports. Real-data candidates include pair, direction, time/source, entry/zone, SL, targets, rationale, risk, invalidation, quality, lifecycle. Show candidates and rejection reasons transparently; avoid Chief over-filtering valid signals.
-4. **Chief governance:** Chief is final approver for every signal and every new operational tool. Evidence-based approve/reject, reason and audit log. No publish or paper trade without approval.
-5. **AI / research:** QWEN+Ollama together are ONE fifth advisory family for all four managers; they cannot publish signals, add tools, change code/config or trade. External independent AI adviser is separate; if unavailable, label unavailable, never pretend connected. AI Board must show source/time/evidence/caveats. Invention lab proposals require Chief approval and tests.
-6. **Evaluation:** reproducible back/forward/OOS testing; costs/spread/slippage assumptions, sample size, expectancy, drawdown, win rate and statistical uncertainty. Never claim performance without recorded evidence.
-7. **Paper trading only:** $100 starting balance, 0.01 lot preference; approved signals only, risk controls, lifecycle, P&L/equity and persistent ledger. Live trading remains disabled.
-8. **Professional UI:** premium institutional dark Android/web terminal, functional navigation and screens for Chief, four families, AI Board, invention lab, signals, charts, DXY/news/calendar, audits/reports, paper ledger, data/model labs. UI must actually connect to API and show real status/error states.
-9. **Engineering/security:** API integration, auth/config/secrets, validated input, persistence and source-of-truth consistency; investigate SQLite/PostgreSQL/Redis and 35-SQLite issue; backups/restore, logs/metrics, monitoring and safe failures. No credentials committed.
-10. **Android evidence:** build debug APK, install/start on emulator/device, capture logcat/activity/screenshot, test backend connection/data refresh/scan/approval/paper ledger/failure states, record version and checksum. Debug APK is user-testable only; don't call release-ready without release-signing/release checks.
+## Required procedure
+1. Inspect runner identity, Popebot CLI help/version/package metadata, Docker/Compose availability, Qwen/Ollama endpoint/model, repository state and available permissions. Preserve all pre-existing work; never run reset/clean.
+2. Establish current baseline SHA and this branch SHA. Create a safe worktree for this branch; do not overwrite the VPS runtime checkout or its dirty files.
+3. Build a branch/PR/commit inventory. Record source SHA, target/base SHA, changed files, checks and open PR state.
+4. Port only useful changes into this branch. Keep each logical integration in a separate commit and record source PR/commit provenance.
+5. Keep strict emulator launch as a blocking APK publication gate. Keep all secrets out of build artifacts and APK source.
+6. Run backend unit/integration/security/contract tests, Python compile, Android build, WebView/Playwright tests and emulator install/launch where supported. Record exact commands and pass/fail.
+7. Request Qwen's independent read-only review of the final diff and logs. Fix material findings and rerun affected tests.
+8. Only after integration and validation, close or retarget obsolete PRs as appropriate, then delete redundant IMI source branches. Preserve this integration branch, baseline, default branch, all ELIA references and any uncertain/active branch. Verify remote inventory after cleanup.
+9. Update POPEBOT_QWEN_HANDOFF.md and both master task files with exact accepted/rejected/deferred list, SHAs, tests and deleted/preserved branches.
 
-## Execution order
-A. Establish state and inspect latest failures; separate build success, Playwright, emulator install/start, and actual app/backend functionality.
-B. Run unit/integration/security/contract tests; reproduce failures; audit workflow triggers, shell compatibility, permissions/secrets, branch/SHA, and jobs that falsely claim success.
-C. Test provider/API health read-only and trace data through signal engines and Chief approval.
-D. Fix concrete blockers in source/tests; no roadmap-only PRs.
-E. Implement highest-priority missing operations in safe increments, preserving user data.
-F. Build and verify APK + backend connectivity + real data + scan + Chief gate + paper ledger + reports + fail states.
-G. Return execution receipt: commits/PRs, changed files, commands/workflows, evidence/artifacts, tests pass/fail, actual runtime status, remaining blockers and next tasks.
+## Strict exclusions
+- IMI paths only. Never touch ELIA QUANT, ELIA98, ELIA65/YK65 branches, APKs, packages, runtime or data.
+- No live trading, broker orders, external provider activation, paid service, production deploy, service restart, credential change, destructive migration/reset, database wipe or secret disclosure.
+- Preserve all existing data and user changes.
+- Chief alone approves signals, new tools and production changes. Qwen is advisory only.
+- Four families: SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT. Qwen/Ollama is advisory fifth family, not a signal publisher or code editor.
+- $100 paper balance and 0.01 lot preference only; paper mode remains gated by Chief approval.
+- Never fabricate prices, signals, results, tests or win rates.
 
-## Honest status
-For each requirement mark IMPLEMENTED+TESTED, IMPLEMENTED+NOT TESTED, PARTIAL, BLOCKED or NOT IMPLEMENTED. Include evidence, time, SHA and logs. A build/UI alone is not operational completion. If unable to write/run, provide exact patch or Runner job and identify the blocker. Work autonomously on safe IMI-only code; ask only for genuinely required access or risky production approval.
-
-**Start now:** inspect, diagnose, execute safe fixes, and determine whether you can deliver an operational user-testable IMI. Report real results, not just intentions.
+## Completion receipt
+Commit SHAs; exact source PRs/commits integrated; rejected/deferred sources and reasons; changed files; test commands and actual counts; APK/emulator evidence; Qwen review result; deleted and preserved branches; blockers. No claim of completion without evidence.

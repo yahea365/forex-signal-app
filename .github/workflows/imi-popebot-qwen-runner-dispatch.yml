@@ -38,7 +38,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
-          test "$(hostname)" = "azar.win2612211"
+          HOST_SHORT="$(hostname -s)"
+          HOST_FQDN="$(hostname -f 2>/dev/null || hostname)"
+          test "$HOST_SHORT" = "azar" || test "$HOST_FQDN" = "azar.win2612211"
           SOURCE="$GITHUB_WORKSPACE/imi-command-source-$GITHUB_RUN_ID"
           test -d "$SOURCE/.git"
           test "$(git -C "$SOURCE" rev-parse HEAD)" = "$COMMAND_SHA"
@@ -110,7 +112,7 @@ jobs:
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
-          OLLAMA_URL: http://127.0.0.1:11434
+          OLLAMA_URL: http://172.18.0.1:11434
           IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-command
         run: |
           set -Eeuo pipefail

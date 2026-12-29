@@ -1,56 +1,53 @@
 # IMI — Single-Branch Consolidation Handoff
 
-**ONLY WORK BRANCH:** `imi/popebot-qwen-workbench`  
-**IMI runtime baseline:** `independent-market-intelligence/bootstrap`  
-**Protected references:** `main`, `independent-market-intelligence/bootstrap`, all ELIA QUANT / ELIA98 / YK65 branches and artifacts.  
-**Scope:** IMI only. Never modify or delete protected references.
+**ONLY integration branch:** imi/popebot-qwen-workbench
+**Baseline:** independent-market-intelligence/bootstrap
+**Default branch:** main (protected; do not change)
+**Owner:** Chief / project owner
+**Implementer:** Popebot
+**Independent reviewer:** Qwen/Ollama (read-only)
 
 ## Mission
-Popebot is the implementation agent. Qwen/Ollama is the independent engineering and market-research reviewer. Consolidate every useful, non-duplicative, IMI-scoped change into this one work branch. When both agents connect, give them this file and assign the tasks below. Do not ask the project owner to repeat the instructions.
+Consolidate all useful, non-duplicative IMI improvements into this one integration branch. Popebot performs implementation and tests. Qwen independently reviews the resulting diff and evidence. Do not merge divergent branch heads wholesale; several candidate PRs are based on old baseline SHAs and GitHub reports them non-mergeable. Port useful commits/file-level changes and resolve overlaps deliberately.
 
-## Mandatory execution order
-1. Fetch the repository and this branch. Record the starting HEAD and working-tree state. Preserve all uncommitted work.
-2. Inspect every candidate branch and its associated PR diff, commits, checks, review comments, and current relevance. Compare against this branch and the IMI runtime baseline. Branch heads are highly divergent; never merge whole branch heads blindly.
-3. For each candidate, select only discrete useful commits or file-level changes. Port changes with minimal diffs onto this branch. Resolve overlaps deliberately and retain newer/better implementations.
-4. Run all relevant Python tests, Android compile/package/signature checks, JavaScript syntax checks, security tests, and repository CI. Do not claim a test passed without its actual result.
-5. Qwen independently reviews the final diff, test logs, security boundaries, regressions, and omissions. Popebot fixes findings and reruns affected tests.
-6. Update this document with exact accepted/rejected/deferred changes, commit SHAs, test evidence, and final branch inventory.
-7. Only after consolidation is verified, remove redundant IMI feature/fix/test branches and obsolete temporary branches. Preserve this work branch and the protected references above. Do not delete a branch with an open PR until its useful work is integrated and the PR is closed or retargeted. Do not delete unknown/non-IMI branches.
-8. No deployment, service restart, database migration, credential change, paid provider activation, broker connection, or live trading.
+## Task files
+- Popebot implementation order: docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
+- Qwen independent review order: docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
+- Branch and PR inventory: docs/IMI_BRANCH_CONSOLIDATION_STATUS.md
+- Runner preflight: .github/workflows/imi-popebot-qwen-preflight.yml
 
-## Candidate queue — inspect and selectively integrate
+## Source queue
+- Already merged into baseline; verify and do not duplicate: PR #89 (pair-specific market calendar/session fail-closed gate), #90 (Chief/Qwen inbox test), #88 (GitHub CLI and ThePopebot CLI user-scope bootstrap), #86 (current WebView regression suite).
+- Candidate integrations: PR #74 security office; #65 real-data signal emitter and append-only lifecycle; #63 Chief command center and decision ledger; #62 mandatory emulator install/launch gate; #51 network/feed resilience; #43 scan progress and stale-job recovery; #41 native Android shell; #19 loopback Ollama adapter; #15 four-family research dashboard.
+- Defer unless justified: PR #18 Windows VPS bootstrap.
+- Selectively inspect PR #64 tool routing, but reject its non-blocking emulator-smoke relaxation. PR #62 launch gate must remain blocking.
+- Popebot must discover and inspect every additional IMI branch and open PR, including paper lifecycle, live data adapters, WebView fixes, VPS fixes and calendar/session work.
 
-| PR | Candidate branch | Required decision |
-|---|---|---|
-| #74 | `imi/security-office-external-ai-governance-2026-12-26` | Integrate security office, fail-closed data-egress policy, sanitized external-review boundaries and tests. External reviewer remains unconfigured/unapproved. |
-| #65 | `feat/imi-live-data-signal-cards-20261224` | Integrate evidence-gated live-data signal emitter, append-only persistence, provenance, idempotency, capacity objectives and roadmap. Never fabricate signals or performance. |
-| #63 | `feat/imi-chief-led-organization-command-center` | Integrate Chief authority, four independent signal families, advisory AI family, decision ledger and organization UI/API. |
-| #62 | `test/imi-android-launch-smoke-required` | Preserve strict emulator install/launch gate before APK publication. Do not weaken it to make CI green. |
-| #51 | `imi/1.2.4-network-resilience` | Selectively integrate per-route feed isolation, quote handling and Android network recovery without synthetic data or fallbacks. |
-| #43 | `fix/imi-vps-scan-progress-and-timeout` | Selectively integrate scan-stage diagnostics and bounded validation polling; verify current implementation first. |
-| #19 | `imi/ollama-local-runtime` | Integrate loopback-only Ollama adapter/config/tests after reconciling actual host model and CPU/RAM limits. No external fallback. |
-| #64 | `imi/operational-polish-20261224` | Review API/tool routing changes separately. REJECT its non-blocking emulator smoke-test relaxation; retain the strict launch gate from #62. |
-| #41 | `(read PR head ref from GitHub)` | Review native Android terminal, secure API allowlist, build and delivery workflow; preserve research-only and no-trading boundaries. |
-| #18 | `(read PR head ref from GitHub)` | Windows bootstrap is optional and must remain isolated; do not prioritize over active Ubuntu/VPS path. |
-| #15 | `(read PR head ref from GitHub)` | Review only for useful, non-duplicative four-family research architecture changes; compare carefully with newer Chief-led organization work. |
+## Runner discovery and known failure
+- Dedicated Actions runner name: IMI-RUNNER; machine name/short hostname: azar; expected user: imi-runner.
+- Prior issue #92 runner command failed before Popebot inspection because an older workflow compared the hostname to an incorrect FQDN. A later workbench preflight also failed because it attempted to read repository files before checking out the exact workbench SHA. The preflight workflow now includes actions/checkout and uses hostname -s; verify its next run before delegating.
+- PR #88 proves the ThePopebot CLI bootstrap was merged, but does not prove a running Popebot service. Check thepopebot --help/version, package metadata and Docker/Compose. Do not assume Docker is available.
+- Local Ollama model expected: qwen2.5-coder:3b at loopback 127.0.0.1:11434. Verify /api/tags and exact model before any inference. No external model fallback.
+- Never run git reset/clean on the persistent VPS checkout. Use a disposable worktree/clone and preserve all pre-existing user data.
 
-Also inspect all remaining open IMI PRs and all `imi/*`, `feat/imi-*`, `fix/imi-*`, and `test/imi-*` branches. Discover their PRs before deciding. Do not assume a branch is useless merely because it is old, or useful merely because it exists.
+## Required execution order
+1. Verify runner, Popebot CLI, Docker/Compose, Ollama model, current workbench and baseline SHAs.
+2. Inventory all source branches, PRs, commits, patches, changed files, checks and PR states.
+3. Port useful, non-duplicative IMI changes into this branch with separate provenance commits.
+4. Preserve Chief final approval, four independent signal families, advisory-only Qwen, no fabricated signals/performance, and paper-only trading.
+5. Preserve strict Android emulator install/launch as a blocking APK publication gate.
+6. Run backend tests, security/contracts, compile checks, Android build, WebView/Playwright and emulator install/launch where supported. Record exact outcomes.
+7. Qwen independently reviews final source diff, test logs, security and governance; Popebot fixes findings and reruns affected checks.
+8. Only after useful changes are integrated and verified, close/retarget obsolete PRs and delete redundant IMI source branches. Verify the final remote branch list. Do not delete unknown, protected or active references.
+9. Update the inventory and this handoff with accepted/rejected/deferred items, exact SHAs, tests, deleted and preserved branches.
 
-## Governance constraints
-- Chief is final approver for every signal, tool, and production change.
-- Four independent signal families: SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT. AI is advisory only and cannot publish signals, alter code, add tools, or trade.
-- No synthetic signals or unverified performance claims. >70% win-rate and volume targets are goals, not guarantees.
-- Signal-only / paper-only. No live broker execution.
-- Preserve existing IMI runtime and data; no destructive migrations.
-- Do not touch ELIA QUANT / ELIA98 / YK65 files, branches, release artifacts, or runtime.
-- No unapproved external transmission of proprietary code or confidential IMI data. Qwen/Ollama local review is preferred.
+## Strict boundaries
+- IMI only. Never touch ELIA QUANT, ELIA98, ELIA65/YK65 branches, APKs, packages, runtime or data.
+- No live trading, broker orders, external provider activation, paid service, production deployment, service restart, credential change, destructive migration/reset, database wipe or secret disclosure.
+- Chief alone approves signals, new tools and production changes. Qwen cannot publish signals, modify code/config/tools or trade.
+- Four families: SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT. Qwen/Ollama is advisory fifth family.
+- $100 paper balance and 0.01 lot preference; paper mode remains behind Chief approval.
+- Preserve existing data, runtime and user changes. No unsupported performance or test claims.
 
-## Branch cleanup acceptance criteria
-- Exactly one active IMI engineering work branch remains: `imi/popebot-qwen-workbench`, alongside protected project baselines/references.
-- Every deleted branch must have its useful changes integrated or explicitly recorded as rejected/obsolete.
-- Close or retarget associated PRs before deleting their heads.
-- Never delete protected branches, default branch, baseline branch, ELIA/ELIA98/YK65 references, or any branch whose ownership/scope is uncertain.
-- Verify the final remote branch list after cleanup. Report deleted names and preserved names.
-
-## Final report required
-Return only a concise completion report with: consolidated commit SHAs; accepted/rejected/deferred PRs and branches; changed files; test commands and actual outcomes; Qwen findings; deleted branch names; preserved branch names; unresolved blockers. Do not claim completion while any required check or cleanup remains unverified.
+## Completion receipt
+Consolidated commit SHAs; exact source PRs/commits integrated; rejected/deferred sources and reasons; changed files; test commands and actual counts; APK/emulator evidence; Qwen review result; deleted/preserved branch names; unresolved blockers. No claim of completion while any required evidence or cleanup remains missing.

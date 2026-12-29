@@ -60,7 +60,7 @@ Consolidated commit SHAs; exact source PRs/commits integrated; rejected/deferred
 
 ### GitHub / CI
 - Canonical branch: `imi/popebot-qwen-workbench`; 66 commits ahead, 0 behind the protected bootstrap; PR #93 is Draft/open/mergeable.
-- Workbench CI run 3868: **1,224 passed, 1 warning**; workflow syntax, dependency audit, compileall, shell/JS syntax, Compose, container smoke, and source archive checks passed.
+- Workbench CI run 3872: **1,224 passed, 1 warning**; workflow syntax, dependency audit, compileall, shell/JS syntax, Compose, container image build, hardened-container smoke, and source archive checks passed. Secret-history scan 286 also passed on the same commit.
 - PR #62 was closed as superseded by the newer required Android startup-smoke pipeline; its source branch was not deleted. All other source branches remain preserved. No changes to main, bootstrap, or ELIA/YK65.
 
 ### Popebot

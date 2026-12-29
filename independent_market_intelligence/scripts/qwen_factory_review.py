@@ -18,8 +18,6 @@ FILES = [
     "independent_market_intelligence/software_factory_v2/task_manifest.py",
     "independent_market_intelligence/software_factory_v2/cli.py",
     "independent_market_intelligence/software_factory_v2/test_engine.py",
-    "independent_market_intelligence/software_factory_v2/test_task_manifest.py",
-    "independent_market_intelligence/software_factory_v2/test_cli.py",
 ]
 SCHEMA = {
     "type": "object",
@@ -58,7 +56,7 @@ SCHEMA = {
 def call(prompt: str) -> str:
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": False, "format": SCHEMA,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1600},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1000},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,

@@ -54,6 +54,7 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     db.executescript("""
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
+      request_id TEXT,
       title TEXT NOT NULL,
       goal TEXT NOT NULL,
       scope TEXT NOT NULL CHECK(scope='IMI_ONLY'),
@@ -93,6 +94,10 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     CREATE TRIGGER IF NOT EXISTS approvals_no_delete
       BEFORE DELETE ON approvals BEGIN SELECT RAISE(ABORT,'approvals are append-only'); END;
     """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(tasks)")}
+    if "request_id" not in columns:
+        db.execute("ALTER TABLE tasks ADD COLUMN request_id TEXT")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS tasks_request_id_unique ON tasks(request_id) WHERE request_id IS NOT NULL")
     db.commit()
     return db
 
@@ -119,17 +124,23 @@ def _chief_context() -> bool:
         return False
 
 
-def create_task(db_path: str | Path, title: str, goal: str, actor: str = "Popebot") -> str:
+def create_task(db_path: str | Path, title: str, goal: str, actor: str = "Popebot", request_id: str | None = None) -> str:
     if not title.strip() or not goal.strip():
         raise FactoryError("title and goal are required")
+    if request_id is not None and (not request_id.strip() or len(request_id) > 80):
+        raise FactoryError("invalid request_id")
     task_id = uuid.uuid4().hex[:12]
     now = utc_now()
     with connect(db_path) as db:
+        if request_id:
+            existing = db.execute("SELECT id FROM tasks WHERE request_id=?", (request_id,)).fetchone()
+            if existing is not None:
+                return str(existing["id"])
         db.execute(
-            "INSERT INTO tasks(id,title,goal,scope,stage,owner_role,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-            (task_id, title.strip(), goal.strip(), "IMI_ONLY", "INTAKE", "project_manager", now, now),
+            "INSERT INTO tasks(id,request_id,title,goal,scope,stage,owner_role,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (task_id, request_id, title.strip(), goal.strip(), "IMI_ONLY", "INTAKE", "project_manager", now, now),
         )
-        _audit(db, task_id, actor, "project_manager", "TASK_CREATED", {"scope": "IMI_ONLY"})
+        _audit(db, task_id, actor, "project_manager", "TASK_CREATED", {"scope": "IMI_ONLY", "request_id": request_id})
     return task_id
 
 

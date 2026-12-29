@@ -82,7 +82,8 @@ def main() -> int:
         blockers.append("HASH_PINNED_BUILD_MANIFEST_NOT_PROVIDED")
     else:
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            from independent_market_intelligence.scripts.factory_apply_patch_executor import load_manifest
+            manifest = load_manifest(manifest_path)
             base_sha = manifest.get("base_sha", "")
             if not isinstance(base_sha, str) or len(base_sha) != 40 or any(ch not in "0123456789abcdef" for ch in base_sha):
                 blockers.append("BUILD_MANIFEST_BASE_SHA_INVALID")
@@ -92,6 +93,10 @@ def main() -> int:
                     blockers.append("BUILD_MANIFEST_BASE_COMMIT_NOT_AVAILABLE")
             if manifest.get("task_id") != task["id"] or manifest.get("request_id") != REQUEST_ID or manifest.get("scope") != "IMI_ONLY":
                 blockers.append("BUILD_MANIFEST_TASK_OR_SCOPE_MISMATCH")
+            for item in manifest["patches"]:
+                patch_path = repo_root / item["path"]
+                if not patch_path.is_file() or sha256(patch_path) != item["sha256"]:
+                    blockers.append("PATCH_FILE_MISSING_OR_HASH_MISMATCH:" + item["path"])
         except Exception:
             blockers.append("BUILD_MANIFEST_INVALID")
 

@@ -158,6 +158,24 @@ class FactoryV2Tests(unittest.TestCase):
                     {"architecture_sha": "a" * 40, "approval_ref": "commit:not-approved"},
                 )
 
+    def test_chief_release_approval_requires_exact_review_and_qa_tree(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION"):
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "commit:implementation-approval"})
+        with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "b" * 40})
+        with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_TASK_QWEN_REVIEW"):
+            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS"})
+        with self.role_event("quality_assurance", "IMI_CMD: FACTORY_TASK_QA"):
+            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS", "qa_status": "PASS", "test_run_url": "https://github.com/run/2"})
+        release_evidence = {"chief_decision": "APPROVE", "approval_ref": "commit:release-approval", "reviewed_sha": "b" * 40, "tested_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS", "qa_status": "PASS"}
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE"):
+            transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", release_evidence)
+        self.assertEqual(get_task(self.db, self.task)["stage"], "READY_FOR_MERGE")
+
     def test_chief_requires_authenticated_owner_event(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})

@@ -1,0 +1,61 @@
+name: IMI one-shot local Qwen market-advisory dispatch
+
+on:
+  push:
+    branches:
+      - imi/popebot-qwen-workbench
+    paths:
+      - .imi-commands/qwen-market-advisor-dispatch.json
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: imi-qwen-market-advisor-one-shot-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate exact one-shot command
+        shell: bash
+        env:
+          COMMAND_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -Eeuo pipefail
+          test "$COMMAND_MESSAGE" = "IMI_CMD: QWEN_MARKET_ADVISOR_ONCE"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          payload=json.loads(Path(".imi-commands/qwen-market-advisor-dispatch.json").read_text())
+          if payload != {"operation":"qwen_market_advisor_once"}:
+              raise SystemExit("Rejected: command payload does not match the one-shot allowlist.")
+          print("COMMAND=ALLOWLISTED")
+          PY
+      - name: Dispatch the existing bounded local-Qwen advisory workflow on the protected runtime baseline
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh workflow run 471582895 --ref independent-market-intelligence/bootstrap
+          echo "QWEN_MARKET_ADVISORY_DISPATCH=REQUESTED"
+          for attempt in $(seq 1 60); do
+            result="$(gh run list --workflow 471582895 --branch independent-market-intelligence/bootstrap --limit 5 --json databaseId,status,conclusion,url,createdAt,event)"
+            match="$(printf '%s' "$result" | python3 -c 'import json,sys; xs=json.load(sys.stdin); xs=[x for x in xs if x.get("event")=="workflow_dispatch"]; print(json.dumps(xs[0]) if xs else "")')"
+            if test -n "$match"; then
+              run_id="$(printf '%s' "$match" | python3 -c 'import json,sys; print(json.load(sys.stdin)["databaseId"])')"
+              run_url="$(printf '%s' "$match" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')"
+              echo "QWEN_MARKET_ADVISORY_RUN_ID=$run_id"
+              echo "QWEN_MARKET_ADVISORY_RUN_URL=$run_url"
+              gh run watch "$run_id" --interval 15 --exit-status
+              gh run view "$run_id" --json status,conclusion,url
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "QWEN_MARKET_ADVISORY_RUN_DISCOVERY=TIMEOUT"
+          exit 1

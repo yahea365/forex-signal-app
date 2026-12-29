@@ -37,6 +37,8 @@ class FactoryPatchExecutorTests(unittest.TestCase):
         source = workspace / "independent_market_intelligence" / "app" / "main.py"
         source.write_text("print('before')\n", encoding="utf-8")
         (workspace / "docs" / "imi-build" / "spec.md").write_text("# IMI\n", encoding="utf-8")
+        (workspace / "ELIA_QUANT").mkdir()
+        (workspace / "ELIA_QUANT" / "private.txt").write_text("must not be checked out")
         git(workspace, "init", "-q")
         git(workspace, "config", "user.name", "Factory Test")
         git(workspace, "config", "user.email", "factory-test@example.invalid")
@@ -129,6 +131,7 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             self.assertEqual(receipt["base_sha"], base_sha)
             self.assertEqual(source_file.read_text(encoding="utf-8"), "print('before')\n")
             self.assertEqual((workspace / "independent_market_intelligence/app/main.py").read_text(encoding="utf-8"), "print('after')\n")
+            self.assertFalse((workspace / "ELIA_QUANT").exists())
             self.assertEqual(git(workspace, "rev-parse", "HEAD"), base_sha)
             self.assertTrue(receipt_path.is_file())
 

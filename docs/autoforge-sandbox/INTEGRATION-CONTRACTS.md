@@ -47,6 +47,23 @@ Adapter consequence:
 5. The event-handler API key, GitHub token, Docker socket and model credentials must remain outside the untrusted worker's reach. The API's local Docker execution model needs a separate security review before use.
 6. If those properties cannot be achieved without modifying the installed Popebot service/package, the adapter remains `BLOCKED`; do not alter the VPS installation under this PR.
 
+## 0.2 Actual VPS Runner Popebot CLI inspection — verified receipt
+
+A read-only inspection was completed on 2026-12-29 through GitHub Actions run `52504889667`:
+https://github.com/yahea365/forex-signal-app/actions/runs/52504889667
+
+The workflow verified runner identity (`imi-runner` on `azar.win2612211`) and ran only `thepopebot --version` and `thepopebot --help`, then read the installed package metadata. It did not invoke any project/task command, API, Docker job, Git write, or agent. The Qwen step was skipped.
+
+Observed installed binary: `/home/imi-runner/.local/bin/thepopebot`.
+Observed package version: `thepopebot 1.2.82`.
+Observed CLI surface: `init`, `upgrade/update`, `setup`, `setup-ssl`, `reset-auth`, `reset`, `reset-all`, `audit`, `diff`, `sync`, `set-var`, and `user:password`. No direct non-interactive coding-task command is exposed by this CLI help.
+
+The workflow artifact `imi-command-evidence-issue-95` (artifact ID `18137147465`, 1,525 bytes) contains:
+- `POPEBOT_CAPABILITY_INSPECTION.txt`: CLI help, package version/metadata, and explicit no-task/no-file-change statement.
+- `runner-receipt.txt`: runner identity and statement that the IMI checkout was not required or accessed.
+
+Result: the earlier inspection blocker is resolved. This proves the installed CLI identity and its visible command surface only; it does **not** prove that the Popebot worker API is safe, branch-targetable, or isolated. Do not launch an agent job until those separate controls are proven.
+
 ## 1. Authority boundaries
 
 | Component | Allowed | Forbidden |

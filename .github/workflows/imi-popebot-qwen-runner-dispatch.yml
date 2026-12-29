@@ -50,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -550,7 +550,7 @@ jobs:
 
       - name: Run independent Qwen review of Software Factory v2
         id: factory_qwen_review
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW'"
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
@@ -568,7 +568,7 @@ jobs:
 
       - name: Run independent deterministic QA for Software Factory v2
         id: factory_qa
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QA'"
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QA' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         shell: bash
         env:
           IMI_QA_REPORT_DIR: ${{ runner.temp }}/imi-command
@@ -581,6 +581,23 @@ jobs:
           test -s "$RUNNER_TEMP/imi-command/FACTORY_V2_INDEPENDENT_QA.md"
           echo "QA_AUTHORITY=INDEPENDENT_TEST_EVIDENCE_ONLY"
           echo "CHIEF_APPROVAL=NOT_GRANTED"
+
+      - name: Package exact-SHA IMI delivery after independent review and QA
+        id: factory_deliver_imi
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_package_delivery.py" \
+            --workspace "$SOURCE" \
+            --output "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" \
+            --source-sha "$IMI_SHA" \
+            --review-report "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW.json" \
+            --qa-report "$RUNNER_TEMP/imi-command/FACTORY_V2_QA.json" \
+            | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip"
+          echo "DELIVERY_REQUIRES_CHIEF_APPROVAL=YES"
+          echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
 
       - name: Read the persisted IMI factory task from the installed v2 runtime
         id: factory_task_status

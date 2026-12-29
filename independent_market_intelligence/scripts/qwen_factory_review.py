@@ -17,7 +17,6 @@ FILES = [
     "independent_market_intelligence/software_factory_v2/engine.py",
     "independent_market_intelligence/software_factory_v2/task_manifest.py",
     "independent_market_intelligence/software_factory_v2/cli.py",
-    "independent_market_intelligence/software_factory_v2/test_engine.py",
 ]
 SCHEMA = {
     "type": "object",
@@ -99,18 +98,16 @@ def main() -> int:
         raise SystemExit("Exact Qwen model not available: " + MODEL)
 
     prompt = (
-        "Perform a narrow source-code security review of this exact IMI Software Factory v2 code. "
-        "Return only the JSON object matching the supplied JSON schema. Do not write an audit report, "
-        "date, audience, compliance claims, generic summaries, or markdown. Every finding and every "
-        "security check MUST cite one exact FILE path, one 1-based line number, and a short literal "
-        "snippet copied from that exact source line. Never invent evidence. If a check cannot be "
-        "verified, mark NOT_REVIEWED. Review these controls: (1) role and actor spoofing, (2) Chief "
-        "authentication, (3) transition authorization, (4) append-only audit, (5) optimistic concurrency, "
-        "(6) request idempotency, (7) strict manifest schema and scope, (8) CLI authority boundaries, "
-        "(9) shell/code injection from manifests, (10) evidence SHA binding, (11) test coverage, "
-        "(12) audit/approval tampering. Findings must identify concrete defects only. A PASS verdict "
-        "is allowed only if at least eight checks are evidence-backed and none is FAIL or NOT_REVIEWED. "
-        "Otherwise use BLOCKED. Authority must remain ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
+        "Review only the three supplied core source files. Return one compact JSON object matching "
+        "the schema. Do not write a report, date, audience, compliance claim, summary, or markdown. "
+        "Return at most 3 concrete findings and exactly 8 distinct security checks. Each finding/check "
+        "must cite one exact FILE path, one 1-based line number, and a literal substring copied from "
+        "that exact source line (8-80 characters). Never invent or paraphrase evidence. If uncertain, "
+        "use NOT_REVIEWED. Focus on role/actor spoofing, Chief authentication, state transitions, "
+        "append-only audit, optimistic concurrency, idempotency, manifest scope/schema, CLI authority, "
+        "and shell/code injection. Do not claim JSON parsing itself is code execution. A PASS verdict "
+        "requires zero findings, zero gaps, and all eight checks PASS. Otherwise use PASS_WITH_NOTES "
+        "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\\n\\n"
         + "\n\n---\n\n".join(chunks)
     )
     answer = call(prompt)

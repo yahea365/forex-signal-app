@@ -40,3 +40,12 @@
 ## Required end state
 
 One active IMI engineering integration branch: imi/popebot-qwen-workbench. Preserve main, independent-market-intelligence/bootstrap, and all ELIA QUANT / ELIA98 / YK65 references. Do not deploy, restart services, migrate databases, alter credentials, activate paid/external providers, or enable live trading.
+
+## Runner preflight retry — 2026-12-29
+
+- Runner identity verified: user `imi-runner`, host `azar`, runner `IMI-RUNNER`.
+- Exact workbench checkout verified at commit `25f29fb2bb2a5c6aab3136f933f775ed1972f0d5`.
+- ThePopebot CLI is installed at `$HOME/.local/bin/thepopebot`, npm package `thepopebot@1.2.82`.
+- Preflight run `52460714346` stopped because `thepopebot --help` prints usage but exits with status 1 under `set -euo pipefail`; Docker and Ollama checks were consequently skipped.
+- Workflow correction committed as `ae87338f81d6df234088c284ae02fbbdf92ac92c`: capture the help exit status and continue to Docker/Ollama checks for status 0 or 1.
+- This correction is not yet a verified successful rerun. No Popebot agent has been launched; no source branch has been consolidated or deleted.

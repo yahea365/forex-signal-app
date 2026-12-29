@@ -86,6 +86,30 @@ class BiQuoteValidationTests(unittest.TestCase):
         with self.assertRaises(MarketDataError):
             BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
 
+    def test_rejects_non_finite_bid_and_ask(self):
+        for field, value in (("bid", float("nan")), ("bid", float("inf")),
+                             ("ask", float("nan")), ("ask", float("inf"))):
+            with self.subTest(field=field, value=value):
+                payload = {
+                    "bid": 1.08000, "ask": 1.08008,
+                    "timestamp": self.now, "source": "test-provider",
+                    "marketState": "open", "stale": False,
+                }
+                payload[field] = value
+                with self.assertRaises(MarketDataError):
+                    BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
+
+    def test_rejects_non_finite_numeric_timestamp(self):
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(timestamp=value):
+                payload = {
+                    "bid": 1.08000, "ask": 1.08008,
+                    "timestamp": value, "source": "test-provider",
+                    "marketState": "open", "stale": False,
+                }
+                with self.assertRaises(MarketDataError):
+                    BiQuoteMarketData.validate_quote("EURUSD", payload, now_ms=self.now)
+
     def test_rejects_spread_above_pair_limit(self):
         payload = {
             "bid": 1.08000, "ask": 1.08010,

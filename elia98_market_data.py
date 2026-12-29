@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
+import math
 from typing import Any
 import time
 
@@ -39,7 +40,10 @@ class MarketDataError(RuntimeError):
 
 def _timestamp(value: Any) -> int | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        number = int(value)
+        try:
+            number = int(value)
+        except (ValueError, OverflowError):
+            return None
         return number if number >= 100_000_000_000 else number * 1000
     if isinstance(value, str):
         try:
@@ -117,6 +121,9 @@ class BiQuoteMarketData:
         max_spread_pips = 0.8 if symbol == "EURUSD" else 1.2
         if (
             stamp is None
+            or not math.isfinite(bid)
+            or not math.isfinite(ask)
+            or not math.isfinite(spread_pips)
             or bid <= 0
             or ask < bid
             or spread_pips > max_spread_pips
@@ -159,6 +166,7 @@ class BiQuoteMarketData:
                 continue
             if (
                 stamp is None
+                or not all(math.isfinite(value) for value in (open_, high, low, close))
                 or stamp + duration > now_ms
                 or not (0 < low <= min(open_, close) <= max(open_, close) <= high)
             ):
@@ -247,7 +255,7 @@ class BiQuoteMarketData:
             raise MarketDataError("DXY value is invalid.") from exc
         source = str(tick.get("source") or "").strip()
         if (
-            stamp is None or value <= 0 or not source
+            stamp is None or not math.isfinite(value) or value <= 0 or not source
             or tick.get("stale") is True or tick.get("marketState") != "open"
             or not 0 <= now_ms - stamp <= 120_000
         ):
@@ -267,7 +275,9 @@ class BiQuoteMarketData:
                 o, h, low, c = (float(row[k]) for k in ("open", "high", "low", "close"))
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-            if bar_ts and bar_ts + 3_600_000 <= now_ms and 0 < low <= min(o, c) <= max(o, c) <= h:
+            if (bar_ts and all(math.isfinite(value) for value in (o, h, low, c))
+                    and bar_ts + 3_600_000 <= now_ms
+                    and 0 < low <= min(o, c) <= max(o, c) <= h):
                 bars.append({"ts": bar_ts, "open": o, "high": h, "low": low, "close": c})
         bars.sort(key=lambda item: item["ts"])
         closes = [bar["close"] for bar in bars]

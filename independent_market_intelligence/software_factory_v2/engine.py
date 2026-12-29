@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+STAGES = (
+    "INTAKE", "SPECIFICATION", "ARCHITECTURE", "IMPLEMENTATION",
+    "INDEPENDENT_REVIEW", "TESTING", "CHIEF_APPROVAL",
+    "READY_FOR_MERGE", "BLOCKED",
+)
+ROLE_STAGE = {
+    ("INTAKE", "SPECIFICATION"): "project_manager",
+    ("SPECIFICATION", "ARCHITECTURE"): "architect",
+    ("ARCHITECTURE", "IMPLEMENTATION"): "chief",
+    ("IMPLEMENTATION", "INDEPENDENT_REVIEW"): "executor",
+    ("INDEPENDENT_REVIEW", "TESTING"): "engineering_reviewer",
+    ("TESTING", "CHIEF_APPROVAL"): "quality_assurance",
+    ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",
+}
+ROLE_NAMES = {
+    "project_manager": "Popebot",
+    "architect": "ChatGPT",
+    "executor": "Popebot",
+    "engineering_reviewer": "Qwen",
+    "market_reviewer": "Qwen",
+    "quality_assurance": "Independent QA",
+    "chief": "Chief",
+}
+OWNER = "yahea365"
+REPOSITORY = "yahea365/forex-signal-app"
+
+
+class FactoryError(RuntimeError):
+    pass
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=15)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA busy_timeout=15000")
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      goal TEXT NOT NULL,
+      scope TEXT NOT NULL CHECK(scope='IMI_ONLY'),
+      stage TEXT NOT NULL,
+      owner_role TEXT NOT NULL,
+      executor TEXT,
+      implementation_sha TEXT,
+      evidence_json TEXT NOT NULL DEFAULT '{}',
+      version INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      actor TEXT NOT NULL,
+      role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS approvals (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      approver TEXT NOT NULL,
+      decision TEXT NOT NULL CHECK(decision IN ('APPROVE','REJECT')),
+      evidence_sha TEXT NOT NULL,
+      approval_ref TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TRIGGER IF NOT EXISTS audit_no_update
+      BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'audit is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS audit_no_delete
+      BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'audit is append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS approvals_no_update
+      BEFORE UPDATE ON approvals BEGIN SELECT RAISE(ABORT,'approvals are append-only'); END;
+    CREATE TRIGGER IF NOT EXISTS approvals_no_delete
+      BEFORE DELETE ON approvals BEGIN SELECT RAISE(ABORT,'approvals are append-only'); END;
+    """)
+    db.commit()
+    return db
+
+
+def _chief_context() -> bool:
+    # Production workflow sets these from GitHub's authenticated event context.
+    # Local CLI callers cannot claim Chief authority by passing --by chief.
+    if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY:
+        return False
+    if os.environ.get("GITHUB_ACTOR") != OWNER:
+        return False
+    if os.environ.get("IMI_FACTORY_CHIEF_APPROVAL") != "OWNER_EVENT_VERIFIED":
+        return False
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        return False
+    try:
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        actor = (event.get("sender") or {}).get("login")
+        issue_owner = ((event.get("issue") or {}).get("user") or {}).get("login")
+        comment_actor = ((event.get("comment") or {}).get("user") or {}).get("login")
+        return actor == OWNER and issue_owner == OWNER and comment_actor == OWNER
+    except Exception:
+        return False
+
+
+def create_task(db_path: str | Path, title: str, goal: str, actor: str = "Popebot") -> str:
+    if not title.strip() or not goal.strip():
+        raise FactoryError("title and goal are required")
+    task_id = uuid.uuid4().hex[:12]
+    now = utc_now()
+    with connect(db_path) as db:
+        db.execute(
+            "INSERT INTO tasks(id,title,goal,scope,stage,owner_role,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (task_id, title.strip(), goal.strip(), "IMI_ONLY", "INTAKE", "project_manager", now, now),
+        )
+        _audit(db, task_id, actor, "project_manager", "TASK_CREATED", {"scope": "IMI_ONLY"})
+    return task_id
+
+
+def _audit(db: sqlite3.Connection, task_id: str, actor: str, role: str, action: str, details: dict[str, Any]) -> None:
+    db.execute(
+        "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+        (task_id, actor, role, action, json.dumps(details, sort_keys=True), utc_now()),
+    )
+
+
+def transition_task(
+    db_path: str | Path,
+    task_id: str,
+    target: str,
+    role: str,
+    actor: str,
+    evidence: dict[str, Any],
+    expected_version: int | None = None,
+) -> int:
+    if target not in STAGES or not isinstance(evidence, dict):
+        raise FactoryError("invalid target stage or evidence")
+    if role not in ROLE_NAMES:
+        raise FactoryError("unknown role")
+    with connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryError("task not found")
+        if expected_version is not None and row["version"] != expected_version:
+            raise FactoryError("stale task version; reload before retry")
+        current = row["stage"]
+        if target == "BLOCKED":
+            if role not in {"project_manager", "architect", "engineering_reviewer", "quality_assurance", "chief"}:
+                raise FactoryError("role cannot block tasks")
+        elif current == "BLOCKED":
+            if target not in {"INTAKE", "SPECIFICATION", "ARCHITECTURE", "IMPLEMENTATION", "INDEPENDENT_REVIEW", "TESTING", "CHIEF_APPROVAL"}:
+                raise FactoryError("invalid unblock target")
+            if role != "chief" or not _chief_context():
+                raise FactoryError("unblocking requires authenticated Chief owner event")
+            if not evidence.get("reason"):
+                raise FactoryError("unblocking requires a reason")
+        else:
+            required = ROLE_STAGE.get((current, target))
+            if required is None or required != role:
+                raise FactoryError(f"forbidden transition: {current} -> {target} for {role}")
+            if role == "chief" and not _chief_context():
+                raise FactoryError("Chief identity is not authenticated by the owner event")
+        if target == "IMPLEMENTATION":
+            if not evidence.get("architecture_sha") or not evidence.get("approval_ref"):
+                raise FactoryError("Chief implementation approval requires architecture_sha and approval_ref")
+        if target == "INDEPENDENT_REVIEW":
+            impl_sha = evidence.get("implementation_sha")
+            if not impl_sha or len(str(impl_sha)) < 7:
+                raise FactoryError("implementation SHA is required")
+            db.execute("UPDATE tasks SET implementation_sha=? WHERE id=?", (str(impl_sha), task_id))
+        if target == "TESTING":
+            if evidence.get("reviewed_sha") != row["implementation_sha"]:
+                raise FactoryError("Qwen review must bind to the exact implementation SHA")
+            if not evidence.get("reviewer") or evidence.get("reviewer") == row["executor"]:
+                raise FactoryError("independent reviewer must differ from executor")
+            if evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}:
+                raise FactoryError("Qwen review did not pass")
+        if target == "CHIEF_APPROVAL":
+            if evidence.get("tested_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
+                raise FactoryError("QA must pass on the exact implementation SHA")
+            if not evidence.get("test_run_url"):
+                raise FactoryError("QA run evidence URL is required")
+        if target == "READY_FOR_MERGE":
+            if evidence.get("chief_decision") != "APPROVE" or not evidence.get("approval_ref"):
+                raise FactoryError("explicit Chief approval reference is required")
+            if evidence.get("reviewed_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
+                raise FactoryError("review and QA evidence must match the implementation SHA")
+            db.execute(
+                "INSERT INTO approvals(task_id,approver,decision,evidence_sha,approval_ref,created_at) VALUES(?,?,?,?,?,?)",
+                (task_id, actor, "APPROVE", row["implementation_sha"] or "", str(evidence["approval_ref"]), utc_now()),
+            )
+        next_version = row["version"] + 1
+        executor = row["executor"]
+        if role == "executor" and target == "INDEPENDENT_REVIEW":
+            executor = actor
+        db.execute(
+            "UPDATE tasks SET stage=?,executor=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
+            (target, executor, json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
+        )
+        if db.total_changes == 0:
+            raise FactoryError("concurrent task update detected")
+        _audit(db, task_id, actor, role, "STAGE_CHANGED", {"from": current, "to": target, "evidence": evidence})
+        return next_version
+
+
+def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
+    with connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryError("task not found")
+        result = dict(row)
+        result["evidence"] = json.loads(result.pop("evidence_json"))
+        return result
+
+
+def list_tasks(db_path: str | Path) -> list[dict[str, Any]]:
+    with connect(db_path) as db:
+        return [dict(row) for row in db.execute("SELECT id,title,stage,owner_role,version,updated_at FROM tasks ORDER BY created_at")]
+
+
+def audit_count(db_path: str | Path, task_id: str) -> int:
+    with connect(db_path) as db:
+        return int(db.execute("SELECT COUNT(*) FROM audit WHERE task_id=?", (task_id,)).fetchone()[0])
+
+
+def init_db(db_path: str | Path) -> None:
+    with connect(db_path):
+        pass

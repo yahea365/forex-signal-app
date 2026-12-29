@@ -718,34 +718,13 @@ jobs:
           fi
           WORKSPACE="$RUNNER_TEMP/imi-build-workspace"
           rm -rf "$WORKSPACE"
-          BASE_SHA="$(python3 - "$SOURCE/.imi-commands/build-manifest.json" <<'PY'
-          import json,re,sys
-          m=json.load(open(sys.argv[1]))
-          sha=m.get("base_sha","")
-          if not re.fullmatch(r"[0-9a-f]{40}",sha): raise SystemExit("manifest base_sha invalid")
-          print(sha)
-          PY
-          )"
-          git clone --shared --no-checkout "$SOURCE" "$WORKSPACE"
-          git -C "$WORKSPACE" sparse-checkout init --cone
-          git -C "$WORKSPACE" sparse-checkout set independent_market_intelligence docs/imi-build .imi-commands
-          git -C "$WORKSPACE" checkout "$BASE_SHA"
-          python3 - "$SOURCE/.imi-commands/build-manifest.json" "$SOURCE" "$WORKSPACE" <<'PY'
-          import json,shutil,sys
-          from pathlib import Path
-          manifest_path,source,workspace=map(Path,sys.argv[1:])
-          data=json.loads(manifest_path.read_text())
-          target=workspace/".imi-commands"
-          (target/"patches").mkdir(parents=True,exist_ok=True)
-          shutil.copy2(manifest_path,target/"build-manifest.json")
-          for item in data["patches"]:
-              src=(source/item["path"]).resolve()
-              if source.resolve() not in src.parents or not src.is_file(): raise SystemExit("patch file missing or outside source")
-              dst=workspace/item["path"]
-              dst.parent.mkdir(parents=True,exist_ok=True)
-              shutil.copy2(src,dst)
-          PY
-          test -s "$WORKSPACE/.imi-commands/build-manifest.json"
+          export PYTHONPATH="$SOURCE:$RUNTIME"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_recreate_workspace.py" \
+            --source "$SOURCE" \
+            --manifest "$SOURCE/.imi-commands/build-manifest.json" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" \
+            | tee "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.txt"
           python3 "$SOURCE/independent_market_intelligence/scripts/factory_apply_patch_executor.py" \
             --workspace "$WORKSPACE" \
             --manifest "$WORKSPACE/.imi-commands/build-manifest.json" \

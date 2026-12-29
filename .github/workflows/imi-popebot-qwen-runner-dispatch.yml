@@ -343,8 +343,15 @@ jobs:
           ROOT="$HOME/popebot-imi"
           REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CONTAINER_AUDIT.txt"
           mkdir -p "$RUNNER_TEMP/imi-command"
+          export DOCKER_HOST="unix:///run/user/1000/docker.sock"
           {
             echo "POPEBOT_CONTAINER_AUDIT=START"
+            echo "DOCKER_HOST=$DOCKER_HOST"
+            if [ -S /run/user/1000/docker.sock ]; then echo "ROOTLESS_SOCKET=EXISTS"; else echo "ROOTLESS_SOCKET=MISSING"; fi
+            docker info --format 'ROOTLESS_ENGINE={{.ServerVersion}}|SECURITY={{json .SecurityOptions}}' 2>&1 || true
+            echo "ROOTLESS_CONTAINERS_BEGIN"
+            docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' 2>&1 || true
+            echo "ROOTLESS_CONTAINERS_END"
             echo "UTC=$(date -u +%FT%TZ)"
             echo "SUDO_CAPABILITY_BEGIN"
             sudo -n -l 2>&1 | sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' | head -n 40 || true

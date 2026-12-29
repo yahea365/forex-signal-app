@@ -17,6 +17,7 @@ SCRIPTS = ROOT / "independent_market_intelligence" / "scripts"
 TESTS = [
     "independent_market_intelligence.software_factory_v2.test_engine",
     "independent_market_intelligence.software_factory_v2.test_task_manifest",
+    "independent_market_intelligence.software_factory_v2.test_cli",
 ]
 SOURCE_FILES = [
     PACKAGE / "__init__.py",
@@ -25,6 +26,7 @@ SOURCE_FILES = [
     PACKAGE / "task_manifest.py",
     PACKAGE / "test_engine.py",
     PACKAGE / "test_task_manifest.py",
+    PACKAGE / "test_cli.py",
     SCRIPTS / "install_software_factory_v2.py",
     SCRIPTS / "qwen_factory_review.py",
     SCRIPTS / "qa_factory_v2.py",

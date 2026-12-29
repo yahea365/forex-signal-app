@@ -75,6 +75,7 @@ jobs:
             echo "DOCKER_ENGINE=BLOCKED_OR_UNAVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
           fi
       - name: Scaffold a disposable Popebot v1.2.82 project and audit its templates
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: POPEBOT_SCAFFOLD_SMOKE' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -185,6 +186,7 @@ jobs:
                       if key in data: print("GENERATOR_"+key.upper()+"="+str(data[key])[:240])
           PY
       - name: Run one live Qwen inference through the IMI local reviewer adapter
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: QWEN_LIVE_SMOKE' }}"
         shell: bash
         env:
           IMI_LOCAL_MODEL_BASE_URL: http://172.18.0.1:11434

@@ -17,13 +17,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  upstream-tests:
-    name: Pinned AutoForge upstream tests (no agents, no secrets)
+  upstream-checks:
+    name: Pinned AutoForge checks (no agents, no secrets)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Checkout sandbox branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -42,32 +42,34 @@ jobs:
           echo "AUTOFORGE_COMMIT=74ef889db550093a76f40887f2fc7332306e0e81"
 
       - name: Checkout pinned AutoForge source
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: iceboundrock/AutoForge
           ref: 74ef889db550093a76f40887f2fc7332306e0e81
           path: autoforge-upstream
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
+      - name: Set up Python and uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
+          python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: autoforge-upstream/uv.lock
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Run AutoForge's own deterministic test gates
+      - name: Run upstream locked checks
         working-directory: autoforge-upstream
         shell: bash
         run: |
           set -euo pipefail
-          uv sync --locked --all-groups --extra yaml
+          uv sync --locked --group dev
           make check
-          uv run python -m pytest -q
+
+      - name: Install bubblewrap on disposable GitHub-hosted runner
+        run: sudo apt-get update --quiet && sudo apt-get install --yes --quiet --no-install-recommends bubblewrap
+
+      - name: Measure and test the real sandbox backend
+        working-directory: autoforge-upstream
+        run: make test-sandbox-measured
 
       - name: Publish safety receipt
         if: always()
@@ -76,6 +78,8 @@ jobs:
           {
             echo "## AutoForge sandbox receipt"
             echo "- Upstream commit: `74ef889db550093a76f40887f2fc7332306e0e81`"
+            echo "- Upstream make check: see preceding step"
+            echo "- Real sandbox backend: measured; see preceding step and its host capability summary"
             echo "- Worker agents executed: no"
             echo "- GitHub credentials passed to agents: no"
             echo "- IMI VPS accessed: no"

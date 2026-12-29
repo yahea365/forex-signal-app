@@ -64,7 +64,7 @@ jobs:
             echo "Command commit: $COMMAND_SHA"
             echo "Source checkout: isolated temporary workflow workspace"
             echo "Persistent IMI checkout: not modified"
-            echo "ELIA projects: not accessed"
+            echo "ELIA files: not modified; executor allowlist rejects ELIA paths"
             echo "Live trading: disabled"
           } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
           echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"

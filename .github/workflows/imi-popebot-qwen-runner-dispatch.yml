@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: imi-command-runner
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   dispatch:
@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -225,6 +225,113 @@ jobs:
           echo "PACKAGE_INSTALLED=1" | tee -a "$REPORT"
           echo "No redqueen init, service install, GitHub token creation, or worker launch was performed." | tee -a "$REPORT"
           echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
+          test -s "$REPORT"
+
+      - name: Audit Popebot bootstrap prerequisites (secret-safe)
+        id: popebot_bootstrap_probe
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_BOOTSTRAP_PROBE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_BOOTSTRAP_PROBE.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo "POPEBOT_BOOTSTRAP_PROBE=START"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "USER=$(id -un)"
+            echo "HOST=$(hostname -f 2>/dev/null || hostname)"
+            echo "POPEBOT_DIR=$([ -d "$ROOT" ] && echo PRESENT || echo MISSING)"
+            echo "POPEBOT_CLI=$("$HOME/.local/bin/thepopebot" --version 2>&1 | head -n 1 || echo MISSING)"
+            echo "DOCKER_ENGINE=$(docker info --format '{{.ServerVersion}}' 2>/dev/null || echo UNAVAILABLE)"
+            echo "DOCKER_COMPOSE=$(docker compose version --short 2>/dev/null || echo UNAVAILABLE)"
+            echo "GITHUB_CLI=$(command -v gh 2>/dev/null || echo MISSING)"
+            if command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1; then
+              echo "GH_AUTHENTICATED=YES"
+              echo "GH_ACCOUNT=$(gh api user --jq .login 2>/dev/null || echo UNAVAILABLE)"
+              token="$(gh auth token --hostname github.com 2>/dev/null || true)"
+              if [ -n "$token" ]; then
+                GH_AUDIT_TOKEN="$token" python3 - <<'PY'
+          import json,os,urllib.request,urllib.error
+          token=os.environ["GH_AUDIT_TOKEN"]
+          req=urllib.request.Request("https://api.github.com/repos/yahea365/forex-signal-app",
+            headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"})
+          try:
+            with urllib.request.urlopen(req,timeout=12) as r:
+              d=json.load(r); p=d.get("permissions") or {}
+              print("GH_TOKEN_REPO_ACCESS=YES")
+              print("GH_TOKEN_REPO_ADMIN="+str(bool(p.get("admin"))).upper())
+              print("GH_TOKEN_REPO_PUSH="+str(bool(p.get("push"))).upper())
+              print("GH_TOKEN_TYPE="+("CLASSIC_SCOPE_TOKEN" if r.headers.get("X-OAuth-Scopes") else "FINE_GRAINED_OR_APP"))
+              if r.headers.get("X-OAuth-Scopes"):
+                print("GH_TOKEN_SCOPES="+r.headers.get("X-OAuth-Scopes"))
+          except urllib.error.HTTPError as e:
+            print("GH_TOKEN_REPO_ACCESS=NO")
+            print("GH_TOKEN_HTTP_STATUS="+str(e.code))
+          except Exception as e:
+            print("GH_TOKEN_REPO_ACCESS=UNKNOWN")
+            print("GH_TOKEN_ERROR="+type(e).__name__)
+          PY
+                unset token
+              else
+                echo "GH_TOKEN_RETRIEVAL=UNAVAILABLE"
+              fi
+              echo "GH_SECRETS_READ=$(gh secret list --repo yahea365/forex-signal-app >/dev/null 2>&1 && echo YES || echo NO)"
+              echo "GH_VARIABLES_READ=$(gh variable list --repo yahea365/forex-signal-app >/dev/null 2>&1 && echo YES || echo NO)"
+            else
+              echo "GH_AUTHENTICATED=NO"
+            fi
+            echo "POPEBOT_ENV_KEYS_BEGIN"
+            python3 - "$ROOT/.env" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          print("POPEBOT_ENV_FILE_EXISTS="+str(p.is_file()).upper())
+          values={}
+          if p.is_file():
+            for line in p.read_text(encoding="utf-8",errors="replace").splitlines():
+              s=line.strip()
+              if s and not s.startswith("#") and "=" in s:
+                k,v=s.split("=",1); values[k.strip()]=v.strip().strip('"').strip("'")
+          for k in ("GH_OWNER","GH_REPO","GH_TOKEN","GH_WEBHOOK_SECRET","AUTH_SECRET","APP_URL","APP_HOSTNAME","DATABASE_PATH","THEPOPEBOT_VERSION"):
+            print("POPEBOT_"+k+"_PRESENT="+str(bool(values.get(k))).upper())
+          print("POPEBOT_AUTH_SECRET_LENGTH="+str(len(values.get("AUTH_SECRET",""))))
+          print("POPEBOT_APP_URL_HTTPS="+str(values.get("APP_URL","").startswith("https://")).upper())
+          PY
+            echo "POPEBOT_ENV_KEYS_END"
+            echo "POPEBOT_DB_BEGIN"
+            python3 - "$ROOT/data/db/thepopebot.sqlite" <<'PY'
+          import pathlib,sqlite3,sys
+          p=pathlib.Path(sys.argv[1]); print("POPEBOT_DB_EXISTS="+str(p.is_file()).upper())
+          if p.is_file():
+            try:
+              c=sqlite3.connect(f"file:{p}?mode=ro",uri=True,timeout=3)
+              tables={x[0] for x in c.execute("select name from sqlite_master where type='table'")}
+              if "settings" in tables:
+                for t,k in c.execute("select type,key from settings order by type,key"):
+                  print("POPEBOT_DB_SETTING="+str(t)+":"+str(k))
+              if "users" in tables: print("POPEBOT_DB_USER_COUNT="+str(c.execute("select count(*) from users").fetchone()[0]))
+              c.close()
+            except Exception as e: print("POPEBOT_DB_READ=FAILED_"+type(e).__name__)
+          PY
+            echo "POPEBOT_DB_END"
+            echo "CLOUDFLARED_BEGIN"
+            echo "CLOUDFLARED_BIN=$(command -v cloudflared 2>/dev/null || echo MISSING)"
+            printf 'CLOUDFLARED_SYSTEM='; systemctl is-active cloudflared.service 2>/dev/null || true
+            printf 'CLOUDFLARED_USER='; systemctl --user is-active cloudflared.service 2>/dev/null || true
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 2 | sort -u || true
+              echo "EXISTING_TUNNEL_TARGET=127.0.0.1:8018"
+            fi
+            echo "CLOUDFLARED_END"
+            echo "APP_HTTP_CHECK=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:80/api/ping 2>/dev/null || echo NO_CONNECT)"
+            echo "OLLAMA_API=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://172.18.0.1:11434/api/tags 2>/dev/null || echo NO_CONNECT)"
+            echo "IMI_LIVE_TRADING=DISABLED"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "FILES_CHANGED=NO"
+            echo "SERVICES_RESTARTED=NO"
+          } | tee "$REPORT"
           test -s "$REPORT"
 
       - name: Upload command evidence

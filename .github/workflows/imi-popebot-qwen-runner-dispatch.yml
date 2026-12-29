@@ -592,7 +592,10 @@ jobs:
           export PYTHONPATH="$HOME/imi-runtime/software-factory/v2/current"
           python3 -m software_factory_v2.cli \
             --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
-            show --id 4278c01768b4 \
+            list | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_LIST.json"
+          python3 -m software_factory_v2.cli \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            show --id 310f3ff0757d \
             | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_STATUS.json"
           echo "STATUS_SOURCE=INSTALLED_V2_RUNTIME"
           echo "TASK_EXECUTION=NOT_STARTED"

@@ -59,7 +59,8 @@ def package_roots() -> list[Path]:
 def scan(root: Path, hits: list[dict]) -> None:
     count = 0
     for path in root.rglob("*"):
-        if not path.is_file() or any(x in path.parts for x in ("node_modules", ".git", "__pycache__")):
+        relative_parts = path.relative_to(root).parts
+        if not path.is_file() or any(x in relative_parts for x in (".git", "__pycache__")) or "node_modules" in relative_parts[:-1]:
             continue
         if path.suffix.lower() not in {".js", ".cjs", ".mjs", ".ts", ".py", ".json", ".md", ".yaml", ".yml"}:
             continue

@@ -75,3 +75,13 @@ Before any source branch deletion, complete full PR/branch inventory, inspect ev
 - Commits: adapter `6c227577287327b13b4591266772fd40f83141ab`; tests `f5b66203c2642cc75699ddbc62ff951c4a68f4b9`.
 - **Still required from Popebot:** inspect current independent-AI routing and specialist contract; wire this adapter into the existing advisory/review path without creating a second provider gateway or bypassing provider allowlists/Chief; add integration tests; run the complete backend and Android/WebView suites. Do not claim this adapter is operationally integrated until those tests pass.
 - PR #43 code was reviewed selectively. Do not port its paper-signal emitter (it can create mechanical cards from diagnostic scores without the existing full validation/cost gates) or replace the baseline durable scan implementation. Revisit only specific stale-job/progress improvements that can be proven missing from current baseline.
+
+
+## Execution update — 2026-12-29
+
+- ThePopebot CLI 1.2.82 is installed and a disposable `init --no-managed` scaffold/audit succeeded (41 files match package templates). The generated temporary `.env` was deleted and no secret was persisted.
+- Rootless Docker/Compose are available; the runner is not in the `docker` group. No Compose stack, event-handler, webhook, or agent coding task was started.
+- The runner runtime environment has no configured public `APP_URL`, GitHub App/repository credential, persistent `AUTH_SECRET`, coding-agent backend/model, or Ollama URL. Secret values were not read or exposed.
+- A live local-Qwen inference smoke succeeded, but this is not evidence that Popebot executed a coding task.
+- **Owner blocker:** configure a public HTTPS `APP_URL` (preferably Cloudflare Tunnel) and a least-privilege GitHub App installation credential/webhook secret through secure storage. Then run the setup wizard and test a harmless read-only task. No raw tokens in chat; no paid provider.
+- The canonical app development branch is `imi/popebot-qwen-workbench`; do not push to/merge into `main` or `independent-market-intelligence/bootstrap`. Chief approval, no-live-trading, and no agent signal publication remain mandatory.

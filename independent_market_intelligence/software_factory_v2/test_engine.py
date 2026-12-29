@@ -1,6 +1,9 @@
+import json
 import os
+import sqlite3
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,18 +15,67 @@ from .engine import (
 class FactoryV2Tests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.db = Path(self.tmp.name) / "factory.db"
+        self.root = Path(self.tmp.name)
+        self.db = self.root / "factory.db"
         init_db(self.db)
         self.task = create_task(self.db, "Test task", "Validate secure state machine")
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_create_task_is_imi_only_and_audited(self):
+    @contextmanager
+    def role_event(self, role, marker):
+        event_file = self.root / "event.json"
+        event_file.write_text(json.dumps({
+            "sender": {"login": "yahea365"},
+            "head_commit": {"message": marker},
+        }), encoding="utf-8")
+        env = {
+            "GITHUB_REPOSITORY": "yahea365/forex-signal-app",
+            "GITHUB_ACTOR": "yahea365",
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_EVENT_PATH": str(event_file),
+            "IMI_FACTORY_ROLE_CONTEXT": role,
+            "IMI_FACTORY_ACTOR": {
+                "project_manager": "Popebot",
+                "architect": "ChatGPT",
+                "executor": "Popebot",
+                "engineering_reviewer": "Qwen",
+                "quality_assurance": "Independent QA",
+            }[role],
+        }
+        with patch.dict(os.environ, env):
+            yield
+
+    @contextmanager
+    def chief_event(self):
+        event_file = self.root / "chief-event.json"
+        event_file.write_text(json.dumps({
+            "sender": {"login": "yahea365"},
+            "issue": {"user": {"login": "yahea365"}},
+            "comment": {"user": {"login": "yahea365"}, "body": "/imi factory approve"},
+        }), encoding="utf-8")
+        env = {
+            "GITHUB_REPOSITORY": "yahea365/forex-signal-app",
+            "GITHUB_ACTOR": "yahea365",
+            "GITHUB_EVENT_NAME": "issue_comment",
+            "GITHUB_EVENT_PATH": str(event_file),
+            "IMI_FACTORY_CHIEF_APPROVAL": "OWNER_EVENT_VERIFIED",
+        }
+        with patch.dict(os.environ, env):
+            yield
+
+    def test_create_task_is_imi_only_and_gateway_attributed(self):
         task = get_task(self.db, self.task)
         self.assertEqual(task["scope"], "IMI_ONLY")
         self.assertEqual(task["stage"], "INTAKE")
         self.assertEqual(audit_count(self.db, self.task), 1)
+        with sqlite3.connect(self.db) as db:
+            actor, role = db.execute(
+                "SELECT actor,role FROM audit WHERE task_id=?", (self.task,)
+            ).fetchone()
+        self.assertEqual(actor, "IMI Gateway")
+        self.assertEqual(role, "gateway_intake")
 
     def test_request_id_is_idempotent(self):
         first = create_task(self.db, "Idempotent", "Same request", request_id="IMI-REQ-0001")
@@ -35,12 +87,13 @@ class FactoryV2Tests(unittest.TestCase):
         with self.assertRaises(FactoryError):
             transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", {"chief_decision": "APPROVE"})
 
-    def test_role_spoof_does_not_authorize_chief(self):
+    def test_role_spoof_is_rejected_without_runner_event(self):
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "chief", "Chief", {"reason": "spoof"})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
 
-    def test_project_manager_can_start_specification(self):
-        transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
+    def test_project_manager_can_start_specification_only_with_bound_event(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
         self.assertEqual(get_task(self.db, self.task)["stage"], "SPECIFICATION")
 
     def test_stale_version_is_rejected(self):
@@ -48,33 +101,34 @@ class FactoryV2Tests(unittest.TestCase):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {}, expected_version=99)
 
     def test_chief_requires_authenticated_owner_event(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "abcdef1"})
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "chief", "Chief", {"reason": "test"})
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "abcdef1", "approval_ref": "fake"})
 
     def test_full_path_requires_sha_bound_review_and_qa(self):
-        transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
-        transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "abcdef1"})
-        event_file = Path(self.tmp.name) / "event.json"
-        event_file.write_text('{"sender":{"login":"yahea365"},"issue":{"user":{"login":"yahea365"}},"comment":{"user":{"login":"yahea365"}}}')
-        env = {
-            "GITHUB_REPOSITORY": "yahea365/forex-signal-app",
-            "GITHUB_ACTOR": "yahea365",
-            "IMI_FACTORY_CHIEF_APPROVAL": "OWNER_EVENT_VERIFIED",
-            "GITHUB_EVENT_PATH": str(event_file),
-        }
-        with patch.dict(os.environ, env):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "abcdef1"})
+        with self.chief_event():
             transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "abcdef1", "approval_ref": "issue-comment-123"})
-        transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "123456789"})
+        with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "123456789"})
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "wrongsha", "reviewer": "Qwen", "review_status": "PASS"})
-        transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "123456789", "reviewer": "Qwen", "review_status": "PASS"})
-        transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "123456789", "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
-        with patch.dict(os.environ, env):
+            with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):
+                transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "wrongsha", "reviewer": "Qwen", "review_status": "PASS"})
+        with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):
+            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "123456789", "reviewer": "Qwen", "review_status": "PASS"})
+        with self.role_event("quality_assurance", "IMI_CMD: FACTORY_QA"):
+            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "123456789", "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
+        with self.chief_event():
             transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", {"chief_decision": "APPROVE", "approval_ref": "issue-comment-456", "reviewed_sha": "123456789", "qa_status": "PASS"})
         self.assertEqual(get_task(self.db, self.task)["stage"], "READY_FOR_MERGE")
 
     def test_audit_is_append_only(self):
-        import sqlite3
         with sqlite3.connect(self.db) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE audit SET action='tampered' WHERE task_id=?", (self.task,))

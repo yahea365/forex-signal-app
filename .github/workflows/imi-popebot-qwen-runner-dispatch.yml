@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -478,6 +478,39 @@ jobs:
             echo "NO_FILES_CHANGED=YES"
             echo "NO_SERVICES_RESTARTED=YES"
             echo "ELIA_SCOPE=UNTOUCHED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Probe Popebot HTTP listener and filesystem permissions
+        id: popebot_http_permissions
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_HTTP_PERMISSIONS'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_HTTP_PERMISSIONS.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "POPEBOT_HTTP_PERMISSION_PROBE=START"
+            echo "ENV_FILE_METADATA=$(stat -c '%a:%U:%G:%s' "$ROOT/.env" 2>/dev/null || echo UNAVAILABLE)"
+            echo "ENV_FILE_READABLE=$([ -r "$ROOT/.env" ] && echo YES || echo NO)"
+            echo "ENV_FILE_WRITABLE=$([ -w "$ROOT/.env" ] && echo YES || echo NO)"
+            echo "PROJECT_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DATA_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT/data" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DB_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT/data/db" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DB_FILE_METADATA=$(stat -c '%a:%U:%G:%s' "$ROOT/data/db/thepopebot.sqlite" 2>/dev/null || echo UNAVAILABLE)"
+            for path in / /api/ping /admin /setup /api/health; do
+              code="$(curl --silent --show-error --max-time 4 -o /dev/null -w '%{http_code}' "http://127.0.0.1:80$path" 2>/dev/null || echo NO_CONNECT)"
+              echo "HOST_HTTP=$path|$code"
+            done
+            for host in localhost 127.0.0.1; do
+              code="$(curl --silent --show-error --max-time 4 -H "Host: $host" -o /dev/null -w '%{http_code}' http://127.0.0.1:80/api/ping 2>/dev/null || echo NO_CONNECT)"
+              echo "HOST_ROUTER=$host|$code"
+            done
+            echo "IMI_API_HEALTH=$(curl --silent --show-error --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8018/health 2>/dev/null || echo NO_CONNECT)"
+            echo "PERSISTENT_CLOUDFLARED_PROCESS=$(pgrep -a -u imi-runner -f '[c]loudflared' | sed -E 's#https?://[^ ]+#URL_REDACTED#g' | head -n 5 || true)"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
           } | tee "$REPORT"
           test -s "$REPORT"
       - name: Upload command evidence

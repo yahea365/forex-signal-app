@@ -108,7 +108,7 @@ jobs:
             sleep 1
           done
           test "$proxy_ready" -eq 1
-          python3 -c 'import json,pathlib; names={x.get("name") for x in json.loads(pathlib.Path("'"$RUNNER_TEMP"'/imi-qwen-loopback-tags.json").read_text()).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("QWEN_LOOPBACK_PROXY=VERIFIED")'
+          TAGS_FILE="$RUNNER_TEMP/imi-qwen-loopback-tags.json" python3 -c 'import json,os,pathlib; names={x.get("name") for x in json.loads(pathlib.Path(os.environ["TAGS_FILE"]).read_text()).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("QWEN_LOOPBACK_PROXY=VERIFIED")'
           mkdir -p "$RUNNER_TEMP/imi-qwen-market"
           LIBPY="$(find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime -name 'libpython3.11.so*' -print -quit 2>/dev/null || true)"
           test -n "$LIBPY"

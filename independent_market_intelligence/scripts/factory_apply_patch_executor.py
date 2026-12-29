@@ -42,6 +42,8 @@ def validate_target_path(raw: str) -> str:
     normalized = path.as_posix()
     if not normalized.startswith(ALLOWED_PREFIXES):
         raise ExecutorError("patch target is outside IMI-only allowlist: " + normalized)
+    if any(part.lower() in {"secrets", "credentials", "private"} for part in path.parts):
+        raise ExecutorError("secret storage directories are forbidden")
     name = path.name.lower()
     if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
         raise ExecutorError("environment secret files are forbidden")

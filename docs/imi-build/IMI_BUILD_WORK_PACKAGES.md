@@ -8,7 +8,7 @@
 
 | ID | Work package | Main outputs | Depends on |
 |---|---|---|---|
-| WP-00 | Factory and governance | Safe executor, task orchestration, Chief approvals, artifact handover | Factory v2 |
+| WP-00 | Factory and governance | Safe executor, task orchestration, Chief approvals, artifact handover | Factory v2 |\n| WP-00A | Existing IMI baseline audit | File/test inventory, reuse map, blockers, data/runtime/UI integration map | WP-00 |
 | WP-01 | Platform foundation | API contracts, service layout, config/secrets, Postgres/Redis adapters, migrations | WP-00 |
 | WP-02 | Data-source and quality layer | Provider registry, price/news/calendar ingestion, freshness and provenance | WP-01 |
 | WP-03 | Market anatomy research | Microstructure, liquidity, order-flow, adverse selection, volatility/regime modules | WP-02 |
@@ -30,6 +30,15 @@
 - Qwen review and QA are independent and bind to the same exact SHA.
 - Malformed, stale, fabricated, or missing evidence blocks the task.
 - Final delivery is an artifact for review; no automatic commit, push, merge, or deploy.
+
+
+### WP-00A — Existing IMI baseline audit
+- Inventory every existing source, test, API router, data adapter, UI screen, database registry, deployment file, and workflow in the current IMI tree.
+- Build a reuse/extend/repair/defer map; preserve existing capabilities and avoid a greenfield rewrite.
+- Record the current monolithic entrypoint and refactor only behind tests and stable API contracts.
+- Reconcile current SQLite stores with the installed PostgreSQL/Redis services; no data migration until a separate migration and restore test passes.
+- Verify current readiness blockers, including licensed market-data proof, independent specialist/AI integration, shared-repository isolation, real-market validation, and external scientific review.
+- Produce a baseline report bound to exact source SHA and independent QA evidence.
 
 ### WP-01 — Platform foundation
 - Document service boundaries, API schemas, configuration contract, health endpoints, and resource budget.

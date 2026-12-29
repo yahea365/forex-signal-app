@@ -78,7 +78,8 @@ def main() -> int:
     claude_path = shutil.which("claude")
     redqueen_path = shutil.which("redqueen")
     rootless_socket = Path("/run/user/1000/docker.sock").is_socket()
-    if not claude_path and not redqueen_path:
+    verified_worker = os.environ.get("IMI_VERIFIED_CODE_WORKER") == "CLAUDE_CODE_RESTRICTED_AUTHENTICATED"
+    if not verified_worker:
         blockers.append("NO_VERIFIED_BOUNDED_CODE_WRITING_WORKER")
     if not rootless_socket:
         blockers.append("ROOTLESS_DOCKER_ISOLATION_UNAVAILABLE")
@@ -101,6 +102,7 @@ def main() -> int:
             "rootless_docker_socket_available": rootless_socket,
             "local_qwen_model": "qwen2.5-coder:3b",
             "local_qwen_is_approved_code_executor": False,
+            "verified_bounded_worker": verified_worker,
         },
         "blockers": blockers,
         "execution": {

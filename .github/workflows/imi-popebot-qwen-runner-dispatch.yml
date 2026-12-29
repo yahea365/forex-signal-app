@@ -823,7 +823,7 @@ jobs:
           fi
 
       - name: Prepare Python 3.11 for full IMI task QA
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA'"
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -841,11 +841,19 @@ jobs:
           export PYTHONPATH="$SOURCE:$RUNTIME"
           DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
           python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json"
-          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          DELIVERY_MODE="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          event=json.load(open(sys.argv[1]))
+          print("true" if ((event.get("head_commit") or {}).get("message") or "").strip()=="IMI_CMD: FACTORY_DELIVER_IMI" else "false")
+          PY
+          )"
+          export IMI_DELIVERY_MODE="$DELIVERY_MODE"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" "$DELIVERY_MODE" <<'PY'
           import json,sys
           task=json.load(open(sys.argv[1]))
-          if task.get("stage")!="TESTING" or task.get("scope")!="IMI_ONLY":
-              raise SystemExit("task is not eligible for independent QA")
+          expected="READY_FOR_MERGE" if sys.argv[2]=="true" else "TESTING"
+          if task.get("stage")!=expected or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for QA: expected "+expected)
           PY
           WORKSPACE="$RUNNER_TEMP/imi-task-qa-workspace"
           rm -rf "$WORKSPACE"
@@ -875,18 +883,37 @@ jobs:
             --workspace "$WORKSPACE" \
             --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json" \
             --output-dir "$RUNNER_TEMP/imi-command"
-          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          if [ "$DELIVERY_MODE" = "false" ]; then
+            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["version"])
           PY
           )"
-          QA_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" | awk '{print $1}')"
-          TEST_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          export IMI_FACTORY_ROLE_CONTEXT=quality_assurance
-          export IMI_FACTORY_ACTOR="Independent QA"
-          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to CHIEF_APPROVAL \
-            --evidence "{\"tested_sha\":\"$ACTUAL_SHA\",\"qa_status\":\"PASS\",\"test_run_url\":\"$TEST_URL\",\"qa_report_sha256\":\"$QA_SHA\"}" \
-            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QA_TRANSITION.json"
+            REVIEWED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["reviewed_sha"])
+          PY
+          )"
+            REVIEWER="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["reviewer"])
+          PY
+          )"
+            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["review_status"])
+          PY
+          )"
+            QA_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" | awk '{print $1}')"
+            TEST_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            export IMI_FACTORY_ROLE_CONTEXT=quality_assurance
+            export IMI_FACTORY_ACTOR="Independent QA"
+            python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to CHIEF_APPROVAL \
+              --evidence "{\"tested_sha\":\"$ACTUAL_SHA\",\"reviewed_sha\":\"$REVIEWED_SHA\",\"reviewer\":\"$REVIEWER\",\"review_status\":\"$REVIEW_STATUS\",\"qa_status\":\"PASS\",\"test_run_url\":\"$TEST_URL\",\"qa_report_sha256\":\"$QA_SHA\"}" \
+              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QA_TRANSITION.json"
+          else
+            echo "DELIVERY_MODE=QA_ONLY_NO_TASK_TRANSITION"
+          fi
 
       - name: Run independent Qwen review of Software Factory v2
         id: factory_qwen_review

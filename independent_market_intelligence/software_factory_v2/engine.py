@@ -198,6 +198,8 @@ def transition_task(
         raise FactoryError("invalid target stage or evidence")
     if role not in ROLE_NAMES:
         raise FactoryError("unknown role")
+    if actor != ROLE_NAMES[role]:
+        raise FactoryError("actor identity does not match the authorized role")
     with connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         if row is None:

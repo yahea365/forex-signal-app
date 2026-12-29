@@ -29,7 +29,14 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
         raise RuntimeError("workspace must not already exist")
     manifest = load_manifest(manifest_source)
     git("clone", "--shared", "--no-checkout", str(source), str(workspace), cwd=source)
-    git("-C", str(workspace), "checkout", manifest["base_sha"], cwd=source)
+    git("read-tree", manifest["base_sha"], cwd=workspace)
+    tracked_paths = git("ls-tree", "-r", "--name-only", manifest["base_sha"], cwd=workspace).splitlines()
+    hidden_paths = [p for p in tracked_paths if not p.startswith(("independent_market_intelligence/", "docs/imi-build/"))]
+    if hidden_paths:
+        git("update-index", "--skip-worktree", "--", *hidden_paths, cwd=workspace)
+    git("checkout-index", "--all", cwd=workspace)
+    if (workspace / "ELIA_QUANT").exists() or (workspace / "ELIA98").exists() or (workspace / "YK65").exists():
+        raise RuntimeError("non-IMI project files appeared in disposable build workspace")
 
     command_dir = workspace / ".imi-commands"
     (command_dir / "patches").mkdir(parents=True, exist_ok=True)

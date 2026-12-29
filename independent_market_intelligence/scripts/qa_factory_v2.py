@@ -33,6 +33,8 @@ SOURCE_FILES = [
     PACKAGE / "test_delivery.py",
     PACKAGE / "test_patch_executor.py",
     SCRIPTS / "factory_apply_patch_executor.py",
+    SCRIPTS / "factory_recreate_workspace.py",
+    SCRIPTS / "__init__.py",
     SCRIPTS / "qwen_task_review.py",
     SCRIPTS / "qa_imi_task.py",
     SCRIPTS / "factory_package_delivery.py",

@@ -36,9 +36,14 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
         git("update-index", "--skip-worktree", "--", *hidden_paths, cwd=workspace)
     git("checkout-index", "--all", cwd=workspace)
     allowed_root = {".git", "independent_market_intelligence", "docs"}
-    unexpected_root = {p.name for p in workspace.iterdir()} - allowed_root
-    if unexpected_root:
-        raise RuntimeError("non-IMI paths appeared in disposable build workspace: " + ",".join(sorted(unexpected_root)))
+    for candidate in list(workspace.iterdir()):
+        if candidate.name not in allowed_root:
+            if candidate.is_dir() and not any(candidate.rglob("*")):
+                candidate.rmdir()
+            else:
+                raise RuntimeError("non-IMI files appeared in disposable build workspace: " + candidate.name)
+    if {p.name for p in workspace.iterdir()} - allowed_root:
+        raise RuntimeError("unexpected paths remain in disposable build workspace")
 
     command_dir = workspace / ".imi-commands"
     (command_dir / "patches").mkdir(parents=True, exist_ok=True)

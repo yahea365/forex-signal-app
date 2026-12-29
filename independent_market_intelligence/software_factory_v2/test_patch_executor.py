@@ -15,6 +15,12 @@ MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(MODULE)
 
+RECREATE_SCRIPT = REPO_ROOT / "independent_market_intelligence" / "scripts" / "factory_recreate_workspace.py"
+RECREATE_SPEC = importlib.util.spec_from_file_location("factory_recreate_workspace", RECREATE_SCRIPT)
+RECREATE = importlib.util.module_from_spec(RECREATE_SPEC)
+assert RECREATE_SPEC and RECREATE_SPEC.loader
+RECREATE_SPEC.loader.exec_module(RECREATE)
+
 
 def git(root: Path, *args: str) -> str:
     return subprocess.run(
@@ -101,6 +107,30 @@ class FactoryPatchExecutorTests(unittest.TestCase):
         )
         with self.assertRaises(MODULE.ExecutorError):
             MODULE.parse_patch_targets(patch)
+
+    def test_recreate_helper_rebuilds_same_tree_from_base_and_pinned_patch(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, base_sha, source_file = self.make_workspace(root)
+            patch = (
+                "diff --git a/independent_market_intelligence/app/main.py b/independent_market_intelligence/app/main.py\\n"
+                "--- a/independent_market_intelligence/app/main.py\\n"
+                "+++ b/independent_market_intelligence/app/main.py\\n"
+                "@@ -1 +1 @@\\n"
+                "-print('before')\\n"
+                "+print('after')\\n"
+            ).encode()
+            manifest = self.write_manifest(source, base_sha, patch)
+            git(source, "add", "--all")
+            git(source, "commit", "-m", "add hash-pinned build manifest")
+            workspace = root / "recreated"
+            receipt_path = root / "recreated-receipt.json"
+            receipt = RECREATE.recreate(source, manifest, workspace, receipt_path)
+            self.assertEqual(receipt["base_sha"], base_sha)
+            self.assertEqual(source_file.read_text(encoding="utf-8"), "print('before')\\n")
+            self.assertEqual((workspace / "independent_market_intelligence/app/main.py").read_text(encoding="utf-8"), "print('after')\\n")
+            self.assertEqual(git(workspace, "rev-parse", "HEAD"), base_sha)
+            self.assertTrue(receipt_path.is_file())
 
     def test_manifest_rejects_patch_hash_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:

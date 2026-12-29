@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -232,13 +233,16 @@ def transition_task(
             elif not _role_context(role):
                 raise FactoryError("role identity is not authenticated by the allowlisted runner event")
         if target == "IMPLEMENTATION":
-            if not evidence.get("architecture_sha") or not evidence.get("approval_ref"):
-                raise FactoryError("Chief implementation approval requires architecture_sha and approval_ref")
+            architecture_sha = evidence.get("architecture_sha")
+            if not isinstance(architecture_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", architecture_sha):
+                raise FactoryError("Chief implementation approval requires a full 40-character architecture SHA")
+            if not evidence.get("approval_ref"):
+                raise FactoryError("Chief implementation approval requires an approval_ref")
         if target == "INDEPENDENT_REVIEW":
             impl_sha = evidence.get("implementation_sha")
-            if not impl_sha or len(str(impl_sha)) < 7:
-                raise FactoryError("implementation SHA is required")
-            db.execute("UPDATE tasks SET implementation_sha=? WHERE id=?", (str(impl_sha), task_id))
+            if not isinstance(impl_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", impl_sha):
+                raise FactoryError("a full 40-character implementation SHA is required")
+            db.execute("UPDATE tasks SET implementation_sha=? WHERE id=?", (impl_sha, task_id))
         if target == "TESTING":
             if evidence.get("reviewed_sha") != row["implementation_sha"]:
                 raise FactoryError("Qwen review must bind to the exact implementation SHA")

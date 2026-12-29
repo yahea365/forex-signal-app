@@ -107,7 +107,7 @@ def main() -> int:
         "append-only audit, optimistic concurrency, idempotency, manifest scope/schema, CLI authority, "
         "and shell/code injection. Do not claim JSON parsing itself is code execution. A PASS verdict "
         "requires zero findings, zero gaps, and all eight checks PASS. Otherwise use PASS_WITH_NOTES "
-        "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\\n\\n"
+        "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
     answer = call(prompt)
@@ -123,8 +123,11 @@ def main() -> int:
             raise ValueError("invalid verdict")
         if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
             raise ValueError("authority mismatch")
-        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) < 8 or not isinstance(review["test_gaps"], list):
+        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 8 or len(review["findings"]) > 3 or not isinstance(review["test_gaps"], list):
             raise ValueError("invalid review arrays")
+        check_names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
+        if len(set(check_names)) != 8:
+            raise ValueError("security check names must be distinct")
         for item in review["findings"] + review["security_checks"]:
             if not isinstance(item, dict) or not evidence_is_real(item, sources):
                 raise ValueError("evidence does not match the cited source line")

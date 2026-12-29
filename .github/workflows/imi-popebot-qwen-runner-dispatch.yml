@@ -561,7 +561,7 @@ jobs:
           export GITHUB_SHA="$IMI_SHA"
           python3 "$SOURCE/independent_market_intelligence/scripts/qwen_factory_review.py" \
             | tee "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW_RECEIPT.txt"
-          test -s "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW.md"
+          test -s "$RUNNER_TEMP/imi-command/QWEN_FACTORY_V2_REVIEW.md"
           echo "QWEN_AUTHORITY=ADVISORY_ONLY"
           echo "CODE_MODIFICATION=DISABLED"
 

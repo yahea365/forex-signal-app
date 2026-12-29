@@ -8,6 +8,7 @@ on:
       - docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
       - docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
       - docs/POPEBOT_QWEN_HANDOFF.md
+      - docs/IMI_BRANCH_CONSOLIDATION_STATUS.md
       - .github/workflows/imi-popebot-qwen-preflight.yml
 
 permissions:

@@ -43,6 +43,12 @@ The output includes campaign ID, source/base SHA, artifact SHA-256, test report,
 - Missing evidence, identity mismatch, stale version, SHA mismatch, or failed tests means BLOCKED.
 - A partial prototype must never be labelled a complete IMI release.
 
+## Runner command wiring
+
+- FACTORY_BUILD_IMI runs the fail-closed campaign preflight and emits blockers without executing code.
+- FACTORY_DELIVER_IMI runs the Qwen review and independent factory QA on the same checked-out source SHA, then attempts the exact-SHA packager. It can only produce a delivery artifact when both evidence reports pass and bind to that same SHA.
+- A delivery artifact is still only for Chief review; it does not merge, deploy, publish signals, or enable trading.
+
 ## Artifact packager
 
 The repository includes an IMI-only delivery packager. It requires a full 40-character source SHA, a passing Qwen report and a passing QA report bound to that exact same SHA. It includes only the IMI application and build-specification paths plus explicitly allowed root build files; it excludes ELIA paths, environment files, credentials, private keys, databases, logs, virtual environments, and Git metadata. It emits a SHA-256 checksum and a delivery manifest. It cannot mark a partial prototype as complete.

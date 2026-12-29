@@ -15,6 +15,9 @@ Consolidate all useful, non-duplicative IMI improvements into this one integrati
 - Qwen independent review order: docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
 - Branch and PR inventory: docs/IMI_BRANCH_CONSOLIDATION_STATUS.md
 - Runner preflight: .github/workflows/imi-popebot-qwen-preflight.yml
+- Research roadmap: docs/IMI_AUTONOMOUS_ROADMAP.md
+- Machine-readable 14-day objectives: config/imi-14-day-objectives.json
+- Security and external-AI admission charter: docs/governance/IMI_SECURITY_INFORMATION_PROTECTION_AND_EXTERNAL_AI_ADMISSION.md
 
 ## Source queue
 - Already merged into baseline; verify and do not duplicate: PR #89 (pair-specific market calendar/session fail-closed gate), #90 (Chief/Qwen inbox test), #88 (GitHub CLI and ThePopebot CLI user-scope bootstrap), #86 (current WebView regression suite).
@@ -23,13 +26,14 @@ Consolidate all useful, non-duplicative IMI improvements into this one integrati
 - Selectively inspect PR #64 tool routing, but reject its non-blocking emulator-smoke relaxation. PR #62 launch gate must remain blocking.
 - Popebot must discover and inspect every additional IMI branch and open PR, including paper lifecycle, live data adapters, WebView fixes, VPS fixes and calendar/session work.
 
-## Runner discovery and known failure
-- Dedicated Actions runner name: IMI-RUNNER; machine name/short hostname: azar; expected user: imi-runner.
-- Prior issue #92 runner command failed before Popebot inspection because an older workflow compared the hostname to an incorrect FQDN. A later workbench preflight also failed because it attempted to read repository files before checking out the exact workbench SHA. The preflight workflow now includes actions/checkout and uses hostname -s; verify its next run before delegating.
-- PR #88 proves the ThePopebot CLI bootstrap was merged, but does not prove a running Popebot service. Check thepopebot --help/version, package metadata and Docker/Compose. Do not assume Docker is available.
-- Local Ollama model expected: qwen2.5-coder:3b at loopback 127.0.0.1:11434. Verify /api/tags and exact model before any inference. No external model fallback.
+## Runner discovery — verified 2026-12-29
+- Dedicated Actions runner: `IMI-RUNNER`; machine/short hostname: `azar`; execution user: `imi-runner`.
+- Successful workbench preflight run #9: `52461052893`, checkout SHA `887a990ebc77cc8b61c56ba72ef35307ea0393ce`. Checkout identity, CLI inspection, Docker and Ollama checks passed.
+- ThePopebot CLI: `$HOME/.local/bin/thepopebot`, npm package `1.2.82`. Its help lists project setup/admin commands; this preflight did not establish a running agent service or launch an implementation task.
+- Docker Engine available; Docker Compose `v2.35.1`.
+- Ollama reachable from the Runner at `http://172.18.0.1:11434`; exact model `qwen2.5-coder:3b` confirmed. The Runner's own `127.0.0.1:11434` is not the host Ollama endpoint.
+- Preflight is read-only; it did not run inference, modify runtime files, deploy, restart services, or change databases.
 - Never run git reset/clean on the persistent VPS checkout. Use a disposable worktree/clone and preserve all pre-existing user data.
-
 ## Required execution order
 1. Verify runner, Popebot CLI, Docker/Compose, Ollama model, current workbench and baseline SHAs.
 2. Inventory all source branches, PRs, commits, patches, changed files, checks and PR states.

@@ -65,6 +65,7 @@ Build as modular services with documented contracts, typed schemas, reproducible
 - PostgreSQL is the target durable relational store; Redis is for cache/queues where justified. Do not silently migrate or discard existing SQLite data. Plan and test migrations separately.
 - Backups must be encrypted before off-host storage, have retention policy, and undergo restore tests. Encryption keys must not live beside the backups.
 - Market data adapters must declare source, licensing/terms, timestamps, symbol mapping, update cadence, and fallback policy.
+- Prefer the existing BiQuote public MT5-feed adapter as an explicitly labelled free-first shadow-research source when its runtime data-quality checks pass. It must not be represented as a licensed institutional feed. Do not restore Yahoo Finance or use silent provider fallbacks; each provider must be explicitly allowlisted and independently health-checked.
 - Research pipelines must be replayable and version their data, parameters, models, and outputs.
 - Add health checks, structured logs, metrics, tracing where useful, alerting, and audit trails.
 - Security: least privilege, secret manager/environment injection, no secrets in logs/artifacts, restricted network exposure, dependency pinning, SBOM, vulnerability checks, and documented threat model.

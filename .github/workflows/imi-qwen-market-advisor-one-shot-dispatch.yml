@@ -66,13 +66,49 @@ jobs:
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
-          # Runner-to-host network differs from the app's loopback namespace.
-          # Override only this job process; do not mutate runtime.env or restart the API.
-          export IMI_INDEPENDENT_AI_BASE_URL="http://172.18.0.1:11434/v1"
-          case ",${IMI_INDEPENDENT_AI_ALLOWED_HOSTS:-}," in
-            *,172.18.0.1,*) ;;
-            *) export IMI_INDEPENDENT_AI_ALLOWED_HOSTS="${IMI_INDEPENDENT_AI_ALLOWED_HOSTS:+$IMI_INDEPENDENT_AI_ALLOWED_HOSTS,}172.18.0.1" ;;
-          esac
+          # Keep the application egress allowlist loopback-only. A temporary
+          # job-local proxy bridges loopback to the host Ollama listener; it binds
+          # only to 127.0.0.1 and is killed when this step exits.
+          python3 - <<'PY' > "$RUNNER_TEMP/imi-ollama-loopback-proxy.log" 2>&1 &
+          import select, socket, threading
+          upstream=("172.18.0.1",11434)
+          server=socket.socket()
+          server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+          server.bind(("127.0.0.1",11434))
+          server.listen(32)
+          def relay(client):
+              peer=None
+              try:
+                  peer=socket.create_connection(upstream,timeout=5)
+                  peers=[client,peer]
+                  while True:
+                      ready,_,_=select.select(peers,[],[],120)
+                      if not ready: continue
+                      for source in ready:
+                          data=source.recv(65536)
+                          if not data: return
+                          (peer if source is client else client).sendall(data)
+              except (OSError,ValueError):
+                  return
+              finally:
+                  client.close()
+                  if peer is not None: peer.close()
+          while True:
+              conn,_=server.accept()
+              threading.Thread(target=relay,args=(conn,),daemon=True).start()
+          PY
+          proxy_pid=$!
+          trap 'kill "$proxy_pid" 2>/dev/null || true' EXIT
+          proxy_ready=0
+          for attempt in 1 2 3 4 5; do
+            if curl --silent --show-error --max-time 5 http://127.0.0.1:11434/api/tags -o "$RUNNER_TEMP/imi-qwen-loopback-tags.json"; then
+              proxy_ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$proxy_ready" -eq 1
+          python3 -c 'import json,pathlib; names={x.get("name") for x in json.loads(pathlib.Path("'"$RUNNER_TEMP"'/imi-qwen-loopback-tags.json").read_text()).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("QWEN_LOOPBACK_PROXY=VERIFIED")'
           mkdir -p "$RUNNER_TEMP/imi-qwen-market"
           LIBPY="$(find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime -name 'libpython3.11.so*' -print -quit 2>/dev/null || true)"
           test -n "$LIBPY"

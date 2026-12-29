@@ -58,7 +58,7 @@ Qwen is read-only and advisory. It cannot edit code or approve any stage. Indepe
 ## Current implementation state
 
 - Factory v2 engine, strict manifest, CLI, append-only audit, immutable releases, and role-bound transitions are installed.
-- Factory v2 QA previously passed 32 tests with static security scan PASS. A later isolation test exposed an empty-directory edge case; the implementation has been corrected to materialize only allowlisted paths, and a fresh QA rerun is pending.
+- Latest independent factory QA passed all 32 tests; static security scan PASS on source revision `3021d233f42b4fcef5dcf74840fd9b0b9b47db26`.
 - The full-build campaign task exists: request `IMI-BUILD-20261229-001`, task `310f3ff0757d`, scope `IMI_ONLY`.
 - The bounded orchestrator successfully moved the task from INTAKE through SPECIFICATION to ARCHITECTURE.
 - Architecture document: `docs/imi-build/IMI_TARGET_ARCHITECTURE.md`.

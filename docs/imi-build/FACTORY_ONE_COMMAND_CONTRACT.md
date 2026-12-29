@@ -43,6 +43,10 @@ The output includes campaign ID, source/base SHA, artifact SHA-256, test report,
 - Missing evidence, identity mismatch, stale version, SHA mismatch, or failed tests means BLOCKED.
 - A partial prototype must never be labelled a complete IMI release.
 
+## Artifact packager
+
+The repository includes an IMI-only delivery packager. It requires a full 40-character source SHA, a passing Qwen report and a passing QA report bound to that exact same SHA. It includes only the IMI application and build-specification paths plus explicitly allowed root build files; it excludes ELIA paths, environment files, credentials, private keys, databases, logs, virtual environments, and Git metadata. It emits a SHA-256 checksum and a delivery manifest. It cannot mark a partial prototype as complete.
+
 ## Current implementation status
 
 The fail-closed FACTORY_BUILD_IMI Runner operation is now wired to run this preflight and produce a blocker/evidence artifact; it does not yet execute code. The command is not fully operational because the current Popebot v1.2.82 worker hard-codes its base branch to main and has auto-merge enabled by default. A Runner capability audit found Claude Code and Red Queen unavailable on the dedicated Runner; rootless Docker 26.1.3 and the local qwen2.5-coder:3b model are available. Qwen has twice failed to produce a valid evidence-bound review (a generic report, then malformed JSON), so its review gate remains BLOCKED. The factory has not yet proven a safe code-writing executor or complete artifact handover pipeline. The full-build task is registered at INTAKE. These are explicit blockers, not conditions to bypass.

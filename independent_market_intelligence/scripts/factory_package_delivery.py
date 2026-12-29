@@ -17,7 +17,7 @@ ALLOWED_ROOT_FILES = {
 }
 EXCLUDED_PARTS = {
     ".git", ".venv", "venv", "__pycache__", "node_modules",
-    ".pytest_cache", ".mypy_cache", "secrets", "logs", "data",
+    ".pytest_cache", ".mypy_cache", "secrets", "logs", "backups", "runtime_data", "artifacts",
 }
 EXCLUDED_SUFFIXES = {".db", ".sqlite", ".sqlite3", ".pem", ".key", ".p12", ".pfx"}
 

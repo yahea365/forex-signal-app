@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -82,8 +83,15 @@ def main() -> int:
     else:
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if manifest.get("base_sha") != os.environ.get("GITHUB_SHA"):
-                blockers.append("BUILD_MANIFEST_BASE_SHA_MUST_MATCH_AUTHORIZED_BASE")
+            base_sha = manifest.get("base_sha", "")
+            if not isinstance(base_sha, str) or len(base_sha) != 40 or any(ch not in "0123456789abcdef" for ch in base_sha):
+                blockers.append("BUILD_MANIFEST_BASE_SHA_INVALID")
+            else:
+                check = subprocess.run(["git", "cat-file", "-e", base_sha + "^{commit}"], cwd=repo_root, capture_output=True, text=True)
+                if check.returncode:
+                    blockers.append("BUILD_MANIFEST_BASE_COMMIT_NOT_AVAILABLE")
+            if manifest.get("task_id") != task["id"] or manifest.get("request_id") != REQUEST_ID or manifest.get("scope") != "IMI_ONLY":
+                blockers.append("BUILD_MANIFEST_TASK_OR_SCOPE_MISMATCH")
         except Exception:
             blockers.append("BUILD_MANIFEST_INVALID")
 

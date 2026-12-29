@@ -182,7 +182,7 @@ Search query: `imi`; first page returned all matches and the continuation page w
 ## Execution evidence — 2026-12-29 (supersedes historical preflight-only statements above)
 
 ### Git and pull-request state
-- The canonical workbench `imi/popebot-qwen-workbench` is **66 commits ahead and 0 behind** `independent-market-intelligence/bootstrap`, with 15 changed files in the comparison. PR #93 remains Draft, open, and mergeable; it has 66 commits. No merge into the protected bootstrap or main branch was performed.
+- The canonical workbench `imi/popebot-qwen-workbench` is **66 commits ahead and 0 behind** `independent-market-intelligence/bootstrap`, with 15 changed files in the comparison. PR #93 remains Draft, open, and mergeable; it contains 73 commits total (66 ahead of bootstrap). No merge into the protected bootstrap or main branch was performed.
 - GitHub inventory: 99 branches total; 74 branch names match the IMI query. All source branches remain preserved.
 - Before closing the superseded Android PR, there were 17 open PRs (12 IMI and 5 ELIA). PR #62 was closed with an explanatory comment because its single-workflow emulator gate is superseded by the newer baseline split build → startup-smoke → publish pipeline. Its source branch was retained. The other PRs remain open pending selective content review.
 - PR #15 is the protected baseline branch itself: head `independent-market-intelligence/bootstrap`, base `main`; comparison reports 2,810 commits ahead, 26 behind, 515 changed files. Do not close, merge, or rewrite its history.
@@ -190,7 +190,7 @@ Search query: `imi`; first page returned all matches and the continuation page w
 - Selective content from PR #74 (security charter), PR #65 (roadmap/objectives), and PR #19 (local-model client) is represented in the workbench. PR #43's unvalidated paper-signal emitter remains rejected. No whole-head merge of the divergent source PRs was attempted.
 
 ### CI evidence on the workbench head
-- GitHub Actions run **3868** on commit `7734916b2d11ce32a2dcf7eb6f584d2bfa916c56`: **1,224 passed, 1 warning**.
+- GitHub Actions run **3872** on commit `55c812c1498e69c1f7c9db1a30cd71b1c91d9b9d`: **1,224 passed, 1 warning**; all test, dependency-audit, workflow-syntax, runtime-image build, hardened-container smoke, source-archive, and artifact jobs succeeded. Secret-history scan run **286** on the same commit also passed.
 - Workflow YAML parsing, dependency audit, Python compileall, installer shell syntax, dashboard JavaScript syntax, Docker Compose validation, runtime image build, hardened-container smoke test, clean source archive validation, and artifact upload all passed.
 - Deployment/persistence jobs remained skipped; no production deployment or runtime restart occurred.
 

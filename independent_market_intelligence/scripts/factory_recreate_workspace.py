@@ -35,8 +35,10 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
     if hidden_paths:
         git("update-index", "--skip-worktree", "--", *hidden_paths, cwd=workspace)
     git("checkout-index", "--all", cwd=workspace)
-    if (workspace / "ELIA_QUANT").exists() or (workspace / "ELIA98").exists() or (workspace / "YK65").exists():
-        raise RuntimeError("non-IMI project files appeared in disposable build workspace")
+    allowed_root = {".git", "independent_market_intelligence", "docs"}
+    unexpected_root = {p.name for p in workspace.iterdir()} - allowed_root
+    if unexpected_root:
+        raise RuntimeError("non-IMI paths appeared in disposable build workspace: " + ",".join(sorted(unexpected_root)))
 
     command_dir = workspace / ".imi-commands"
     (command_dir / "patches").mkdir(parents=True, exist_ok=True)

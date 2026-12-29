@@ -55,3 +55,25 @@ Consolidate all useful, non-duplicative IMI improvements into this one integrati
 
 ## Completion receipt
 Consolidated commit SHAs; exact source PRs/commits integrated; rejected/deferred sources and reasons; changed files; test commands and actual counts; APK/emulator evidence; Qwen review result; deleted/preserved branch names; unresolved blockers. No claim of completion while any required evidence or cleanup remains missing.
+
+## Verified execution receipt — 2026-12-29
+
+### GitHub / CI
+- Canonical branch: `imi/popebot-qwen-workbench`; 66 commits ahead, 0 behind the protected bootstrap; PR #93 is Draft/open/mergeable.
+- Workbench CI run 3868: **1,224 passed, 1 warning**; workflow syntax, dependency audit, compileall, shell/JS syntax, Compose, container smoke, and source archive checks passed.
+- PR #62 was closed as superseded by the newer required Android startup-smoke pipeline; its source branch was not deleted. All other source branches remain preserved. No changes to main, bootstrap, or ELIA/YK65.
+
+### Popebot
+- CLI 1.2.82 installed; disposable scaffold and template audit passed (41 files match).
+- Docker/Compose rootless mode verified; runner is not in the docker group.
+- No persistent Popebot service, webhook, or coding task was launched. No persistent setup variables or GitHub credentials were present in the runner runtime environment.
+- Activation requires the owner's public HTTPS `APP_URL` and least-privilege GitHub App installation credentials/webhook secret. Do not send tokens in chat; add them through secure secret storage.
+
+### Qwen
+- Live local adapter inference succeeded with `qwen2.5-coder:3b`.
+- Market-advisory run 52474221802 completed: 4 verified BiQuote snapshots; 1 SCALP/M5 USDJPY candidate delivered to Chief (`IAI-cd9ee580fc0b4aa68a3a5df34c30a1d3`, `PENDING_CHIEF_REVIEW)); 3 horizons deferred by resource guard; 0 failed requests.
+- No signal publication, broker execution, or live trading. A temporary loopback proxy was job-scoped and did not widen the persistent egress allowlist.
+- Qwen engineering review remains a smoke-tested adapter, not yet a full Popebot code-review cycle.
+
+### Outstanding completion gates
+Persistent Popebot activation and an actual harmless coding task; Qwen engineering review of Popebot's PR; selective review of all remaining IMI branches/PRs; resource-safe completion of deferred Qwen horizons in the next approved weekly cycle. No branch deletion or protected-branch merge is authorized by this receipt.

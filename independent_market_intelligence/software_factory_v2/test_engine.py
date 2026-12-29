@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from .engine import (
-    FactoryError, audit_count, create_task, get_task, init_db, list_tasks, transition_task,
+    FactoryError, audit_count, create_task, get_task, get_task_by_request_id, init_db, list_tasks, transition_task,
 )
 
 
@@ -82,6 +82,14 @@ class FactoryV2Tests(unittest.TestCase):
         second = create_task(self.db, "Different title", "Duplicate request", request_id="IMI-REQ-0001")
         self.assertEqual(first, second)
         self.assertEqual(len(list_tasks(self.db)), 2)
+
+    def test_task_can_be_resolved_by_stable_request_id(self):
+        task_id = create_task(self.db, "Request lookup", "Resolve by stable request id", request_id="IMI-REQ-LOOKUP-01")
+        task = get_task_by_request_id(self.db, "IMI-REQ-LOOKUP-01")
+        self.assertEqual(task["id"], task_id)
+        self.assertEqual(task["request_id"], "IMI-REQ-LOOKUP-01")
+        with self.assertRaises(FactoryError):
+            get_task_by_request_id(self.db, "IMI-REQ-MISSING-01")
 
     def test_invalid_jump_is_rejected(self):
         with self.assertRaises(FactoryError):

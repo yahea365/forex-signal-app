@@ -35,9 +35,8 @@ def main() -> int:
     # QA gate runs before any persistent runtime write.
     subprocess.run(
         [
-            sys.executable, "-m", "unittest", "discover",
-            "-s", str(SOURCE.parent), "-t", str(REPO_ROOT),
-            "-p", "test_engine.py", "-v",
+            sys.executable, "-m", "unittest",
+            "independent_market_intelligence.software_factory_v2.test_engine", "-v",
         ],
         cwd=REPO_ROOT,
         check=True,

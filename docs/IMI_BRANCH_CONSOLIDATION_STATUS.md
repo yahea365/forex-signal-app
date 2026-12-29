@@ -49,3 +49,13 @@ One active IMI engineering integration branch: imi/popebot-qwen-workbench. Prese
 - Preflight run `52460714346` stopped because `thepopebot --help` prints usage but exits with status 1 under `set -euo pipefail`; Docker and Ollama checks were consequently skipped.
 - Workflow correction committed as `ae87338f81d6df234088c284ae02fbbdf92ac92c`: capture the help exit status and continue to Docker/Ollama checks for status 0 or 1.
 - This correction is not yet a verified successful rerun. No Popebot agent has been launched; no source branch has been consolidated or deleted.
+
+
+## Runner preflight — verified success
+
+- Successful run: `52461052893` (workflow run #9), exact checkout `887a990ebc77cc8b61c56ba72ef35307ea0393ce`.
+- Runner identity: `imi-runner` on `azar`; workbench checkout and task documents verified.
+- Popebot CLI: `$HOME/.local/bin/thepopebot`, package `1.2.82`; CLI help captured. This confirms CLI availability only, not a configured Popebot agent/service or an executed task.
+- Docker Engine: available; Docker Compose `v2.35.1`.
+- Ollama reachable from the Runner through host gateway `172.18.0.1:11434`; exact model `qwen2.5-coder:3b` confirmed.
+- Preflight is read-only. No Popebot agent was launched, no Qwen inference was performed, no source PR changes were consolidated, and no branches were deleted.

@@ -24,7 +24,7 @@ ROLE_STAGE = {
     ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",
 }
 ROLE_NAMES = {
-    "project_manager": "Popebot",
+    "project_manager": "Bounded Factory Orchestrator",
     "architect": "ChatGPT",
     "executor": "Bounded Factory Executor",
     "engineering_reviewer": "Qwen",
@@ -125,9 +125,21 @@ def _chief_context() -> bool:
     try:
         event = json.loads(Path(event_path).read_text(encoding="utf-8"))
         actor = (event.get("sender") or {}).get("login")
-        issue_owner = ((event.get("issue") or {}).get("user") or {}).get("login")
-        comment_actor = ((event.get("comment") or {}).get("user") or {}).get("login")
-        return actor == OWNER and issue_owner == OWNER and comment_actor == OWNER
+        event_name = os.environ.get("GITHUB_EVENT_NAME")
+        if actor != OWNER:
+            return False
+        if event_name == "issue_comment":
+            issue_owner = ((event.get("issue") or {}).get("user") or {}).get("login")
+            comment_actor = ((event.get("comment") or {}).get("user") or {}).get("login")
+            return issue_owner == OWNER and comment_actor == OWNER
+        if event_name == "push":
+            marker = ((event.get("head_commit") or {}).get("message") or "").strip()
+            ref = event.get("ref")
+            return ref == "refs/heads/imi/popebot-qwen-workbench" and marker in {
+                "IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION",
+                "IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE",
+            }
+        return False
     except Exception:
         return False
 

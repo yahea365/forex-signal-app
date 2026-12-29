@@ -120,28 +120,28 @@ class FactoryV2Tests(unittest.TestCase):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
-            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "abcdef1"})
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "abcdef1", "approval_ref": "fake"})
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "fake"})
 
     def test_full_path_requires_sha_bound_review_and_qa(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
-            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "abcdef1"})
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.chief_event():
-            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "abcdef1", "approval_ref": "issue-comment-123"})
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "issue-comment-123"})
         with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
-            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "123456789"})
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "b" * 40})
         with self.assertRaises(FactoryError):
             with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):
                 transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "wrongsha", "reviewer": "Qwen", "review_status": "PASS"})
         with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):
-            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "123456789", "reviewer": "Qwen", "review_status": "PASS"})
+            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS"})
         with self.role_event("quality_assurance", "IMI_CMD: FACTORY_QA"):
-            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "123456789", "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
+            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
         with self.chief_event():
-            transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", {"chief_decision": "APPROVE", "approval_ref": "issue-comment-456", "reviewed_sha": "123456789", "qa_status": "PASS"})
+            transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", {"chief_decision": "APPROVE", "approval_ref": "issue-comment-456", "reviewed_sha": "b" * 40, "qa_status": "PASS"})
         self.assertEqual(get_task(self.db, self.task)["stage"], "READY_FOR_MERGE")
 
     def test_audit_is_append_only(self):

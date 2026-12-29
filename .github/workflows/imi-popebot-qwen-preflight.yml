@@ -95,7 +95,8 @@ jobs:
           IMI_LOCAL_MODEL_NAME: qwen2.5-coder:3b
         run: |
           set -Eeuo pipefail
-          export PYTHONPATH="$GITHUB_WORKSPACE/independent_market_intelligence${PYTHONPATH:+:$PYTHONPATH}"
+          python3 -m pip install --disable-pip-version-check --no-warn-script-location --target "$RUNNER_TEMP/imi-qwen-deps" "httpx==0.28.1"
+          export PYTHONPATH="$RUNNER_TEMP/imi-qwen-deps:$GITHUB_WORKSPACE/independent_market_intelligence${PYTHONPATH:+:$PYTHONPATH}"
           python3 "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_local_smoke.py" | tee "$RUNNER_TEMP/imi-preflight/qwen-live-inference.txt"
       - name: Upload preflight evidence
         if: always()

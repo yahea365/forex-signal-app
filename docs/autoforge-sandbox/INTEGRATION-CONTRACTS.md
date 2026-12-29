@@ -4,6 +4,30 @@
 **Applies to:** disposable AutoForge evaluation branch only.
 **Security posture:** fail closed; no production/VPS/ELIA access; no credentials in worker processes.
 
+## 0. Pinned upstream audit — source facts, not assumptions
+
+Reviewed the actual upstream source at commit `74ef889db550093a76f40887f2fc7332306e0e81` (MIT; `pyproject.toml`, `README.md`, `docs/compatibility.md`, `docs/security.md`, `docs/agent-guides/architecture.md`, `docs/adr/0005-outer-sandbox-and-host-resource-capability-model.md`, `docs/pi.md`, `docs/pi-policy.md`, `Makefile`, and `.github/workflows/ci.yml`).
+
+Verified facts:
+- AutoForge is a **single-machine CLI**, not a distributed controller service. Its run state and journal are local to the checkout/state directory; GitHub is independently read back for remote evidence. A disposable runner that vanishes between jobs cannot be assumed to preserve resumable state.
+- Supported CPython versions are 3.11 and 3.12; Python 3.12 is suitable for the sandbox evaluation.
+- Built-in provider paths documented in the pinned source are Claude Code, OpenCode, and optional Pi. Pi is experimental/opt-in. There is no native Popebot provider in the pinned source; a Popebot integration would require a deliberate provider implementation against AutoForge's provider protocol, not just a command alias.
+- The outer OS sandbox is **opt-in**. Only `sandbox.mode: required` is acceptable for worker execution in this project; never use `disabled` or a fallback that silently downgrades isolation.
+- Enforced Linux outer sandbox prerequisites are Linux 6.12+, Landlock ABI 6, unprivileged user namespaces including PID and IPC namespaces, and bubblewrap 0.11+ with overlay-mount support. Kernel version alone is insufficient: the actual host capabilities must be measured.
+- Even with the outer sandbox, AutoForge documents that agents retain the host network and run under the operator's UID. The sandbox is not a network-isolation boundary.
+- AutoForge's credential guarantee is scoped: it withholds GitHub credentials through the environment and mechanisms it controls, but the upstream security record explicitly warns that a same-UID agent can read an operator credential file by absolute path unless the enforced sandbox hides it. Therefore do not treat "no GitHub token in env" as proof that no credential is reachable.
+- Pi's adapter is RPC-based and has a provider-specific policy. Pi has no independent approval/sandbox layer. For Qwen review, use an explicit read-only tool allowlist (no `bash`, edit, or write tools) and independently verify the exact model ID and endpoint. Pi's experimental status does not prove Ollama compatibility.
+- The upstream `make check` target already runs lock validation, pytest, lint, formatting and type checks. Running an extra bare `pytest` immediately after `make check` is redundant. The real bubblewrap backend is a separate target: `make test-sandbox-measured`, which first measures the host and then runs real-backend tests with typed skips where the host cannot enforce them.
+
+Architecture consequences for IMI:
+1. Do not execute agents on the existing VPS runner (kernel 5.4); do not upgrade that host as part of this work.
+2. A future controller placement must solve durable local state across interruptions and must not rely on an ephemeral GitHub-hosted job filesystem without a verified persistence/recovery design.
+3. Before any agent run, require `sandbox.mode: required`, verify the full capability probe, and fail closed if any prerequisite is missing.
+4. Keep worker network policy and model-auth handling explicit. The upstream bubblewrap sandbox does not itself block host networking.
+5. The controller must keep merge disabled. `READY_FOR_MERGE` is only a human handoff.
+
+These facts are taken from the pinned source and must be rechecked if the upstream commit changes.
+
 ## 1. Authority boundaries
 
 | Component | Allowed | Forbidden |

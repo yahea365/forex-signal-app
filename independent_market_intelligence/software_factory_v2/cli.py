@@ -5,7 +5,7 @@ import json
 import os
 from pathlib import Path
 
-from .engine import ROLE_STAGE, create_task, get_task, init_db, list_tasks, transition_task
+from .engine import ROLE_STAGE, create_task, get_task, get_task_by_request_id, init_db, list_tasks, transition_task
 
 DEFAULT_DB = Path.home() / "imi-runtime" / "software-factory" / "v2" / "data" / "factory.db"
 
@@ -23,9 +23,13 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("list")
     show = sub.add_parser("show")
     show.add_argument("--id", required=True)
+    show_request = sub.add_parser("show-request")
+    show_request.add_argument("--request-id", required=True)
 
     move = sub.add_parser("transition")
-    move.add_argument("--id", required=True)
+    identity = move.add_mutually_exclusive_group(required=True)
+    identity.add_argument("--id")
+    identity.add_argument("--request-id")
     move.add_argument("--to", required=True)
     move.add_argument("--evidence", default="{}")
     move.add_argument("--expected-version", type=int)
@@ -42,8 +46,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(list_tasks(db_path), ensure_ascii=False, sort_keys=True))
     elif args.command == "show":
         print(json.dumps(get_task(db_path, args.id), ensure_ascii=False, sort_keys=True))
+    elif args.command == "show-request":
+        print(json.dumps(get_task_by_request_id(db_path, args.request_id), ensure_ascii=False, sort_keys=True))
     elif args.command == "transition":
-        task = get_task(db_path, args.id)
+        task = get_task(db_path, args.id) if args.id else get_task_by_request_id(db_path, args.request_id)
+        task_id = task["id"]
         role = ROLE_STAGE.get((task["stage"], args.to))
         if args.to == "BLOCKED":
             role = os.environ.get("IMI_FACTORY_ROLE_CONTEXT")
@@ -57,10 +64,10 @@ def main(argv: list[str] | None = None) -> int:
         except json.JSONDecodeError as exc:
             parser.error(f"--evidence must be valid JSON: {exc}")
         version = transition_task(
-            db_path, args.id, args.to, role, actor, evidence,
+            db_path, task_id, args.to, role, actor, evidence,
             expected_version=args.expected_version,
         )
-        print(json.dumps({"task_id": args.id, "stage": args.to, "version": version}))
+        print(json.dumps({"task_id": task_id, "stage": args.to, "version": version}))
     return 0
 
 

@@ -203,7 +203,7 @@ class FactoryV2Tests(unittest.TestCase):
         with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_TASK_QWEN_REVIEW"):
             transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS"})
         with self.role_event("quality_assurance", "IMI_CMD: FACTORY_TASK_QA"):
-            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
+            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS", "qa_status": "PASS", "test_run_url": "https://github.com/example/run/1"})
         with self.chief_event():
             transition_task(self.db, self.task, "READY_FOR_MERGE", "chief", "Chief", {"chief_decision": "APPROVE", "approval_ref": "issue-comment-456", "reviewed_sha": "b" * 40, "qa_status": "PASS"})
         self.assertEqual(get_task(self.db, self.task)["stage"], "READY_FOR_MERGE")

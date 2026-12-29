@@ -55,7 +55,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertFalse(payload["ready"])
         self.assertFalse(payload["analysis_ready"])
         self.assertFalse(payload["execution_enabled"])
-        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
+        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD", "USDJPY"})
 
     def _chart_bars(self):
         base = 1.0800
@@ -82,6 +82,19 @@ class ApiContractTests(unittest.TestCase):
         self.assertTrue(payload["valid"])
         self.assertEqual(payload["source"], "BiQuote OHLC")
         self.assertEqual(len(payload["candles"]), 60)
+
+    def test_market_candles_route_accepts_usdjpy(self):
+        rows = [{"ts": 1_800_000_000_000 - (60-i) * 300_000,
+                 "open": 155.300, "high": 155.400, "low": 155.200,
+                 "close": 155.350, "complete": True} for i in range(60)]
+        with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=rows):
+            response = self.client.get("/api/market-candles?symbol=USDJPY&timeframe=M5",
+                                       headers={"X-Elia-Quant-Readonly": "test-readonly-secret"})
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["valid"])
+        self.assertEqual(payload["symbol"], "USDJPY")
+        self.assertEqual(payload["candles"][-1]["close"], 155.350)
 
     def test_market_structure_route_returns_atr_and_zones_contract(self):
         with mock.patch.object(main.MARKET_DATA, "fetch_candles", return_value=self._chart_bars()):
@@ -162,7 +175,7 @@ class ApiContractTests(unittest.TestCase):
         payload = response.json()
         self.assertFalse(payload["data_valid"])
         self.assertEqual(payload["signals"], [])
-        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD"})
+        self.assertEqual(set(payload["symbols"]), {"EURUSD", "GBPUSD", "USDJPY"})
         for symbol in payload["symbols"].values():
             self.assertEqual(set(symbol), {"SCALP", "SWING", "MULTI_DAY"})
             for mode in symbol.values():

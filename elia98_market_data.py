@@ -14,7 +14,7 @@ import time
 import httpx
 
 BASE = "https://biquote.io"
-SYMBOLS = ("EURUSD", "GBPUSD")
+SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY")
 FRAMES = {
     "M5": ("5m", 300_000),
     "M15": ("15m", 900_000),
@@ -22,11 +22,11 @@ FRAMES = {
     "H4": ("4h", 14_400_000),
     "D1": ("1d", 86_400_000),
 }
-COUNTRIES = "US,EU,GB,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI"
-CURRENCIES = {"USD", "EUR", "GBP"}
+COUNTRIES = "US,EU,GB,DE,FR,IT,ES,IE,NL,BE,AT,PT,GR,FI,JP"
+CURRENCIES = {"USD", "EUR", "GBP", "JPY"}
 COUNTRY_CURRENCY = {
     "US": "USD", "EU": "EUR", "EMU": "EUR", "EA": "EUR", "EZ": "EUR",
-    "GB": "GBP", "DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR",
+    "GB": "GBP", "JP": "JPY", "DE": "EUR", "FR": "EUR", "IT": "EUR", "ES": "EUR",
     "IE": "EUR", "NL": "EUR", "BE": "EUR", "AT": "EUR", "PT": "EUR",
     "GR": "EUR", "FI": "EUR", "LU": "EUR", "CY": "EUR", "MT": "EUR",
     "SI": "EUR", "SK": "EUR", "EE": "EUR", "LV": "EUR", "LT": "EUR",
@@ -113,19 +113,26 @@ class BiQuoteMarketData:
         except (TypeError, ValueError, OverflowError) as exc:
             raise MarketDataError(f"{symbol} Bid/Ask is invalid.") from exc
         source = str(payload.get("source") or "").strip()
-        spread_pips = (ask - bid) / 0.0001 if ask >= bid > 0 else float("inf")
-        max_spread_pips = 0.8 if symbol == "EURUSD" else 1.2
+        pip_size = 0.01 if symbol == "USDJPY" else 0.0001
+        decimals = 3 if symbol == "USDJPY" else 5
+        spread_pips = (ask - bid) / pip_size if ask >= bid > 0 else float("inf")
+        max_spread_pips = {"EURUSD": 0.8, "GBPUSD": 1.2, "USDJPY": 3.0}[symbol]
+        precision_valid = (
+            abs(bid - round(bid, decimals)) <= 1e-8
+            and abs(ask - round(ask, decimals)) <= 1e-8
+        )
         if (
             stamp is None
             or bid <= 0
             or ask < bid
+            or not precision_valid
             or spread_pips > max_spread_pips
             or payload.get("stale") is True
             or payload.get("marketState") != "open"
             or not 0 <= now_ms - stamp <= max_age_ms
             or not source
         ):
-            raise MarketDataError(f"{symbol} quote is stale, closed, unattributed, or has excessive spread.")
+            raise MarketDataError(f"{symbol} quote is stale, closed, unattributed, imprecise, or has excessive spread.")
         return {
             "bid": bid,
             "ask": ask,
@@ -134,6 +141,8 @@ class BiQuoteMarketData:
             "provider": "BiQuote",
             "market_state": "open",
             "spread_pips": round(spread_pips, 3),
+            "pip_size": pip_size,
+            "price_decimals": decimals,
         }
 
     @staticmethod
@@ -142,6 +151,7 @@ class BiQuoteMarketData:
     ) -> list[dict[str, Any]]:
         if symbol not in SYMBOLS or timeframe not in FRAMES or not isinstance(payload, dict):
             raise MarketDataError("Unexpected OHLC payload.")
+        decimals = 3 if symbol == "USDJPY" else 5
         interval, duration = FRAMES[timeframe]
         rows = payload.get("bars")
         if not isinstance(rows, list):
@@ -161,6 +171,8 @@ class BiQuoteMarketData:
                 stamp is None
                 or stamp + duration > now_ms
                 or not (0 < low <= min(open_, close) <= max(open_, close) <= high)
+                or any(abs(value - round(value, decimals)) > 1e-8
+                       for value in (open_, high, low, close))
             ):
                 continue
             cleaned[stamp] = {

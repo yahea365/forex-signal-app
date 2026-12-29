@@ -40,6 +40,52 @@ class BiQuoteValidationTests(unittest.TestCase):
         self.assertEqual(quote["provider"], "BiQuote")
         self.assertAlmostEqual(quote["spread_pips"], 0.8)
 
+    def test_accepts_usdjpy_three_decimal_price_and_jpy_pip_size(self):
+        payload = {
+            "bid": 155.345, "ask": 155.350,
+            "timestamp": "2027-01-15T08:00:00Z",
+            "source": "test-provider", "marketState": "open", "stale": False,
+        }
+        quote = BiQuoteMarketData.validate_quote(
+            "USDJPY", payload, now_ms=self.now, max_age_ms=10_000
+        )
+        self.assertEqual(quote["pip_size"], 0.01)
+        self.assertEqual(quote["price_decimals"], 3)
+        self.assertAlmostEqual(quote["spread_pips"], 0.5)
+
+    def test_rejects_usdjpy_quote_with_more_than_three_decimals(self):
+        payload = {
+            "bid": 155.3456, "ask": 155.3506,
+            "timestamp": "2027-01-15T08:00:00Z",
+            "source": "test-provider", "marketState": "open", "stale": False,
+        }
+        with self.assertRaises(MarketDataError):
+            BiQuoteMarketData.validate_quote("USDJPY", payload, now_ms=self.now)
+
+    def test_accepts_only_closed_three_decimal_usdjpy_candles(self):
+        rows = []
+        for index in range(60):
+            rows.append({
+                "openTime": self.now - (60-index) * 300_000,
+                "open": 155.300, "high": 155.400, "low": 155.200,
+                "close": 155.350, "isOpen": False,
+            })
+        bars = BiQuoteMarketData.validate_bars(
+            "USDJPY", "M5", {"bars": rows}, now_ms=self.now
+        )
+        self.assertEqual(len(bars), 60)
+        self.assertTrue(all(bar["complete"] for bar in bars))
+        self.assertEqual(bars[-1]["close"], 155.350)
+
+    def test_rejects_usdjpy_candle_with_invalid_precision(self):
+        rows = [{
+            "openTime": self.now - (60-index) * 300_000,
+            "open": 155.3001, "high": 155.400, "low": 155.200,
+            "close": 155.350, "isOpen": False,
+        } for index in range(60)]
+        with self.assertRaises(MarketDataError):
+            BiQuoteMarketData.validate_bars("USDJPY", "M5", {"bars": rows}, now_ms=self.now)
+
     def test_rejects_stale_quote(self):
         payload = {
             "bid": 1.08, "ask": 1.0801,
@@ -137,9 +183,9 @@ class BiQuoteValidationTests(unittest.TestCase):
         client = FakeHttpClient(payload)
         feed = BiQuoteMarketData(http_client=client, max_quote_age_ms=10_000)
         quotes = feed.fetch_quotes(now_ms=self.now)
-        self.assertEqual(set(quotes), {"EURUSD", "GBPUSD"})
+        self.assertEqual(set(quotes), {"EURUSD", "GBPUSD", "USDJPY"})
         self.assertEqual(feed.status()["quotes"]["EURUSD"]["state"], "FRESH")
-        self.assertEqual(len(client.urls), 2)
+        self.assertEqual(len(client.urls), 3)
 
     def test_rejects_insufficient_candle_history(self):
         with self.assertRaises(MarketDataError):

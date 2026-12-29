@@ -6,7 +6,7 @@ on:
       - independent-market-intelligence/bootstrap
       - imi/popebot-qwen-workbench
     paths:
-      - ".imi-commands/**"
+      - ".imi-commands/dispatch.json"
 
 permissions:
   contents: read

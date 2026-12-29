@@ -20,6 +20,8 @@ PATTERNS = {
     "base_branch_control": re.compile(r"base[_-]?branch|baseBranch|target[_-]?branch|targetBranch|default[_-]?branch|defaultBranch", re.I),
     "auto_merge": re.compile(r"AUTO_MERGE|autoMerge|auto_merge", re.I),
     "agent_job_api": re.compile(r"create-agent-job|createAgentJob|create_agent_job", re.I),
+    "pull_request_creation": re.compile(r"createPullRequest|createPull|/pulls|pulls/", re.I),
+    "merge_execution": re.compile(r"mergePullRequest|mergeable|AUTO_MERGE|autoMerge", re.I),
 }
 SENSITIVE_LINE = re.compile(r"token|secret|password|api[_-]?key|private[_-]?key", re.I)
 
@@ -89,8 +91,9 @@ def scan(root: Path, hits: list[dict]) -> None:
 def source_context(root: Path) -> list[dict]:
     ranges = {
         "api/index.js": [(75, 105)],
-        "lib/tools/create-agent-job.js": [(40, 125)],
+        "lib/tools/create-agent-job.js": [(40, 180)],
         "lib/code/actions.js": [(275, 310), (670, 705)],
+        "api/index.js": [(495, 515)],
         "setup/lib/targets.mjs": [(35, 50)],
         "lib/chat/actions.js": [(1348, 1370)],
     }
@@ -127,6 +130,13 @@ def main() -> int:
         "auto_merge_references": merge_hits[:30],
         "base_branch_references": base_hits[:50],
         "agent_job_api_references": [h for h in code_hits if h["kind"] == "agent_job_api"][:30],
+        "pull_request_creation_references": [h for h in code_hits if h["kind"] == "pull_request_creation"][:50],
+        "merge_execution_references": [h for h in code_hits if h["kind"] == "merge_execution"][:50],
+        "related_files": [
+            str(p.relative_to(root)) for root in roots for p in root.rglob("*")
+            if p.is_file() and any(term in str(p.relative_to(root)).lower() for term in ("agent-job", "webhook", "pull-request", "merge"))
+            and not any(part in p.relative_to(root).parts for part in ("node_modules", ".git", "__pycache__"))
+        ][:120],
         "source_contexts": [source_context(root) for root in roots],
         "worker_launch_performed": False,
         "files_modified": False,

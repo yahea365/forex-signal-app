@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   market-advisory:
-    if: github.event.head_commit.message == 'IMI_CMD: QWEN_MARKET_ADVISOR_ONCE'
+    if: "${{ github.event.head_commit.message == 'IMI_CMD: QWEN_MARKET_ADVISOR_ONCE' }}"
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 25
     steps:

@@ -284,6 +284,15 @@ def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
         return result
 
 
+def get_task_by_request_id(db_path: str | Path, request_id: str) -> dict[str, Any]:
+    with connect(db_path) as db:
+        row = db.execute("SELECT id FROM tasks WHERE request_id=?", (request_id,)).fetchone()
+        if row is None:
+            raise FactoryError("task request_id not found")
+        task_id = str(row["id"])
+    return get_task(db_path, task_id)
+
+
 def list_tasks(db_path: str | Path) -> list[dict[str, Any]]:
     with connect(db_path) as db:
         return [dict(row) for row in db.execute("SELECT id,title,stage,owner_role,version,updated_at FROM tasks ORDER BY created_at")]

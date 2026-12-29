@@ -10,6 +10,9 @@ on:
       - docs/POPEBOT_QWEN_HANDOFF.md
       - docs/IMI_BRANCH_CONSOLIDATION_STATUS.md
       - .github/workflows/imi-popebot-qwen-preflight.yml
+      - independent_market_intelligence/scripts/qwen_local_smoke.py
+      - independent_market_intelligence/app/research/local_model_client.py
+      - independent_market_intelligence/app/research/specialist_contract.py
 
 permissions:
   contents: read
@@ -85,6 +88,15 @@ jobs:
           if not any('qwen2.5-coder:3b' in x for x in models):
               raise SystemExit('Expected local qwen2.5-coder:3b model is not listed')
           PY
+      - name: Run one live Qwen inference through the IMI local reviewer adapter
+        shell: bash
+        env:
+          IMI_LOCAL_MODEL_BASE_URL: http://172.18.0.1:11434
+          IMI_LOCAL_MODEL_NAME: qwen2.5-coder:3b
+        run: |
+          set -Eeuo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/independent_market_intelligence${PYTHONPATH:+:$PYTHONPATH}"
+          python3 "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_local_smoke.py" | tee "$RUNNER_TEMP/imi-preflight/qwen-live-inference.txt"
       - name: Upload preflight evidence
         if: always()
         uses: actions/upload-artifact@v4

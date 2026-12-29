@@ -177,3 +177,40 @@ Search query: `imi`; first page returned all matches and the continuation page w
 - Source: PR #19, selectively adapted to existing host Ollama at `172.18.0.1:11434` and installed model `qwen2.5-coder:3b`. No second Ollama container or external fallback.
 - PR #43's paper-signal emitter was rejected from this consolidation because it creates unvalidated mechanical paper cards outside the complete existing cost/risk approval path. Its older scan implementation does not replace the newer baseline durable scan state.
 - This is a source-code port, not a test-pass claim. Popebot integration into the existing advisory route, full tests, Qwen review, and safe branch cleanup remain pending. No source branch has been deleted.
+
+ 
+## Execution evidence — 2026-12-29 (supersedes historical preflight-only statements above)
+
+### Git and pull-request state
+- The canonical workbench `imi/popebot-qwen-workbench` is **66 commits ahead and 0 behind** `independent-market-intelligence/bootstrap`, with 15 changed files in the comparison. PR #93 remains Draft, open, and mergeable; it has 66 commits. No merge into the protected bootstrap or main branch was performed.
+- GitHub inventory: 99 branches total; 74 branch names match the IMI query. All source branches remain preserved.
+- Before closing the superseded Android PR, there were 17 open PRs (12 IMI and 5 ELIA). PR #62 was closed with an explanatory comment because its single-workflow emulator gate is superseded by the newer baseline split build → startup-smoke → publish pipeline. Its source branch was retained. The other PRs remain open pending selective content review.
+- PR #15 is the protected baseline branch itself: head `independent-market-intelligence/bootstrap`, base `main`; comparison reports 2,810 commits ahead, 26 behind, 515 changed files. Do not close, merge, or rewrite its history.
+- No changes were made to `main`, `independent-market-intelligence/bootstrap`, ELIA QUANT, ELIA98, or YK65.
+- Selective content from PR #74 (security charter), PR #65 (roadmap/objectives), and PR #19 (local-model client) is represented in the workbench. PR #43's unvalidated paper-signal emitter remains rejected. No whole-head merge of the divergent source PRs was attempted.
+
+### CI evidence on the workbench head
+- GitHub Actions run **3868** on commit `7734916b2d11ce32a2dcf7eb6f584d2bfa916c56`: **1,224 passed, 1 warning**.
+- Workflow YAML parsing, dependency audit, Python compileall, installer shell syntax, dashboard JavaScript syntax, Docker Compose validation, runtime image build, hardened-container smoke test, clean source archive validation, and artifact upload all passed.
+- Deployment/persistence jobs remained skipped; no production deployment or runtime restart occurred.
+
+### Qwen execution evidence
+- Live local-model adapter inference succeeded using `qwen2.5-coder:3b` through Ollama (run `52472309577`).
+- Bounded market-advisory run `52474221802` completed using four verified BiQuote snapshots across M5, M15, H1 and D1:
+  - One SCALP/M5 USDJPY research candidate was delivered to Chief: `IAI-cd9ee580fc0b4aa68a3a5df34c30a1d3`, status `PENDING_CHIEF_REVIEW`.
+  - Three other horizons were deferred by the existing VPS resource guard; zero failed requests.
+  - Signal emission and broker/live trading remained disabled.
+- A temporary loopback-only job proxy bridged runner `127.0.0.1:11434` to the host Ollama listener. The IMI loopback-only egress allowlist and persistent runtime configuration were not changed; no API restart was performed.
+- The market adviser is operationally exercised. The engineering-review adapter has a successful inference smoke test but is **not yet integrated into a full Popebot code-review cycle**.
+
+### Popebot execution evidence and owner blocker
+- ThePopebot CLI 1.2.82 is installed. A disposable `init --no-managed` scaffold and template audit passed: 41 files matched package templates. Its generated temporary `.env` was deleted; no persistent secret was stored.
+- Rootless Docker/Compose are available; the runner is not in the `docker` group. No Popebot Compose stack, event-handler, webhook, or coding task was started.
+- The runner runtime environment contains none of the checked Popebot bootstrap inputs: public `APP_URL`, GitHub repository credentials, persistent `AUTH_SECRET`, coding-agent provider/model, or Ollama URL. Secret values were not read or exposed.
+- Owner action required for activation: select a public HTTPS `APP_URL` (preferably via Cloudflare Tunnel) and configure a least-privilege GitHub App installation credential plus webhook secret through secure secret storage. Then run the setup wizard and verify the local Pi/Ollama agent container. No paid provider is needed or approved.
+
+### Remaining work
+- Popebot persistent setup, harmless coding-task execution, PR creation, and independent Qwen engineering review remain blocked on the owner inputs above.
+- Full selective review of every remaining IMI source PR/branch is not complete. All branches remain preserved; only PR #62 was closed as superseded.
+- Three Qwen market horizons were deferred by the resource guard; do not lower or bypass that guard. Revisit on the next approved weekly research cycle.
+- PR #93 remains Draft and unmerged. The workbench is the single consolidation branch; protected references remain unchanged.

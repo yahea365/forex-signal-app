@@ -59,3 +59,14 @@ One active IMI engineering integration branch: imi/popebot-qwen-workbench. Prese
 - Docker Engine: available; Docker Compose `v2.35.1`.
 - Ollama reachable from the Runner through host gateway `172.18.0.1:11434`; exact model `qwen2.5-coder:3b` confirmed.
 - Preflight is read-only. No Popebot agent was launched, no Qwen inference was performed, no source PR changes were consolidated, and no branches were deleted.
+
+
+## Source comparison findings — 2026-12-29
+
+- Inventory: 74 branches matched the `imi` branch-name query; the next page was empty. This is a name-scoped inventory, not proof that unrelated naming patterns contain no IMI work.
+- Baseline is newer than most PR heads (many source branches are hundreds of commits behind and diverged); no full-head merges are safe.
+- Baseline verified present: `live_signal_emitter.py` with calendar gate; `signal_capacity.py`; `chief_decision_registry.py`; `organizational_api.py`; `organization_governance.py` with SIPO mandate; durable scan-job state/restart recovery/progress callback in `main.py`; contextual tool evidence APIs; Android startup smoke and release dependency.
+- Missing from baseline at inspected paths: PR #43 `scan_job_state.py`, `paper_signal_emitter.py`; PR #19 `local_model_client.py`; PR #65 roadmap and objectives config (now ported); PR #74 security charter (now ported).
+- PR #15 branch compares identical to baseline. PR #62 strict launch gate is already represented by the newer baseline workflow. PR #63 registry and PR #65 emitter are older than current baseline and must not overwrite it.
+- No source PR code has yet been cherry-picked. No source branch has been deleted. PR #15 and other open PRs remain open pending agent review/decision.
+- Workbench commits for new material: `e34bba40219e6bf752cb56d8b965ff5c397f4173` (roadmap), `8c47e4935912fe105312aeb57dd54733c59bd85c` (objectives), `b9c5ecd73b2b34575f1cb02d55ccf1017c48c31b` (SIPO charter).

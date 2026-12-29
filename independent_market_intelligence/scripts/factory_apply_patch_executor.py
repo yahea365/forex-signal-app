@@ -42,11 +42,20 @@ def validate_target_path(raw: str) -> str:
     normalized = path.as_posix()
     if not normalized.startswith(ALLOWED_PREFIXES):
         raise ExecutorError("patch target is outside IMI-only allowlist: " + normalized)
+    name = path.name.lower()
+    if name == ".env" or (name.startswith(".env.") and name != ".env.example"):
+        raise ExecutorError("environment secret files are forbidden")
+    if path.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".pem", ".key", ".p12", ".pfx"}:
+        raise ExecutorError("runtime database or private-key files are forbidden")
+    if name in {"id_rsa", "id_ed25519"} or any(x in name for x in ("secret", "credential", "token", "private-key")):
+        raise ExecutorError("secret or credential file names are forbidden")
     return normalized
 
 
 def parse_patch_targets(patch: str) -> list[str]:
     targets = set()
+    if "new file mode 120000" in patch or "old mode 120000" in patch:
+        raise ExecutorError("symbolic links are forbidden in IMI patch bundles")
     for line in patch.splitlines():
         if line.startswith("+++ "):
             value = line[4:].split("\t", 1)[0].strip()
@@ -138,6 +147,8 @@ def apply_bundle(workspace: Path, manifest_path: Path, output: Path) -> dict:
         if len(parts) != 2 or parts[0] not in {"A", "M"}:
             raise ExecutorError("deletion, rename, copy, or malformed change is forbidden")
         target = validate_target_path(parts[1])
+        if (workspace / target).is_symlink():
+            raise ExecutorError("symbolic link changes are forbidden")
         actual.append({"status": parts[0], "path": target})
     if not actual or {x["path"] for x in actual} - all_targets:
         raise ExecutorError("applied changes do not match the approved patch target list")

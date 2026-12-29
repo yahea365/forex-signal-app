@@ -209,11 +209,11 @@ def transition_task(
         executor = row["executor"]
         if role == "executor" and target == "INDEPENDENT_REVIEW":
             executor = actor
-        db.execute(
+        cursor = db.execute(
             "UPDATE tasks SET stage=?,executor=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
             (target, executor, json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
         )
-        if db.total_changes == 0:
+        if cursor.rowcount != 1:
             raise FactoryError("concurrent task update detected")
         _audit(db, task_id, actor, role, "STAGE_CHANGED", {"from": current, "to": target, "evidence": evidence})
         return next_version

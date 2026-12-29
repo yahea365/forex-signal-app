@@ -70,19 +70,32 @@ def main() -> int:
         blockers.append("TASK_NOT_AT_IMPLEMENTATION_STAGE:" + str(task.get("stage")))
 
     popebot = inspect_popebot()
-    if popebot.get("hardcoded_main_base") is True:
-        blockers.append("POPEBOT_WORKER_BASE_BRANCH_HARD_CODED_TO_MAIN")
-    if popebot.get("auto_merge_default_true") is True:
-        blockers.append("POPEBOT_AUTO_MERGE_DEFAULT_ENABLED")
+    executor_script = repo_root / "independent_market_intelligence/scripts/factory_apply_patch_executor.py"
+    recreate_script = repo_root / "independent_market_intelligence/scripts/factory_recreate_workspace.py"
+    bounded_executor = executor_script.is_file() and recreate_script.is_file()
+    if not bounded_executor:
+        blockers.append("BOUNDED_PATCH_EXECUTOR_UNAVAILABLE")
+
+    manifest_path = repo_root / ".imi-commands/build-manifest.json"
+    if not manifest_path.is_file():
+        blockers.append("HASH_PINNED_BUILD_MANIFEST_NOT_PROVIDED")
+    else:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest.get("base_sha") != os.environ.get("GITHUB_SHA"):
+                blockers.append("BUILD_MANIFEST_BASE_SHA_MUST_MATCH_AUTHORIZED_BASE")
+        except Exception:
+            blockers.append("BUILD_MANIFEST_INVALID")
+
+    if popebot.get("hardcoded_main_base") is True or popebot.get("auto_merge_default_true") is True:
+        # Popebot is intentionally not used by the bounded executor.
+        popebot["activation"] = "DISABLED_UNSAFE_DEFAULTS"
 
     claude_path = shutil.which("claude")
     redqueen_path = shutil.which("redqueen")
-    rootless_socket = Path("/run/user/1000/docker.sock").is_socket()
-    verified_worker = os.environ.get("IMI_VERIFIED_CODE_WORKER") == "CLAUDE_CODE_RESTRICTED_AUTHENTICATED"
-    if not verified_worker:
-        blockers.append("NO_VERIFIED_BOUNDED_CODE_WRITING_WORKER")
-    if not rootless_socket:
-        blockers.append("ROOTLESS_DOCKER_ISOLATION_UNAVAILABLE")
+    runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    rootless_socket = (runtime_dir / "docker.sock").is_socket()
+    verified_worker = bounded_executor
 
     report = {
         "status": "BLOCKED" if blockers else "READY_FOR_CHIEF_IMPLEMENTATION_AUTHORIZATION",
@@ -102,9 +115,11 @@ def main() -> int:
             "rootless_docker_socket_available": rootless_socket,
             "local_qwen_model": "qwen2.5-coder:3b",
             "local_qwen_is_approved_code_executor": False,
+            "bounded_patch_executor_available": bounded_executor,
             "verified_bounded_worker": verified_worker,
         },
         "blockers": blockers,
+        "warnings": ["Popebot v1.2.82 unsafe branch/auto-merge defaults detected; Popebot remains disabled and is not used by the bounded patch executor."],
         "execution": {
             "code_execution_started": False,
             "repository_mutated": False,

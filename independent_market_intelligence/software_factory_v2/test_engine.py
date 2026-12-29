@@ -96,6 +96,14 @@ class FactoryV2Tests(unittest.TestCase):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
         self.assertEqual(get_task(self.db, self.task)["stage"], "SPECIFICATION")
 
+    def test_actor_attribution_cannot_be_spoofed(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            with self.assertRaises(FactoryError):
+                transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Chief", {})
+        with self.chief_event():
+            with self.assertRaises(FactoryError):
+                transition_task(self.db, self.task, "BLOCKED", "chief", "Popebot", {"reason": "spoof test"})
+
     def test_stale_version_is_rejected(self):
         with self.assertRaises(FactoryError):
             transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {}, expected_version=99)

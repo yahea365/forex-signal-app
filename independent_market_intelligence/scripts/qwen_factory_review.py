@@ -31,7 +31,7 @@ SCHEMA = {
                 "severity": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
                 "file": {"type": "string", "enum": FILES},
                 "line": {"type": "integer", "minimum": 1},
-                "evidence": {"type": "string"},
+                "evidence": {"type": "string", "minLength": 8, "maxLength": 80},
                 "impact": {"type": "string"},
                 "fix": {"type": "string"},
             },
@@ -108,7 +108,6 @@ def main() -> int:
         raise SystemExit("Exact Qwen model not available: " + MODEL)
 
     version = ollama_version()
-    schema_supported = version >= (0, 5, 0)
     output_format = "json"
     prompt = (
         "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
@@ -119,7 +118,7 @@ def main() -> int:
         "use NOT_REVIEWED. Focus on role/actor spoofing, Chief authentication, state transitions, "
         "append-only audit, optimistic concurrency, idempotency, manifest scope/schema, CLI authority, "
         "and shell/code injection. Do not flag a missing required environment variable as a vulnerability when the program fails closed. Do not flag JSON parsing or malformed input rejection as a vulnerability. Do not repeat a check under different names. A PASS verdict "
-        "requires zero findings, zero gaps, and all eight checks PASS. Otherwise use PASS_WITH_NOTES "
+        "requires zero findings, zero gaps, and all six checks PASS. Otherwise use PASS_WITH_NOTES "
         "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )

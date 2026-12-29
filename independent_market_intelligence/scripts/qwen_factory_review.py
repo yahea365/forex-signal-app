@@ -26,7 +26,7 @@ FILES = [
 
 def call(prompt: str) -> str:
     payload = json.dumps({
-        "model": MODEL, "prompt": prompt, "stream": False,
+        "model": MODEL, "prompt": prompt, "stream": False, "format": "json",
         "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1200},
     }).encode("utf-8")
     req = urllib.request.Request(

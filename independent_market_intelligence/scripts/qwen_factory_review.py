@@ -82,7 +82,7 @@ def evidence_is_real(item: dict, sources: dict[str, list[str]]) -> bool:
     rel = item.get("file")
     line = item.get("line")
     snippet = item.get("evidence", "").strip()
-    if rel not in sources or type(line) is not int or line < 1 or line > len(sources[rel]) or len(snippet) < 8:
+    if rel not in sources or type(line) is not int or line < 1 or line > len(sources[rel]) or not 8 <= len(snippet) <= 80:
         return False
     source_line = sources[rel][line - 1].strip()
     return bool(source_line) and snippet in source_line
@@ -138,11 +138,23 @@ def main() -> int:
         if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 6 or len(review["findings"]) > 2 or not isinstance(review["test_gaps"], list):
             raise ValueError("invalid review arrays")
         check_names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
-        if len(set(check_names)) != 6:
-            raise ValueError("security check names must be distinct")
+        if len(set(check_names)) != 6 or any(not isinstance(x, str) or not x.strip() for x in check_names):
+            raise ValueError("security check names must be six distinct non-empty strings")
+        for item in review["findings"]:
+            if set(item) != {"severity", "file", "line", "evidence", "impact", "fix"}:
+                raise ValueError("finding schema mismatch")
+            if item.get("severity") not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} or not item.get("impact") or not item.get("fix"):
+                raise ValueError("finding fields are invalid")
+        for item in review["security_checks"]:
+            if set(item) != {"check", "result", "file", "line", "evidence"}:
+                raise ValueError("security check schema mismatch")
+            if item.get("result") not in {"PASS", "FAIL", "NOT_REVIEWED"}:
+                raise ValueError("security check result is invalid")
         for item in review["findings"] + review["security_checks"]:
-            if not isinstance(item, dict) or not evidence_is_real(item, sources):
+            if not evidence_is_real(item, sources):
                 raise ValueError("evidence does not match the cited source line")
+        if any(not isinstance(x, str) for x in review["test_gaps"]):
+            raise ValueError("test_gaps must contain strings")
         failed_checks = any(x.get("result") != "PASS" for x in review["security_checks"])
         serious_findings = any(x.get("severity") in {"HIGH", "CRITICAL"} for x in review["findings"])
         if review["verdict"] == "PASS" and (failed_checks or serious_findings or review["findings"] or review["test_gaps"]):

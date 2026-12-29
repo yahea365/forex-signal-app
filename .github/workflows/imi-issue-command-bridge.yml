@@ -34,27 +34,41 @@ jobs:
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
           test "$(hostname)" = "azar.win2612211"
-          IMI_REPO="/opt/imi/repo/independent_market_intelligence"
-          test -d "$IMI_REPO/.git"
-          BRANCH="$(git -C "$IMI_REPO" branch --show-current)"
-          SHA="$(git -C "$IMI_REPO" rev-parse HEAD)"
-          test "$BRANCH" = "independent-market-intelligence/bootstrap"
-          echo "IMI_REPO=$IMI_REPO" >> "$GITHUB_ENV"
-          echo "IMI_BRANCH=$BRANCH" >> "$GITHUB_ENV"
-          echo "IMI_SHA=$SHA" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/imi-command"
           {
             echo "Runner user: $(id -un)"
             echo "Runner host: $(hostname)"
-            echo "IMI branch: $BRANCH"
-            echo "IMI HEAD: $SHA"
-            echo "Working tree status (read-only):"
-            git -C "$IMI_REPO" status --short
             echo "Command title: $COMMAND_TITLE"
             echo "ELIA projects: not accessed"
             echo "Live trading: disabled"
           } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
-          echo "Runner identity and IMI branch verified. No checkout, reset, clean, migration or restart performed."
+
+          if [ "$COMMAND_TITLE" = "/imi qwen-audit" ]; then
+            IMI_REPO="/opt/imi/repo/independent_market_intelligence"
+            test -d "$IMI_REPO/.git"
+            BRANCH="$(git -C "$IMI_REPO" branch --show-current)"
+            SHA="$(git -C "$IMI_REPO" rev-parse HEAD)"
+            test "$BRANCH" = "independent-market-intelligence/bootstrap"
+            echo "IMI_REPO=$IMI_REPO" >> "$GITHUB_ENV"
+            echo "IMI_BRANCH=$BRANCH" >> "$GITHUB_ENV"
+            echo "IMI_SHA=$SHA" >> "$GITHUB_ENV"
+            {
+              echo "IMI branch: $BRANCH"
+              echo "IMI HEAD: $SHA"
+              echo "Working tree status (read-only):"
+              git -C "$IMI_REPO" status --short
+            } >> "$RUNNER_TEMP/imi-command/runner-receipt.txt"
+            echo "Qwen command: IMI checkout and branch verified."
+          elif [ "$COMMAND_TITLE" = "/imi popebot-inspect" ]; then
+            echo "IMI checkout: not required for read-only Popebot CLI inspection" >> "$RUNNER_TEMP/imi-command/runner-receipt.txt"
+            echo "IMI_BRANCH=NOT_REQUIRED_FOR_POPEBOT_INSPECTION" >> "$GITHUB_ENV"
+            echo "IMI_SHA=NOT_REQUIRED_FOR_POPEBOT_INSPECTION" >> "$GITHUB_ENV"
+            echo "Popebot inspection: runner identity verified; IMI checkout intentionally not required."
+          else
+            echo "Unsupported command; fail closed."
+            exit 1
+          fi
+          echo "No checkout, reset, clean, migration or restart performed."
 
       - name: Inspect Popebot CLI without starting a task
         id: popebot

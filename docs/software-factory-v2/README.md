@@ -63,6 +63,8 @@ The authoritative product target is documented in:
 - `docs/imi-build/IMI_MASTER_BUILD_SPEC.md`
 - `docs/imi-build/IMI_BUILD_WORK_PACKAGES.md`
 - `docs/imi-build/IMI_TARGET_ARCHITECTURE.md`
+- `docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md`
+- `docs/imi-build/FACTORY_ONE_COMMAND_CONTRACT.md`
 
 The full-build request was accepted into the installed factory runtime:
 - Request ID: `IMI-BUILD-20261229-001`

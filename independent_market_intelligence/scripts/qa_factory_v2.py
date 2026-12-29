@@ -20,6 +20,7 @@ TESTS = [
     "independent_market_intelligence.software_factory_v2.test_task_manifest",
     "independent_market_intelligence.software_factory_v2.test_cli",
     "independent_market_intelligence.software_factory_v2.test_delivery",
+    "independent_market_intelligence.software_factory_v2.test_patch_executor",
 ]
 SOURCE_FILES = [
     PACKAGE / "__init__.py",
@@ -30,6 +31,8 @@ SOURCE_FILES = [
     PACKAGE / "test_task_manifest.py",
     PACKAGE / "test_cli.py",
     PACKAGE / "test_delivery.py",
+    PACKAGE / "test_patch_executor.py",
+    SCRIPTS / "factory_apply_patch_executor.py",
     SCRIPTS / "factory_package_delivery.py",
     SCRIPTS / "install_software_factory_v2.py",
     SCRIPTS / "qwen_factory_review.py",

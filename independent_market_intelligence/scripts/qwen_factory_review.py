@@ -52,9 +52,19 @@ SCHEMA = {
     },
 }
 
-def call(prompt: str) -> str:
+def ollama_version() -> tuple[int, int, int]:
+    with urllib.request.urlopen(OLLAMA + "/api/version", timeout=15) as response:
+        value = json.loads(response.read().decode("utf-8")).get("version", "0.0.0")
+    parts = []
+    for token in str(value).split(".")[:3]:
+        digits = "".join(ch for ch in token if ch.isdigit())
+        parts.append(int(digits or 0))
+    return tuple((parts + [0, 0, 0])[:3])
+
+
+def call(prompt: str, output_format: object) -> str:
     payload = json.dumps({
-        "model": MODEL, "prompt": prompt, "stream": False, "format": SCHEMA,
+        "model": MODEL, "prompt": prompt, "stream": False, "format": output_format,
         "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
     }).encode("utf-8")
     req = urllib.request.Request(
@@ -97,9 +107,12 @@ def main() -> int:
     if not any(x.get("name") == MODEL for x in tags):
         raise SystemExit("Exact Qwen model not available: " + MODEL)
 
+    version = ollama_version()
+    schema_supported = version >= (0, 5, 0)
+    output_format = SCHEMA if schema_supported else "json"
     prompt = (
-        "Review only the three supplied core source files. Return one compact JSON object matching "
-        "the schema. Do not write a report, date, audience, compliance claim, summary, or markdown. "
+        "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
+        "Review only the three supplied core source files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
         "Return at most 3 concrete findings and exactly 8 distinct security checks. Each finding/check "
         "must cite one exact FILE path, one 1-based line number, and a literal substring copied from "
         "that exact source line (8-80 characters). Never invent or paraphrase evidence. If uncertain, "
@@ -110,7 +123,7 @@ def main() -> int:
         "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
-    answer = call(prompt)
+    answer = call(prompt, output_format)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "QWEN_FACTORY_RAW.txt").write_text(answer + "\n", encoding="utf-8")
     required = {"verdict", "findings", "security_checks", "test_gaps", "authority"}
@@ -157,6 +170,8 @@ def main() -> int:
         "# Qwen Independent Factory v2 Review\n\n"
         f"- UTC: {datetime.now(timezone.utc).isoformat()}\n"
         f"- Model: {MODEL}\n"
+        f"- Ollama version: {'.'.join(map(str, version))}\n"
+        f"- Structured output mode: {'JSON_SCHEMA' if schema_supported else 'JSON_MODE_WITH_LOCAL_SCHEMA_VALIDATION'}\n"
         f"- Source revision: {os.environ.get('GITHUB_SHA', 'unknown')}\n"
         f"- Source bundle SHA256: {digest.hexdigest()}\n"
         "- Mode: read-only; exact-source-line evidence validation enabled\n"

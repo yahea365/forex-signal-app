@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import json
 import os
 import py_compile
 import subprocess
@@ -115,8 +116,20 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     report_path = out / "FACTORY_V2_INDEPENDENT_QA.md"
     report_path.write_text("\n".join(report), encoding="utf-8")
+    json_report = out / "FACTORY_V2_QA.json"
+    json_payload = {
+        "status": "PASS" if result.returncode == 0 else "FAIL",
+        "source_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "source_bundle_sha256": digest.hexdigest(),
+        "test_exit_code": result.returncode,
+        "static_security_scan": "PASS",
+        "test_output": result.stdout[-24000:],
+        "authority": "INDEPENDENT_QA",
+    }
+    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     print("FACTORY_QA_STATUS=" + ("PASS" if result.returncode == 0 else "FAIL"))
     print("FACTORY_QA_REPORT=" + str(report_path))
+    print("FACTORY_QA_JSON=" + str(json_report))
     print("FACTORY_QA_SOURCE_SHA256=" + digest.hexdigest())
     if result.returncode != 0:
         raise SystemExit(result.returncode)

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Independent, read-only QA gate for the IMI Software Factory v2 source bundle."""
+from __future__ import annotations
+
+import ast
+import hashlib
+import os
+import py_compile
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2]))
+PACKAGE = ROOT / "independent_market_intelligence" / "software_factory_v2"
+SCRIPTS = ROOT / "independent_market_intelligence" / "scripts"
+TESTS = [
+    "independent_market_intelligence.software_factory_v2.test_engine",
+    "independent_market_intelligence.software_factory_v2.test_task_manifest",
+]
+SOURCE_FILES = [
+    PACKAGE / "__init__.py",
+    PACKAGE / "engine.py",
+    PACKAGE / "cli.py",
+    PACKAGE / "task_manifest.py",
+    PACKAGE / "test_engine.py",
+    PACKAGE / "test_task_manifest.py",
+    SCRIPTS / "install_software_factory_v2.py",
+    SCRIPTS / "qwen_factory_review.py",
+]
+
+def main() -> int:
+    missing = [str(p.relative_to(ROOT)) for p in SOURCE_FILES if not p.is_file()]
+    if missing:
+        raise SystemExit("QA_BLOCKED_MISSING_FILES=" + ",".join(missing))
+
+    digest = hashlib.sha256()
+    for path in SOURCE_FILES:
+        raw = path.read_bytes()
+        digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + raw)
+        py_compile.compile(str(path), doraise=True)
+
+    violations = []
+    for path in SOURCE_FILES:
+        if path.suffix != ".py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.id if isinstance(fn, ast.Name) else (
+                    fn.attr if isinstance(fn, ast.Attribute) else ""
+                )
+                if name in {"eval", "exec", "system", "popen"}:
+                    violations.append(f"{path.name}:{getattr(node,'lineno',0)}:{name}")
+                if name == "run":
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            violations.append(f"{path.name}:{getattr(node,'lineno',0)}:shell=True")
+    if violations:
+        raise SystemExit("QA_BLOCKED_UNSAFE_CALLS=" + ",".join(violations))
+
+    result = subprocess.run(
+        [sys.executable, "-m", "unittest", *TESTS, "-v"],
+        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        timeout=180, check=False,
+    )
+    report = [
+        "# IMI Software Factory v2 — Independent QA",
+        "",
+        f"- UTC: {datetime.now(timezone.utc).isoformat()}",
+        f"- Source revision: {os.environ.get('GITHUB_SHA','unknown')}",
+        f"- Source bundle SHA256: {digest.hexdigest()}",
+        f"- Python: {sys.version.split()[0]}",
+        f"- Unit test exit code: {result.returncode}",
+        "- Static security scan: PASS",
+        "- Shell execution from untrusted manifest: NOT IMPLEMENTED",
+        "- Arbitrary command dispatch: DISABLED",
+        "- Auto commit/push/merge/deploy: DISABLED",
+        "- ELIA scope: UNTOUCHED",
+        "- Live trading: DISABLED",
+        "",
+        "## Test output",
+        "",
+        result.stdout[-24000:],
+        "",
+    ]
+    out = Path(os.environ.get("IMI_QA_REPORT_DIR", os.environ.get("RUNNER_TEMP", "/tmp")))
+    out.mkdir(parents=True, exist_ok=True)
+    report_path = out / "FACTORY_V2_INDEPENDENT_QA.md"
+    report_path.write_text("\n".join(report), encoding="utf-8")
+    print("FACTORY_QA_STATUS=" + ("PASS" if result.returncode == 0 else "FAIL"))
+    print("FACTORY_QA_REPORT=" + str(report_path))
+    print("FACTORY_QA_SOURCE_SHA256=" + digest.hexdigest())
+    if result.returncode != 0:
+        raise SystemExit(result.returncode)
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())

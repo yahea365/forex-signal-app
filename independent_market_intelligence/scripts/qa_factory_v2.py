@@ -27,6 +27,7 @@ SOURCE_FILES = [
     PACKAGE / "test_task_manifest.py",
     SCRIPTS / "install_software_factory_v2.py",
     SCRIPTS / "qwen_factory_review.py",
+    SCRIPTS / "qa_factory_v2.py",
 ]
 
 def main() -> int:

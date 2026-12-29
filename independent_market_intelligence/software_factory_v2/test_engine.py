@@ -37,9 +37,9 @@ class FactoryV2Tests(unittest.TestCase):
             "GITHUB_EVENT_PATH": str(event_file),
             "IMI_FACTORY_ROLE_CONTEXT": role,
             "IMI_FACTORY_ACTOR": {
-                "project_manager": "Popebot",
+                "project_manager": "Bounded Factory Executor",
                 "architect": "ChatGPT",
-                "executor": "Popebot",
+                "executor": "Bounded Factory Executor",
                 "engineering_reviewer": "Qwen",
                 "quality_assurance": "Independent QA",
             }[role],
@@ -97,11 +97,11 @@ class FactoryV2Tests(unittest.TestCase):
 
     def test_role_spoof_is_rejected_without_runner_event(self):
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {"acceptance": ["test"]})
 
     def test_project_manager_can_start_specification_only_with_bound_event(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {"acceptance": ["test"]})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {"acceptance": ["test"]})
         self.assertEqual(get_task(self.db, self.task)["stage"], "SPECIFICATION")
 
     def test_actor_attribution_cannot_be_spoofed(self):
@@ -110,15 +110,15 @@ class FactoryV2Tests(unittest.TestCase):
                 transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Chief", {})
         with self.chief_event():
             with self.assertRaises(FactoryError):
-                transition_task(self.db, self.task, "BLOCKED", "chief", "Popebot", {"reason": "spoof test"})
+                transition_task(self.db, self.task, "BLOCKED", "chief", "Bounded Factory Executor", {"reason": "spoof test"})
 
     def test_stale_version_is_rejected(self):
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {}, expected_version=99)
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {}, expected_version=99)
 
     def test_chief_requires_authenticated_owner_event(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
             transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.assertRaises(FactoryError):
@@ -126,7 +126,7 @@ class FactoryV2Tests(unittest.TestCase):
 
     def test_full_path_requires_sha_bound_review_and_qa(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Popebot", {})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
             transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.chief_event():
@@ -135,8 +135,8 @@ class FactoryV2Tests(unittest.TestCase):
             transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "issue-comment-123"})
         with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
             with self.assertRaises(FactoryError):
-                transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "short"})
-            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "b" * 40})
+                transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "short"})
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "b" * 40})
         with self.assertRaises(FactoryError):
             with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):
                 transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "wrongsha", "reviewer": "Qwen", "review_status": "PASS"})

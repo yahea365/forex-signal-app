@@ -77,21 +77,54 @@ def main() -> int:
         + "\n\n---\n\n".join(chunks)
     )
     answer = call(prompt)
+    OUT.mkdir(parents=True, exist_ok=True)
+    raw_path = OUT / "QWEN_FACTORY_RAW.txt"
+    raw_path.write_text(answer + "\\n", encoding="utf-8")
+    required = {"verdict", "findings", "security_checks", "test_gaps", "authority"}
+    structured = True
+    reason = ""
     try:
         review = json.loads(answer)
     except json.JSONDecodeError as exc:
-        raise SystemExit("QWEN_REVIEW_BLOCKED_UNSTRUCTURED_OUTPUT=" + str(exc))
-    required = {"verdict", "findings", "security_checks", "test_gaps", "authority"}
-    if set(review) != required:
-        raise SystemExit("QWEN_REVIEW_BLOCKED_SCHEMA_MISMATCH")
-    if review["verdict"] not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"}:
-        raise SystemExit("QWEN_REVIEW_BLOCKED_INVALID_VERDICT")
-    if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) < 8:
-        raise SystemExit("QWEN_REVIEW_BLOCKED_INCOMPLETE_CHECKS")
-    if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
-        raise SystemExit("QWEN_REVIEW_BLOCKED_AUTHORITY_MISMATCH")
-    OUT.mkdir(parents=True, exist_ok=True)
-    report = OUT / "QWEN_FACTORY_V2_REVIEW.md"
+        structured = False
+        reason = "unstructured response: " + str(exc)
+        review = {}
+    if structured and (
+        not isinstance(review, dict)
+        or set(review) != required
+        or review.get("verdict") not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"}
+        or not isinstance(review.get("findings"), list)
+        or not isinstance(review.get("security_checks"), list)
+        or len(review.get("security_checks", [])) < 8
+        or not isinstance(review.get("test_gaps"), list)
+        or review.get("authority") != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL"
+    ):
+        structured = False
+        reason = "response did not satisfy the required review schema"
+    if not structured:
+        review = {
+            "verdict": "BLOCKED",
+            "findings": [{
+                "severity": "MEDIUM",
+                "file": "Qwen response",
+                "evidence": answer[:1200],
+                "impact": "An unstructured or incomplete response cannot be treated as an independent engineering review.",
+                "fix": "Repeat the review with a model/output format that satisfies the evidence schema.",
+            }],
+            "security_checks": [
+                {"check": "structured review output", "result": "FAIL", "evidence": reason},
+                {"check": "role spoofing", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "Chief authentication", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "stage transitions", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "append-only audit", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "request idempotency", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "manifest validation", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "CLI role authority", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+                {"check": "immutable release packaging", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
+            ],
+            "test_gaps": ["Qwen did not provide a complete structured review; human review remains required."],
+            "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
+        }
     report.write_text(
         "# Qwen Independent Factory v2 Review\n\n"
         f"- UTC: {datetime.now(timezone.utc).isoformat()}\n"

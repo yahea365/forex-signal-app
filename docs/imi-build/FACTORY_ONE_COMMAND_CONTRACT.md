@@ -48,7 +48,7 @@ The output includes campaign ID, source/base SHA, artifact SHA-256, test report,
 - FACTORY_BUILD_IMI runs the fail-closed campaign preflight and emits blockers without executing code.
 - FACTORY_TASK_SPECIFY and FACTORY_TASK_ARCHITECT move the campaign through bounded planning and architecture stages, with document hashes stored as evidence.
 - FACTORY_CHIEF_APPROVE_IMPLEMENTATION accepts only an explicit owner-authenticated approval manifest bound to the exact architecture blob SHA.
-- FACTORY_TASK_EXECUTE applies only hash-pinned patches in a disposable temporary Git workspace, with no arbitrary commands, commit, push, merge, or deploy.
+- FACTORY_TASK_EXECUTE applies only hash-pinned patches in a disposable temporary Git workspace; it rejects all paths outside IMI/docs and never modifies ELIA. It accepts no arbitrary commands and creates no commit, push, merge, or deploy.
 - FACTORY_TASK_QWEN_REVIEW and FACTORY_TASK_QA recreate the exact implementation tree and bind review/tests to its Git tree SHA.
 - FACTORY_CHIEF_APPROVE_RELEASE requires a second explicit owner-authenticated decision bound to the exact implementation SHA.
 - FACTORY_DELIVER_IMI reruns task-specific Qwen review and full IMI QA on that exact tree, then packages an IMI-only checksummed handover artifact.

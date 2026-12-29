@@ -5,7 +5,7 @@ on:
     branches:
       - imi/popebot-qwen-workbench
     paths:
-      - .imi-commands/qwen-market-advisor-dispatch.json
+      - .imi-commands/**
 
 permissions:
   actions: write

@@ -78,3 +78,83 @@ One active IMI engineering integration branch: imi/popebot-qwen-workbench. Prese
 - Workbench is `21` commits ahead of and `0` commits behind `independent-market-intelligence/bootstrap`.
 - Latest completed preflight: run `52461510183` (#14), conclusion `success`, exact SHA `e3a922baf79cf4c3930682e933d805cd75fb7d33`.
 - Current branch additions are task/handoff/workflow documentation, roadmap, objectives config and SIPO charter. No application source-code PR changes have yet been ported; no source branches have been deleted. This distinction is intentional and remains an open completion blocker.
+
+
+## Exact IMI-name branch inventory (2026-12-29)
+
+Search query: `imi`; first page returned all matches and the continuation page was empty. These branches remain present; none was deleted:
+
+- `imi/add-webview-navigation-regression-tests-20261228`
+- `imi/ai-evidence-index-no-broker-20261223`
+- `imi/android-apk-delivery-20261223`
+- `imi/biquote-live-market-terminal`
+- `imi/bound-yahoo-feed-probe`
+- `imi/deploy-qwen-resource-deferral-20261228`
+- `imi/diagnose-vps-shadow-startup`
+- `imi/engineering-tools-bootstrap-20261228`
+- `imi/external-ai-vps-operationalization`
+- `imi/fix-biquote-scheduler-test`
+- `imi/fix-groq-runtime-route-config`
+- `imi/fix-host-deploy-approval-gates-2026-12-27`
+- `imi/fix-live-signals-premium-terminal-20261223`
+- `imi/fix-vps-runner-validation`
+- `imi/fix-vps-scan-timer-env`
+- `imi/fix-webview-html-navigation-final-20261228`
+- `imi/fix-webview-html-truncation-current-20261228`
+- `imi/fix-webview-html-truncation-current-v2-20261228`
+- `imi/free-public-data`
+- `imi/free-public-data-only`
+- `imi/full-audit-remediation-20261226`
+- `imi/gate-external-ai-cost-approval`
+- `imi/groq-specialist-provider`
+- `imi/live-data-vendor-adapters`
+- `imi/ollama-local-runtime`
+- `imi/operational-polish-20261224`
+- `imi/operational-signals-paper-20261227`
+- `imi/paper-portfolio-lifecycle-20261227`
+- `imi/popebot-qwen-workbench`
+- `imi/portable-vps-install-copy`
+- `imi/release-runner-for-deploy`
+- `imi/release-vps-runner-2`
+- `imi/remediation-2026-12-27`
+- `imi/reuse-fresh-scan-validation`
+- `imi/scan-subset-validation-fix`
+- `imi/security-office-external-ai-governance-2026-12-26`
+- `imi/test-bounded-scanner-window`
+- `imi/thepopebot-vps-preflight-20261228`
+- `imi/trigger-vps-runner-validation-on-bootstrap`
+- `imi/verify-live-signal-generation`
+- `imi/vps-runtime-health-fix-20261223`
+- `imi/windows-vps-bootstrap-hardening-20261222`
+- `imi/1.2.4-network-resilience`
+- `imi-android-startup-black-screen-fix-20261226`
+- `imi-android-webview-diagnostics-20261226`
+- `imi-candidate-feed-vps-smokecheck-20261223`
+- `imi-complete-subframe-terminal-20261226`
+- `imi-cron-deploy-restart-runtime-20261223`
+- `imi-deploy-cron-fallback-verify-20261223`
+- `imi-deploy-health-readiness-separate-20261223`
+- `imi-deploy-verify-health-only-20261223`
+- `imi-inapp-research-signal-feed-20261223`
+- `imi-installer-readiness-auth-fix-20261223`
+- `imi-professional-terminal-v1`
+- `imi-safe-invention-compiler`
+- `imi-safe-invention-compiler-final`
+- `imi-safe-invention-compiler-v2`
+- `imi-vps-import-cwd-fix-20261223`
+- `imi-vps-import-path-fix-20261223`
+- `imi-vps-readiness-auth-fix-20261223`
+- `imi-vps-runtime-health-fix-20261223`
+- `chore/imi-workflow-dispatch-discovery`
+- `feat/imi-chief-led-organization-command-center`
+- `feat/imi-fail-closed-market-calendar-gate-20261228`
+- `feat/imi-full-android-terminal-biquote-signals`
+- `feat/imi-live-data-signal-cards-20261224`
+- `feat/imi-paper-signal-cards`
+- `feat/imi-premium-quant-terminal`
+- `fix/imi-android-chief-qwen-audit-report-test-20261228`
+- `fix/imi-android-launch-smoke-required`
+- `fix/imi-android-network-queue-1.2.3`
+- `fix/imi-vps-scan-progress-and-timeout`
+- `qa/imi-android-startup-1-3-1`
+- `test/imi-android-launch-smoke-required`

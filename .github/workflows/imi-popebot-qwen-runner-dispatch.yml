@@ -894,7 +894,7 @@ jobs:
 
       - name: Recreate exact IMI implementation tree and run independent full QA
         id: factory_task_qa
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA'"
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         shell: bash
         run: |
           set -Eeuo pipefail

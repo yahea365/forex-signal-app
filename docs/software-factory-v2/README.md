@@ -86,3 +86,7 @@ The task intake operation performed no code execution or repository mutation. It
 - Second Qwen review attempt on revision `986937b2003d11533145f25f962b9cd9e0c5d0fe` also remained BLOCKED: the model emitted malformed JSON and fabricated source findings; exact-line validation rejected it.
 - Read-only worker capability audit: Claude Code MISSING, Red Queen MISSING, rootless Docker 26.1.3 AVAILABLE, local qwen2.5-coder:3b AVAILABLE. No worker was launched.
 - The next Qwen attempt is narrowed to the core authorization/manifest/CLI source and exactly eight distinct evidence checks. This remains advisory; if it fails validation, the factory stays blocked.
+
+- The unsafe Popebot worker has not been enabled. For IMI task management, a bounded Factory Orchestrator replaces the unverified Popebot project-manager action; code changes use a hash-pinned patch executor in a disposable sparse checkout.
+- The patch executor allows only additions/updates under independent_market_intelligence/ and docs/imi-build/, rejects deletions and path traversal, verifies patch SHA-256, computes a Git tree SHA without creating a commit, and has dedicated isolation tests.
+- Explicit Chief implementation approval is now represented by an owner-authenticated push marker plus a strict manifest bound to the exact architecture blob SHA. No approval has been submitted.

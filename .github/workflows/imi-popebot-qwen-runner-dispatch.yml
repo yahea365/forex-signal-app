@@ -71,7 +71,7 @@ jobs:
 
       - name: Inspect Popebot CLI without launching a task
         id: popebot
-        if: github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'"
         shell: bash
         run: |
           set -uo pipefail
@@ -109,7 +109,7 @@ jobs:
 
       - name: Run independent full-project Qwen audit (read-only)
         id: qwen
-        if: github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'
+        if: "github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'"
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
@@ -134,7 +134,7 @@ jobs:
 
       - name: Install Red Queen and verify worker prerequisites
         id: redqueen
-        if: github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'
+        if: "github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'"
         shell: bash
         run: |
           set -Eeuo pipefail

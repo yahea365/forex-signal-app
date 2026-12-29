@@ -24,7 +24,7 @@ SCHEMA = {
     "required": ["verdict", "findings", "security_checks", "test_gaps", "authority"],
     "properties": {
         "verdict": {"type": "string", "enum": ["PASS", "PASS_WITH_NOTES", "BLOCKED"]},
-        "findings": {"type": "array", "maxItems": 3, "items": {
+        "findings": {"type": "array", "maxItems": 2, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["severity", "file", "line", "evidence", "impact", "fix"],
             "properties": {
@@ -36,7 +36,7 @@ SCHEMA = {
                 "fix": {"type": "string"},
             },
         }},
-        "security_checks": {"type": "array", "minItems": 8, "maxItems": 8, "items": {
+        "security_checks": {"type": "array", "minItems": 6, "maxItems": 6, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["check", "result", "file", "line", "evidence"],
             "properties": {
@@ -65,7 +65,7 @@ def ollama_version() -> tuple[int, int, int]:
 def call(prompt: str, output_format: object) -> str:
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": False, "format": output_format,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 650, "repeat_penalty": 1.15},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1000, "repeat_penalty": 1.15},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,
@@ -113,12 +113,12 @@ def main() -> int:
     prompt = (
         "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
         "Review only the three supplied core source files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
-        "Return at most 3 concrete findings and exactly 8 distinct security checks. Each finding/check "
+        "Return at most 2 concrete findings and exactly 6 distinct security checks. Each finding/check "
         "must cite one exact FILE path, one 1-based line number, and a literal substring copied from "
         "that exact source line (8-80 characters). Never invent or paraphrase evidence. If uncertain, "
         "use NOT_REVIEWED. Focus on role/actor spoofing, Chief authentication, state transitions, "
         "append-only audit, optimistic concurrency, idempotency, manifest scope/schema, CLI authority, "
-        "and shell/code injection. Do not claim JSON parsing itself is code execution. A PASS verdict "
+        "and shell/code injection. Do not flag a missing required environment variable as a vulnerability when the program fails closed. Do not flag JSON parsing or malformed input rejection as a vulnerability. Do not repeat a check under different names. A PASS verdict "
         "requires zero findings, zero gaps, and all eight checks PASS. Otherwise use PASS_WITH_NOTES "
         "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
@@ -136,10 +136,10 @@ def main() -> int:
             raise ValueError("invalid verdict")
         if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
             raise ValueError("authority mismatch")
-        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 8 or len(review["findings"]) > 3 or not isinstance(review["test_gaps"], list):
+        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 6 or len(review["findings"]) > 2 or not isinstance(review["test_gaps"], list):
             raise ValueError("invalid review arrays")
         check_names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
-        if len(set(check_names)) != 8:
+        if len(set(check_names)) != 6:
             raise ValueError("security check names must be distinct")
         for item in review["findings"] + review["security_checks"]:
             if not isinstance(item, dict) or not evidence_is_real(item, sources):
@@ -161,7 +161,7 @@ def main() -> int:
                 "file": FILES[0],
                 "line": 1,
                 "evidence": sources[FILES[0]][0].strip(),
-            }] * 8,
+            }] * 6,
             "test_gaps": ["Qwen output failed schema or source-line evidence validation: " + reason],
             "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
         }

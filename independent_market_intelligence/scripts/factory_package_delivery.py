@@ -73,7 +73,7 @@ def main() -> int:
         raise SystemExit("Qwen review contains unresolved test gaps")
     if qa.get("source_sha") != args.source_sha or qa.get("status") != "PASS":
         raise SystemExit("QA must pass and bind to exact source SHA")
-    if qa.get("authority") != "INDEPENDENT_QA" or qa.get("test_exit_code") != 0 or qa.get("static_security_scan") != "PASS":
+    if qa.get("authority") != "INDEPENDENT_QA" or qa.get("test_exit_code") != 0 or qa.get("bandit_exit_code") != 0 or qa.get("dependency_audit_exit_code") != 0 or qa.get("static_security_scan") != "PASS":
         raise SystemExit("independent QA evidence is incomplete")
 
     files = []

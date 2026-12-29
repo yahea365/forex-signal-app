@@ -45,7 +45,18 @@ jobs:
           test -n "${IMI_API_TOKEN:-}"
           test "$IMI_INDEPENDENT_AI_PROVIDER_ID" = "OLLAMA"
           test "$IMI_INDEPENDENT_AI_MODEL_ID" = "qwen2.5-coder:3b"
-          curl --fail --silent --show-error --max-time 10 http://172.18.0.1:11434/api/tags |
+          OLLAMA_ROOT="$(python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          u=urlsplit(os.environ["IMI_INDEPENDENT_AI_BASE_URL"])
+          if u.scheme not in {"http","https"} or not u.hostname:
+              raise SystemExit("Invalid configured Ollama base URL")
+          port=u.port or (443 if u.scheme=="https" else 80)
+          print(f"{u.scheme}://{u.hostname}:{port}")
+          print("OLLAMA_CONFIG_HOST="+u.hostname, file=__import__("sys").stderr)
+          PY
+          )"
+          curl --fail --silent --show-error --max-time 10 "$OLLAMA_ROOT/api/tags" |
             python3 -c 'import json,sys; names={x.get("name") for x in json.load(sys.stdin).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("LOCAL_QWEN_MODEL=VERIFIED")'
           status_file="$RUNNER_TEMP/imi-qwen-market-status.json"
           status_ok=0

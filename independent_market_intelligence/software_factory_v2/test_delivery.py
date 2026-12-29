@@ -62,7 +62,8 @@ class FactoryDeliveryPolicyTests(unittest.TestCase):
             }))
             qa.write_text(json.dumps({
                 "status": "PASS", "source_sha": source_sha, "test_exit_code": 0,
-                "static_security_scan": "PASS", "authority": "INDEPENDENT_QA",
+                "static_security_scan": "PASS", "bandit_exit_code": 0,
+                "dependency_audit_exit_code": 0, "authority": "INDEPENDENT_QA",
             }))
             output = root / "delivery.zip"
             argv = [

@@ -3,7 +3,7 @@
 - Integration branch: imi/popebot-qwen-workbench
 - Baseline: independent-market-intelligence/bootstrap
 - Default branch main: protected; do not change.
-- Last known integration branch commit: 862d7259955236882130a8828cb65d9886c98ae3
+- Last known integration branch commit: d322cd22c4f5cd9b493d7a82a4b4dd1ad2ab6395
 - Popebot task: docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
 - Qwen task: docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
 - Shared handoff: docs/POPEBOT_QWEN_HANDOFF.md

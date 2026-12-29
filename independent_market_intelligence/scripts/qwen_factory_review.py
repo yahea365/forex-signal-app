@@ -19,6 +19,7 @@ FILES = [
     "independent_market_intelligence/software_factory_v2/task_manifest.py",
     "independent_market_intelligence/software_factory_v2/test_engine.py",
     "independent_market_intelligence/software_factory_v2/test_task_manifest.py",
+    "independent_market_intelligence/software_factory_v2/test_cli.py",
     "independent_market_intelligence/scripts/install_software_factory_v2.py",
     "independent_market_intelligence/scripts/qa_factory_v2.py",
 ]

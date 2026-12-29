@@ -17,6 +17,7 @@ FILES = [
     "independent_market_intelligence/software_factory_v2/engine.py",
     "independent_market_intelligence/software_factory_v2/task_manifest.py",
     "independent_market_intelligence/software_factory_v2/cli.py",
+    "independent_market_intelligence/software_factory_v2/test_cli.py",
 ]
 SCHEMA = {
     "type": "object",
@@ -36,7 +37,7 @@ SCHEMA = {
                 "fix": {"type": "string"},
             },
         }},
-        "security_checks": {"type": "array", "minItems": 6, "maxItems": 6, "items": {
+        "security_checks": {"type": "array", "minItems": 3, "maxItems": 3, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["check", "result", "file", "line", "evidence"],
             "properties": {
@@ -112,7 +113,7 @@ def main() -> int:
     prompt = (
         "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
         "Review only the three supplied core source files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
-        "Return at most 2 concrete findings and exactly 6 distinct security checks. Each finding/check "
+        "Return at most 2 concrete findings and exactly 3 distinct security checks: role_and_chief_authentication (must cite engine.py), manifest_scope_and_idempotency (must cite task_manifest.py), and cli_authority_boundary (must cite cli.py or test_cli.py). Each finding/check "
         "must cite one exact FILE path, one 1-based line number, and a literal substring copied from "
         "that exact source line (8-80 characters). Never invent or paraphrase evidence. If uncertain, "
         "use NOT_REVIEWED. Focus on role/actor spoofing, Chief authentication, state transitions, "
@@ -135,10 +136,10 @@ def main() -> int:
             raise ValueError("invalid verdict")
         if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
             raise ValueError("authority mismatch")
-        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 6 or len(review["findings"]) > 2 or not isinstance(review["test_gaps"], list):
+        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 3 or len(review["findings"]) > 2 or not isinstance(review["test_gaps"], list):
             raise ValueError("invalid review arrays")
         check_names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
-        if len(set(check_names)) != 6 or any(not isinstance(x, str) or not x.strip() for x in check_names):
+        if len(set(check_names)) != 3 or set(check_names) != {"role_and_chief_authentication", "manifest_scope_and_idempotency", "cli_authority_boundary"} or any(not isinstance(x, str) or not x.strip() for x in check_names):
             raise ValueError("security check names must be six distinct non-empty strings")
         for item in review["findings"]:
             if set(item) != {"severity", "file", "line", "evidence", "impact", "fix"}:
@@ -146,6 +147,16 @@ def main() -> int:
             if item.get("severity") not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"} or not item.get("impact") or not item.get("fix"):
                 raise ValueError("finding fields are invalid")
         for item in review["security_checks"]:
+            expected_file = {
+                "role_and_chief_authentication": "independent_market_intelligence/software_factory_v2/engine.py",
+                "manifest_scope_and_idempotency": "independent_market_intelligence/software_factory_v2/task_manifest.py",
+                "cli_authority_boundary": {
+                    "independent_market_intelligence/software_factory_v2/cli.py",
+                    "independent_market_intelligence/software_factory_v2/test_cli.py",
+                },
+            }[item.get("check")]
+            if item.get("file") not in (expected_file if isinstance(expected_file, set) else {expected_file}):
+                raise ValueError("security check cited the wrong source file")
             if set(item) != {"check", "result", "file", "line", "evidence"}:
                 raise ValueError("security check schema mismatch")
             if item.get("result") not in {"PASS", "FAIL", "NOT_REVIEWED"}:
@@ -172,7 +183,7 @@ def main() -> int:
                 "file": FILES[0],
                 "line": 1,
                 "evidence": sources[FILES[0]][0].strip(),
-            }] * 6,
+            }] * 3,
             "test_gaps": ["Qwen output failed schema or source-line evidence validation: " + reason],
             "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
         }

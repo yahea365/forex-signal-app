@@ -65,7 +65,7 @@ def ollama_version() -> tuple[int, int, int]:
 def call(prompt: str, output_format: object) -> str:
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": False, "format": output_format,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 650, "repeat_penalty": 1.15},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,
@@ -109,7 +109,7 @@ def main() -> int:
 
     version = ollama_version()
     schema_supported = version >= (0, 5, 0)
-    output_format = SCHEMA if schema_supported else "json"
+    output_format = "json"
     prompt = (
         "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
         "Review only the three supplied core source files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
@@ -171,7 +171,7 @@ def main() -> int:
         f"- UTC: {datetime.now(timezone.utc).isoformat()}\n"
         f"- Model: {MODEL}\n"
         f"- Ollama version: {'.'.join(map(str, version))}\n"
-        f"- Structured output mode: {'JSON_SCHEMA' if schema_supported else 'JSON_MODE_WITH_LOCAL_SCHEMA_VALIDATION'}\n"
+        f"- Structured output mode: JSON_MODE_WITH_LOCAL_SCHEMA_VALIDATION (Ollama {'.'.join(map(str, version))})\n"
         f"- Source revision: {os.environ.get('GITHUB_SHA', 'unknown')}\n"
         f"- Source bundle SHA256: {digest.hexdigest()}\n"
         "- Mode: read-only; exact-source-line evidence validation enabled\n"

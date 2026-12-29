@@ -1,0 +1,7 @@
+{
+  "operation": "create_task",
+  "request_id": "IMI-SOFTWARE-FACTORY-2026-12-29-001",
+  "title": "Complete IMI Software Factory and secure Runner gateway",
+  "goal": "Complete a controlled task queue and bounded GitHub Runner execution gateway for IMI. Integrate Popebot only after its worker API, auto-merge-off state, exact IMI target branch/base SHA, and worker isolation are proven. Run independent Qwen reviews bound to exact source SHAs and independent QA tests. Preserve append-only evidence and Chief approval gates. Do not modify ELIA QUANT, ELIA98, or YK65. No automatic commit, push, merge, deployment, signal publication, or live trading.",
+  "scope": "IMI_ONLY"
+}

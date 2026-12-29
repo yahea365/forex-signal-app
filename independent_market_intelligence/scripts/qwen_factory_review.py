@@ -125,6 +125,7 @@ def main() -> int:
             "test_gaps": ["Qwen did not provide a complete structured review; human review remains required."],
             "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
         }
+    report = OUT / "QWEN_FACTORY_V2_REVIEW.md"
     report.write_text(
         "# Qwen Independent Factory v2 Review\n\n"
         f"- UTC: {datetime.now(timezone.utc).isoformat()}\n"

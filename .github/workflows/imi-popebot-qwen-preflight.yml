@@ -74,6 +74,24 @@ jobs:
           else
             echo "DOCKER_ENGINE=BLOCKED_OR_UNAVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
           fi
+      - name: Verify Docker isolation and runner resource headroom for Popebot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          security_options="$(docker info --format '{{json .SecurityOptions}}')"
+          echo "DOCKER_SECURITY_OPTIONS=$security_options" | tee "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          if printf '%s' "$security_options" | grep -qi rootless; then
+            echo "DOCKER_ROOTLESS=YES" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          else
+            echo "DOCKER_ROOTLESS=NOT_CONFIRMED" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          fi
+          if id -nG | tr ' ' '\\n' | grep -qx docker; then
+            echo "RUNNER_HAS_DOCKER_GROUP=YES" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          else
+            echo "RUNNER_HAS_DOCKER_GROUP=NO" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          fi
+          free -h | tee "$RUNNER_TEMP/imi-preflight/memory.txt"
+          df -h "$HOME" | tee "$RUNNER_TEMP/imi-preflight/disk.txt"
       - name: Verify local Qwen/Ollama availability without inference
         shell: bash
         run: |

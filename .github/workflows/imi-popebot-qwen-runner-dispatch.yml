@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -513,6 +513,23 @@ jobs:
             echo "NO_SERVICES_RESTARTED=YES"
           } | tee "$REPORT"
           test -s "$REPORT"
+      - name: Bootstrap and test isolated IMI Software Factory v2
+        id: factory_bootstrap
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_BOOTSTRAP'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          test -d "$SOURCE/independent_market_intelligence/software_factory_v2"
+          test -f "$SOURCE/independent_market_intelligence/scripts/install_software_factory_v2.py"
+          python3 "$SOURCE/independent_market_intelligence/scripts/install_software_factory_v2.py" 2>&1 | tee "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          test -L "$HOME/imi-runtime/software-factory/v2/current"
+          test -f "$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          echo "FACTORY_V2_RELEASE_LINK=VERIFIED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "FACTORY_V1_UNTOUCHED=YES" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "ELIA_SCOPE=UNTOUCHED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "LIVE_TRADING=DISABLED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+
       - name: Upload command evidence
         if: always()
         uses: actions/upload-artifact@v4

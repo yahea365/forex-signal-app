@@ -18,6 +18,10 @@ V2_ROOT = FACTORY_ROOT / "v2"
 RELEASES = V2_ROOT / "releases"
 DATA = V2_ROOT / "data"
 REVISION = os.environ.get("GITHUB_SHA", "manual").replace("/", "-")
+PACKAGE_FILES = (
+    "engine.py", "cli.py", "task_manifest.py",
+    "test_engine.py", "test_task_manifest.py", "test_cli.py", "__init__.py",
+)
 
 
 def digest(path: Path) -> str:
@@ -48,7 +52,7 @@ def main() -> int:
     DATA.mkdir(parents=True, exist_ok=True)
     release = RELEASES / REVISION
     if release.exists():
-        for name in ("engine.py", "cli.py", "task_manifest.py", "test_engine.py", "test_task_manifest.py", "test_cli.py", "__init__.py"):
+        for name in PACKAGE_FILES:
             candidate = release / "software_factory_v2" / name
             if not candidate.is_file() or digest(candidate) != digest(SOURCE / name):
                 raise SystemExit("Existing release differs from source; refusing overwrite.")
@@ -57,7 +61,7 @@ def main() -> int:
         try:
             package = temp / "software_factory_v2"
             package.mkdir(mode=0o750)
-            for name in ("engine.py", "test_engine.py", "__init__.py"):
+            for name in PACKAGE_FILES:
                 shutil.copy2(SOURCE / name, package / name)
                 os.chmod(package / name, 0o640)
             os.chmod(package, 0o750)

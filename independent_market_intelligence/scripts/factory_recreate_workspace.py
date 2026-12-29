@@ -29,8 +29,6 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
         raise RuntimeError("workspace must not already exist")
     manifest = load_manifest(manifest_source)
     git("clone", "--shared", "--no-checkout", str(source), str(workspace), cwd=source)
-    git("-C", str(workspace), "sparse-checkout", "init", "--cone", cwd=source)
-    git("-C", str(workspace), "sparse-checkout", "set", "independent_market_intelligence", "docs/imi-build", ".imi-commands", cwd=source)
     git("-C", str(workspace), "checkout", manifest["base_sha"], cwd=source)
 
     command_dir = workspace / ".imi-commands"

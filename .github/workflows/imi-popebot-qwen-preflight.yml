@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   inspect:
+    if: github.repository == 'yahea365/forex-signal-app' && github.event_name == 'push' && github.actor == 'yahea365' && github.ref == 'refs/heads/imi/popebot-qwen-workbench'
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
     steps:

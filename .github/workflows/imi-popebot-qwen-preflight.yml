@@ -74,6 +74,30 @@ jobs:
           else
             echo "DOCKER_ENGINE=BLOCKED_OR_UNAVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
           fi
+      - name: Scaffold a disposable Popebot v1.2.82 project and audit its templates
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          PROJECT="$RUNNER_TEMP/popebot-scaffold-smoke"
+          mkdir -p "$PROJECT"
+          cd "$PROJECT"
+          thepopebot init --no-managed
+          test -f docker-compose.yml
+          test -f agent-job/SYSTEM.md
+          test -f event-handler/TRIGGERS.json
+          thepopebot audit 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
+          test ! -f .env
+          if find . -type f \\( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \\) | grep -q .; then
+            echo "Unexpected database created in disposable scaffold."
+            exit 1
+          fi
+          echo "POPEBOT_SCAFFOLD=PASS"
+          echo "POPEBOT_VERSION=$(thepopebot --version 2>&1 | head -n 1)"
+          echo "POPEBOT_AGENT_JOB_TEMPLATE=PASS"
+          echo "POPEBOT_EVENT_HANDLER_TEMPLATE=PASS"
+          echo "POPEBOT_RUNTIME_SECRETS_CREATED=NO"
+          echo "POPEBOT_DOCKER_STACK_STARTED=NO"
       - name: Verify Docker isolation and runner resource headroom for Popebot
         shell: bash
         run: |

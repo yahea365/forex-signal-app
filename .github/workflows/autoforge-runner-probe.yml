@@ -6,6 +6,10 @@ on:
       - imi/autoforge-controller-sandbox-20261229
     paths:
       - .github/workflows/autoforge-runner-probe.yml
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - imi/popebot-qwen-workbench
   workflow_dispatch:
 
 permissions:
@@ -26,7 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = "yahea365/forex-signal-app"
-          test "$GITHUB_REF" = "refs/heads/imi/autoforge-controller-sandbox-20261229"
+          HEAD_BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          test "$HEAD_BRANCH" = "imi/autoforge-controller-sandbox-20261229"
           test "$(id -un)" = "imi-runner"
           HOST="$(hostname -s)"
           test "$HOST" = "azar"

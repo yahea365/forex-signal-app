@@ -14,6 +14,14 @@ The Software Factory is a separate control plane. It creates a disposable build 
 
 The first implementation may be a modular monolith with strict internal interfaces. Split services only when measured resource and reliability evidence justifies it.
 
+## 1A. Existing repository baseline and reuse-first rule
+
+A source-tree inventory on the workbench branch found 418 files under the current IMI application tree: 142 under app, 162 tests, and 79 documentation files, alongside deployment and tooling files. The existing application already contains substantial research, four-family organization, candidate evidence, scientific evaluation, calendar, paper-trading, and advisory integration boundaries. This program is therefore a controlled completion and integration effort, not a greenfield rewrite.
+
+The current application entrypoint app/main.py is approximately 268 KB, so modularization should be incremental and protected by the existing test suite. The current README/readiness contract identifies unresolved blockers including vendor-verified licensed market data, verified external news/macro/cross-asset feeds, independently verified external AI/specialist execution, repository isolation from ELIA, and real-market/external scientific validation. Existing SQLite registries must remain intact until migration to PostgreSQL is planned, tested, and restore-verified. PostgreSQL and Redis installation alone does not mean the application has migrated to them.
+
+Every work package must first classify existing components as REUSE, EXTEND, REPAIR, or DEFER. No broad deletion or replacement is permitted.
+
 ## 2. Runtime layers
 
 ### Presentation

@@ -50,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -547,6 +547,147 @@ jobs:
           echo "TASK_SCOPE=IMI_ONLY"
           echo "ARBITRARY_COMMAND_EXECUTION=DISABLED"
           echo "REPOSITORY_MUTATION=DISABLED"
+
+      - name: Specify the IMI build campaign through bounded orchestrator
+        id: factory_task_specify
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_SPECIFY'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json"
+          python3 - "$SOURCE" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json" "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_EVIDENCE.json" <<'PY'
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="INTAKE" or task.get("scope")!="IMI_ONLY" or task.get("request_id")!="IMI-BUILD-20261229-001":
+              raise SystemExit("task is not eligible for specification")
+          paths=["docs/imi-build/IMI_MASTER_BUILD_SPEC.md","docs/imi-build/IMI_BUILD_WORK_PACKAGES.md","docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md"]
+          hashes={}
+          for rel in paths:
+              p=root/rel
+              if not p.is_file(): raise SystemExit("missing required specification: "+rel)
+              hashes[rel]=subprocess.run(["git","hash-object",str(p)],cwd=root,check=True,capture_output=True,text=True).stdout.strip()
+          evidence={"scope":"IMI_ONLY","master_spec_blob_sha":hashes[paths[0]],"work_packages_blob_sha":hashes[paths[1]],"baseline_audit_blob_sha":hashes[paths[2]],"acceptance":"WP-00A baseline audit and reuse-first gap matrix required before implementation"}
+          open(sys.argv[3],"w").write(json.dumps(evidence,sort_keys=True))
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          export IMI_FACTORY_ROLE_CONTEXT=project_manager
+          export IMI_FACTORY_ACTOR="Bounded Factory Orchestrator"
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to SPECIFICATION \
+            --evidence "$(cat "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_EVIDENCE.json")" \
+            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_TRANSITION.json"
+
+      - name: Record IMI target architecture against exact document blob SHA
+        id: factory_task_architect
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_ARCHITECT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json"
+          python3 - "$SOURCE" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json" "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_EVIDENCE.json" <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="SPECIFICATION" or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for architecture")
+          paths=["docs/imi-build/IMI_TARGET_ARCHITECTURE.md","docs/imi-build/IMI_MASTER_BUILD_SPEC.md","docs/imi-build/IMI_BUILD_WORK_PACKAGES.md","docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md"]
+          hashes={}
+          for rel in paths:
+              p=root/rel
+              if not p.is_file(): raise SystemExit("missing architecture input: "+rel)
+              hashes[rel]=subprocess.run(["git","hash-object",str(p)],cwd=root,check=True,capture_output=True,text=True).stdout.strip()
+          evidence={"architecture_sha":hashes[paths[0]],"architecture_document":paths[0],"master_spec_blob_sha":hashes[paths[1]],"work_packages_blob_sha":hashes[paths[2]],"baseline_audit_blob_sha":hashes[paths[3]],"implementation_gate":"Chief approval required against architecture_sha"}
+          open(sys.argv[3],"w").write(json.dumps(evidence,sort_keys=True))
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          export IMI_FACTORY_ROLE_CONTEXT=architect
+          export IMI_FACTORY_ACTOR="ChatGPT"
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to ARCHITECTURE \
+            --evidence "$(cat "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_EVIDENCE.json")" \
+            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_TRANSITION.json"
+
+      - name: Process explicit Chief implementation authorization
+        id: factory_chief_approve_implementation
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          MANIFEST="$SOURCE/.imi-commands/chief-approval.json"
+          test -s "$MANIFEST"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" "$DB" "$TASK_ID" <<'PY'
+          import json,re,subprocess,sys
+          manifest_path,task_path,db,task_id=sys.argv[1:]
+          m=json.load(open(manifest_path))
+          if set(m)!={"task_id","request_id","decision","architecture_sha","reason"}: raise SystemExit("Chief approval manifest schema mismatch")
+          if m["task_id"]!=task_id or m["request_id"]!="IMI-BUILD-20261229-001": raise SystemExit("Chief approval targets wrong task")
+          if m["decision"] not in {"APPROVE","REJECT"}: raise SystemExit("invalid Chief decision")
+          if not re.fullmatch(r"[0-9a-f]{40}",m["architecture_sha"]): raise SystemExit("architecture SHA must be full")
+          if not isinstance(m["reason"],str) or not m["reason"].strip() or len(m["reason"])>2000: raise SystemExit("Chief reason is required")
+          PY
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="ARCHITECTURE": raise SystemExit("task is not awaiting Chief implementation decision")
+          if task.get("evidence",{}).get("architecture_sha")!=m["architecture_sha"]: raise SystemExit("Chief approval SHA does not match stored architecture")
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          APPROVAL_REF="https://github.com/$GITHUB_REPOSITORY/commit/$IMI_SHA"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          DECISION="$(python3 - "$MANIFEST" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["decision"])
+          PY
+          )"
+          if [ "$DECISION" = "APPROVE" ]; then
+            TARGET=IMPLEMENTATION
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"architecture_sha":m["architecture_sha"],"approval_ref":sys.argv[2],"chief_decision":"APPROVE","reason":m["reason"]}))
+          PY
+          )"
+          else
+            TARGET=BLOCKED
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"reason":m["reason"],"approval_ref":sys.argv[2],"chief_decision":"REJECT","architecture_sha":m["architecture_sha"]}))
+          PY
+          )"
+          fi
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to "$TARGET" --evidence "$EVIDENCE" --expected-version "$VERSION" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_CHIEF_DECISION.json"
+          echo "CHIEF_DECISION=$DECISION"
+          echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
 
       - name: Execute only hash-pinned IMI patch manifest in disposable sparse workspace
         id: factory_task_execute

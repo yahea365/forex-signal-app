@@ -86,6 +86,31 @@ def scan(root: Path, hits: list[dict]) -> None:
                         return
 
 
+def source_context(root: Path) -> list[dict]:
+    ranges = {
+        "api/index.js": [(75, 105)],
+        "lib/tools/create-agent-job.js": [(40, 125)],
+        "lib/code/actions.js": [(275, 310), (670, 705)],
+        "setup/lib/targets.mjs": [(35, 50)],
+        "lib/chat/actions.js": [(1348, 1370)],
+    }
+    output = []
+    for rel, spans in ranges.items():
+        path = root / rel
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for start, end in spans:
+            selected = []
+            for number in range(start, min(end, len(lines)) + 1):
+                line = lines[number - 1]
+                if SENSITIVE_LINE.search(line):
+                    line = "[REDACTED_SENSITIVE_LINE]"
+                selected.append(f"{number}: {line[:240]}")
+            output.append({"file": rel, "start": start, "end": min(end, len(lines)), "lines": selected})
+    return output
+
+
 def main() -> int:
     roots = package_roots()
     hits = []
@@ -102,6 +127,7 @@ def main() -> int:
         "auto_merge_references": merge_hits[:30],
         "base_branch_references": base_hits[:50],
         "agent_job_api_references": [h for h in code_hits if h["kind"] == "agent_job_api"][:30],
+        "source_contexts": [source_context(root) for root in roots],
         "worker_launch_performed": False,
         "files_modified": False,
         "secrets_printed": False,

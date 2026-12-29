@@ -130,8 +130,12 @@ class FactoryV2Tests(unittest.TestCase):
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
             transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.chief_event():
+            with self.assertRaises(FactoryError):
+                transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "short", "approval_ref": "issue-comment-short"})
             transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "issue-comment-123"})
         with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
+            with self.assertRaises(FactoryError):
+                transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "short"})
             transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Popebot", {"implementation_sha": "b" * 40})
         with self.assertRaises(FactoryError):
             with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_QWEN_REVIEW"):

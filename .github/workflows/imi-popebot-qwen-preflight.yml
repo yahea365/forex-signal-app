@@ -58,7 +58,12 @@ jobs:
             echo "POPEBOT_EXECUTABLE=$(command -v thepopebot)"
             npm list --prefix "$HOME/.local" --global --depth=0
             echo "===== THEPOPEBOT HELP ====="
+            set +e
             thepopebot --help
+            help_status=$?
+            set -e
+            echo "POPEBOT_HELP_EXIT_CODE=$help_status"
+            test "$help_status" -le 1
           } 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
           if docker info >/dev/null 2>&1; then
             echo "DOCKER_ENGINE=AVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"

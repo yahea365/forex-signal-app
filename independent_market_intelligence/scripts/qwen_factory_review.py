@@ -112,14 +112,14 @@ def main() -> int:
     output_format = "json"
     prompt = (
         "Return exactly one compact JSON object using this schema: " + json.dumps(SCHEMA, separators=(",", ":")) + ". "
-        "Review only the three supplied core source files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
+        "Review only the four supplied core source and test files. Do not write a report, date, audience, compliance claim, summary, or markdown. "
         "Return at most 2 concrete findings and exactly 3 distinct security checks: role_and_chief_authentication (must cite engine.py), manifest_scope_and_idempotency (must cite task_manifest.py), and cli_authority_boundary (must cite cli.py or test_cli.py). Each finding/check "
         "must cite one exact FILE path, one 1-based line number, and a literal substring copied from "
         "that exact source line (8-80 characters). Never invent or paraphrase evidence. If uncertain, "
         "use NOT_REVIEWED. Focus on role/actor spoofing, Chief authentication, state transitions, "
         "append-only audit, optimistic concurrency, idempotency, manifest scope/schema, CLI authority, "
         "and shell/code injection. Do not flag a missing required environment variable as a vulnerability when the program fails closed. Do not flag JSON parsing or malformed input rejection as a vulnerability. Do not repeat a check under different names. A PASS verdict "
-        "requires zero findings, zero gaps, and all six checks PASS. Otherwise use PASS_WITH_NOTES "
+        "requires zero findings, zero gaps, and all three checks PASS. Otherwise use PASS_WITH_NOTES "
         "or BLOCKED. Authority is fixed to ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
@@ -140,7 +140,7 @@ def main() -> int:
             raise ValueError("invalid review arrays")
         check_names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
         if len(set(check_names)) != 3 or set(check_names) != {"role_and_chief_authentication", "manifest_scope_and_idempotency", "cli_authority_boundary"} or any(not isinstance(x, str) or not x.strip() for x in check_names):
-            raise ValueError("security check names must be six distinct non-empty strings")
+            raise ValueError("security check names must be three distinct non-empty strings")
         for item in review["findings"]:
             if set(item) != {"severity", "file", "line", "evidence", "impact", "fix"}:
                 raise ValueError("finding schema mismatch")

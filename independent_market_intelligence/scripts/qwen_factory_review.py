@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, bounded Qwen review of the IMI Software Factory v2 implementation."""
+"""Evidence-bound, read-only Qwen review of IMI Software Factory v2."""
 from __future__ import annotations
 
 import hashlib
@@ -15,19 +15,50 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://172.18.0.1:11434").rstrip("/")
 OUT = Path(os.environ.get("IMI_QWEN_REVIEW_DIR", os.environ.get("RUNNER_TEMP", "/tmp")))
 FILES = [
     "independent_market_intelligence/software_factory_v2/engine.py",
-    "independent_market_intelligence/software_factory_v2/cli.py",
     "independent_market_intelligence/software_factory_v2/task_manifest.py",
+    "independent_market_intelligence/software_factory_v2/cli.py",
     "independent_market_intelligence/software_factory_v2/test_engine.py",
     "independent_market_intelligence/software_factory_v2/test_task_manifest.py",
     "independent_market_intelligence/software_factory_v2/test_cli.py",
-    "independent_market_intelligence/scripts/install_software_factory_v2.py",
-    "independent_market_intelligence/scripts/qa_factory_v2.py",
 ]
+SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["verdict", "findings", "security_checks", "test_gaps", "authority"],
+    "properties": {
+        "verdict": {"type": "string", "enum": ["PASS", "PASS_WITH_NOTES", "BLOCKED"]},
+        "findings": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["severity", "file", "line", "evidence", "impact", "fix"],
+            "properties": {
+                "severity": {"type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]},
+                "file": {"type": "string", "enum": FILES},
+                "line": {"type": "integer", "minimum": 1},
+                "evidence": {"type": "string"},
+                "impact": {"type": "string"},
+                "fix": {"type": "string"},
+            },
+        }},
+        "security_checks": {"type": "array", "minItems": 8, "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["check", "result", "file", "line", "evidence"],
+            "properties": {
+                "check": {"type": "string"},
+                "result": {"type": "string", "enum": ["PASS", "FAIL", "NOT_REVIEWED"]},
+                "file": {"type": "string", "enum": FILES},
+                "line": {"type": "integer", "minimum": 1},
+                "evidence": {"type": "string"},
+            },
+        }},
+        "test_gaps": {"type": "array", "items": {"type": "string"}},
+        "authority": {"type": "string", "enum": ["ADVISORY_ONLY_NOT_CHIEF_APPROVAL"]},
+    },
+}
 
 def call(prompt: str) -> str:
     payload = json.dumps({
-        "model": MODEL, "prompt": prompt, "stream": False, "format": "json",
-        "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1200},
+        "model": MODEL, "prompt": prompt, "stream": False, "format": SCHEMA,
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1600},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,
@@ -40,8 +71,17 @@ def call(prompt: str) -> str:
         raise RuntimeError("Qwen returned an empty review")
     return answer
 
+def evidence_is_real(item: dict, sources: dict[str, list[str]]) -> bool:
+    rel = item.get("file")
+    line = item.get("line")
+    snippet = item.get("evidence", "").strip()
+    if rel not in sources or not isinstance(line, int) or line < 1 or line > len(sources[rel]) or not snippet:
+        return False
+    source_line = sources[rel][line - 1].strip()
+    return snippet in source_line or source_line in snippet
+
 def main() -> int:
-    chunks = []
+    chunks, sources = [], {}
     digest = hashlib.sha256()
     for rel in FILES:
         path = ROOT / rel
@@ -49,80 +89,65 @@ def main() -> int:
             raise SystemExit("Required factory source missing: " + rel)
         raw = path.read_bytes()
         digest.update(rel.encode("utf-8") + b"\0" + raw)
-        text = raw.decode("utf-8", errors="replace")
-        if len(text) > 24000:
+        lines = raw.decode("utf-8", errors="replace").splitlines()
+        sources[rel] = lines
+        if len(raw) > 18000:
             raise SystemExit("Review file exceeds bounded input size: " + rel)
-        chunks.append(f"FILE: {rel}\n\n{text}")
+        numbered = "\n".join(f"{i+1}: {line}" for i, line in enumerate(lines))
+        chunks.append(f"FILE: {rel}\n{numbered}")
     with urllib.request.urlopen(OLLAMA + "/api/tags", timeout=15) as response:
         tags = json.loads(response.read().decode("utf-8")).get("models", [])
     if not any(x.get("name") == MODEL for x in tags):
         raise SystemExit("Exact Qwen model not available: " + MODEL)
+
     prompt = (
-        "You are the independent Qwen engineering reviewer for IMI Software Factory v2. "
-        "Do not edit code. Do not infer runtime facts. Review the supplied source and tests only. "
-        "Return VALID JSON ONLY, with no markdown fences and no prose outside JSON. "
-        "Required keys: verdict, findings, security_checks, test_gaps, authority. "
-        "verdict must be PASS, PASS_WITH_NOTES, or BLOCKED. "
-        "findings must be an array of objects with severity, file, evidence, impact, and fix. "
-        "security_checks must contain at least 8 objects with check, result, and evidence. "
-        "test_gaps must be an array. authority must equal ADVISORY_ONLY_NOT_CHIEF_APPROVAL. "
-        "Do NOT answer with only PASS. If no findings, return an empty findings array and explain each "
-        "security check with source evidence. Review role spoofing for every role; Chief authentication; "
-        "state transition graph; audit immutability; optimistic concurrency; request idempotency; "
-        "manifest validation; shell/code injection; secret exposure; release immutability; CLI authority; "
-        "test independence; and rollback behavior.\n\n"
-        "IMI governance: Popebot is PM/executor only; Qwen is read-only reviewer; QA is independent; "
-        "Chief is final approval authority. No automatic commit, push, merge, deploy, ELIA changes, "
-        "signal publication, or live trading.\n\n"
+        "Perform a narrow source-code security review of this exact IMI Software Factory v2 code. "
+        "Return only the JSON object matching the supplied JSON schema. Do not write an audit report, "
+        "date, audience, compliance claims, generic summaries, or markdown. Every finding and every "
+        "security check MUST cite one exact FILE path, one 1-based line number, and a short literal "
+        "snippet copied from that exact source line. Never invent evidence. If a check cannot be "
+        "verified, mark NOT_REVIEWED. Review these controls: (1) role and actor spoofing, (2) Chief "
+        "authentication, (3) transition authorization, (4) append-only audit, (5) optimistic concurrency, "
+        "(6) request idempotency, (7) strict manifest schema and scope, (8) CLI authority boundaries, "
+        "(9) shell/code injection from manifests, (10) evidence SHA binding, (11) test coverage, "
+        "(12) audit/approval tampering. Findings must identify concrete defects only. A PASS verdict "
+        "is allowed only if at least eight checks are evidence-backed and none is FAIL or NOT_REVIEWED. "
+        "Otherwise use BLOCKED. Authority must remain ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
     answer = call(prompt)
     OUT.mkdir(parents=True, exist_ok=True)
-    raw_path = OUT / "QWEN_FACTORY_RAW.txt"
-    raw_path.write_text(answer + "\\n", encoding="utf-8")
+    (OUT / "QWEN_FACTORY_RAW.txt").write_text(answer + "\n", encoding="utf-8")
     required = {"verdict", "findings", "security_checks", "test_gaps", "authority"}
-    structured = True
     reason = ""
     try:
         review = json.loads(answer)
-    except json.JSONDecodeError as exc:
-        structured = False
-        reason = "unstructured response: " + str(exc)
-        review = {}
-    if structured and (
-        not isinstance(review, dict)
-        or set(review) != required
-        or review.get("verdict") not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"}
-        or not isinstance(review.get("findings"), list)
-        or not isinstance(review.get("security_checks"), list)
-        or len(review.get("security_checks", [])) < 8
-        or not isinstance(review.get("test_gaps"), list)
-        or review.get("authority") != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL"
-    ):
-        structured = False
-        reason = "response did not satisfy the required review schema"
-    if not structured:
+        if not isinstance(review, dict) or set(review) != required:
+            raise ValueError("schema keys mismatch")
+        if review["verdict"] not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"}:
+            raise ValueError("invalid verdict")
+        if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
+            raise ValueError("authority mismatch")
+        if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) < 8 or not isinstance(review["test_gaps"], list):
+            raise ValueError("invalid review arrays")
+        for item in review["findings"] + review["security_checks"]:
+            if not isinstance(item, dict) or not evidence_is_real(item, sources):
+                raise ValueError("evidence does not match the cited source line")
+        if any(x.get("result") != "PASS" for x in review["security_checks"]) and review["verdict"] == "PASS":
+            raise ValueError("PASS verdict conflicts with security check results")
+    except Exception as exc:
+        reason = str(exc)
         review = {
             "verdict": "BLOCKED",
-            "findings": [{
-                "severity": "MEDIUM",
-                "file": "Qwen response",
-                "evidence": answer[:1200],
-                "impact": "An unstructured or incomplete response cannot be treated as an independent engineering review.",
-                "fix": "Repeat the review with a model/output format that satisfies the evidence schema.",
-            }],
-            "security_checks": [
-                {"check": "structured review output", "result": "FAIL", "evidence": reason},
-                {"check": "role spoofing", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "Chief authentication", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "stage transitions", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "append-only audit", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "request idempotency", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "manifest validation", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "CLI role authority", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-                {"check": "immutable release packaging", "result": "NOT_REVIEWED", "evidence": "No structured evidence returned."},
-            ],
-            "test_gaps": ["Qwen did not provide a complete structured review; human review remains required."],
+            "findings": [],
+            "security_checks": [{
+                "check": "structured evidence validation",
+                "result": "FAIL",
+                "file": FILES[0],
+                "line": 1,
+                "evidence": sources[FILES[0]][0].strip(),
+            }] * 8,
+            "test_gaps": ["Qwen output failed schema or source-line evidence validation: " + reason],
             "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
         }
     report = OUT / "QWEN_FACTORY_V2_REVIEW.md"
@@ -130,10 +155,9 @@ def main() -> int:
         "# Qwen Independent Factory v2 Review\n\n"
         f"- UTC: {datetime.now(timezone.utc).isoformat()}\n"
         f"- Model: {MODEL}\n"
-        f"- Ollama endpoint: {OLLAMA}\n"
         f"- Source revision: {os.environ.get('GITHUB_SHA', 'unknown')}\n"
         f"- Source bundle SHA256: {digest.hexdigest()}\n"
-        "- Mode: read-only; no code changes\n"
+        "- Mode: read-only; exact-source-line evidence validation enabled\n"
         "- Authority: advisory only; not Chief approval\n\n"
         + json.dumps(review, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -144,6 +168,8 @@ def main() -> int:
     print("QWEN_VERDICT=" + review["verdict"])
     print("QWEN_FINDINGS=" + str(len(review["findings"])))
     print("QWEN_AUTHORITY=ADVISORY_ONLY")
+    if reason:
+        print("QWEN_VALIDATION_BLOCK_REASON=" + reason)
     return 0
 
 if __name__ == "__main__":

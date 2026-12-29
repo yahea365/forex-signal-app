@@ -51,18 +51,7 @@ jobs:
           echo "QWEN_MARKET_ADVISORY_DISPATCH=REQUESTED"
           for attempt in $(seq 1 60); do
             result="$(gh run list --workflow 471582895 --branch independent-market-intelligence/bootstrap --limit 10 --json databaseId,status,conclusion,url,createdAt,event)"
-            match="$(printf '%s' "$result" | python3 - "$started" <<'PY'
-          import json,sys,datetime
-          started=int(sys.argv[1])
-          xs=json.load(sys.stdin)
-          for item in xs:
-              if item.get("event")!="workflow_dispatch": continue
-              created=datetime.datetime.fromisoformat(item["createdAt"].replace("Z","+00:00")).timestamp()
-              if created >= started:
-                  print(json.dumps(item))
-                  break
-          PY
-          )"
+            match="$(printf '%s' "$result" | python3 -c 'import json,sys,datetime; started=int(sys.argv[1]); xs=json.load(sys.stdin); [print(json.dumps(x)) for x in xs if x.get("event")=="workflow_dispatch" and datetime.datetime.fromisoformat(x["createdAt"].replace("Z","+00:00")).timestamp() >= started][:1]' "$started")"
             if test -n "$match"; then
               run_id="$(printf '%s' "$match" | python3 -c 'import json,sys; print(json.load(sys.stdin)["databaseId"])')"
               run_url="$(printf '%s' "$match" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')"

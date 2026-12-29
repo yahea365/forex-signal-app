@@ -265,13 +265,19 @@ def transition_task(
         if target == "CHIEF_APPROVAL":
             if evidence.get("tested_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
                 raise FactoryError("QA must pass on the exact implementation SHA")
+            if evidence.get("reviewed_sha") != row["implementation_sha"] or evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}:
+                raise FactoryError("Qwen review must pass on the exact implementation SHA before Chief approval")
+            if not evidence.get("reviewer") or evidence.get("reviewer") == row["executor"]:
+                raise FactoryError("independent reviewer must differ from executor")
             if not evidence.get("test_run_url"):
                 raise FactoryError("QA run evidence URL is required")
         if target == "READY_FOR_MERGE":
             if evidence.get("chief_decision") != "APPROVE" or not evidence.get("approval_ref"):
                 raise FactoryError("explicit Chief approval reference is required")
-            if evidence.get("reviewed_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
+            if evidence.get("reviewed_sha") != row["implementation_sha"] or evidence.get("tested_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
                 raise FactoryError("review and QA evidence must match the implementation SHA")
+            if evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"} or not evidence.get("reviewer") or evidence.get("reviewer") == row["executor"]:
+                raise FactoryError("valid independent review evidence is required for Chief release approval")
             db.execute(
                 "INSERT INTO approvals(task_id,approver,decision,evidence_sha,approval_ref,created_at) VALUES(?,?,?,?,?,?)",
                 (task_id, actor, "APPROVE", row["implementation_sha"] or "", str(evidence["approval_ref"]), utc_now()),

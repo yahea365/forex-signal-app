@@ -167,3 +167,13 @@ Search query: `imi`; first page returned all matches and the continuation page w
 - All 74 IMI-name branches are inventoried above; zero branches deleted.
 - Agent task documents and supporting roadmap/config/security charter are committed on the integration branch.
 - Application-source consolidation, full code test suite, Qwen inference/review and branch cleanup remain pending. The current CLI preflight proves Popebot CLI installation, not that an autonomous Popebot implementation task was launched.
+
+
+## Actual source-code port checkpoint — 2026-12-29
+- New adapter: `independent_market_intelligence/app/research/local_model_client.py` — commit `6c227577287327b13b4591266772fd40f83141ab`.
+- New tests: `independent_market_intelligence/tests/test_local_model_client.py` — commit `f5b66203c2642cc75699ddbc62ff951c4a68f4b9`.
+- Popebot implementation order updated: `53388b466492fa9d7281d651804d57dccb1606db`.
+- Qwen independent audit order updated: `ba746d02ad0745362e0d924d89dcea938f6f7fe0`.
+- Source: PR #19, selectively adapted to existing host Ollama at `172.18.0.1:11434` and installed model `qwen2.5-coder:3b`. No second Ollama container or external fallback.
+- PR #43's paper-signal emitter was rejected from this consolidation because it creates unvalidated mechanical paper cards outside the complete existing cost/risk approval path. Its older scan implementation does not replace the newer baseline durable scan state.
+- This is a source-code port, not a test-pass claim. Popebot integration into the existing advisory route, full tests, Qwen review, and safe branch cleanup remain pending. No source branch has been deleted.

@@ -20,12 +20,13 @@ FILES = [
     "independent_market_intelligence/software_factory_v2/test_engine.py",
     "independent_market_intelligence/software_factory_v2/test_task_manifest.py",
     "independent_market_intelligence/scripts/install_software_factory_v2.py",
+    "independent_market_intelligence/scripts/qa_factory_v2.py",
 ]
 
 def call(prompt: str) -> str:
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": False,
-        "options": {"temperature": 0.1, "num_ctx": 8192},
+        "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 1200},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,
@@ -56,18 +57,38 @@ def main() -> int:
     if not any(x.get("name") == MODEL for x in tags):
         raise SystemExit("Exact Qwen model not available: " + MODEL)
     prompt = (
-        "You are Qwen, the independent read-only engineering reviewer for IMI Software Factory v2. "
-        "Review only the source provided. Do not edit code and do not claim runtime facts not evidenced here. "
-        "Check: role separation; Chief identity cannot be spoofed; stage-transition graph; append-only audit; "
-        "optimistic concurrency; request idempotency; manifest schema and IMI-only scope; arbitrary command/shell "
-        "injection; secret handling; runner isolation; release immutability; test adequacy; failure/rollback behavior. "
-        "Report concrete findings with severity, file, evidence, impact and minimal fix. End with verdict PASS, "
-        "PASS_WITH_NOTES or BLOCKED. State clearly that your output is advisory and not Chief approval.\n\n"
-        "IMI RULES: Popebot is PM/executor only; Qwen is independent reviewer only; QA is separate; Chief is final "
-        "approval authority. No auto commit/push/merge/deploy, no ELIA changes, no live trading.\n\n"
+        "You are the independent Qwen engineering reviewer for IMI Software Factory v2. "
+        "Do not edit code. Do not infer runtime facts. Review the supplied source and tests only. "
+        "Return VALID JSON ONLY, with no markdown fences and no prose outside JSON. "
+        "Required keys: verdict, findings, security_checks, test_gaps, authority. "
+        "verdict must be PASS, PASS_WITH_NOTES, or BLOCKED. "
+        "findings must be an array of objects with severity, file, evidence, impact, and fix. "
+        "security_checks must contain at least 8 objects with check, result, and evidence. "
+        "test_gaps must be an array. authority must equal ADVISORY_ONLY_NOT_CHIEF_APPROVAL. "
+        "Do NOT answer with only PASS. If no findings, return an empty findings array and explain each "
+        "security check with source evidence. Review role spoofing for every role; Chief authentication; "
+        "state transition graph; audit immutability; optimistic concurrency; request idempotency; "
+        "manifest validation; shell/code injection; secret exposure; release immutability; CLI authority; "
+        "test independence; and rollback behavior.\n\n"
+        "IMI governance: Popebot is PM/executor only; Qwen is read-only reviewer; QA is independent; "
+        "Chief is final approval authority. No automatic commit, push, merge, deploy, ELIA changes, "
+        "signal publication, or live trading.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
     answer = call(prompt)
+    try:
+        review = json.loads(answer)
+    except json.JSONDecodeError as exc:
+        raise SystemExit("QWEN_REVIEW_BLOCKED_UNSTRUCTURED_OUTPUT=" + str(exc))
+    required = {"verdict", "findings", "security_checks", "test_gaps", "authority"}
+    if set(review) != required:
+        raise SystemExit("QWEN_REVIEW_BLOCKED_SCHEMA_MISMATCH")
+    if review["verdict"] not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"}:
+        raise SystemExit("QWEN_REVIEW_BLOCKED_INVALID_VERDICT")
+    if not isinstance(review["findings"], list) or not isinstance(review["security_checks"], list) or len(review["security_checks"]) < 8:
+        raise SystemExit("QWEN_REVIEW_BLOCKED_INCOMPLETE_CHECKS")
+    if review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
+        raise SystemExit("QWEN_REVIEW_BLOCKED_AUTHORITY_MISMATCH")
     OUT.mkdir(parents=True, exist_ok=True)
     report = OUT / "QWEN_FACTORY_V2_REVIEW.md"
     report.write_text(
@@ -79,12 +100,14 @@ def main() -> int:
         f"- Source bundle SHA256: {digest.hexdigest()}\n"
         "- Mode: read-only; no code changes\n"
         "- Authority: advisory only; not Chief approval\n\n"
-        + answer + "\n",
+        + json.dumps(review, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print("QWEN_FACTORY_REVIEW=COMPLETED")
     print("QWEN_FACTORY_REVIEW_FILE=" + str(report))
     print("QWEN_FACTORY_REVIEW_SHA256=" + hashlib.sha256(report.read_bytes()).hexdigest())
+    print("QWEN_VERDICT=" + review["verdict"])
+    print("QWEN_FINDINGS=" + str(len(review["findings"])))
     print("QWEN_AUTHORITY=ADVISORY_ONLY")
     return 0
 

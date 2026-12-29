@@ -49,7 +49,9 @@ The output includes campaign ID, source/base SHA, artifact SHA-256, test report,
 - FACTORY_TASK_SPECIFY and FACTORY_TASK_ARCHITECT move the campaign through bounded planning and architecture stages, with document hashes stored as evidence.
 - FACTORY_CHIEF_APPROVE_IMPLEMENTATION accepts only an explicit owner-authenticated approval manifest bound to the exact architecture blob SHA.
 - FACTORY_TASK_EXECUTE applies only hash-pinned patches in a disposable sparse workspace, with no arbitrary commands, commit, push, merge, or deploy.
-- Task-specific Qwen review, full IMI QA, and final delivery wiring remain required before the one-command campaign can deliver the finished application.
+- FACTORY_TASK_QWEN_REVIEW and FACTORY_TASK_QA recreate the exact implementation tree and bind review/tests to its Git tree SHA.
+- FACTORY_CHIEF_APPROVE_RELEASE requires a second explicit owner-authenticated decision bound to the exact implementation SHA.
+- FACTORY_DELIVER_IMI reruns task-specific Qwen review and full IMI QA on that exact tree, then packages an IMI-only checksummed handover artifact.
 
 ## Artifact packager
 
@@ -57,4 +59,4 @@ The repository includes an IMI-only delivery packager. It requires a full 40-cha
 
 ## Current implementation status
 
-The fail-closed FACTORY_BUILD_IMI Runner operation is now wired to run this preflight and produce a blocker/evidence artifact; it does not yet execute code. The command is not fully operational because the current Popebot v1.2.82 worker hard-codes its base branch to main and has auto-merge enabled by default. A Runner capability audit found Claude Code and Red Queen unavailable on the dedicated Runner; rootless Docker 26.1.3 and the local qwen2.5-coder:3b model are available. Qwen has twice failed to produce a valid evidence-bound review (a generic report, then malformed JSON), so its review gate remains BLOCKED. The factory has not yet proven a safe code-writing executor or complete artifact handover pipeline. The full-build task is registered at INTAKE. These are explicit blockers, not conditions to bypass.
+The fail-closed FACTORY_BUILD_IMI Runner operation, bounded patch executor, task-specific Qwen/QA gates, Chief approval gates, and final delivery operation are wired. They have not yet been proven end-to-end; the campaign task remains at INTAKE and no build manifest or Chief approval has been submitted. The command is not fully operational because the current Popebot v1.2.82 worker hard-codes its base branch to main and has auto-merge enabled by default. A Runner capability audit found Claude Code and Red Queen unavailable on the dedicated Runner; rootless Docker 26.1.3 and the local qwen2.5-coder:3b model are available. Qwen has twice failed to produce a valid evidence-bound review (a generic report, then malformed JSON), so its review gate remains BLOCKED. The factory has not yet proven a safe code-writing executor or complete artifact handover pipeline. The full-build task is registered at INTAKE. These are explicit blockers, not conditions to bypass.

@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -529,6 +529,41 @@ jobs:
           echo "FACTORY_V1_UNTOUCHED=YES" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
           echo "ELIA_SCOPE=UNTOUCHED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
           echo "LIVE_TRADING=DISABLED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+
+      - name: Create an idempotent IMI factory task from a strict manifest
+        id: factory_task_create
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_CREATE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          cd "$SOURCE"
+          test -f "$SOURCE/.imi-commands/factory-task.json"
+          python3 -m independent_market_intelligence.software_factory_v2.task_manifest \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            --manifest "$SOURCE/.imi-commands/factory-task.json" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_CREATE.json"
+          echo "TASK_SCOPE=IMI_ONLY"
+          echo "ARBITRARY_COMMAND_EXECUTION=DISABLED"
+          echo "REPOSITORY_MUTATION=DISABLED"
+
+      - name: Run independent Qwen review of Software Factory v2
+        id: factory_qwen_review
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW'"
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://172.18.0.1:11434
+          IMI_QWEN_REVIEW_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_factory_review.py" \
+            | tee "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW.md"
+          echo "QWEN_AUTHORITY=ADVISORY_ONLY"
+          echo "CODE_MODIFICATION=DISABLED"
 
       - name: Upload command evidence
         if: always()

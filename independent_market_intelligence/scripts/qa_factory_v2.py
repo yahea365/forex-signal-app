@@ -63,6 +63,25 @@ def main() -> int:
     if violations:
         raise SystemExit("QA_BLOCKED_UNSAFE_CALLS=" + ",".join(violations))
 
+    installer = SCRIPTS / "install_software_factory_v2.py"
+    installer_tree = ast.parse(installer.read_text(encoding="utf-8"), filename=str(installer))
+    package_files = None
+    for node in installer_tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "PACKAGE_FILES"
+            for target in node.targets
+        ):
+            package_files = ast.literal_eval(node.value)
+            break
+    required_package = {
+        "engine.py", "cli.py", "task_manifest.py", "test_engine.py",
+        "test_task_manifest.py", "test_cli.py", "__init__.py",
+    }
+    if package_files is None or not required_package.issubset(set(package_files)):
+        raise SystemExit("QA_BLOCKED_INCOMPLETE_RELEASE_PACKAGE")
+    if installer.read_text(encoding="utf-8").count("for name in PACKAGE_FILES:") != 2:
+        raise SystemExit("QA_BLOCKED_RELEASE_COPY_OR_VERIFY_LOOP_MISMATCH")
+
     result = subprocess.run(
         [sys.executable, "-m", "unittest", *TESTS, "-v"],
         cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

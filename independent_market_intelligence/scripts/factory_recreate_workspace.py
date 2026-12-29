@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""Recreate an exact IMI implementation tree from a committed base and hash-pinned patches."""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from independent_market_intelligence.scripts.factory_apply_patch_executor import apply_bundle, load_manifest
+
+
+def git(*args: str, cwd: Path) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True, timeout=60,
+    ).stdout.strip()
+
+
+def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path) -> dict:
+    source = source.resolve()
+    manifest_source = manifest_source.resolve()
+    workspace = workspace.resolve()
+    if not source.is_dir() or not (source / ".git").exists():
+        raise RuntimeError("source must be a Git checkout")
+    if source == workspace or source in workspace.parents or workspace in source.parents:
+        raise RuntimeError("source and workspace must be separate")
+    if workspace.exists():
+        raise RuntimeError("workspace must not already exist")
+    manifest = load_manifest(manifest_source)
+    git("clone", "--shared", "--no-checkout", str(source), str(workspace), cwd=source)
+    git("-C", str(workspace), "sparse-checkout", "init", "--cone", cwd=source)
+    git("-C", str(workspace), "sparse-checkout", "set", "independent_market_intelligence", "docs/imi-build", ".imi-commands", cwd=source)
+    git("-C", str(workspace), "checkout", manifest["base_sha"], cwd=source)
+
+    command_dir = workspace / ".imi-commands"
+    (command_dir / "patches").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(manifest_source, command_dir / "build-manifest.json")
+    for item in manifest["patches"]:
+        src = (source / item["path"]).resolve()
+        if source not in src.parents or not src.is_file():
+            raise RuntimeError("patch source missing or outside source checkout")
+        dst = workspace / item["path"]
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    receipt_path = receipt.resolve()
+    return apply_bundle(workspace, command_dir / "build-manifest.json", receipt_path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Recreate a hash-pinned IMI implementation tree")
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--workspace", required=True)
+    parser.add_argument("--receipt", required=True)
+    args = parser.parse_args()
+    receipt = recreate(Path(args.source), Path(args.manifest), Path(args.workspace), Path(args.receipt))
+    print("IMI_RECREATED_TREE_SHA=" + receipt["implementation_sha"])
+    print("IMI_RECREATED_CHANGED_FILES=" + str(len(receipt["changed_files"])))
+    print("IMI_RECREATED_RECEIPT=" + args.receipt)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

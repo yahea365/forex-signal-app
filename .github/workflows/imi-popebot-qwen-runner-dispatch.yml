@@ -977,6 +977,49 @@ jobs:
             echo "DELIVERY_MODE=QA_ONLY_NO_TASK_TRANSITION"
           fi
 
+      - name: Package complete IMI handover after Chief approval and exact-SHA review/QA
+        id: factory_deliver_imi
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" <<'PY'
+          import json,sys
+          task=json.load(open(sys.argv[1])); review=json.load(open(sys.argv[2])); qa=json.load(open(sys.argv[3]))
+          if task.get("stage")!="READY_FOR_MERGE" or task.get("scope")!="IMI_ONLY": raise SystemExit("task is not Chief-approved for delivery")
+          if task.get("evidence",{}).get("chief_decision")!="APPROVE": raise SystemExit("Chief release approval evidence missing")
+          expected=task.get("implementation_sha")
+          if review.get("source_sha")!=expected or qa.get("source_sha")!=expected: raise SystemExit("review/QA source SHA differs from approved implementation")
+          if review.get("status") not in {"PASS","PASS_WITH_NOTES"} or qa.get("status")!="PASS": raise SystemExit("Qwen review or independent QA did not pass")
+          PY
+          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          RECEIPT_SHA="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          test "$EXPECTED_SHA" = "$RECEIPT_SHA"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_package_delivery.py" \
+            --workspace "$RUNNER_TEMP/imi-task-qa-workspace" \
+            --output "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" \
+            --source-sha "$EXPECTED_SHA" \
+            --review-report "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" \
+            --qa-report "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" \
+            | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip"
+          sha256sum "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_SHA256.txt"
+          echo "DELIVERY_REQUIRES_FINAL_HUMAN_REVIEW=YES"
+          echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
       - name: Run independent Qwen review of Software Factory v2
         id: factory_qwen_review
         if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW'"

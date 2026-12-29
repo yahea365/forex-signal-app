@@ -50,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -608,6 +608,68 @@ jobs:
           test -s "$RUNNER_TEMP/imi-command/POPEBOT_SOURCE_AUDIT.json"
           echo "WORKER_LAUNCH=NO"
           echo "FILES_MODIFIED=NO"
+
+      - name: Audit bounded AI coding-worker prerequisites (read only)
+        id: ai_worker_capability_audit
+        if: "github.event.head_commit.message == 'IMI_CMD: AI_WORKER_CAPABILITY_AUDIT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/AI_WORKER_CAPABILITY_AUDIT.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "AI_WORKER_CAPABILITY_AUDIT=READ_ONLY"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "RUNNER_USER=$(id -un)"
+            echo "HOST=$(hostname -f 2>/dev/null || hostname)"
+            if command -v claude >/dev/null 2>&1; then
+              echo "CLAUDE_CLI=AVAILABLE"
+              echo "CLAUDE_VERSION=$(claude --version 2>&1 | head -n 1)"
+              if claude auth status >/dev/null 2>&1; then
+                echo "CLAUDE_AUTH_STATUS=AUTHENTICATED"
+              else
+                echo "CLAUDE_AUTH_STATUS=NOT_AUTHENTICATED_OR_UNSUPPORTED"
+              fi
+              claude --help > "$RUNNER_TEMP/imi-command/claude-help.txt" 2>&1 || true
+              for option in --print --allowedTools --disallowedTools --permission-mode --output-format; do
+                key="$(printf '%s' "$option" | sed 's/^--//')"
+                grep -Fq -- "$option" "$RUNNER_TEMP/imi-command/claude-help.txt" && echo "CLAUDE_OPTION_$key=AVAILABLE" || echo "CLAUDE_OPTION_$key=NOT_CONFIRMED"
+              done
+            else
+              echo "CLAUDE_CLI=MISSING"
+              echo "CLAUDE_AUTH_STATUS=UNAVAILABLE"
+            fi
+            if command -v redqueen >/dev/null 2>&1; then
+              echo "REDQUEEN_CLI=AVAILABLE"
+              redqueen --version 2>&1 | head -n 1 || true
+            else
+              echo "REDQUEEN_CLI=MISSING"
+            fi
+            if test -S /run/user/1000/docker.sock; then
+              echo "ROOTLESS_DOCKER_SOCKET=AVAILABLE"
+              DOCKER_HOST=unix:///run/user/1000/docker.sock docker info --format 'ROOTLESS_DOCKER={{.ServerVersion}}' 2>&1 || echo "ROOTLESS_DOCKER_ENGINE=UNAVAILABLE"
+            else
+              echo "ROOTLESS_DOCKER_SOCKET=MISSING"
+            fi
+            if curl --fail --silent --show-error --max-time 5 http://172.18.0.1:11434/api/tags > "$RUNNER_TEMP/imi-command/ollama-tags.json"; then
+              python3 - "$RUNNER_TEMP/imi-command/ollama-tags.json" <<'PY'
+          import json,sys
+          names=sorted(x.get("name","") for x in json.load(open(sys.argv[1])).get("models",[]))
+          print("OLLAMA_MODELS="+",".join(names))
+          print("QWEN_CODER_PRESENT="+str("qwen2.5-coder:3b" in names).upper())
+          PY
+            else
+              echo "OLLAMA_API=UNAVAILABLE"
+            fi
+            echo "WORKER_LAUNCH=DISABLED"
+            echo "GITHUB_WRITE_CREDENTIALS_EXPOSED_TO_WORKER=NO"
+            echo "AUTO_MERGE=DISABLED"
+            echo "DEPLOYMENT=DISABLED"
+            echo "LIVE_TRADING=DISABLED"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "SECRET_VALUES_PRINTED=NO"
+          } | tee "$REPORT"
+          test -s "$REPORT"
 
       - name: Upload command evidence
         if: always()

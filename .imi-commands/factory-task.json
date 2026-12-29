@@ -1,7 +1,7 @@
 {
   "operation": "create_task",
-  "request_id": "IMI-SOFTWARE-FACTORY-2026-12-29-001",
-  "title": "Complete IMI Software Factory and secure Runner gateway",
-  "goal": "Complete a controlled task queue and bounded GitHub Runner execution gateway for IMI. Integrate Popebot only after its worker API, auto-merge-off state, exact IMI target branch/base SHA, and worker isolation are proven. Run independent Qwen reviews bound to exact source SHAs and independent QA tests. Preserve append-only evidence and Chief approval gates. Do not modify ELIA QUANT, ELIA98, or YK65. No automatic commit, push, merge, deployment, signal publication, or live trading.",
+  "request_id": "IMI-BUILD-20261229-001",
+  "title": "Build complete Independent Market Intelligence (IMI)",
+  "goal": "Implement the complete IMI product strictly from docs/imi-build/IMI_MASTER_BUILD_SPEC.md. First decompose into architecture-approved work packages, dependencies, acceptance criteria, risk controls, and a resource-aware delivery plan. Then implement in isolated IMI-only work branches through authenticated Chief authorization, bounded executor, independent exact-SHA Qwen review, independent QA, and explicit Chief release approval. Deliver reproducible source, tests, documentation, operations/migration/rollback runbooks, SBOM, checksums, and evidence. Do not modify ELIA QUANT, ELIA98, YK65; do not enable live trading; do not publish signals automatically; do not auto-commit/push/merge/deploy; and do not execute arbitrary shell commands from manifests. If safe executor or worker prerequisites are missing, block and report them rather than bypassing gates.",
   "scope": "IMI_ONLY"
 }

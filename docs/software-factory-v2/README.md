@@ -82,3 +82,7 @@ The task intake operation performed no code execution or repository mutation. It
 - A stricter JSON-schema and exact-source-line evidence validator has been added; its next review is pending.
 - Popebot worker launch remains blocked until target branch isolation, auto-merge-off, credential isolation, and worker execution behavior are independently proven.
 - The factory does not yet have a production-ready bounded code-writing executor or complete artifact handover pipeline. Do not describe the factory or IMI as complete until these are implemented and tested end-to-end.
+
+- Second Qwen review attempt on revision `986937b2003d11533145f25f962b9cd9e0c5d0fe` also remained BLOCKED: the model emitted malformed JSON and fabricated source findings; exact-line validation rejected it.
+- Read-only worker capability audit: Claude Code MISSING, Red Queen MISSING, rootless Docker 26.1.3 AVAILABLE, local qwen2.5-coder:3b AVAILABLE. No worker was launched.
+- The next Qwen attempt is narrowed to the core authorization/manifest/CLI source and exactly eight distinct evidence checks. This remains advisory; if it fails validation, the factory stays blocked.

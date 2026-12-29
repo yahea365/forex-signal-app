@@ -37,9 +37,10 @@ def main() -> int:
 
     compile_code, compile_output = run(["python", "-m", "compileall", "-q", "app", "tests"], app, 180)
     test_code, test_output = run(["python", "-m", "pytest", "-q", "tests", "--tb=short", "-rA", "--junitxml=test-results.xml"], app, 1200)
+    bandit_code, bandit_output = run(["bandit", "-q", "-r", "app", "-lll"], app, 600)
     audit_code, audit_output = run(["pip-audit", "-r", "requirements.txt", "-r", "requirements-runtime.txt"], app, 600)
 
-    status = "PASS" if compile_code == 0 and test_code == 0 and audit_code == 0 else "FAIL"
+    status = "PASS" if compile_code == 0 and test_code == 0 and bandit_code == 0 and audit_code == 0 else "FAIL"
     combined = (
         "=== COMPILE ===\n" + compile_output
         + "\n=== PYTEST ===\n" + test_output
@@ -52,8 +53,9 @@ def main() -> int:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "compile_exit_code": compile_code,
         "test_exit_code": test_code,
+        "bandit_exit_code": bandit_code,
         "dependency_audit_exit_code": audit_code,
-        "static_security_scan": "PASS" if compile_code == 0 else "FAIL",
+        "static_security_scan": "PASS" if bandit_code == 0 else "FAIL",
         "test_run_url": (
             os.environ.get("GITHUB_SERVER_URL", "https://github.com") + "/"
             + os.environ.get("GITHUB_REPOSITORY", "yahea365/forex-signal-app")
@@ -74,6 +76,7 @@ def main() -> int:
     print("IMI_TASK_QA_JSON=" + str(json_path))
     print("IMI_TASK_QA_COMPILE_EXIT=" + str(compile_code))
     print("IMI_TASK_QA_TEST_EXIT=" + str(test_code))
+    print("IMI_TASK_QA_BANDIT_EXIT=" + str(bandit_code))
     print("IMI_TASK_QA_DEPENDENCY_AUDIT_EXIT=" + str(audit_code))
     return 0 if status == "PASS" else 2
 

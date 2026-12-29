@@ -37,7 +37,7 @@ class FactoryV2Tests(unittest.TestCase):
             "GITHUB_EVENT_PATH": str(event_file),
             "IMI_FACTORY_ROLE_CONTEXT": role,
             "IMI_FACTORY_ACTOR": {
-                "project_manager": "Bounded Factory Executor",
+                "project_manager": "Bounded Factory Orchestrator",
                 "architect": "ChatGPT",
                 "executor": "Bounded Factory Executor",
                 "engineering_reviewer": "Qwen",
@@ -59,6 +59,24 @@ class FactoryV2Tests(unittest.TestCase):
             "GITHUB_REPOSITORY": "yahea365/forex-signal-app",
             "GITHUB_ACTOR": "yahea365",
             "GITHUB_EVENT_NAME": "issue_comment",
+            "GITHUB_EVENT_PATH": str(event_file),
+            "IMI_FACTORY_CHIEF_APPROVAL": "OWNER_EVENT_VERIFIED",
+        }
+        with patch.dict(os.environ, env):
+            yield
+
+    @contextmanager
+    def chief_push_event(self, marker):
+        event_file = self.root / "chief-push-event.json"
+        event_file.write_text(json.dumps({
+            "sender": {"login": "yahea365"},
+            "ref": "refs/heads/imi/popebot-qwen-workbench",
+            "head_commit": {"message": marker},
+        }), encoding="utf-8")
+        env = {
+            "GITHUB_REPOSITORY": "yahea365/forex-signal-app",
+            "GITHUB_ACTOR": "yahea365",
+            "GITHUB_EVENT_NAME": "push",
             "GITHUB_EVENT_PATH": str(event_file),
             "IMI_FACTORY_CHIEF_APPROVAL": "OWNER_EVENT_VERIFIED",
         }
@@ -97,11 +115,11 @@ class FactoryV2Tests(unittest.TestCase):
 
     def test_role_spoof_is_rejected_without_runner_event(self):
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {"acceptance": ["test"]})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {"acceptance": ["test"]})
 
     def test_project_manager_can_start_specification_only_with_bound_event(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {"acceptance": ["test"]})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {"acceptance": ["test"]})
         self.assertEqual(get_task(self.db, self.task)["stage"], "SPECIFICATION")
 
     def test_actor_attribution_cannot_be_spoofed(self):
@@ -114,11 +132,35 @@ class FactoryV2Tests(unittest.TestCase):
 
     def test_stale_version_is_rejected(self):
         with self.assertRaises(FactoryError):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {}, expected_version=99)
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {}, expected_version=99)
+
+    def test_chief_can_approve_implementation_only_with_explicit_owner_push_marker(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION"):
+            transition_task(
+                self.db, self.task, "IMPLEMENTATION", "chief", "Chief",
+                {"architecture_sha": "a" * 40, "approval_ref": "commit:owner-approval"},
+            )
+        self.assertEqual(get_task(self.db, self.task)["stage"], "IMPLEMENTATION")
+
+    def test_chief_push_without_explicit_approval_marker_is_rejected(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
+        with self.chief_push_event("ordinary documentation update"):
+            with self.assertRaises(FactoryError):
+                transition_task(
+                    self.db, self.task, "IMPLEMENTATION", "chief", "Chief",
+                    {"architecture_sha": "a" * 40, "approval_ref": "commit:not-approved"},
+                )
 
     def test_chief_requires_authenticated_owner_event(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
             transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.assertRaises(FactoryError):
@@ -126,7 +168,7 @@ class FactoryV2Tests(unittest.TestCase):
 
     def test_full_path_requires_sha_bound_review_and_qa(self):
         with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
-            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Executor", {})
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
         with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
             transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
         with self.chief_event():

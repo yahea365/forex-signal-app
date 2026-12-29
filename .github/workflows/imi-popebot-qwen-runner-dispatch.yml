@@ -39,6 +39,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
+          test "$GITHUB_ACTOR" = "yahea365"
           HOST_SHORT="$(hostname -s)"
           HOST_FQDN="$(hostname -f 2>/dev/null || hostname)"
           test "$HOST_SHORT" = "azar" || test "$HOST_FQDN" = "azar.win2612211"

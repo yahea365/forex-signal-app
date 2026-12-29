@@ -158,3 +158,12 @@ Search query: `imi`; first page returned all matches and the continuation page w
 - `fix/imi-vps-scan-progress-and-timeout`
 - `qa/imi-android-startup-1-3-1`
 - `test/imi-android-launch-smoke-required`
+
+
+## Final checkpoint for agent handoff
+
+- Branch head: `cac0973c38941df36a3ed9c10ea0316f4cb2ade4`.
+- Runner preflight run #16: `52461660105`, completed `success` on this exact SHA.
+- All 74 IMI-name branches are inventoried above; zero branches deleted.
+- Agent task documents and supporting roadmap/config/security charter are committed on the integration branch.
+- Application-source consolidation, full code test suite, Qwen inference/review and branch cleanup remain pending. The current CLI preflight proves Popebot CLI installation, not that an autonomous Popebot implementation task was launched.

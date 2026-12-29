@@ -35,7 +35,7 @@ def safe_member(rel: str) -> bool:
     if p.is_absolute() or ".." in p.parts or any(part in EXCLUDED_PARTS for part in p.parts):
         return False
     lower_name = p.name.lower()
-    if p.name.startswith(".env") or p.name in {".DS_Store", "id_rsa", "id_ed25519", "test-results.xml", "coverage.xml", ".coverage"}:
+    if p.name == ".env" or (p.name.startswith(".env.") and p.name != ".env.example") or p.name in {".DS_Store", "id_rsa", "id_ed25519", "test-results.xml", "coverage.xml", ".coverage"}:
         return False
     if any(term in lower_name for term in ("secret", "credential", "token", "private-key")):
         return False

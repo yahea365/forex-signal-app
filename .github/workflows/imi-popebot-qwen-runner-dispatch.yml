@@ -754,7 +754,7 @@ jobs:
 
       - name: Recreate exact IMI implementation tree and run task-specific Qwen review
         id: factory_task_qwen_review
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QWEN_REVIEW'"
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QWEN_REVIEW' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -763,11 +763,19 @@ jobs:
           export PYTHONPATH="$SOURCE:$RUNTIME"
           DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
           python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json"
-          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" <<'PY'
+          DELIVERY_MODE="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          event=json.load(open(sys.argv[1]))
+          print("true" if ((event.get("head_commit") or {}).get("message") or "").strip()=="IMI_CMD: FACTORY_DELIVER_IMI" else "false")
+          PY
+          )"
+          export IMI_DELIVERY_MODE="$DELIVERY_MODE"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" "$DELIVERY_MODE" <<'PY'
           import json,sys
           task=json.load(open(sys.argv[1]))
-          if task.get("stage")!="INDEPENDENT_REVIEW" or task.get("scope")!="IMI_ONLY":
-              raise SystemExit("task is not eligible for independent review")
+          expected="READY_FOR_MERGE" if sys.argv[2]=="true" else "INDEPENDENT_REVIEW"
+          if task.get("stage")!=expected or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for Qwen review: expected "+expected)
           PY
           WORKSPACE="$RUNNER_TEMP/imi-task-review-workspace"
           rm -rf "$WORKSPACE"
@@ -793,22 +801,26 @@ jobs:
             --workspace "$WORKSPACE" \
             --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json" \
             --output-dir "$RUNNER_TEMP/imi-command"
-          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" <<'PY'
+          if [ "$DELIVERY_MODE" = "false" ]; then
+            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["version"])
           PY
           )"
-          REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" <<'PY'
+            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["status"])
           PY
           )"
-          REVIEW_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" | awk '{print $1}')"
-          export IMI_FACTORY_ROLE_CONTEXT=engineering_reviewer
-          export IMI_FACTORY_ACTOR="Qwen"
-          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to TESTING \
-            --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Qwen\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
-            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QWEN_TRANSITION.json"
+            REVIEW_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" | awk '{print $1}')"
+            export IMI_FACTORY_ROLE_CONTEXT=engineering_reviewer
+            export IMI_FACTORY_ACTOR="Qwen"
+            python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to TESTING \
+              --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Qwen\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
+              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QWEN_TRANSITION.json"
+          else
+            echo "DELIVERY_MODE=REVIEW_ONLY_NO_TASK_TRANSITION"
+          fi
 
       - name: Prepare Python 3.11 for full IMI task QA
         if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA'"

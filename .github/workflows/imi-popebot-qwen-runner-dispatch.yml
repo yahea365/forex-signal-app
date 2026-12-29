@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - independent-market-intelligence/bootstrap
+      - imi/popebot-qwen-workbench
     paths:
       - ".imi-commands/**"
 
@@ -17,7 +18,7 @@ concurrency:
 
 jobs:
   dispatch:
-    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.repository == 'yahea365/forex-signal-app' && (github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/imi/popebot-qwen-workbench')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 360
     steps:

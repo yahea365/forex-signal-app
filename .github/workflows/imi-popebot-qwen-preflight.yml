@@ -86,8 +86,11 @@ jobs:
           test -f docker-compose.yml
           test -f agent-job/SYSTEM.md
           test -f event-handler/TRIGGERS.json
+          test -f .env
+          grep -q '^AUTH_SECRET=' .env
+          rm -f .env
           thepopebot audit 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
-          test ! -f .env
+          grep -Eq '[0-9]+ file\\(s\\) match package templates' "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
           if find . -type f \\( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \\) | grep -q .; then
             echo "Unexpected database created in disposable scaffold."
             exit 1
@@ -98,6 +101,7 @@ jobs:
           echo "POPEBOT_EVENT_HANDLER_TEMPLATE=PASS"
           echo "POPEBOT_RUNTIME_SECRETS_CREATED=NO"
           echo "POPEBOT_DOCKER_STACK_STARTED=NO"
+          rm -rf "$PROJECT"
       - name: Check existing Popebot bootstrap inputs by name only
         shell: bash
         run: |

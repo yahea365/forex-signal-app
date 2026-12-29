@@ -56,3 +56,27 @@ Manifests have a strict schema and cannot contain shell commands, code, arbitrar
 ## No merge or deployment
 
 All work is kept on the isolated workbench PR branch `imi/popebot-qwen-workbench` targeting `independent-market-intelligence/bootstrap`. This branch is not merged automatically.
+
+## Full IMI build campaign
+
+The authoritative product target is documented in:
+- `docs/imi-build/IMI_MASTER_BUILD_SPEC.md`
+- `docs/imi-build/IMI_BUILD_WORK_PACKAGES.md`
+- `docs/imi-build/IMI_TARGET_ARCHITECTURE.md`
+
+The full-build request was accepted into the installed factory runtime:
+- Request ID: `IMI-BUILD-20261229-001`
+- Task ID: `310f3ff0757d`
+- Initial stage: `INTAKE`
+- Scope: `IMI_ONLY`
+
+The task intake operation performed no code execution or repository mutation. It is a build campaign record, not a completed IMI application.
+
+## Verified changes and remaining blockers
+
+- Independent deterministic QA passed 17 tests on source revision `e4797432af011aba7c306455187a440d6711da8c`.
+- Factory actor attribution now rejects actor labels that do not match the authorized role.
+- A Qwen review on revision `99b09d8a721b904c1cf60307499077cdfda87bb5` returned a generic, unsupported security report and was correctly marked `BLOCKED`.
+- A stricter JSON-schema and exact-source-line evidence validator has been added; its next review is pending.
+- Popebot worker launch remains blocked until target branch isolation, auto-merge-off, credential isolation, and worker execution behavior are independently proven.
+- The factory does not yet have a production-ready bounded code-writing executor or complete artifact handover pipeline. Do not describe the factory or IMI as complete until these are implemented and tested end-to-end.

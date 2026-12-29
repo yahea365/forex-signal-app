@@ -1,0 +1,58 @@
+# IMI Software Factory v2
+
+## Purpose
+
+A bounded, fail-closed workflow controller for IMI engineering tasks. It is separate from the IMI trading application runtime and does not modify ELIA QUANT, ELIA98, or YK65.
+
+## Runtime on the dedicated VPS
+
+- Runner identity: `imi-runner` on `azar.win2612211`.
+- Runtime root: `/home/imi-runner/imi-runtime/software-factory/v2`.
+- Immutable releases: `releases/<source-sha>/software_factory_v2/`.
+- Active release: `current` symlink.
+- Durable SQLite state: `data/factory.db`.
+- Existing v1 runtime and database are preserved.
+
+## Command channel
+
+The GitHub Actions workflow `.github/workflows/imi-popebot-qwen-runner-dispatch.yml` accepts only exact, allowlisted command markers and exact JSON operation payloads. It checks the dedicated runner identity and checks out the triggering source SHA into a separate temporary workspace. It does not modify the persistent IMI Git checkout.
+
+Current bounded operations include:
+- `FACTORY_BOOTSTRAP` / `FACTORY_BOOTSTRAP_RETRY`: run unit tests, install a versioned v2 release, initialize the v2 database, atomically update the current release pointer.
+- `FACTORY_TASK_CREATE`: validate a strict task manifest and create an idempotent IMI-only intake record.
+- `FACTORY_QWEN_REVIEW`: read-only review using the exact local `qwen2.5-coder:3b` model through Ollama.
+- `FACTORY_QA`: independent deterministic tests and static checks.
+- `FACTORY_TASK_STATUS`: read the task from the installed v2 runtime.
+
+Manifests have a strict schema and cannot contain shell commands, code, arbitrary paths, or arbitrary operations. Runner receipts and artifacts bind results to the exact Git commit SHA.
+
+## Governance
+
+- Chief is the final authority for implementation authorization and READY_FOR_MERGE.
+- Chief identity is bound to an authenticated owner event; passing `--role chief` or `--actor Chief` is not accepted.
+- Other role transitions are bound to authenticated allowlisted runner events.
+- Qwen is read-only and advisory; it cannot edit code or approve a release.
+- QA produces test evidence only; it cannot approve a release.
+- Popebot is intended to be project manager and executor, but it is not allowed to launch a worker until its API, target-branch control, auto-merge-off state, and isolation are proven.
+
+## Hard safety limits
+
+- No arbitrary shell execution from task manifests.
+- No automatic Git commit, push, merge, or deployment.
+- No production deployment.
+- No ELIA project access or modification.
+- No live trading or automatic signal publication.
+- Missing evidence, unknown identity, invalid transitions, SHA mismatch, or failed tests must block the task.
+
+## Current implementation state
+
+- v2 deterministic SQLite engine, append-only audit, versioned releases, strict task manifest, CLI, and role-bound transitions are implemented.
+- 16 unit tests passed on the dedicated VPS Runner.
+- Independent QA passed on the same reviewed source revision.
+- A task intake record exists for completing the remaining factory integration; it remains at `INTAKE`.
+- Qwen review is a separate read-only workflow and its structured result is required before accepting the engineering review gate.
+- Popebot worker execution remains blocked: the installed v1.2.82 configuration has no GitHub owner/repository/token or public app URL configured, and the stock worker API creates branches from `main` without a verified target-branch override. Its auto-merge behavior must be disabled and independently verified before any agent job is launched.
+
+## No merge or deployment
+
+All work is kept on the isolated workbench PR branch `imi/popebot-qwen-workbench` targeting `independent-market-intelligence/bootstrap`. This branch is not merged automatically.

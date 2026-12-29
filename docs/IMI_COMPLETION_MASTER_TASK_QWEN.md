@@ -54,3 +54,18 @@ Review only the final workbench diff against `independent-market-intelligence/bo
 - Verify that no route invokes this adapter in a way that bypasses the existing independent-AI provider allowlist, evidence ledger, or Chief review. If not wired yet, report it as NOT INTEGRATED; do not infer success from the unit tests.
 - Verify commits `6c227577287327b13b4591266772fd40f83141ab` and `f5b66203c2642cc75699ddbc62ff951c4a68f4b9`; run the new tests independently, then the complete relevant suite.
 - PR #43 paper-signal emitter remains rejected pending full cost/risk/validation lifecycle review; baseline durable scan implementation must not be overwritten.
+
+
+## Execution update — 2026-12-29
+
+### Live model and market-advisory evidence
+- Local Ollama model `qwen2.5-coder:3b` was verified from the dedicated runner.
+- A real inference through the IMI local-model reviewer adapter succeeded (Actions run `52472309577`).
+- Bounded market-advisory run `52474221802` completed using four fresh verified BiQuote snapshots (M5/M15/H1/D1). One SCALP/M5 USDJPY candidate was delivered to Chief: `IAI-cd9ee580fc0b4aa68a3a5df34c30a1d3`, status `PENDING_CHIEF_REVIEW`. Three other horizons were deferred by the existing resource guard; no failed requests.
+- Signal emission, broker execution, and live trading remained disabled. The run receipt is retained as a GitHub Actions artifact and in the VPS research audit directory.
+- Runner-to-host access used a temporary loopback-only proxy. The application egress policy remained loopback-only; no persistent environment change or service restart occurred.
+
+### Engineering-adviser limitation
+- The local reviewer adapter has a live inference smoke test, but it has not yet performed a complete code audit of a Popebot-generated change. Popebot has not executed a coding task because its persistent public URL and least-privilege GitHub App credentials/webhook secret are not configured.
+- Do not claim Qwen engineering-review integration complete until a real Popebot PR is independently reviewed and the review receipt is recorded.
+- Three deferred market horizons must wait for the next resource-safe, approved weekly research cycle. Do not weaken the VPS resource guard to force additional inference.

@@ -126,7 +126,7 @@ def main() -> int:
         "test_output": result.stdout[-24000:],
         "authority": "INDEPENDENT_QA",
     }
-    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("FACTORY_QA_STATUS=" + ("PASS" if result.returncode == 0 else "FAIL"))
     print("FACTORY_QA_REPORT=" + str(report_path))
     print("FACTORY_QA_JSON=" + str(json_report))

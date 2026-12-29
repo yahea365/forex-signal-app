@@ -33,7 +33,7 @@ SCHEMA = {
                 "fix": {"type": "string", "maxLength": 220},
             },
         }},
-        "security_checks": {"type": "array", "minItems": 6, "maxItems": 6, "items": {
+        "security_checks": {"type": "array", "minItems": 3, "maxItems": 3, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["check", "result", "file", "line", "evidence"],
             "properties": {
@@ -109,12 +109,12 @@ def main() -> int:
         raise SystemExit("exact Qwen review model unavailable")
     prompt = (
         "Review this exact changed IMI source bundle only. Return one compact JSON object matching this schema: "
-        + json.dumps(SCHEMA, separators=(",", ":")) + ". Return at most two concrete findings and exactly six distinct checks. "
+        + json.dumps(SCHEMA, separators=(",", ":")) + ". Return at most two concrete findings and exactly three distinct checks named scope_and_secret_isolation, authority_and_trading_safety, and data_integrity_and_tests. "
         "Each finding/check must cite an exact supplied file, a 1-based line number, and an 8-80 character literal substring from that exact line. "
         "Do not invent evidence. Do not flag malformed input rejection or missing env vars that fail closed. "
         "Review: IMI-only scope and path isolation; secrets and privilege boundaries; data integrity and provenance; "
         "Chief/AI authority separation; no live trading or signal publication; tests and acceptance coverage. "
-        "Mark NOT_REVIEWED if evidence is insufficient. PASS requires zero findings, zero gaps, and all six checks PASS. "
+        "Mark NOT_REVIEWED if evidence is insufficient. PASS requires zero findings, zero gaps, and all three checks PASS. "
         "Authority is ADVISORY_ONLY_NOT_CHIEF_APPROVAL.\n\n"
         + "\n\n---\n\n".join(chunks)
     )
@@ -130,12 +130,12 @@ def main() -> int:
             raise ValueError("review schema keys mismatch")
         if review["verdict"] not in {"PASS", "PASS_WITH_NOTES", "BLOCKED"} or review["authority"] != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
             raise ValueError("review verdict or authority invalid")
-        if not isinstance(review["findings"], list) or len(review["findings"]) > 2 or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 6:
+        if not isinstance(review["findings"], list) or len(review["findings"]) > 2 or not isinstance(review["security_checks"], list) or len(review["security_checks"]) != 3:
             raise ValueError("review array size invalid")
         if not isinstance(review["test_gaps"], list) or len(review["test_gaps"]) > 3 or any(not isinstance(x, str) for x in review["test_gaps"]):
             raise ValueError("test gaps invalid")
         names = [x.get("check") for x in review["security_checks"] if isinstance(x, dict)]
-        if len(set(names)) != 6 or any(not isinstance(x, str) or not x.strip() for x in names):
+        if len(set(names)) != 3 or set(names) != {"scope_and_secret_isolation", "authority_and_trading_safety", "data_integrity_and_tests"} or any(not isinstance(x, str) or not x.strip() for x in names):
             raise ValueError("security check names must be distinct")
         for item in review["findings"]:
             if set(item) != {"severity", "file", "line", "evidence", "impact", "fix"} or item.get("severity") not in {"LOW", "MEDIUM", "HIGH", "CRITICAL"}:
@@ -161,7 +161,7 @@ def main() -> int:
                 "check": "local evidence validation", "result": "FAIL",
                 "file": next(iter(sources)), "line": 1,
                 "evidence": sources[next(iter(sources))][0][:80] or "source line empty",
-            }] * 6,
+            }] * 3,
             "test_gaps": ["Qwen task review rejected by local schema/evidence validator: " + reason],
             "authority": "ADVISORY_ONLY_NOT_CHIEF_APPROVAL",
         }

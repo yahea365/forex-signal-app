@@ -79,10 +79,28 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             self.assertFalse(receipt["execution"]["git_push"])
 
     def test_manifest_rejects_elia_or_path_traversal_targets(self):
-        for target in ("ELIA_QUANT/private.py", "../ELIA_QUANT/private.py", "/tmp/escape.py"):
+        for target in (
+            "ELIA_QUANT/private.py", "../ELIA_QUANT/private.py", "/tmp/escape.py",
+            "independent_market_intelligence/.env", "independent_market_intelligence/.env.production",
+            "independent_market_intelligence/secrets/token.json",
+            "independent_market_intelligence/config/private.pem",
+            "independent_market_intelligence/keys/id_rsa",
+        ):
             with self.subTest(target=target):
                 with self.assertRaises(MODULE.ExecutorError):
                     MODULE.validate_target_path(target)
+
+    def test_patch_rejects_symbolic_link_mode(self):
+        patch = (
+            "diff --git a/independent_market_intelligence/app/link b/independent_market_intelligence/app/link\n"
+            "new file mode 120000\n"
+            "--- /dev/null\n"
+            "+++ b/independent_market_intelligence/app/link\n"
+            "@@ -0,0 +1 @@\n"
+            "+/etc/passwd\n"
+        )
+        with self.assertRaises(MODULE.ExecutorError):
+            MODULE.parse_patch_targets(patch)
 
     def test_manifest_rejects_patch_hash_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:

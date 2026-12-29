@@ -37,7 +37,8 @@ def main() -> int:
         [
             sys.executable, "-m", "unittest",
             "independent_market_intelligence.software_factory_v2.test_engine",
-            "independent_market_intelligence.software_factory_v2.test_task_manifest", "-v",
+            "independent_market_intelligence.software_factory_v2.test_task_manifest",
+            "independent_market_intelligence.software_factory_v2.test_cli", "-v",
         ],
         cwd=REPO_ROOT,
         check=True,
@@ -47,7 +48,7 @@ def main() -> int:
     DATA.mkdir(parents=True, exist_ok=True)
     release = RELEASES / REVISION
     if release.exists():
-        for name in ("engine.py", "cli.py", "task_manifest.py", "test_engine.py", "test_task_manifest.py", "__init__.py"):
+        for name in ("engine.py", "cli.py", "task_manifest.py", "test_engine.py", "test_task_manifest.py", "test_cli.py", "__init__.py"):
             candidate = release / "software_factory_v2" / name
             if not candidate.is_file() or digest(candidate) != digest(SOURCE / name):
                 raise SystemExit("Existing release differs from source; refusing overwrite.")

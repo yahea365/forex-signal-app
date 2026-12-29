@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -415,6 +415,33 @@ jobs:
             echo "SERVICES_RESTARTED=NO"
             echo "ELIA_SCOPE=UNTOUCHED"
             echo "LIVE_TRADING=DISABLED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Inspect restricted IMI admin wrapper help
+        id: popebot_admin_help
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_ADMIN_HELP'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_ADMIN_WRAPPER_HELP.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "IMI_ADMIN_WRAPPER_HELP=START"
+            echo "RUNNER_USER=$(id -un)"
+            echo "SUDO_ALLOWLIST_BEGIN"
+            sudo -n -l 2>&1 | head -n 40 || true
+            echo "SUDO_ALLOWLIST_END"
+            echo "WRAPPER_PATH_METADATA"
+            echo "NORMAL_EXECUTABLE=$([ -x /usr/local/sbin/imi-admin ] && echo YES || echo NO)"
+            echo "SUDO_HELP_BEGIN"
+            sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 100 || true
+            echo "SUDO_HELP_END"
+            echo "SUDO_USAGE_BEGIN"
+            sudo -n /usr/local/sbin/imi-admin 2>&1 | head -n 60 || true
+            echo "SUDO_USAGE_END"
+            echo "NO_DOCKER_MUTATION=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
           } | tee "$REPORT"
           test -s "$REPORT"
       - name: Upload command evidence

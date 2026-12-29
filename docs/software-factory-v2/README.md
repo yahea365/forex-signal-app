@@ -2,7 +2,7 @@
 
 ## Purpose
 
-A bounded, fail-closed workflow controller for IMI engineering tasks. It is separate from the IMI trading application runtime and does not modify ELIA QUANT, ELIA98, or YK65.
+A bounded, fail-closed engineering factory for the Independent Market Intelligence (IMI) application. It is separate from the IMI runtime and has no authority to publish signals, trade, merge, or deploy.
 
 ## Runtime on the dedicated VPS
 
@@ -15,78 +15,57 @@ A bounded, fail-closed workflow controller for IMI engineering tasks. It is sepa
 
 ## Command channel
 
-The GitHub Actions workflow `.github/workflows/imi-popebot-qwen-runner-dispatch.yml` accepts only exact, allowlisted command markers and exact JSON operation payloads. It checks the dedicated runner identity and checks out the triggering source SHA into a separate temporary workspace. It does not modify the persistent IMI Git checkout.
+The GitHub Actions workflow `.github/workflows/imi-popebot-qwen-runner-dispatch.yml` accepts exact allowlisted command markers and strict JSON payloads. It checks the dedicated runner identity and checks out the triggering source SHA into a temporary command workspace. It does not modify the persistent IMI checkout.
 
-Current bounded operations include:
-- `FACTORY_BOOTSTRAP` / `FACTORY_BOOTSTRAP_RETRY`: run unit tests, install a versioned v2 release, initialize the v2 database, atomically update the current release pointer.
-- `FACTORY_TASK_CREATE`: validate a strict task manifest and create an idempotent IMI-only intake record.
-- `FACTORY_QWEN_REVIEW`: read-only review using the exact local `qwen2.5-coder:3b` model through Ollama.
-- `FACTORY_QA`: independent deterministic tests and static checks.
-- `FACTORY_TASK_STATUS`: read the task from the installed v2 runtime.
+The command channel now wires these bounded stages:
 
-Manifests have a strict schema and cannot contain shell commands, code, arbitrary paths, or arbitrary operations. Runner receipts and artifacts bind results to the exact Git commit SHA.
+- `FACTORY_BOOTSTRAP_RETRY`: install an immutable v2 release and initialize the v2 database.
+- `FACTORY_TASK_CREATE`: create an idempotent IMI-only intake record from a strict manifest.
+- `FACTORY_TASK_SPECIFY`: record specification evidence and document blob hashes.
+- `FACTORY_TASK_ARCHITECT`: bind the architecture stage to an exact architecture-document blob SHA.
+- `FACTORY_CHIEF_APPROVE_IMPLEMENTATION`: require an explicit owner-authenticated approve/reject manifest bound to that architecture SHA.
+- `FACTORY_TASK_EXECUTE`: apply only hash-pinned patches in a disposable worktree; no arbitrary commands, commit, push, merge, or deploy.
+- `FACTORY_TASK_QWEN_REVIEW`: run read-only Qwen review on changed IMI files and bind its result to the implementation tree SHA.
+- `FACTORY_TASK_QA`: run full IMI tests, Bandit high-severity scan, and dependency audit against the same implementation tree SHA.
+- `FACTORY_CHIEF_APPROVE_RELEASE`: require a second explicit owner-authenticated decision bound to exact review and QA evidence.
+- `FACTORY_DELIVER_IMI`: rerun task-specific review and QA, then package an IMI-only checksummed handover artifact.
+- `FACTORY_QWEN_REVIEW` / `FACTORY_QA`: self-review and independent QA of the factory implementation itself.
+- `FACTORY_TASK_STATUS`: read the persisted task state.
 
-## Governance
+## Bounded executor and isolation
 
-- Chief is the final authority for implementation authorization and READY_FOR_MERGE.
-- Chief identity is bound to an authenticated owner event; passing `--role chief` or `--actor Chief` is not accepted.
-- Other role transitions are bound to authenticated allowlisted runner events.
-- Qwen is read-only and advisory; it cannot edit code or approve a release.
-- QA produces test evidence only; it cannot approve a release.
-- Popebot is intended to be project manager and executor, but it is not allowed to launch a worker until its API, target-branch control, auto-merge-off state, and isolation are proven.
+Popebot's installed worker is not enabled. Its stock worker path has an unverified target-branch override and auto-merge defaults that are unsafe for IMI. A bounded Factory Orchestrator handles the project-management stage, and a deterministic patch executor handles implementation.
 
-## Hard safety limits
+The patch executor:
+- Accepts only a strict manifest with a fixed task ID, request ID, base Git SHA, patch paths, and SHA-256 hashes.
+- Materializes only `independent_market_intelligence/` and `docs/imi-build/` into the disposable worktree. Non-IMI files are not checked out.
+- Rejects paths outside the IMI/docs allowlist, path traversal, deletions, symlinks, credentials, environment secrets, and runtime databases.
+- Uses fixed Git operations only; manifests cannot contain shell commands or arbitrary code to execute.
+- Computes a Git tree SHA without creating a commit.
+- Keeps ELIA_QUANT, ELIA98, and YK65 unmodified and excludes them from delivery.
+
+Qwen is read-only and advisory. It cannot edit code or approve any stage. Independent QA cannot approve a release. Chief is the final authority for implementation authorization and release readiness.
+
+## Safety limits
 
 - No arbitrary shell execution from task manifests.
 - No automatic Git commit, push, merge, or deployment.
 - No production deployment.
-- No ELIA project access or modification.
+- No ELIA source files checked out in the build worktree, modified, or included in delivery.
 - No live trading or automatic signal publication.
-- Missing evidence, unknown identity, invalid transitions, SHA mismatch, or failed tests must block the task.
+- Missing evidence, unknown identity, invalid transitions, SHA mismatch, or failed tests block the task.
 
 ## Current implementation state
 
-- v2 deterministic SQLite engine, append-only audit, versioned releases, strict task manifest, CLI, and role-bound transitions are implemented.
-- 16 unit tests passed on the dedicated VPS Runner.
-- Independent QA passed on the same reviewed source revision.
-- A task intake record exists for completing the remaining factory integration; it remains at `INTAKE`.
-- Qwen review is a separate read-only workflow and its structured result is required before accepting the engineering review gate.
-- Popebot worker execution remains blocked: the installed v1.2.82 configuration has no GitHub owner/repository/token or public app URL configured, and the stock worker API creates branches from `main` without a verified target-branch override. Its auto-merge behavior must be disabled and independently verified before any agent job is launched.
+- Factory v2 engine, strict manifest, CLI, append-only audit, immutable releases, and role-bound transitions are installed.
+- Factory v2 QA previously passed 32 tests with static security scan PASS. A later isolation test exposed an empty-directory edge case; the implementation has been corrected to materialize only allowlisted paths, and a fresh QA rerun is pending.
+- The full-build campaign task exists: request `IMI-BUILD-20261229-001`, task `310f3ff0757d`, scope `IMI_ONLY`.
+- The bounded orchestrator successfully moved the task from INTAKE through SPECIFICATION to ARCHITECTURE.
+- Architecture document: `docs/imi-build/IMI_TARGET_ARCHITECTURE.md`.
+- Architecture blob SHA awaiting Chief decision: `3311664414bed4060a9a1a3a8f81623ab9b29c3e`.
+- No implementation approval or build manifest has been submitted. No IMI application code has been generated by this task yet.
+- The final delivery pipeline is wired but has not been proven end-to-end.
 
 ## No merge or deployment
 
-All work is kept on the isolated workbench PR branch `imi/popebot-qwen-workbench` targeting `independent-market-intelligence/bootstrap`. This branch is not merged automatically.
-
-## Full IMI build campaign
-
-The authoritative product target is documented in:
-- `docs/imi-build/IMI_MASTER_BUILD_SPEC.md`
-- `docs/imi-build/IMI_BUILD_WORK_PACKAGES.md`
-- `docs/imi-build/IMI_TARGET_ARCHITECTURE.md`
-- `docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md`
-- `docs/imi-build/FACTORY_ONE_COMMAND_CONTRACT.md`
-
-The full-build request was accepted into the installed factory runtime:
-- Request ID: `IMI-BUILD-20261229-001`
-- Task ID: `310f3ff0757d`
-- Initial stage: `INTAKE`
-- Scope: `IMI_ONLY`
-
-The task intake operation performed no code execution or repository mutation. It is a build campaign record, not a completed IMI application.
-
-## Verified changes and remaining blockers
-
-- Independent deterministic QA passed 17 tests on source revision `e4797432af011aba7c306455187a440d6711da8c`.
-- Factory actor attribution now rejects actor labels that do not match the authorized role.
-- A Qwen review on revision `99b09d8a721b904c1cf60307499077cdfda87bb5` returned a generic, unsupported security report and was correctly marked `BLOCKED`.
-- A stricter JSON-schema and exact-source-line evidence validator has been added; its next review is pending.
-- Popebot worker launch remains blocked until target branch isolation, auto-merge-off, credential isolation, and worker execution behavior are independently proven.
-- The factory does not yet have a production-ready bounded code-writing executor or complete artifact handover pipeline. Do not describe the factory or IMI as complete until these are implemented and tested end-to-end.
-
-- Second Qwen review attempt on revision `986937b2003d11533145f25f962b9cd9e0c5d0fe` also remained BLOCKED: the model emitted malformed JSON and fabricated source findings; exact-line validation rejected it.
-- Read-only worker capability audit: Claude Code MISSING, Red Queen MISSING, rootless Docker 26.1.3 AVAILABLE, local qwen2.5-coder:3b AVAILABLE. No worker was launched.
-- The next Qwen attempt is narrowed to the core authorization/manifest/CLI source and exactly eight distinct evidence checks. This remains advisory; if it fails validation, the factory stays blocked.
-
-- The unsafe Popebot worker has not been enabled. For IMI task management, a bounded Factory Orchestrator replaces the unverified Popebot project-manager action; code changes use a hash-pinned patch executor in a disposable sparse checkout.
-- The patch executor allows only additions/updates under independent_market_intelligence/ and docs/imi-build/, rejects deletions and path traversal, verifies patch SHA-256, computes a Git tree SHA without creating a commit, and has dedicated isolation tests.
-- Explicit Chief implementation approval is now represented by an owner-authenticated push marker plus a strict manifest bound to the exact architecture blob SHA. No approval has been submitted.
+All work remains on the isolated workbench PR branch `imi/popebot-qwen-workbench`, targeting `independent-market-intelligence/bootstrap`. The branch is not merged automatically. A delivery artifact is handed over for human review; it does not deploy or activate trading.

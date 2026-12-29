@@ -46,3 +46,11 @@ Audit the following dispositions independently; do not trust Popebot's summary w
 - PR #64's non-blocking emulator relaxation must be rejected.
 
 Review only the final workbench diff against `independent-market-intelligence/bootstrap`; report exact accepted/rejected paths and independent test evidence. Do not edit files.
+
+
+## New code requiring independent Qwen review — 2026-12-29
+- Review `independent_market_intelligence/app/research/local_model_client.py` and `tests/test_local_model_client.py` (PR #19 adaptation).
+- Verify SHA-256 manifest validation, raw-price rejection, research-only constraints, Ollama host-gateway allowlist, strict JSON schema, timeout/error handling, and absence of external fallback.
+- Verify that no route invokes this adapter in a way that bypasses the existing independent-AI provider allowlist, evidence ledger, or Chief review. If not wired yet, report it as NOT INTEGRATED; do not infer success from the unit tests.
+- Verify commits `6c227577287327b13b4591266772fd40f83141ab` and `f5b66203c2642cc75699ddbc62ff951c4a68f4b9`; run the new tests independently, then the complete relevant suite.
+- PR #43 paper-signal emitter remains rejected pending full cost/risk/validation lifecycle review; baseline durable scan implementation must not be overwritten.

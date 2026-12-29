@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -442,6 +442,42 @@ jobs:
             echo "NO_DOCKER_MUTATION=YES"
             echo "NO_FILES_CHANGED=YES"
             echo "NO_SERVICES_RESTARTED=YES"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Probe rootful Docker socket access without mutation
+        id: popebot_rootful_docker_probe
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_ROOTFUL_DOCKER_PROBE.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "ROOTFUL_DOCKER_PROBE=START"
+            echo "RUNNER_USER=$(id -un)"
+            echo "RUNNER_GROUPS=$(id -nG)"
+            for sock in /var/run/docker.sock /run/docker.sock /run/user/1000/docker.sock; do
+              if [ -S "$sock" ]; then
+                echo "SOCKET=$sock|EXISTS|$(stat -c '%a:%U:%G' "$sock" 2>/dev/null || echo STAT_DENIED)"
+                if curl --silent --show-error --max-time 3 --unix-socket "$sock" http://localhost/_ping >/dev/null 2>&1; then
+                  echo "SOCKET_API=$sock|ACCESSIBLE"
+                  curl --silent --show-error --max-time 3 --unix-socket "$sock" http://localhost/containers/json?all=1 2>&1 |
+                    python3 -c 'import json,sys; d=json.load(sys.stdin); [print("CONTAINER="+",".join(c.get("Names",[]))+"|"+c.get("State","")+"|"+c.get("Image","")) for c in d]' || true
+                else
+                  echo "SOCKET_API=$sock|DENIED_OR_UNREACHABLE"
+                fi
+              else
+                echo "SOCKET=$sock|MISSING"
+              fi
+            done
+            echo "DOCKER_DEFAULT_HOST=${DOCKER_HOST:-UNSET}"
+            echo "SUDO_ALLOWLIST_BEGIN"
+            sudo -n -l 2>&1 | head -n 40 || true
+            echo "SUDO_ALLOWLIST_END"
+            echo "NO_DOCKER_MUTATION=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+            echo "ELIA_SCOPE=UNTOUCHED"
           } | tee "$REPORT"
           test -s "$REPORT"
       - name: Upload command evidence

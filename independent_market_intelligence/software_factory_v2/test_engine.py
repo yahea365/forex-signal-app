@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from .engine import (
-    FactoryError, audit_count, create_task, get_task, init_db, transition_task,
+    FactoryError, audit_count, create_task, get_task, init_db, list_tasks, transition_task,
 )
 
 
@@ -24,6 +24,12 @@ class FactoryV2Tests(unittest.TestCase):
         self.assertEqual(task["scope"], "IMI_ONLY")
         self.assertEqual(task["stage"], "INTAKE")
         self.assertEqual(audit_count(self.db, self.task), 1)
+
+    def test_request_id_is_idempotent(self):
+        first = create_task(self.db, "Idempotent", "Same request", request_id="IMI-REQ-0001")
+        second = create_task(self.db, "Different title", "Duplicate request", request_id="IMI-REQ-0001")
+        self.assertEqual(first, second)
+        self.assertEqual(len(list_tasks(self.db)), 2)
 
     def test_invalid_jump_is_rejected(self):
         with self.assertRaises(FactoryError):

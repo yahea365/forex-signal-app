@@ -1,0 +1,84 @@
+name: AutoForge upstream compatibility gate
+
+on:
+  push:
+    branches:
+      - imi/autoforge-controller-sandbox-20261229
+    paths:
+      - .github/workflows/autoforge-upstream-gate.yml
+      - docs/autoforge-sandbox/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoforge-upstream-gate
+  cancel-in-progress: false
+
+jobs:
+  upstream-tests:
+    name: Pinned AutoForge upstream tests (no agents, no secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout sandbox branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify scope and pinned source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "yahea365/forex-signal-app"
+          test "$GITHUB_REF" = "refs/heads/imi/autoforge-controller-sandbox-20261229"
+          echo "SCOPE=AUTOFORGE_SANDBOX_ONLY"
+          echo "NO_IMI_CHECKOUT=true"
+          echo "NO_SECRETS=true"
+          echo "NO_AGENT_EXECUTION=true"
+          echo "NO_VPS_ACCESS=true"
+          echo "NO_ELIA_CHANGES=true"
+          echo "AUTOFORGE_COMMIT=74ef889db550093a76f40887f2fc7332306e0e81"
+
+      - name: Checkout pinned AutoForge source
+        uses: actions/checkout@v4
+        with:
+          repository: iceboundrock/AutoForge
+          ref: 74ef889db550093a76f40887f2fc7332306e0e81
+          path: autoforge-upstream
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: autoforge-upstream/uv.lock
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run AutoForge's own deterministic test gates
+        working-directory: autoforge-upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked --all-groups --extra yaml
+          make check
+          uv run python -m pytest -q
+
+      - name: Publish safety receipt
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## AutoForge sandbox receipt"
+            echo "- Upstream commit: `74ef889db550093a76f40887f2fc7332306e0e81`"
+            echo "- Worker agents executed: no"
+            echo "- GitHub credentials passed to agents: no"
+            echo "- IMI VPS accessed: no"
+            echo "- ELIA projects modified: no"
+            echo "- Merge/deploy performed: no"
+          } >> "$GITHUB_STEP_SUMMARY"

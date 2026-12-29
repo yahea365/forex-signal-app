@@ -33,7 +33,7 @@ def dispatch_manifest(db_path: str | Path, manifest_path: str | Path) -> dict:
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 2000:
         raise ValueError("invalid goal")
     manifest_sha = hashlib.sha256(raw).hexdigest()
-    task_id = create_task(db_path, title, goal, actor="Popebot", request_id=request_id)
+    task_id = create_task(db_path, title, goal, actor="IMI Gateway", request_id=request_id)
     task = get_task(db_path, task_id)
     return {
         "status": "accepted",

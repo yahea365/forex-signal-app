@@ -689,6 +689,68 @@ jobs:
           echo "CHIEF_DECISION=$DECISION"
           echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
 
+      - name: Process explicit Chief final release authorization
+        id: factory_chief_approve_release
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          MANIFEST="$SOURCE/.imi-commands/chief-release-approval.json"
+          test -s "$MANIFEST"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" <<'PY'
+          import json,re,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2]))
+          if set(m)!={"task_id","request_id","decision","implementation_sha","reason"}: raise SystemExit("Chief release manifest schema mismatch")
+          if m["task_id"]!=task["id"] or m["request_id"]!="IMI-BUILD-20261229-001": raise SystemExit("Chief release targets wrong task")
+          if m["decision"] not in {"APPROVE","REJECT"}: raise SystemExit("invalid Chief release decision")
+          if not re.fullmatch(r"[0-9a-f]{40}",m["implementation_sha"]): raise SystemExit("implementation SHA must be full")
+          if task.get("stage")!="CHIEF_APPROVAL" or task.get("implementation_sha")!=m["implementation_sha"]: raise SystemExit("task or implementation SHA is not awaiting release approval")
+          evidence=task.get("evidence",{})
+          if evidence.get("reviewed_sha")!=m["implementation_sha"] or evidence.get("tested_sha")!=m["implementation_sha"]: raise SystemExit("review and QA do not bind to implementation SHA")
+          if evidence.get("review_status") not in {"PASS","PASS_WITH_NOTES"} or evidence.get("reviewer")!="Qwen" or evidence.get("qa_status")!="PASS" or not evidence.get("test_run_url"): raise SystemExit("review/QA evidence is incomplete")
+          if not isinstance(m["reason"],str) or not m["reason"].strip() or len(m["reason"])>2000: raise SystemExit("Chief reason is required")
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          APPROVAL_REF="https://github.com/$GITHUB_REPOSITORY/commit/$IMI_SHA"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          DECISION="$(python3 - "$MANIFEST" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["decision"])
+          PY
+          )"
+          if [ "$DECISION" = "APPROVE" ]; then
+            TARGET=READY_FOR_MERGE
+            EVIDENCE="$(python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2])); e=task["evidence"]
+          print(json.dumps({"chief_decision":"APPROVE","approval_ref":sys.argv[3],"reason":m["reason"],"reviewed_sha":e["reviewed_sha"],"tested_sha":e["tested_sha"],"reviewer":e["reviewer"],"review_status":e["review_status"],"qa_status":e["qa_status"]}))
+          PY
+          )"
+          else
+            TARGET=BLOCKED
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"reason":m["reason"],"approval_ref":sys.argv[2],"chief_decision":"REJECT","implementation_sha":m["implementation_sha"]}))
+          PY
+          )"
+          fi
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to "$TARGET" --evidence "$EVIDENCE" --expected-version "$VERSION" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_CHIEF_RELEASE_DECISION.json"
+          echo "CHIEF_RELEASE_DECISION=$DECISION"
+          echo "MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
       - name: Execute only hash-pinned IMI patch manifest in disposable sparse workspace
         id: factory_task_execute
         if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_EXECUTE'"

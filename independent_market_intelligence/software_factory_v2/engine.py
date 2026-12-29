@@ -31,6 +31,13 @@ ROLE_NAMES = {
     "quality_assurance": "Independent QA",
     "chief": "Chief",
 }
+ROLE_MARKERS = {
+    "project_manager": {"IMI_CMD: FACTORY_TASK_SPECIFY"},
+    "architect": {"IMI_CMD: FACTORY_TASK_ARCHITECT"},
+    "executor": {"IMI_CMD: FACTORY_TASK_EXECUTE"},
+    "engineering_reviewer": {"IMI_CMD: FACTORY_QWEN_REVIEW"},
+    "quality_assurance": {"IMI_CMD: FACTORY_QA"},
+}
 OWNER = "yahea365"
 REPOSITORY = "yahea365/forex-signal-app"
 
@@ -124,7 +131,34 @@ def _chief_context() -> bool:
         return False
 
 
-def create_task(db_path: str | Path, title: str, goal: str, actor: str = "Popebot", request_id: str | None = None) -> str:
+def _role_context(role: str) -> bool:
+    """Bind non-Chief roles to a specific authenticated runner operation."""
+    if role not in ROLE_MARKERS:
+        return False
+    if os.environ.get("IMI_FACTORY_ROLE_CONTEXT") != role:
+        return False
+    if os.environ.get("GITHUB_REPOSITORY") != REPOSITORY or os.environ.get("GITHUB_ACTOR") != OWNER:
+        return False
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        return False
+    try:
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        if (event.get("sender") or {}).get("login") != OWNER:
+            return False
+        event_name = os.environ.get("GITHUB_EVENT_NAME")
+        if event_name == "push":
+            marker = ((event.get("head_commit") or {}).get("message") or "").strip()
+        elif event_name == "issue_comment":
+            marker = ((event.get("comment") or {}).get("body") or "").strip()
+        else:
+            return False
+        return marker in ROLE_MARKERS[role]
+    except Exception:
+        return False
+
+
+def create_task(db_path: str | Path, title: str, goal: str, actor: str = "IMI Gateway", request_id: str | None = None) -> str:
     if not title.strip() or not goal.strip():
         raise FactoryError("title and goal are required")
     if request_id is not None and (not request_id.strip() or len(request_id) > 80):
@@ -140,7 +174,7 @@ def create_task(db_path: str | Path, title: str, goal: str, actor: str = "Popebo
             "INSERT INTO tasks(id,request_id,title,goal,scope,stage,owner_role,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
             (task_id, request_id, title.strip(), goal.strip(), "IMI_ONLY", "INTAKE", "project_manager", now, now),
         )
-        _audit(db, task_id, actor, "project_manager", "TASK_CREATED", {"scope": "IMI_ONLY", "request_id": request_id})
+        _audit(db, task_id, actor, "gateway_intake", "TASK_CREATED", {"scope": "IMI_ONLY", "request_id": request_id})
     return task_id
 
 
@@ -174,6 +208,11 @@ def transition_task(
         if target == "BLOCKED":
             if role not in {"project_manager", "architect", "engineering_reviewer", "quality_assurance", "chief"}:
                 raise FactoryError("role cannot block tasks")
+            if role == "chief":
+                if not _chief_context():
+                    raise FactoryError("Chief identity is not authenticated by the owner event")
+            elif not _role_context(role):
+                raise FactoryError("role identity is not authenticated by the allowlisted runner event")
         elif current == "BLOCKED":
             if target not in {"INTAKE", "SPECIFICATION", "ARCHITECTURE", "IMPLEMENTATION", "INDEPENDENT_REVIEW", "TESTING", "CHIEF_APPROVAL"}:
                 raise FactoryError("invalid unblock target")
@@ -185,8 +224,11 @@ def transition_task(
             required = ROLE_STAGE.get((current, target))
             if required is None or required != role:
                 raise FactoryError(f"forbidden transition: {current} -> {target} for {role}")
-            if role == "chief" and not _chief_context():
-                raise FactoryError("Chief identity is not authenticated by the owner event")
+            if role == "chief":
+                if not _chief_context():
+                    raise FactoryError("Chief identity is not authenticated by the owner event")
+            elif not _role_context(role):
+                raise FactoryError("role identity is not authenticated by the allowlisted runner event")
         if target == "IMPLEMENTATION":
             if not evidence.get("architecture_sha") or not evidence.get("approval_ref"):
                 raise FactoryError("Chief implementation approval requires architecture_sha and approval_ref")

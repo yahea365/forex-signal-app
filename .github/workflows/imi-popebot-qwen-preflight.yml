@@ -197,6 +197,159 @@ jobs:
           python3 -m pip install --disable-pip-version-check --no-warn-script-location --target "$RUNNER_TEMP/imi-qwen-deps" "httpx==0.28.1"
           export PYTHONPATH="$RUNNER_TEMP/imi-qwen-deps:$GITHUB_WORKSPACE/independent_market_intelligence${PYTHONPATH:+:$PYTHONPATH}"
           python3 "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_local_smoke.py" | tee "$RUNNER_TEMP/imi-preflight/qwen-live-inference.txt"
+      - name: Audit Popebot activation inputs (secret-safe)
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: POPEBOT_ACTIVATION_AUDIT' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-preflight"
+          REPORT="$RUNNER_TEMP/imi-preflight/popebot-activation-audit.txt"
+          ROOT="$HOME/popebot-imi"
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo "POPEBOT_ACTIVATION_AUDIT=START"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "RUNNER_USER=$(id -un)"
+            echo "RUNNER_HOST=$(hostname -f 2>/dev/null || hostname)"
+            echo "POPEBOT_DIR_EXISTS=$([ -d "$ROOT" ] && echo YES || echo NO)"
+            echo "POPEBOT_CLI=$("$HOME/.local/bin/thepopebot" --version 2>&1 | head -n 1 || echo MISSING)"
+            echo "NODE=$(node --version 2>/dev/null || echo MISSING)"
+            echo "DOCKER=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo UNAVAILABLE)"
+            echo "COMPOSE_SERVICES_BEGIN"
+            (cd "$ROOT" && docker compose config --services 2>/dev/null || true)
+            echo "COMPOSE_SERVICES_END"
+            echo "CONTAINERS_BEGIN"
+            docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' | grep -Ei 'popebot|traefik|runner' || true
+            echo "CONTAINERS_END"
+            echo "GITHUB_CLI_BEGIN"
+            if command -v gh >/dev/null 2>&1; then
+              echo "GH_CLI=AVAILABLE"
+              if gh auth status --hostname github.com > "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" 2>&1; then
+                echo "GH_AUTHENTICATED=YES"
+                sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" | head -n 20
+                echo "GH_ACCOUNT=$(gh api user --jq .login 2>/dev/null || echo UNAVAILABLE)"
+                token="$(gh auth token --hostname github.com 2>/dev/null || true)"
+                if [ -n "$token" ]; then
+                  GH_AUDIT_TOKEN="$token" python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token=os.environ["GH_AUDIT_TOKEN"]
+          req=urllib.request.Request(
+              "https://api.github.com/repos/yahea365/forex-signal-app",
+              headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
+          )
+          try:
+              with urllib.request.urlopen(req,timeout=12) as r:
+                  d=json.load(r)
+                  p=d.get("permissions") or {}
+                  print("GH_TOKEN_REPO_ACCESS=YES")
+                  print("GH_TOKEN_REPO_ADMIN="+str(bool(p.get("admin"))).upper())
+                  print("GH_TOKEN_REPO_PUSH="+str(bool(p.get("push"))).upper())
+                  print("GH_TOKEN_REPO_PULL="+str(bool(p.get("pull"))).upper())
+                  print("GH_TOKEN_SCOPES="+(r.headers.get("X-OAuth-Scopes") or "FINE_GRAINED_OR_APP_TOKEN"))
+          except urllib.error.HTTPError as e:
+              print("GH_TOKEN_REPO_ACCESS=NO")
+              print("GH_TOKEN_HTTP_STATUS="+str(e.code))
+          except Exception as e:
+              print("GH_TOKEN_REPO_ACCESS=UNKNOWN")
+              print("GH_TOKEN_ERROR="+type(e).__name__)
+          PY
+                  unset token
+                else
+                  echo "GH_TOKEN_RETRIEVAL=UNAVAILABLE"
+                fi
+              else
+                echo "GH_AUTHENTICATED=NO"
+                sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" | head -n 20
+              fi
+            else
+              echo "GH_CLI=NOT_INSTALLED"
+            fi
+            echo "GITHUB_CLI_END"
+            echo "ENV_FILES_BEGIN"
+            python3 - "$ROOT" "$HOME/.config" <<'PY'
+          import os, pathlib, sys
+          roots=[pathlib.Path(x) for x in sys.argv[1:]]
+          wanted={"GH_OWNER","GH_REPO","GH_TOKEN","GH_WEBHOOK_SECRET","AUTH_SECRET","APP_URL","APP_HOSTNAME","GH_APP_ID","GITHUB_APP_ID","GH_APP_PRIVATE_KEY","GITHUB_APP_PRIVATE_KEY","DATABASE_PATH","THEPOPEBOT_VERSION"}
+          seen=set()
+          for root in roots:
+              if not root.exists(): continue
+              for base,dirs,files in os.walk(root):
+                  dirs[:]=[d for d in dirs if d not in {".git","node_modules","cache","tmp"}]
+                  depth=len(pathlib.Path(base).relative_to(root).parts)
+                  if depth>4: dirs[:]=[]; continue
+                  for name in files:
+                      if name==".env" or (name.startswith(".env.") and name.endswith(("env","local","production"))):
+                          p=pathlib.Path(base)/name
+                          if str(p) in seen: continue
+                          seen.add(str(p))
+                          keys=set()
+                          try:
+                              for raw in p.read_text(encoding="utf-8",errors="replace").splitlines():
+                                  s=raw.strip()
+                                  if s.startswith("export "): s=s[7:].lstrip()
+                                  if s and not s.startswith("#") and "=" in s:
+                                      keys.add(s.split("=",1)[0].strip())
+                          except Exception:
+                              print("ENV_FILE_READABLE=NO "+str(p)); continue
+                          print("ENV_FILE="+str(p))
+                          for k in sorted(wanted):
+                              if k in keys:
+                                  print("ENV_KEY_PRESENT="+k)
+          PY
+            echo "ENV_FILES_END"
+            echo "POPEBOT_DB_BEGIN"
+            python3 - "$ROOT/data/db/thepopebot.sqlite" <<'PY'
+          import pathlib,sqlite3,sys
+          p=pathlib.Path(sys.argv[1])
+          print("POPEBOT_DB_EXISTS="+str(p.is_file()).upper())
+          if p.is_file():
+              try:
+                  c=sqlite3.connect(f"file:{p}?mode=ro",uri=True,timeout=3)
+                  tables={x[0] for x in c.execute("select name from sqlite_master where type='table'")}
+                  print("POPEBOT_DB_TABLES="+",".join(sorted(tables)))
+                  if "settings" in tables:
+                      for typ,key in c.execute("select type,key from settings order by type,key"):
+                          print("POPEBOT_SETTING="+str(typ)+":"+str(key))
+                  if "users" in tables:
+                      print("POPEBOT_USER_COUNT="+str(c.execute("select count(*) from users").fetchone()[0]))
+                  c.close()
+              except Exception as e:
+                  print("POPEBOT_DB_READ=FAILED_"+type(e).__name__)
+          PY
+            echo "POPEBOT_DB_END"
+            echo "CLOUDFLARED_BEGIN"
+            if command -v cloudflared >/dev/null 2>&1; then echo "CLOUDFLARED_BINARY=AVAILABLE"; else echo "CLOUDFLARED_BINARY=MISSING"; fi
+            for svc in cloudflared.service; do
+              printf '%s=' "$svc"; systemctl is-active "$svc" 2>/dev/null || true
+            done
+            printf 'USER_CLOUDFLARED='; systemctl --user is-active cloudflared 2>/dev/null || true
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              echo "CLOUDFLARED_LOG=FOUND"
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 3 | sort -u || true
+              echo "CLOUDFLARED_LOG_TARGET=IMI_API_PORT_8018 (per installed process arguments)"
+            else
+              echo "CLOUDFLARED_LOG=NOT_FOUND"
+            fi
+            echo "CLOUDFLARED_END"
+            echo "LOCAL_HTTP_CHECKS_BEGIN"
+            for url in http://127.0.0.1:80/api/ping http://127.0.0.1:80/ http://127.0.0.1:8018/health http://172.18.0.1:11434/api/tags; do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null || echo NO_CONNECT)"
+              echo "HTTP_CHECK=$url|$code"
+            done
+            echo "LOCAL_HTTP_CHECKS_END"
+            echo "RESOURCE_HEADROOM_BEGIN"
+            uptime
+            free -h
+            df -h "$HOME"
+            echo "RESOURCE_HEADROOM_END"
+            echo "NO_SECRET_VALUES_PRINTED=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+            echo "NO_EXTERNAL_AI_OR_PAID_PROVIDER=YES"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "LIVE_TRADING=DISABLED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
       - name: Upload preflight evidence
         if: always()
         uses: actions/upload-artifact@v4

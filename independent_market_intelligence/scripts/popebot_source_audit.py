@@ -22,6 +22,7 @@ PATTERNS = {
     "agent_job_api": re.compile(r"create-agent-job|createAgentJob|create_agent_job", re.I),
     "pull_request_creation": re.compile(r"createPullRequest|createPull|/pulls|pulls/", re.I),
     "merge_execution": re.compile(r"mergePullRequest|mergeable|AUTO_MERGE|autoMerge", re.I),
+    "git_push_or_pr": re.compile(r"gh pr create|gh api .*pulls|git push|pull_request|pull-requests", re.I),
 }
 SENSITIVE_LINE = re.compile(r"token|secret|password|api[_-]?key|private[_-]?key", re.I)
 
@@ -92,6 +93,11 @@ def source_context(root: Path) -> list[dict]:
     ranges = {
         "api/index.js": [(75, 105)],
         "lib/tools/create-agent-job.js": [(40, 180)],
+        "lib/tools/docker.js": [(1, 180)],
+        "templates/.github/workflows/auto-merge.yml": [(1, 180)],
+        "templates/agent-job/SYSTEM.md": [(1, 100)],
+        "templates/agent-job/CLAUDE.md.template": [(1, 100)],
+        "templates/skills-library/agent-job-background/agent-job-background.js": [(1, 100)],
         "lib/code/actions.js": [(275, 310), (670, 705)],
         "api/index.js": [(495, 515)],
         "setup/lib/targets.mjs": [(35, 50)],
@@ -132,6 +138,7 @@ def main() -> int:
         "agent_job_api_references": [h for h in code_hits if h["kind"] == "agent_job_api"][:30],
         "pull_request_creation_references": [h for h in code_hits if h["kind"] == "pull_request_creation"][:50],
         "merge_execution_references": [h for h in code_hits if h["kind"] == "merge_execution"][:50],
+        "git_push_or_pr_references": [h for h in code_hits if h["kind"] == "git_push_or_pr"][:80],
         "related_files": [
             str(p.relative_to(root)) for root in roots for p in root.rglob("*")
             if p.is_file() and any(term in str(p.relative_to(root)).lower() for term in ("agent-job", "webhook", "pull-request", "merge"))

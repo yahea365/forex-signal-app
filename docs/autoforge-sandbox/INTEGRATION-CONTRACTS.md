@@ -1,0 +1,124 @@
+# IMI Agent Integration Contracts (proposal; not implementation)
+
+**Status:** contract proposal only. No agent process is invoked by this document.
+**Applies to:** disposable AutoForge evaluation branch only.
+**Security posture:** fail closed; no production/VPS/ELIA access; no credentials in worker processes.
+
+## 1. Authority boundaries
+
+| Component | Allowed | Forbidden |
+|---|---|---|
+| AutoForge controller | Own lifecycle state; validate evidence; schedule bounded steps; stop as BLOCKED | Treat worker prose as proof; merge; deploy |
+| Popebot adapter | Receive one bounded task; operate only in an assigned disposable workspace; return structured execution receipt | GitHub credentials; change protected refs; merge; deploy; change controller state |
+| Qwen reviewer adapter | Read an immutable patch/commit snapshot; return structured findings | Write workspace; author the same revision it reviews; merge; deploy |
+| GitHub Actions | Run no-secret validation and publish immutable evidence | Expose secrets to agents; execute on primary self-hosted VPS runner |
+| Human owner | Decide whether to merge after review | N/A |
+| GPT architect | Define scope, acceptance criteria, risk analysis and task decomposition | Claim execution or test evidence it did not observe |
+
+The controller must independently reconcile GitHub state. A worker's statement such as "tests passed" is not evidence unless a trusted CI check or verifiable receipt proves it.
+
+## 2. Common task envelope
+
+Every adapter request is a versioned JSON object with:
+- `schema_version`: exact protocol version (initially `1`).
+- `task_id`: stable unique identifier.
+- `repository`, `base_ref`, `work_ref`: explicit repository and refs.
+- `base_sha`: immutable starting commit.
+- `acceptance_criteria`: non-empty, testable list.
+- `allowed_paths`: explicit path allowlist; empty means no writes.
+- `forbidden_paths`: protected paths and all ELIA/ELIA98/YK65 paths.
+- `timeout_seconds`, `max_attempts`: bounded positive integers.
+- `network_policy`: `none` by default.
+- `credential_policy`: `no_credentials` for worker processes.
+
+Reject unknown schema versions, missing fields, unexpected refs, path escapes, symlinks escaping the workspace, and attempts to access network or credentials.
+
+## 3. Popebot implementation adapter
+
+The adapter must be written only after inspecting the actual installed Popebot CLI/API and recording:
+1. executable/API identity and version;
+2. exact non-interactive invocation and input format;
+3. timeout/cancellation behavior;
+4. workspace and filesystem isolation behavior;
+5. exit-code semantics;
+6. how changed paths and final revision are reported;
+7. whether it can be forced to run without network credentials.
+
+Normalized response:
+- `task_id`, `adapter_version`, `worker_version`;
+- `status`: `completed | failed | timed_out | cancelled`;
+- `base_sha`, `result_sha` (when committed);
+- `changed_paths[]`;
+- `exit_code`;
+- `started_at`, `finished_at`;
+- `stdout_digest`, `stderr_digest` (never include secrets);
+- `limitations[]`.
+
+Do not infer a CLI contract from the product name. If the installed interface cannot satisfy the restrictions, return `BLOCKED`; do not weaken the boundary.
+
+## 4. Qwen independent-review adapter
+
+Reviewer input must be an immutable tuple: `task_id + base_sha + candidate_sha + patch_digest + acceptance_criteria_digest`.
+The reviewer is read-only and receives no write-capable GitHub token. The controller must verify that the reviewer did not author the candidate commit and that the reviewed candidate SHA still equals the PR head SHA at final verification.
+
+Normalized review:
+- `reviewed_sha`, `patch_digest`, `reviewer_model_id`, `reviewer_adapter_version`;
+- `verdict`: `approve | request_changes | inconclusive`;
+- `findings[]`: severity, file, line/range, evidence, required_action;
+- `coverage[]`: acceptance criterion and `verified | not_verified`;
+- `limitations[]`.
+
+The model identifier must be the exact installed identifier (expected candidate: `qwen2.5-coder:3b`), not an alias inferred by the adapter. Model output is untrusted data and must be schema-validated. Empty or malformed output is `inconclusive`, never approval.
+
+## 5. Lifecycle state machine
+
+Allowed forward path:
+
+`BACKLOG -> ANALYSIS -> IMPLEMENTATION -> TEST -> INDEPENDENT_REVIEW -> FINAL_VERIFICATION -> READY_FOR_MERGE`
+
+Any state may transition to `BLOCKED`. No worker may request or perform a state transition.
+
+A transition is accepted only when the controller records:
+- prior and next state;
+- task ID and controller version;
+- repository, branch, base SHA and candidate SHA;
+- evidence references (run/job/check/review IDs and digests);
+- actor identity and timestamp;
+- reason and failed predicates, if any.
+
+Required invariants:
+- State is reconstructed from durable GitHub evidence after restart; local memory is not authoritative.
+- Candidate SHA must remain unchanged from test through review and final verification.
+- Tests must run on the exact candidate SHA.
+- Reviewer must review the exact candidate SHA and patch digest.
+- Required checks must be completed successfully; pending, skipped, missing or stale checks fail closed.
+- The allowed path set is checked against the actual changed-file list.
+- Attempts are bounded (initial policy: at most 3 implementation/review cycles); exhaustion becomes `BLOCKED`.
+- Unknown state, missing evidence, API error, rate-limit ambiguity, or reconciliation conflict becomes `BLOCKED`.
+- `READY_FOR_MERGE` means evidence is complete and human review is possible. It does not merge or deploy.
+
+## 6. Required disposable-fixture tests
+
+1. Valid transition sequence reaches READY_FOR_MERGE only with complete receipts.
+2. Missing/failed/pending check is BLOCKED.
+3. Candidate SHA changes after tests or review: BLOCKED.
+4. Reviewer SHA or patch digest mismatch: BLOCKED.
+5. Reviewer and author identity collision: BLOCKED.
+6. Forbidden path or workspace escape: BLOCKED.
+7. Worker attempts GitHub write, merge, deploy, or state mutation: denied and BLOCKED.
+8. Restart/resume reconstructs state from GitHub evidence.
+9. Replayed/duplicate/stale receipts are rejected.
+10. Three-cycle limit is enforced; no fourth implementation attempt.
+11. GitHub API timeout/rate limit/reconciliation mismatch fails closed.
+12. No-secret assertion: workers have no GitHub token, repository secrets, VPS credentials, or production endpoints.
+
+## 7. Gates and exit criteria
+
+- **G0 static review:** upstream license, pinned source, security boundary, provider interface, persistence/recovery and supported host requirements documented.
+- **G1 upstream validation:** upstream checks pass on a GitHub-hosted runner with no secrets and no agents.
+- **G2 Qwen proof:** Pi/Ollama/model protocol tested only in an approved disposable local fixture; no public Ollama endpoint.
+- **G3 Popebot proof:** real installed CLI/API inspected, then harmless fixture task proves isolation and receipt protocol.
+- **G4 controller fixture:** all state-machine and restart/reconciliation tests pass.
+- **G5 shadow E2E:** exact-SHA implementation, tests, independent review and final verification complete; merge disabled.
+
+No gate is passed by documentation alone. Record each gate as `PASS`, `FAIL`, or `BLOCKED` with a machine-verifiable evidence URL and commit SHA. Production readiness is out of scope for this PR.

@@ -1,15 +1,7 @@
 name: AutoForge IMI runner capability probe
 
 on:
-  push:
-    branches:
-      - imi/autoforge-controller-sandbox-20261229
-    paths:
-      - .github/workflows/autoforge-runner-probe.yml
-  pull_request:
-    types: [opened, synchronize, reopened]
-    branches:
-      - imi/popebot-qwen-workbench
+  # Manual only: never schedule this read-only inventory on PR updates or pushes.
   workflow_dispatch:
 
 permissions:

@@ -25,7 +25,7 @@ SCHEMA = {
     "required": ["verdict", "findings", "security_checks", "test_gaps", "authority"],
     "properties": {
         "verdict": {"type": "string", "enum": ["PASS", "PASS_WITH_NOTES", "BLOCKED"]},
-        "findings": {"type": "array", "items": {
+        "findings": {"type": "array", "maxItems": 3, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["severity", "file", "line", "evidence", "impact", "fix"],
             "properties": {
@@ -37,7 +37,7 @@ SCHEMA = {
                 "fix": {"type": "string"},
             },
         }},
-        "security_checks": {"type": "array", "minItems": 8, "items": {
+        "security_checks": {"type": "array", "minItems": 8, "maxItems": 8, "items": {
             "type": "object", "additionalProperties": False,
             "required": ["check", "result", "file", "line", "evidence"],
             "properties": {
@@ -48,7 +48,7 @@ SCHEMA = {
                 "evidence": {"type": "string"},
             },
         }},
-        "test_gaps": {"type": "array", "items": {"type": "string"}},
+        "test_gaps": {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 220}},
         "authority": {"type": "string", "enum": ["ADVISORY_ONLY_NOT_CHIEF_APPROVAL"]},
     },
 }
@@ -56,7 +56,7 @@ SCHEMA = {
 def call(prompt: str) -> str:
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": False, "format": SCHEMA,
-        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 1000},
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 800},
     }).encode("utf-8")
     req = urllib.request.Request(
         OLLAMA + "/api/generate", data=payload,

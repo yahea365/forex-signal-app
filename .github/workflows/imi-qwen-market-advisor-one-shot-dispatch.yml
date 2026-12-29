@@ -45,18 +45,7 @@ jobs:
           test -n "${IMI_API_TOKEN:-}"
           test "$IMI_INDEPENDENT_AI_PROVIDER_ID" = "OLLAMA"
           test "$IMI_INDEPENDENT_AI_MODEL_ID" = "qwen2.5-coder:3b"
-          OLLAMA_ROOT="$(python3 - <<'PY'
-          import os
-          from urllib.parse import urlsplit
-          u=urlsplit(os.environ["IMI_INDEPENDENT_AI_BASE_URL"])
-          if u.scheme not in {"http","https"} or not u.hostname:
-              raise SystemExit("Invalid configured Ollama base URL")
-          port=u.port or (443 if u.scheme=="https" else 80)
-          print(f"{u.scheme}://{u.hostname}:{port}")
-          print("OLLAMA_CONFIG_HOST="+u.hostname, file=__import__("sys").stderr)
-          PY
-          )"
-          curl --fail --silent --show-error --max-time 10 "$OLLAMA_ROOT/api/tags" |
+          curl --fail --silent --show-error --max-time 10 http://172.18.0.1:11434/api/tags |
             python3 -c 'import json,sys; names={x.get("name") for x in json.load(sys.stdin).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("LOCAL_QWEN_MODEL=VERIFIED")'
           status_file="$RUNNER_TEMP/imi-qwen-market-status.json"
           status_ok=0
@@ -77,6 +66,13 @@ jobs:
           set -a
           source "$HOME/.config/imi/runtime.env"
           set +a
+          # Runner-to-host network differs from the app's loopback namespace.
+          # Override only this job process; do not mutate runtime.env or restart the API.
+          export IMI_INDEPENDENT_AI_BASE_URL="http://172.18.0.1:11434/v1"
+          case ",${IMI_INDEPENDENT_AI_ALLOWED_HOSTS:-}," in
+            *,172.18.0.1,*) ;;
+            *) export IMI_INDEPENDENT_AI_ALLOWED_HOSTS="${IMI_INDEPENDENT_AI_ALLOWED_HOSTS:+$IMI_INDEPENDENT_AI_ALLOWED_HOSTS,}172.18.0.1" ;;
+          esac
           mkdir -p "$RUNNER_TEMP/imi-qwen-market"
           LIBPY="$(find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime -name 'libpython3.11.so*' -print -quit 2>/dev/null || true)"
           test -n "$LIBPY"
@@ -84,6 +80,7 @@ jobs:
           ldd "$HOME/imi-runtime/.venv/bin/python" | tee "$RUNNER_TEMP/imi-qwen-python-ldd.txt"
           if grep -q 'not found' "$RUNNER_TEMP/imi-qwen-python-ldd.txt"; then exit 127; fi
           "$HOME/imi-runtime/.venv/bin/python" --version
+          PYTHONPATH="$HOME/imi-runtime" "$HOME/imi-runtime/.venv/bin/python" -c 'from app.research.independent_ai_generator import _configuration; c=_configuration(); assert c["local_provider"] and c["model_id"]=="qwen2.5-coder:3b"; print("QWEN_RUNTIME_LOCAL_ENDPOINT=VERIFIED")'
           PYTHONPATH="$HOME/imi-runtime" IMI_QWEN_MARKET_REPORT_DIR="$RUNNER_TEMP/imi-qwen-market" \
             timeout 900 nice -n 10 "$HOME/imi-runtime/.venv/bin/python" \
             "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_market_advisor.py"

@@ -32,3 +32,17 @@ PRs #74, #65, #63, #62, #51, #43, #41, #19, #18, #15, #64 and merged PRs #89, #9
 
 ## Required review receipt
 Reviewed SHA; baseline SHA; files/commits examined; independently rerun tests and exact outcomes; critical/high/medium/low findings with file/line evidence; governance/security verdict; source branches that should be retained or can safely be removed; explicit APPROVE FOR CHIEF REVIEW / REJECT / NEEDS FIXES recommendation. Chief makes all final decisions.
+
+## Verified baseline comparison — 2026-12-29
+
+Audit the following dispositions independently; do not trust Popebot's summary without checking code:
+- Baseline already includes the newer calendar-gated live emitter and signal-capacity policy (PR #65 older versions must not overwrite them).
+- Baseline already has the security office mandate, Chief decision registry/APIs, durable scan job with restart recovery/progress callback, contextual tool evidence APIs, and blocking Android startup-smoke release gate (PRs #74/#63/#43/#64/#62 need incremental review only).
+- Baseline lacks the PR #43 standalone `scan_job_state.py` and `paper_signal_emitter.py`; determine whether their behavior is genuinely additive or duplicate of existing durable state/paper portfolio code.
+- Baseline lacks PR #19 `local_model_client.py`; assess safe adaptation for the existing host Ollama endpoint and exact `qwen2.5-coder:3b` model. Reject its duplicate Ollama Compose service and obsolete default model unless there is a concrete, separately approved need.
+- PR #15 head compares identical to the runtime baseline and remains Draft; no duplicate merge.
+- PR #51 and #41 are old Android implementation branches; compare against current Android terminal before accepting anything.
+- PR #18 is Windows bootstrap and is not in the active Ubuntu deployment scope.
+- PR #64's non-blocking emulator relaxation must be rejected.
+
+Review only the final workbench diff against `independent-market-intelligence/bootstrap`; report exact accepted/rejected paths and independent test evidence. Do not edit files.

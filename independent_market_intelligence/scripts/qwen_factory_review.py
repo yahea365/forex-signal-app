@@ -191,7 +191,7 @@ def main() -> int:
         "security_checks": review["security_checks"],
         "test_gaps": review["test_gaps"],
     }
-    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("QWEN_FACTORY_REVIEW=COMPLETED")
     print("QWEN_FACTORY_REVIEW_FILE=" + str(report))
     print("QWEN_FACTORY_REVIEW_JSON=" + str(json_report))

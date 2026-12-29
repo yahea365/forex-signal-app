@@ -92,7 +92,7 @@ jobs:
           test ! -f .env
           thepopebot audit 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
           grep -Eq '[0-9]+ file\(s\) match package templates' "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
-          if find . -type f \\( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \\) | grep -q .; then
+          if find . -type f \( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \) | grep -q .; then
             echo "Unexpected database created in disposable scaffold."
             exit 1
           fi

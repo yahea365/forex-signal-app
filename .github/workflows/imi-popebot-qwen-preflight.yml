@@ -22,6 +22,11 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 10
     steps:
+      - name: Checkout the exact workbench revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Verify the dedicated IMI runner and workbench checkout
         shell: bash
         run: |

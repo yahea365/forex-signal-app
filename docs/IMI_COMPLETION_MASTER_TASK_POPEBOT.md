@@ -48,3 +48,21 @@ Consolidate all useful, non-duplicative IMI improvements from the source branche
 
 ## Completion receipt
 Commit SHAs; exact source PRs/commits integrated; rejected/deferred sources and reasons; changed files; test commands and actual counts; APK/emulator evidence; Qwen review result; deleted and preserved branches; blockers. No claim of completion without evidence.
+
+## Verified baseline comparison — 2026-12-29 (apply these dispositions)
+
+The runtime baseline is much newer than most source PR bases. GitHub compare reports these branches as heavily diverged; do not cherry-pick their old heads or overwrite current baseline files.
+
+- **PR #74:** baseline already has `organization_governance.SECURITY_OFFICE` and references it from `organizational.py`. The security charter has been ported to `docs/governance/IMI_SECURITY_INFORMATION_PROTECTION_AND_EXTERNAL_AI_ADMISSION.md`. Review the external-reviewer role as a missing incremental change only; do not replace the current organization manifest with the old branch version. Groq remains unapproved/unconfigured.
+- **PR #65:** baseline already has `live_signal_emitter.py` with the newer pair-specific market-calendar gate and `signal_capacity.py` with capacity targets. Do not copy the older emitter or weaken calendar clearance. Ported `docs/IMI_AUTONOMOUS_ROADMAP.md` and `config/imi-14-day-objectives.json`; the roadmap was corrected to state IMI is independent of ELIA projects.
+- **PR #63:** baseline already has `chief_decision_registry.py`, Chief decision/inbox APIs and the organization command model. The PR's older same-named registry is a competing schema; reconcile missing behavior only, never replace current ledger or create a second Chief registry.
+- **PR #62:** baseline Android workflow already has a required emulator startup-smoke job and release dependency. Keep the existing blocking gate. Do not copy the older workflow wholesale.
+- **PR #51:** old Android 1.2.4 changes are superseded by the newer baseline terminal. Inspect only discrete network recovery fixes absent from current code; preserve current package/version identity and provider provenance.
+- **PR #43:** baseline `main.py` already persists scan-job state, recovers interrupted scans and exposes progress callbacks. Source adds `scan_job_state.py` and `paper_signal_emitter.py`; inspect as incremental candidates and integrate only if they improve the current durable job/paper lifecycle. Do not replace current `main.py` or copy unrelated workflow/secret changes.
+- **PR #41:** baseline already contains the current `imi-android` terminal and secure API wiring; do not copy the old shell or app identity wholesale.
+- **PR #19:** baseline does not contain `local_model_client.py`. The source adapter is loopback/private-service restricted and research-only, but its Compose overlay would create a second Ollama service and its example model is obsolete. Adapt the adapter to the already-installed host Ollama and exact `qwen2.5-coder:3b` model; no duplicate model container, external fallback, or signal authority.
+- **PR #15:** compare against the baseline is identical; PR remains Draft. Do not merge or delete baseline.
+- **PR #18:** Windows-specific bootstrap is deferred; current target is Ubuntu/VPS.
+- **PR #64:** baseline already exposes contextual tool evidence/selection routes. Reject its non-blocking emulator-smoke relaxation. Keep emulator startup blocking.
+
+Before any source branch deletion, complete full PR/branch inventory, inspect every open PR, preserve provenance and validate the final workbench. Unknown or still-useful branches stay.

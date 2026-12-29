@@ -26,7 +26,7 @@ ROLE_STAGE = {
 ROLE_NAMES = {
     "project_manager": "Popebot",
     "architect": "ChatGPT",
-    "executor": "Popebot",
+    "executor": "Bounded Factory Executor",
     "engineering_reviewer": "Qwen",
     "market_reviewer": "Qwen",
     "quality_assurance": "Independent QA",

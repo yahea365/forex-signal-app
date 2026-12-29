@@ -179,8 +179,22 @@ def main() -> int:
         + json.dumps(review, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    json_report = OUT / "QWEN_FACTORY_REVIEW.json"
+    json_payload = {
+        "status": review["verdict"],
+        "source_sha": os.environ.get("GITHUB_SHA", "unknown"),
+        "source_bundle_sha256": digest.hexdigest(),
+        "model": MODEL,
+        "ollama_version": ".".join(map(str, version)),
+        "authority": review["authority"],
+        "findings": review["findings"],
+        "security_checks": review["security_checks"],
+        "test_gaps": review["test_gaps"],
+    }
+    json_report.write_text(json.dumps(json_payload, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
     print("QWEN_FACTORY_REVIEW=COMPLETED")
     print("QWEN_FACTORY_REVIEW_FILE=" + str(report))
+    print("QWEN_FACTORY_REVIEW_JSON=" + str(json_report))
     print("QWEN_FACTORY_REVIEW_SHA256=" + hashlib.sha256(report.read_bytes()).hexdigest())
     print("QWEN_VERDICT=" + review["verdict"])
     print("QWEN_FINDINGS=" + str(len(review["findings"])))

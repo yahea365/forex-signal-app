@@ -66,3 +66,12 @@ The runtime baseline is much newer than most source PR bases. GitHub compare rep
 - **PR #64:** baseline already exposes contextual tool evidence/selection routes. Reject its non-blocking emulator-smoke relaxation. Keep emulator startup blocking.
 
 Before any source branch deletion, complete full PR/branch inventory, inspect every open PR, preserve provenance and validate the final workbench. Unknown or still-useful branches stay.
+
+
+## Workbench code port — 2026-12-29 (Popebot must continue from this commit)
+- Ported the useful core of PR #19 into `independent_market_intelligence/app/research/local_model_client.py` and added `tests/test_local_model_client.py`.
+- Adaptation is restricted to the already-existing Ollama host-gateway address `172.18.0.1:11434` (plus loopback), with the installed model `qwen2.5-coder:3b`; the obsolete example model and duplicate Ollama Compose service were not copied.
+- The adapter verifies the manifest SHA-256, requires evidence-only/no-signal constraints, rejects raw-price manifests, enforces a strict JSON advisory response, and has no external fallback or trading authority.
+- Commits: adapter `6c227577287327b13b4591266772fd40f83141ab`; tests `f5b66203c2642cc75699ddbc62ff951c4a68f4b9`.
+- **Still required from Popebot:** inspect current independent-AI routing and specialist contract; wire this adapter into the existing advisory/review path without creating a second provider gateway or bypassing provider allowlists/Chief; add integration tests; run the complete backend and Android/WebView suites. Do not claim this adapter is operationally integrated until those tests pass.
+- PR #43 code was reviewed selectively. Do not port its paper-signal emitter (it can create mechanical cards from diagnostic scores without the existing full validation/cost gates) or replace the baseline durable scan implementation. Revisit only specific stale-job/progress improvements that can be proven missing from current baseline.

@@ -113,12 +113,12 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             root = Path(temp)
             source, base_sha, source_file = self.make_workspace(root)
             patch = (
-                "diff --git a/independent_market_intelligence/app/main.py b/independent_market_intelligence/app/main.py\\n"
-                "--- a/independent_market_intelligence/app/main.py\\n"
-                "+++ b/independent_market_intelligence/app/main.py\\n"
-                "@@ -1 +1 @@\\n"
-                "-print('before')\\n"
-                "+print('after')\\n"
+                "diff --git a/independent_market_intelligence/app/main.py b/independent_market_intelligence/app/main.py\n"
+                "--- a/independent_market_intelligence/app/main.py\n"
+                "+++ b/independent_market_intelligence/app/main.py\n"
+                "@@ -1 +1 @@\n"
+                "-print('before')\n"
+                "+print('after')\n"
             ).encode()
             manifest = self.write_manifest(source, base_sha, patch)
             git(source, "add", "--all")
@@ -127,8 +127,8 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             receipt_path = root / "recreated-receipt.json"
             receipt = RECREATE.recreate(source, manifest, workspace, receipt_path)
             self.assertEqual(receipt["base_sha"], base_sha)
-            self.assertEqual(source_file.read_text(encoding="utf-8"), "print('before')\\n")
-            self.assertEqual((workspace / "independent_market_intelligence/app/main.py").read_text(encoding="utf-8"), "print('after')\\n")
+            self.assertEqual(source_file.read_text(encoding="utf-8"), "print('before')\n")
+            self.assertEqual((workspace / "independent_market_intelligence/app/main.py").read_text(encoding="utf-8"), "print('after')\n")
             self.assertEqual(git(workspace, "rev-parse", "HEAD"), base_sha)
             self.assertTrue(receipt_path.is_file())
 

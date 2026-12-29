@@ -30,6 +30,7 @@ SOURCE_FILES = [
     SCRIPTS / "install_software_factory_v2.py",
     SCRIPTS / "qwen_factory_review.py",
     SCRIPTS / "qa_factory_v2.py",
+    SCRIPTS / "factory_build_campaign_preflight.py",
 ]
 
 def main() -> int:

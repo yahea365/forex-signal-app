@@ -214,3 +214,46 @@ Search query: `imi`; first page returned all matches and the continuation page w
 - Full selective review of every remaining IMI source PR/branch is not complete. All branches remain preserved; only PR #62 was closed as superseded.
 - Three Qwen market horizons were deferred by the resource guard; do not lower or bypass that guard. Revisit on the next approved weekly research cycle.
 - PR #93 remains Draft and unmerged. The workbench is the single consolidation branch; protected references remain unchanged.
+
+
+## Authoritative GitHub inventory refresh — 2026-12-29 (latest verified snapshot)
+
+This section supersedes earlier numeric checkpoints above where they conflict. The repository was queried directly through the connected GitHub account.
+
+### Repository and branch facts
+- Repository: `yahea365/forex-signal-app`; default branch: `main`; connected account has admin, maintain and push permissions.
+- Full branch inventory: **99 branches**. **74** names match the IMI naming filter; all 99 names were returned on the first inventory page. No branch was deleted in this pass.
+- Canonical workbench: `imi/popebot-qwen-workbench`.
+- Exact comparison against protected `independent-market-intelligence/bootstrap`: **75 commits ahead, 0 behind**, 75 commits in comparison; 15 changed paths.
+- Current verified workbench head at inventory time: `45ad7c627486db9bc9796656ea9d9d3a79696529`.
+- PR #93 is open, Draft, mergeable, targets `independent-market-intelligence/bootstrap`, and has 75 commits. It is intentionally not merged.
+
+### Pull-request inventory
+- **88 PRs** returned by the repository-wide PR search; **16 remain open**.
+- Open IMI candidates requiring disposition: #93, #74, #65, #64, #63, #51, #43, #41, #19, #18, #15.
+- Other open PRs requiring scope confirmation: #14 and #12 (ELIA 98), #5 (ELIA QUANT), #2 (isolated Elia Trade AI), and #3 (legacy DXY/news UI; scope not yet conclusively classified).
+- PR #15 is the protected baseline relationship itself: base `main`, head `independent-market-intelligence/bootstrap`; preserve it and do not close, merge, or rewrite it.
+- No open PR was bulk-closed. No source branch was deleted. This avoids losing unique work before complete path-level and test-level verification.
+
+### Selective source review decisions
+- PR #74: the SIPO charter is already present in the workbench. Its divergent source branch also changes organizational code and adds tests; do not merge the entire old head. Remaining code/test deltas require path-level comparison against the current baseline before closing the PR.
+- PR #65: the 14-day objectives configuration and autonomous roadmap are already present. Its older live-signal emitter and scheduler changes must not overwrite the newer baseline implementation with calendar/session gates. Keep the source PR pending final delta review.
+- PR #63: its Chief registry/organizational work is already represented by newer baseline components according to the existing code audit. The old branch is 24 commits ahead and 764 behind the workbench; do not merge wholesale.
+- PR #19: its local Ollama adapter and tests were selectively ported and adapted to the installed `qwen2.5-coder:3b` model and host Ollama. Do not bring back its obsolete model default or a second Ollama container. Its remaining compose/example/documentation delta still needs review.
+- PR #43: do not port its old paper-signal emitter; it lacks the newer complete risk/cost/calendar approval path. The current baseline already has durable scan-state/recovery logic; do not overwrite it with the older branch. Its workflow changes require security review.
+- PR #51 and #41: old Android/network implementation branches are deeply behind the current workbench; do not merge their full heads. Review only any independently missing fix against current Android code.
+- PR #64: reject any change that removes resilient retries or relaxes mandatory Android emulator startup verification; inspect only isolated, demonstrably safe improvements.
+- PR #18: defer Windows VPS bootstrap unless a concrete supported target exists.
+- PR #15: preserve as the protected baseline PR described above.
+- ELIA/ELIA98 PRs are outside this IMI consolidation and remain untouched.
+
+### Current CI evidence
+- Workbench preflight run `52475483326` completed with conclusion `success` on SHA `45ad7c627486db9bc9796656ea9d9d3a79696529`.
+- This is a workflow preflight result, not proof of full Popebot activation or a full Qwen review of a Popebot-generated PR.
+- Popebot remains blocked from a persistent agent task by missing owner-provided public HTTPS `APP_URL`, least-privilege GitHub App installation credentials/webhook secret, persistent `AUTH_SECRET`, and selected coding-agent backend/model configuration.
+- Qwen/Ollama has successful inference and bounded market-advisory evidence; independent engineering review of an actual Popebot-generated PR is still outstanding.
+
+### Cleanup status and safe completion boundary
+- All 99 branch names remain preserved. The 16 open PRs remain open pending the dispositions above; PR #93 remains Draft and unmerged.
+- This is deliberate: branch deletion and PR closure are destructive history-management operations. They are not justified until every branch's unique commits and every PR's useful file-level delta have been reconciled with the canonical workbench.
+- Protected branches `main` and `independent-market-intelligence/bootstrap` were not modified. No ELIA QUANT, ELIA98, or YK65 code/configuration was changed. No deployment, service restart, database migration, broker connection, or live trading was performed.

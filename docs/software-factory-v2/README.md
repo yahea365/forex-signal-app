@@ -46,6 +46,10 @@ The patch executor:
 
 Qwen is read-only and advisory. It cannot edit code or approve any stage. Independent QA cannot approve a release. Chief is the final authority for implementation authorization and release readiness.
 
+## Self-hosted Runner security
+
+The repository is public, so the persistent self-hosted Runner is deliberately limited to owner-authenticated push events on the two approved IMI branches; these Runner workflows do not run on pull-request events. Their GitHub Actions dependencies are pinned to full commit SHAs. This reduces exposure but does not make a persistent self-hosted runner equivalent to an ephemeral clean VM. GitHub recommends ephemeral/JIT runners for stronger isolation and warns that untrusted workflow code can persistently compromise self-hosted runners. A future hardening step is to move this command channel to an ephemeral runner or a private control repository.
+
 ## Safety limits
 
 - No arbitrary shell execution from task manifests.

@@ -36,8 +36,8 @@ ROLE_MARKERS = {
     "project_manager": {"IMI_CMD: FACTORY_TASK_SPECIFY"},
     "architect": {"IMI_CMD: FACTORY_TASK_ARCHITECT"},
     "executor": {"IMI_CMD: FACTORY_TASK_EXECUTE"},
-    "engineering_reviewer": {"IMI_CMD: FACTORY_QWEN_REVIEW"},
-    "quality_assurance": {"IMI_CMD: FACTORY_QA"},
+    "engineering_reviewer": {"IMI_CMD: FACTORY_TASK_QWEN_REVIEW"},
+    "quality_assurance": {"IMI_CMD: FACTORY_TASK_QA"},
 }
 OWNER = "yahea365"
 REPOSITORY = "yahea365/forex-signal-app"

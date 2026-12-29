@@ -49,7 +49,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -105,6 +105,69 @@ jobs:
             echo "No Popebot task was launched. No persistent repository files were changed."
           } > "$REPORT"
           cat "$REPORT"
+          test -s "$REPORT"
+
+
+      - name: Inspect existing Cloudflare Tunnel configuration (read only)
+        id: cloudflared
+        if: "github.event.head_commit.message == 'IMI_CMD: CLOUDFLARED_INSPECT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/CLOUDFLARED_INSPECTION.txt"
+          {
+            echo "CLOUDFLARE TUNNEL INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if command -v cloudflared >/dev/null 2>&1; then
+              echo "CLOUDFLARED_BINARY=$(command -v cloudflared)"
+              cloudflared --version 2>&1 || true
+            else
+              echo "CLOUDFLARED_BINARY=NOT_FOUND_IN_RUNNER_PATH"
+            fi
+            if systemctl is-active --quiet cloudflared; then
+              echo "CLOUDFLARED_SERVICE=ACTIVE"
+            else
+              echo "CLOUDFLARED_SERVICE=NOT_ACTIVE_OR_NOT_VISIBLE"
+            fi
+            systemctl show cloudflared --property=LoadState,ActiveState,SubState,User 2>&1 || true
+            python3 - <<'PY'
+          import pathlib,re
+          candidates=[
+            pathlib.Path("/etc/cloudflared/config.yml"),
+            pathlib.Path("/etc/cloudflared/config.yaml"),
+            pathlib.Path("/root/.cloudflared/config.yml"),
+            pathlib.Path("/home/imi-runner/.cloudflared/config.yml"),
+            pathlib.Path("/home/imi-runner/.cloudflared/config.yaml"),
+            pathlib.Path("/home/imi-runner/.config/cloudflared/config.yml"),
+          ]
+          found=False
+          for p in candidates:
+              if not p.is_file():
+                  continue
+              found=True
+              print("CONFIG_FILE_PRESENT="+str(p))
+              try:
+                  raw=p.read_text(encoding="utf-8",errors="replace")
+              except Exception as e:
+                  print("CONFIG_READABLE=NO ("+type(e).__name__+")")
+                  continue
+              tunnel=re.search(r"(?m)^\\s*tunnel:\\s*([^#\\s]+)",raw)
+              creds=re.search(r"(?m)^\\s*credentials-file:\\s*([^#\\s]+)",raw)
+              hosts=re.findall(r"(?m)^\\s*hostname:\\s*([^#\\s]+)",raw)
+              print("TUNNEL_ID_PRESENT="+("YES" if tunnel else "NO"))
+              print("CREDENTIALS_FILE_CONFIGURED="+("YES" if creds else "NO"))
+              if creds:
+                  cp=pathlib.Path(creds.group(1).strip("'\\\""))
+                  print("CREDENTIALS_FILE_EXISTS="+("YES" if cp.is_file() else "NO"))
+              print("INGRESS_HOSTNAMES="+(",".join(h.strip("'\\\"") for h in hosts) if hosts else "NONE"))
+          if not found:
+              print("CLOUDFLARED_CONFIG_FILES=NOT_FOUND_IN_CHECKED_LOCATIONS")
+          PY
+            echo "No credentials, tokens, certificates or private-key contents were read or printed."
+            echo "No tunnel, DNS, service or persistent configuration was changed."
+          } | tee "$REPORT"
           test -s "$REPORT"
 
       - name: Run independent full-project Qwen audit (read-only)

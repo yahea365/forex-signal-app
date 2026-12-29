@@ -28,6 +28,25 @@ Architecture consequences for IMI:
 
 These facts are taken from the pinned source and must be rechecked if the upstream commit changes.
 
+## 0.1 Popebot v1.2.82 source audit — adapter feasibility
+
+Reviewed the official `stephengpope/thepopebot@v1.2.82` source: `package.json`, `bin/cli.js`, `docs/CLI.md`, `docs/ARCHITECTURE.md`, `api/index.js`, `lib/tools/create-agent-job.js`, and `templates/.github/workflows/auto-merge.yml`.
+
+Verified facts:
+- The `thepopebot` CLI is a project administration/scaffolding tool (`init`, `setup`, `upgrade`, `audit`, `diff`, `reset`, `sync`, etc.). It is not itself a non-interactive coding-worker CLI with a task/workspace/receipt contract.
+- Agent jobs are launched through the event-handler API: `POST /api/create-agent-job`, authenticated by `x-api-key`, with body field `agent_job` and optional `llm_model`, `agent_backend`, `scope`, and `user_id`.
+- The stock API creates an `agent-job/<uuid>` branch from the repository's `main` ref, writes a job-config record, and launches a local Docker container asynchronously. The API does not expose a target base-ref parameter in this version.
+- The stock auto-merge workflow listens for opened PRs from `agent-job/*`. Auto-merge is enabled unless the repository variable `AUTO_MERGE=false`; by default the allowed path is `/logs`. Therefore the integration must not assume that agent-job PRs stay open.
+- Agent containers run locally through the event handler and Docker socket. This is not a remote, isolated provider invocation that can be safely pointed at an arbitrary IMI branch by configuration alone.
+
+Adapter consequence:
+1. Do not treat `thepopebot --version` or `thepopebot <command>` as the implementation-worker contract.
+2. Do not call `/api/create-agent-job` for IMI implementation until the stock branch-target limitation and auto-merge behavior are resolved and machine-verified.
+3. No Popebot job may be launched while auto-merge could be active. A required safety test must prove that `AUTO_MERGE=false` is effective and no alternate merge path exists.
+4. The integration must explicitly bind the job to the approved IMI base branch and exact base SHA; the stock v1.2.82 API's hard-coded `main` base is insufficient.
+5. The event-handler API key, GitHub token, Docker socket and model credentials must remain outside the untrusted worker's reach. The API's local Docker execution model needs a separate security review before use.
+6. If those properties cannot be achieved without modifying the installed Popebot service/package, the adapter remains `BLOCKED`; do not alter the VPS installation under this PR.
+
 ## 1. Authority boundaries
 
 | Component | Allowed | Forbidden |

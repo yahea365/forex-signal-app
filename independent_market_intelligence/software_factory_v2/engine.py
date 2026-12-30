@@ -21,7 +21,7 @@ ROLE_STAGE = {
     ("IMPLEMENTATION", "INDEPENDENT_REVIEW"): "executor",
     ("INDEPENDENT_REVIEW", "TESTING"): "engineering_reviewer",
     ("TESTING", "CHIEF_APPROVAL"): "quality_assurance",
-    ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",
+    ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",\n    ("CHIEF_APPROVAL", "IMPLEMENTATION"): "chief",
 }
 ROLE_NAMES = {
     "project_manager": "Bounded Factory Orchestrator",
@@ -138,7 +138,7 @@ def _chief_context() -> bool:
             return ref == "refs/heads/imi/popebot-qwen-workbench" and marker in {
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION",
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE",
-                "IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",
+                "IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",\n                "IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE",
             }
         return False
     except Exception:
@@ -246,11 +246,26 @@ def transition_task(
             elif not _role_context(role):
                 raise FactoryError("role identity is not authenticated by the allowlisted runner event")
         if target == "IMPLEMENTATION":
-            architecture_sha = evidence.get("architecture_sha")
-            if not isinstance(architecture_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", architecture_sha):
-                raise FactoryError("Chief implementation approval requires a full 40-character architecture SHA")
-            if not evidence.get("approval_ref"):
-                raise FactoryError("Chief implementation approval requires an approval_ref")
+            if current == "CHIEF_APPROVAL":
+                previous_qa_sha = evidence.get("previous_qa_sha")
+                work_package_id = evidence.get("work_package_id")
+                criteria = evidence.get("acceptance_criteria")
+                if evidence.get("chief_decision") != "APPROVE_NEXT_WORK_PACKAGE":
+                    raise FactoryError("next work package requires an explicit Chief checkpoint decision")
+                if previous_qa_sha != row["implementation_sha"]:
+                    raise FactoryError("next work package approval must bind to the exact previously QA-approved SHA")
+                if not isinstance(work_package_id, str) or not re.fullmatch(r"WP-[A-Z0-9-]{3,48}", work_package_id):
+                    raise FactoryError("a bounded work_package_id is required")
+                if not isinstance(criteria, list) or not criteria or len(criteria) > 20 or any(not isinstance(x, str) or not x.strip() for x in criteria):
+                    raise FactoryError("next work package acceptance criteria are required")
+                if not evidence.get("approval_ref") or not evidence.get("reason"):
+                    raise FactoryError("Chief work package approval requires a reason and approval_ref")
+            else:
+                architecture_sha = evidence.get("architecture_sha")
+                if not isinstance(architecture_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", architecture_sha):
+                    raise FactoryError("Chief implementation approval requires a full 40-character architecture SHA")
+                if not evidence.get("approval_ref"):
+                    raise FactoryError("Chief implementation approval requires an approval_ref")
         if target == "INDEPENDENT_REVIEW":
             impl_sha = evidence.get("implementation_sha")
             if not isinstance(impl_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", impl_sha):

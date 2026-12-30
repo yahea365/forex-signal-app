@@ -40,7 +40,7 @@ class FactoryV2Tests(unittest.TestCase):
                 "project_manager": "Bounded Factory Orchestrator",
                 "architect": "ChatGPT",
                 "executor": "Bounded Factory Executor",
-                "engineering_reviewer": "Qwen",
+                "engineering_reviewer": "Independent Engineering Reviewer",
                 "quality_assurance": "Independent QA",
             }[role],
         }

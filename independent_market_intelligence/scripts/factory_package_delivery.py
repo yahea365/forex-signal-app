@@ -70,7 +70,7 @@ def main() -> int:
     if review.get("review_type") != "DETERMINISTIC_INDEPENDENT_ENGINEERING_REVIEW" or review.get("reviewer") != "Independent Engineering Reviewer":
         raise SystemExit("independent non-Qwen engineering review identity is missing or invalid")
     if review.get("test_gaps"):
-        raise SystemExit("Qwen review contains unresolved test gaps")
+        raise SystemExit("independent engineering review contains unresolved test gaps")
     if qa.get("source_sha") != args.source_sha or qa.get("status") != "PASS":
         raise SystemExit("QA must pass and bind to exact source SHA")
     if qa.get("authority") != "INDEPENDENT_QA" or qa.get("test_exit_code") != 0 or qa.get("bandit_exit_code") != 0 or qa.get("dependency_audit_exit_code") != 0 or qa.get("static_security_scan") != "PASS":

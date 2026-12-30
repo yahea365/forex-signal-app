@@ -27,7 +27,7 @@ ROLE_NAMES = {
     "project_manager": "Bounded Factory Orchestrator",
     "architect": "ChatGPT",
     "executor": "Bounded Factory Executor",
-    "engineering_reviewer": "Qwen",
+    "engineering_reviewer": "Independent Engineering Reviewer",
     "market_reviewer": "Qwen",
     "quality_assurance": "Independent QA",
     "chief": "Chief",

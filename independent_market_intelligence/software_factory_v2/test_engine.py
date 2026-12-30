@@ -234,7 +234,7 @@ class FactoryV2Tests(unittest.TestCase):
         self.assertEqual(task["stage"], "INDEPENDENT_REVIEW")
         self.assertEqual(task["version"], version)
         self.assertEqual(task["evidence"]["implementation_sha_correction"]["previous_sha"], "b" * 40)
-        self.assertEqual(audit_count(self.db, self.task), 5)
+        self.assertEqual(audit_count(self.db, self.task), 6)
 
     def test_implementation_sha_correction_requires_chief_event(self):
         with self.assertRaises(FactoryError):

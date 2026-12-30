@@ -50,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation","IMI_CMD: FACTORY_TASK_QWEN_REVIEW":"factory_task_qwen_review","IMI_CMD: FACTORY_TASK_QA":"factory_task_qa","IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE":"factory_chief_approve_release","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QWEN_REVIEW":"factory_qwen_review","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation","IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW":"factory_task_engineering_review","IMI_CMD: FACTORY_TASK_QA":"factory_task_qa","IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE":"factory_chief_approve_release","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -814,9 +814,9 @@ jobs:
           echo "NO_GIT_PUSH=YES"
           echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
 
-      - name: Recreate exact IMI implementation tree and run task-specific Qwen review
-        id: factory_task_qwen_review
-        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QWEN_REVIEW' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+      - name: Recreate exact IMI implementation tree and run task-specific engineering review
+        id: factory_task_engineering_review
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -824,7 +824,7 @@ jobs:
           RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
           export PYTHONPATH="$SOURCE:$RUNTIME"
           DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
-          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json"
           DELIVERY_MODE="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
           import json,sys
           event=json.load(open(sys.argv[1]))
@@ -832,12 +832,12 @@ jobs:
           PY
           )"
           export IMI_DELIVERY_MODE="$DELIVERY_MODE"
-          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" "$DELIVERY_MODE" <<'PY'
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" "$DELIVERY_MODE" <<'PY'
           import json,sys
           task=json.load(open(sys.argv[1]))
           expected="READY_FOR_MERGE" if sys.argv[2]=="true" else "INDEPENDENT_REVIEW"
           if task.get("stage")!=expected or task.get("scope")!="IMI_ONLY":
-              raise SystemExit("task is not eligible for Qwen review: expected "+expected)
+              raise SystemExit("task is not eligible for engineering review: expected "+expected)
           PY
           WORKSPACE="$RUNNER_TEMP/imi-task-review-workspace"
           rm -rf "$WORKSPACE"
@@ -846,7 +846,7 @@ jobs:
             --manifest "$SOURCE/.imi-commands/build-manifest.json" \
             --workspace "$WORKSPACE" \
             --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json"
-          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" <<'PY'
+          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["implementation_sha"])
           PY
@@ -857,26 +857,25 @@ jobs:
           PY
           )"
           test "$EXPECTED_SHA" = "$ACTUAL_SHA"
-          export OLLAMA_URL="http://172.18.0.1:11434"
-          export IMI_QWEN_REVIEW_DIR="$RUNNER_TEMP/imi-command"
-          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_task_review.py" \
+          export IMI_ENGINEERING_REVIEW_DIR="$RUNNER_TEMP/imi-command"
+          python3 "$SOURCE/independent_market_intelligence/scripts/independent_engineering_review.py" \
             --workspace "$WORKSPACE" \
             --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json" \
             --output-dir "$RUNNER_TEMP/imi-command"
           if [ "$DELIVERY_MODE" = "false" ]; then
-            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QWEN.json" <<'PY'
+            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["version"])
           PY
           )"
-            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" <<'PY'
+            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["status"])
           PY
           )"
-            REVIEW_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" | awk '{print $1}')"
+            REVIEW_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" | awk '{print $1}')"
             export IMI_FACTORY_ROLE_CONTEXT=engineering_reviewer
-            export IMI_FACTORY_ACTOR="Qwen"
+            export IMI_FACTORY_ACTOR="Independent Engineering Reviewer"
             python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to TESTING \
               --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Qwen\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
               --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QWEN_TRANSITION.json"
@@ -988,14 +987,14 @@ jobs:
           export PYTHONPATH="$RUNTIME"
           DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
           python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json"
-          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" <<'PY'
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" <<'PY'
           import json,sys
           task=json.load(open(sys.argv[1])); review=json.load(open(sys.argv[2])); qa=json.load(open(sys.argv[3]))
           if task.get("stage")!="READY_FOR_MERGE" or task.get("scope")!="IMI_ONLY": raise SystemExit("task is not Chief-approved for delivery")
           if task.get("evidence",{}).get("chief_decision")!="APPROVE": raise SystemExit("Chief release approval evidence missing")
           expected=task.get("implementation_sha")
           if review.get("source_sha")!=expected or qa.get("source_sha")!=expected: raise SystemExit("review/QA source SHA differs from approved implementation")
-          if review.get("status") not in {"PASS","PASS_WITH_NOTES"} or qa.get("status")!="PASS": raise SystemExit("Qwen review or independent QA did not pass")
+          if review.get("status") not in {"PASS","PASS_WITH_NOTES"} or qa.get("status")!="PASS": raise SystemExit("engineering review or independent QA did not pass")
           PY
           EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" <<'PY'
           import json,sys
@@ -1012,7 +1011,7 @@ jobs:
             --workspace "$RUNNER_TEMP/imi-task-qa-workspace" \
             --output "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" \
             --source-sha "$EXPECTED_SHA" \
-            --review-report "$RUNNER_TEMP/imi-command/IMI_TASK_QWEN_REVIEW.json" \
+            --review-report "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" \
             --qa-report "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" \
             | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_RECEIPT.txt"
           test -s "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip"
@@ -1020,14 +1019,14 @@ jobs:
           echo "DELIVERY_REQUIRES_FINAL_HUMAN_REVIEW=YES"
           echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
 
-      - name: Run independent Qwen review of Software Factory v2
+      - name: Run independent engineering review of Software Factory v2
         id: factory_qwen_review
         if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW'"
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
           OLLAMA_URL: http://172.18.0.1:11434
-          IMI_QWEN_REVIEW_DIR: ${{ runner.temp }}/imi-command
+          IMI_ENGINEERING_REVIEW_DIR: ${{ runner.temp }}/imi-command
         run: |
           set -Eeuo pipefail
           export GITHUB_WORKSPACE="$SOURCE"

@@ -228,10 +228,12 @@ class FactoryV2Tests(unittest.TestCase):
                 self.db, self.task, "b" * 40, "c" * 40,
                 "Corrected duplicate patch application; exact single-application tree independently reproduced.",
                 "commit:chief-sha-correction",
+                "Implement the IMI master specification with bounded executor, non-Qwen independent review, independent QA, and explicit Chief release approval. Qwen remains PAUSED and is not invoked or required.",
             )
         task = get_task(self.db, self.task)
         self.assertEqual(task["implementation_sha"], "c" * 40)
         self.assertEqual(task["stage"], "INDEPENDENT_REVIEW")
+        self.assertIn("Qwen remains PAUSED", task["goal"])
         self.assertEqual(task["version"], version)
         self.assertEqual(task["evidence"]["implementation_sha_correction"]["previous_sha"], "b" * 40)
         self.assertEqual(audit_count(self.db, self.task), 6)

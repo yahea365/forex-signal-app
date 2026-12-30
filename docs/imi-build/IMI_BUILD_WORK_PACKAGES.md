@@ -27,7 +27,7 @@
 - Every stage transition binds role, authenticated event, task version, exact source SHA, and evidence.
 - A bounded executor works only in a disposable isolated workspace; no arbitrary shell commands from user manifests.
 - Worker has no GitHub write token, production secrets, broker credentials, or ELIA checkout.
-- Qwen review and QA are independent and bind to the same exact SHA.
+- A non-Qwen deterministic engineering review and independent QA bind to the same exact SHA; Qwen remains paused and is not a gate.
 - Malformed, stale, fabricated, or missing evidence blocks the task.
 - Final delivery is an artifact for review; no automatic commit, push, merge, or deploy.
 
@@ -64,7 +64,7 @@
 - No synthetic candidates or unsupported performance claims.
 
 ### WP-05 — AI advisory and invention lab
-- Qwen/Ollama output is advisory-only and schema validated.
+- Future AI-advisory integrations (including Qwen/Ollama) are advisory-only and schema validated; Qwen is paused and must not be invoked until separately reactivated.
 - Every recommendation includes evidence references, limitations, and confidence; malformed output is blocked.
 - Invention Lab proposals require offline tests and Chief approval before integration.
 - AI has no write access to production data, signal publication, broker execution, or Chief decisions.
@@ -94,7 +94,7 @@
 ### WP-10 — Release and handover
 - Source bundle and all outputs are versioned and checksummed.
 - Installation, upgrade, migration, rollback, restore, monitoring, and incident runbooks are complete.
-- Exact-SHA Qwen review and independent QA evidence accompany the delivery.
+- Exact-SHA deterministic engineering review and independent QA evidence accompany the delivery.
 - Every known limitation is documented; no partial prototype is described as complete.
 
 ## Delivery sequence

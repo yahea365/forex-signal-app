@@ -67,8 +67,8 @@ def main() -> int:
     qa = json.loads(qa_path.read_text(encoding="utf-8"))
     if review.get("source_sha") != args.source_sha or review.get("status") not in {"PASS", "PASS_WITH_NOTES"}:
         raise SystemExit("review must pass and bind to exact source SHA")
-    if review.get("authority") != "ADVISORY_ONLY_NOT_CHIEF_APPROVAL":
-        raise SystemExit("Qwen authority marker is missing or invalid")
+    if review.get("review_type") != "DETERMINISTIC_INDEPENDENT_ENGINEERING_REVIEW" or review.get("reviewer") != "Independent Engineering Reviewer":
+        raise SystemExit("independent non-Qwen engineering review identity is missing or invalid")
     if review.get("test_gaps"):
         raise SystemExit("Qwen review contains unresolved test gaps")
     if qa.get("source_sha") != args.source_sha or qa.get("status") != "PASS":

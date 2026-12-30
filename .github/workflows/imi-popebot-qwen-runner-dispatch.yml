@@ -824,13 +824,13 @@ jobs:
           python3 - "$MANIFEST" <<'PY'
           import json,re,sys
           d=json.load(open(sys.argv[1]))
-          required={"task_id","expected_old_sha","new_sha","reason","approval_ref"}
+          required={"task_id","expected_old_sha","new_sha","reason","approval_ref","corrected_goal"}
           if set(d)!=required or d["task_id"]!="310f3ff0757d":
               raise SystemExit("invalid Chief SHA correction manifest")
           for key in ("expected_old_sha","new_sha"):
               if not isinstance(d[key],str) or not re.fullmatch(r"[0-9a-f]{40}",d[key]):
                   raise SystemExit("invalid "+key)
-          if d["expected_old_sha"]==d["new_sha"] or not d["reason"] or not d["approval_ref"]:
+          if d["expected_old_sha"]==d["new_sha"] or not d["reason"] or not d["approval_ref"] or not d["corrected_goal"] or len(d["corrected_goal"])>2000:
               raise SystemExit("incomplete or no-op Chief SHA correction")
           PY
           python3 -m software_factory_v2.cli --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \

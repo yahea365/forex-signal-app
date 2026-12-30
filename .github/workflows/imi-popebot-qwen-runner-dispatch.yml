@@ -778,6 +778,7 @@ jobs:
             echo "CODE_EXECUTION_STARTED=NO"
             exit 0
           fi
+          sha256sum "$SOURCE/.imi-commands/patches/0001-wp00a-reuse-gap-matrix.patch" | tee "$RUNNER_TEMP/imi-command/WP00A_PATCH_SHA256.txt"
           WORKSPACE="$RUNNER_TEMP/imi-build-workspace"
           rm -rf "$WORKSPACE"
           export PYTHONPATH="$SOURCE:$RUNTIME"

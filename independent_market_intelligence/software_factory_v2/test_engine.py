@@ -167,7 +167,7 @@ class FactoryV2Tests(unittest.TestCase):
             transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "commit:implementation-approval"})
         with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
             transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "b" * 40})
-        with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_TASK_QWEN_REVIEW"):
+        with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW"):
             transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Qwen", {"reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS"})
         with self.role_event("quality_assurance", "IMI_CMD: FACTORY_TASK_QA"):
             transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "reviewed_sha": "b" * 40, "reviewer": "Qwen", "review_status": "PASS", "qa_status": "PASS", "test_run_url": "https://github.com/run/2"})

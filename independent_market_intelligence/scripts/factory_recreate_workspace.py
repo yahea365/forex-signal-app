@@ -40,14 +40,14 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
     git("update-ref", "--no-deref", "HEAD", manifest["base_sha"], cwd=workspace)
     git("read-tree", manifest["base_sha"], cwd=workspace)
     tracked_paths = git("ls-tree", "-r", "--name-only", manifest["base_sha"], cwd=workspace).splitlines()
-    allowed_paths = [p for p in tracked_paths if p.startswith(("independent_market_intelligence/", "docs/imi-build/"))]
+    allowed_paths = [p for p in tracked_paths if p.startswith(("independent_market_intelligence/", "imi-android/", "docs/imi-build/"))]
     hidden_paths = [p for p in tracked_paths if p not in allowed_paths]
     if not allowed_paths:
         raise RuntimeError("base commit contains no approved IMI source paths")
     if hidden_paths:
         git("update-index", "--skip-worktree", "--", *hidden_paths, cwd=workspace)
     git("checkout-index", "--", *allowed_paths, cwd=workspace)
-    allowed_root = {".git", "independent_market_intelligence", "docs"}
+    allowed_root = {".git", "independent_market_intelligence", "imi-android", "docs"}
     for candidate in list(workspace.iterdir()):
         if candidate.name not in allowed_root:
             if candidate.is_dir() and not any(candidate.rglob("*")):

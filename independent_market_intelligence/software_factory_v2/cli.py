@@ -40,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     rebind.add_argument("--new-sha", required=True)
     rebind.add_argument("--reason", required=True)
     rebind.add_argument("--approval-ref", required=True)
+    rebind.add_argument("--corrected-goal")
 
     args = parser.parse_args(argv)
     db_path = Path(args.db)
@@ -59,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
         from .engine import rebind_implementation_sha
         rebind_implementation_sha(
             db_path, args.id, args.expected_old_sha, args.new_sha,
-            args.reason, args.approval_ref,
+            args.reason, args.approval_ref, args.corrected_goal,
         )
         print(json.dumps({"task_id": args.id, "implementation_sha": args.new_sha, "status": "REBOUND_WITH_CHIEF_AUDIT"}))
     elif args.command == "transition":

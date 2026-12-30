@@ -34,6 +34,13 @@ def main(argv: list[str] | None = None) -> int:
     move.add_argument("--evidence", default="{}")
     move.add_argument("--expected-version", type=int)
 
+    rebind = sub.add_parser("rebind-implementation")
+    rebind.add_argument("--id", required=True)
+    rebind.add_argument("--expected-old-sha", required=True)
+    rebind.add_argument("--new-sha", required=True)
+    rebind.add_argument("--reason", required=True)
+    rebind.add_argument("--approval-ref", required=True)
+
     args = parser.parse_args(argv)
     db_path = Path(args.db)
     if args.command == "init":
@@ -48,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(get_task(db_path, args.id), ensure_ascii=False, sort_keys=True))
     elif args.command == "show-request":
         print(json.dumps(get_task_by_request_id(db_path, args.request_id), ensure_ascii=False, sort_keys=True))
+    elif args.command == "rebind-implementation":
+        from .engine import rebind_implementation_sha
+        rebind_implementation_sha(
+            db_path, args.id, args.expected_old_sha, args.new_sha,
+            args.reason, args.approval_ref,
+        )
+        print(json.dumps({"task_id": args.id, "implementation_sha": args.new_sha, "status": "REBOUND_WITH_CHIEF_AUDIT"}))
     elif args.command == "transition":
         task = get_task(db_path, args.id) if args.id else get_task_by_request_id(db_path, args.request_id)
         task_id = task["id"]

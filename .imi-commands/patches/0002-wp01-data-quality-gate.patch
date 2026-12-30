@@ -499,12 +499,12 @@ diff --git a/independent_market_intelligence/app/data/provider_client.py b/indep
 +    interval, limit, seconds = intervals[timeframe]
 +    base = "https://biquote.io"
 +    validate_https_provider_target(base, ("biquote.io",), label="BiQuote OHLC market data")
-+    owned = client is None
-+    http = client or httpx.Client(timeout=15.0, follow_redirects=False)
 +    current_value = now or datetime.now(timezone.utc)
 +    if current_value.tzinfo is None or current_value.utcoffset() is None:
 +        raise ValueError("now must be timezone-aware")
 +    current = current_value.astimezone(timezone.utc)
++    owned = client is None
++    http = client or httpx.Client(timeout=15.0, follow_redirects=False)
 +    try:
 +        response = http.get(
 +            f"{base}/api/{symbol}/ohlc",
@@ -779,12 +779,12 @@ diff --git a/independent_market_intelligence/app/data/biquote_live.py b/independ
 +    if isinstance(max_future_skew_seconds, bool) or not 0 <= max_future_skew_seconds <= 300:
 +        raise ValueError("max_future_skew_seconds must be between 0 and 300")
 +
-+    owned = client is None
-+    http = client or httpx.Client(timeout=12.0, follow_redirects=False)
 +    current_value = now or datetime.now(timezone.utc)
 +    if current_value.tzinfo is None or current_value.utcoffset() is None:
 +        raise ValueError("now must be timezone-aware")
 +    current = current_value.astimezone(timezone.utc)
++    owned = client is None
++    http = client or httpx.Client(timeout=12.0, follow_redirects=False)
 +    validate_https_provider_target(BIQUOTE_BASE, (BIQUOTE_HOST,), label="BiQuote live market data")
 +    quotes: list[dict[str, Any]] = []
 +    failures: list[dict[str, str]] = []

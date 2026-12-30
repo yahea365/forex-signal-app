@@ -29,6 +29,14 @@ def recreate(source: Path, manifest_source: Path, workspace: Path, receipt: Path
         raise RuntimeError("workspace must not already exist")
     manifest = load_manifest(manifest_source)
     git("clone", "--shared", "--no-checkout", str(source), str(workspace), cwd=source)
+    # The GitHub Actions checkout is intentionally shallow. Fetch only the
+    # manifest-pinned base commit when it is not already present; never trust
+    # an unpinned branch tip or alter the source checkout.
+    try:
+        git("cat-file", "-e", manifest["base_sha"] + "^{commit}", cwd=workspace)
+    except subprocess.CalledProcessError:
+        remote = git("remote", "get-url", "origin", cwd=source)
+        git("fetch", "--no-tags", "--depth=1", remote, manifest["base_sha"], cwd=workspace)
     git("update-ref", "--no-deref", "HEAD", manifest["base_sha"], cwd=workspace)
     git("read-tree", manifest["base_sha"], cwd=workspace)
     tracked_paths = git("ls-tree", "-r", "--name-only", manifest["base_sha"], cwd=workspace).splitlines()

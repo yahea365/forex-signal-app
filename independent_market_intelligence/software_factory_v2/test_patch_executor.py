@@ -159,7 +159,8 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             self.assertEqual(receipt["base_sha"], base_sha)
             self.assertEqual(source_file.read_text(encoding="utf-8"), "print('before')\n")
             self.assertEqual((workspace / "independent_market_intelligence/app/main.py").read_text(encoding="utf-8"), "print('after')\n")
-            self.assertFalse((workspace / "ELIA_QUANT").exists())\n            self.assertTrue((workspace / "imi-android/app/src/main/assets/index.html").is_file())
+            self.assertFalse((workspace / "ELIA_QUANT").exists())
+            self.assertTrue((workspace / "imi-android/app/src/main/assets/index.html").is_file())
             self.assertEqual(git(workspace, "rev-parse", "HEAD"), base_sha)
             self.assertTrue(receipt_path.is_file())
 

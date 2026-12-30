@@ -16,7 +16,7 @@ The product is signal and research oriented. Live trading, broker order executio
 
 - **Chief:** final decision authority for every published signal, newly proposed tool, architecture implementation gate, and release approval.
 - **SCALP, SWING, MULTI-DAY, FUTURE TURNING POINT:** four independent signal families. Each has a manager, distinct visual identity, specialist tools, independent analysis, evidence, and report.
-- **AI advisory family:** Qwen and Ollama are a fifth advisory family available to all four signal families and the Chief. It may research, critique, and recommend; it cannot publish signals, approve tools, change code, trade, or overrule the Chief.
+- **AI advisory family:** The AI advisory family is a fifth advisory capability for all four signal families and the Chief. Qwen/Ollama integration is a future target but is currently PAUSED and must not be invoked. It may research, critique, and recommend; it cannot publish signals, approve tools, change code, trade, or overrule the Chief.
 - **Popebot:** intended project manager and bounded executor only after its branch targeting, auto-merge-off, credential scope, and isolation are independently proven.
 - **Independent QA:** verifies implementation and tests; cannot approve or merge.
 - **ChatGPT:** architecture, technical direction, coordination, and review; no bypass of Chief approval.
@@ -103,7 +103,7 @@ The factory must provide one authenticated command to start an IMI build campaig
 3. Architecture: component diagrams, data contracts, threat model, migration plan, UI design system, and resource budget.
 4. Chief implementation authorization: authenticated owner decision bound to architecture SHA.
 5. Implementation: isolated temporary workspace and dedicated work branch; no access to ELIA paths or secrets; only approved task scope.
-6. Independent Qwen review: read-only, evidence-backed, exact-SHA review; malformed or fabricated output blocks.
+6. Independent engineering review: read-only, evidence-backed, exact-SHA review. Qwen is paused and must not be invoked or treated as a required gate; use the approved non-Qwen deterministic reviewer until separately reactivated.
 7. Independent QA: deterministic unit/integration/security tests against the same exact SHA; test reports and artifact hashes.
 8. Chief release decision: explicit authenticated approval tied to implementation SHA and review/QA evidence.
 9. Delivery: versioned source bundle, release notes, deployment/runbook, migration/rollback instructions, SBOM, test evidence, and checksums. Deliver for human review; no automatic merge, production deployment, or live trading.

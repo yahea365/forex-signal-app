@@ -246,5 +246,37 @@ class FactoryV2Tests(unittest.TestCase):
             )
 
 
+    def test_chief_can_approve_next_work_package_only_after_exact_sha_qa(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION"):
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "commit:implementation-approval"})
+        with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "b" * 40})
+        with self.role_event("engineering_reviewer", "IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW"):
+            transition_task(self.db, self.task, "TESTING", "engineering_reviewer", "Independent Engineering Reviewer", {"reviewed_sha": "b" * 40, "reviewer": "Independent Engineering Reviewer", "review_status": "PASS"})
+        with self.role_event("quality_assurance", "IMI_CMD: FACTORY_TASK_QA"):
+            transition_task(self.db, self.task, "CHIEF_APPROVAL", "quality_assurance", "Independent QA", {"tested_sha": "b" * 40, "reviewed_sha": "b" * 40, "reviewer": "Independent Engineering Reviewer", "review_status": "PASS", "qa_status": "PASS", "test_run_url": "https://github.com/run/qa"})
+        evidence = {
+            "chief_decision": "APPROVE_NEXT_WORK_PACKAGE",
+            "previous_qa_sha": "b" * 40,
+            "work_package_id": "WP-01-DATA-QUALITY-GATE",
+            "acceptance_criteria": ["adapter provenance is explicit", "stale and malformed quotes fail closed"],
+            "approval_ref": "owner-instruction:continue-and-build",
+            "reason": "Owner directed continuation of the approved IMI build program.",
+        }
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE"):
+            with self.assertRaises(FactoryError):
+                transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {**evidence, "previous_qa_sha": "c" * 40})
+            version = transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", evidence)
+        task = get_task(self.db, self.task)
+        self.assertEqual(task["stage"], "IMPLEMENTATION")
+        self.assertEqual(task["version"], version)
+        self.assertEqual(task["evidence"]["work_package_id"], "WP-01-DATA-QUALITY-GATE")
+        self.assertEqual(audit_count(self.db, self.task), 7)
+
+
 if __name__ == "__main__":
     unittest.main()

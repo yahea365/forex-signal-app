@@ -144,7 +144,10 @@ def apply_bundle(workspace: Path, manifest_path: Path, output: Path) -> dict:
 
     # Include newly created, non-ignored files in the exact change set.
     # git diff omits untracked files unless they are marked intent-to-add.
-    untracked = git(workspace, "ls-files", "--others", "--exclude-standard").splitlines()
+    untracked = [
+        target for target in git(workspace, "ls-files", "--others", "--exclude-standard").splitlines()
+        if not target.startswith(".imi-commands/")
+    ]
     for target in untracked:
         validate_target_path(target)
     if untracked:

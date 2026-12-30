@@ -817,7 +817,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
-          export PYTHONPATH="$SOURCE:$RUNTIME"
+          export PYTHONPATH="$SOURCE/independent_market_intelligence:$RUNTIME"
           export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
           export IMI_FACTORY_ACTOR="Chief"
           MANIFEST="$SOURCE/.imi-commands/chief-rebind.json"

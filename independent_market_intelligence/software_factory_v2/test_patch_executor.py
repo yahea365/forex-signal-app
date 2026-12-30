@@ -117,6 +117,12 @@ class FactoryPatchExecutorTests(unittest.TestCase):
                 with self.assertRaises(MODULE.ExecutorError):
                     MODULE.validate_target_path(target)
 
+    def test_android_client_path_is_inside_imi_allowlist(self):
+        self.assertEqual(
+            MODULE.validate_target_path("imi-android/app/src/main/assets/index.html"),
+            "imi-android/app/src/main/assets/index.html",
+        )
+
     def test_patch_rejects_symbolic_link_mode(self):
         patch = (
             "diff --git a/independent_market_intelligence/app/link b/independent_market_intelligence/app/link\n"

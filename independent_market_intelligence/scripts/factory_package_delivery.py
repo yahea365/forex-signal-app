@@ -10,7 +10,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-ALLOWED_PREFIXES = ("independent_market_intelligence/", "docs/imi-build/")
+ALLOWED_PREFIXES = ("independent_market_intelligence/", "imi-android/", "docs/imi-build/")
 ALLOWED_ROOT_FILES = {
     "requirements.txt", "requirements-runtime.txt", "pyproject.toml",
     "Dockerfile", "docker-compose.yml", "docker-compose.yaml",
@@ -109,7 +109,7 @@ def main() -> int:
         for item in files:
             archive.write(workspace / item["path"], item["path"])
         archive.writestr("DELIVERY_MANIFEST.json", json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
-        archive.write(review_path, "evidence/QWEN_REVIEW.json")
+        archive.write(review_path, "evidence/INDEPENDENT_ENGINEERING_REVIEW.json")
         archive.write(qa_path, "evidence/QA_REPORT.json")
     print("DELIVERY_STATUS=DELIVERED_FOR_CHIEF_REVIEW")
     print("DELIVERY_FILE_COUNT=" + str(len(files)))

@@ -275,7 +275,7 @@ class FactoryV2Tests(unittest.TestCase):
         self.assertEqual(task["stage"], "IMPLEMENTATION")
         self.assertEqual(task["version"], version)
         self.assertEqual(task["evidence"]["work_package_id"], "WP-01-DATA-QUALITY-GATE")
-        self.assertEqual(audit_count(self.db, self.task), 7)
+        self.assertEqual(audit_count(self.db, self.task), 8)
 
 
 if __name__ == "__main__":

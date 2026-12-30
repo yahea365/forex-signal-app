@@ -21,7 +21,8 @@ ROLE_STAGE = {
     ("IMPLEMENTATION", "INDEPENDENT_REVIEW"): "executor",
     ("INDEPENDENT_REVIEW", "TESTING"): "engineering_reviewer",
     ("TESTING", "CHIEF_APPROVAL"): "quality_assurance",
-    ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",\n    ("CHIEF_APPROVAL", "IMPLEMENTATION"): "chief",
+    ("CHIEF_APPROVAL", "READY_FOR_MERGE"): "chief",
+    ("CHIEF_APPROVAL", "IMPLEMENTATION"): "chief",
 }
 ROLE_NAMES = {
     "project_manager": "Bounded Factory Orchestrator",
@@ -138,7 +139,8 @@ def _chief_context() -> bool:
             return ref == "refs/heads/imi/popebot-qwen-workbench" and marker in {
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION",
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE",
-                "IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",\n                "IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE",
+                "IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",
+                "IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE",
             }
         return False
     except Exception:

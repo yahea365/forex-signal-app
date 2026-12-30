@@ -877,8 +877,8 @@ jobs:
             export IMI_FACTORY_ROLE_CONTEXT=engineering_reviewer
             export IMI_FACTORY_ACTOR="Independent Engineering Reviewer"
             python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to TESTING \
-              --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Qwen\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
-              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QWEN_TRANSITION.json"
+              --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Independent Engineering Reviewer\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
+              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_ENGINEERING_REVIEW_TRANSITION.json"
           else
             echo "DELIVERY_MODE=REVIEW_ONLY_NO_TASK_TRANSITION"
           fi

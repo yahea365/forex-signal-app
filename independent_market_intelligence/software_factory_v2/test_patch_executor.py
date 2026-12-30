@@ -32,11 +32,14 @@ class FactoryPatchExecutorTests(unittest.TestCase):
     def make_workspace(self, root: Path) -> tuple[Path, str, Path]:
         workspace = root / "workspace"
         (workspace / "independent_market_intelligence" / "app").mkdir(parents=True)
-        (workspace / "docs" / "imi-build").mkdir(parents=True)\n        (workspace / "imi-android" / "app" / "src" / "main" / "assets").mkdir(parents=True)
+        (workspace / "docs" / "imi-build").mkdir(parents=True)
+        android_assets = workspace / "imi-android" / "app" / "src" / "main" / "assets"
+        android_assets.mkdir(parents=True)
         (workspace / ".imi-commands" / "patches").mkdir(parents=True)
         source = workspace / "independent_market_intelligence" / "app" / "main.py"
         source.write_text("print('before')\n", encoding="utf-8")
         (workspace / "docs" / "imi-build" / "spec.md").write_text("# IMI\n", encoding="utf-8")
+        (android_assets / "index.html").write_text("<html>IMI</html>", encoding="utf-8")
         (workspace / "ELIA_QUANT").mkdir()
         (workspace / "ELIA_QUANT" / "private.txt").write_text("must not be checked out")
         git(workspace, "init", "-q")

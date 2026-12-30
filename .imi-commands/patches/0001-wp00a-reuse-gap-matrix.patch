@@ -2,11 +2,6 @@ diff --git a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md b/docs/imi-build/IMI_
 --- a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 +++ b/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 @@ -65,0 +66,43 @@
- - No access to or changes in ELIA QUANT, ELIA98, or YK65.
- - No SQLite migration, schema migration, production service restart, or package install as part of this source inventory.
- - No live data claims based only on mock/synthetic fixtures.
- - No live trading, broker execution, automatic signal publication, merge, or deployment.
-
 +## 6. WP-00A reuse and gap matrix — 2026-12-30
 +
 +**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`

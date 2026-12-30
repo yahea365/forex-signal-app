@@ -839,6 +839,7 @@ jobs:
             --new-sha "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["new_sha"])')" \
             --reason "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["reason"])')" \
             --approval-ref "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["approval_ref"])')" \
+            --corrected-goal "$(python3 -c 'import json;print(json.load(open(\"$MANIFEST\"))[\"corrected_goal\"])')" \
             | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_SHA_CORRECTION.json"
           echo "QWEN=PAUSED"
           echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"

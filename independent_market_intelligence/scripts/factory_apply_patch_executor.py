@@ -10,7 +10,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-ALLOWED_PREFIXES = ("independent_market_intelligence/", "docs/imi-build/")
+ALLOWED_PREFIXES = ("independent_market_intelligence/", "imi-android/", "docs/imi-build/")
 PATCH_ROOT = ".imi-commands/patches"
 REQUEST_ID = "IMI-BUILD-20261229-001"
 TASK_ID = "310f3ff0757d"

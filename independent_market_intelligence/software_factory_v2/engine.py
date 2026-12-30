@@ -28,7 +28,7 @@ ROLE_NAMES = {
     "architect": "ChatGPT",
     "executor": "Bounded Factory Executor",
     "engineering_reviewer": "Independent Engineering Reviewer",
-    "market_reviewer": "Qwen",
+    "market_reviewer": "Paused (Qwen)",
     "quality_assurance": "Independent QA",
     "chief": "Chief",
 }

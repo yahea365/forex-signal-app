@@ -1,7 +1,7 @@
 diff --git a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md b/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 --- a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 +++ b/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
-@@ -61,5 +61,59 @@
+@@ -61,5 +61,49 @@
  - No access to or changes in ELIA QUANT, ELIA98, or YK65.
  - No SQLite migration, schema migration, production service restart, or package install as part of this source inventory.
  - No live data claims based only on mock/synthetic fixtures.

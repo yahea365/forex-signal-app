@@ -38,7 +38,7 @@ Popebot's installed worker is not enabled. Its stock worker path has an unverifi
 
 The patch executor:
 - Accepts only a strict manifest with a fixed task ID, request ID, base Git SHA, patch paths, and SHA-256 hashes.
-- Materializes only `independent_market_intelligence/` and `docs/imi-build/` into the disposable worktree. Non-IMI files are not checked out.
+- Materializes only `independent_market_intelligence/`, `imi-android/`, and `docs/imi-build/` into the disposable worktree. Non-IMI files are not checked out.
 - Rejects paths outside the IMI/docs allowlist, path traversal, deletions, symlinks, credentials, environment secrets, and runtime databases.
 - Uses fixed Git operations only; manifests cannot contain shell commands or arbitrary code to execute.
 - Computes a Git tree SHA without creating a commit.

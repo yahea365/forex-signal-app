@@ -1,0 +1,13 @@
+{
+    "operation": "apply_approved_patch",
+    "task_id": "310f3ff0757d",
+    "request_id": "IMI-BUILD-20261229-001",
+    "scope": "IMI_ONLY",
+    "base_sha": "f3cfbb3e729157a8f521fd78217463c274fa7779",
+    "patches": [
+        {
+            "path": ".imi-commands/patches/0001-wp00a-reuse-gap-matrix.patch",
+            "sha256": "2fa994224e95f76a012ea49fd45751fffe8a984d801e9bc8de8dd7a4eaeb1cb2"
+        }
+    ]
+}

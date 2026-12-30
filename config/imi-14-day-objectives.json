@@ -1,0 +1,32 @@
+{
+  "program": "IMI Autonomous Quantitative Research Lab",
+  "target_window_days": 14,
+  "targets": {
+    "scalp_opportunities_per_day": {"min": 15, "max": 20},
+    "swing_opportunities_per_day": {"min": 1, "max": 3},
+    "multi_day_opportunities_per_day": {"target": 1},
+    "win_rate_percent": {"operator": ">", "target": 70},
+    "net_expectancy": {"operator": ">", "target": 0}
+  },
+  "target_status": "stretch_goal_not_guaranteed",
+  "signal_policy": {
+    "never_fabricate_or_duplicate_to_meet_volume": true,
+    "unverified_or_stale_data_action": "WAIT",
+    "reversal_requires_confirmation": true,
+    "candidate_and_actionable_signals_reported_separately": true,
+    "win_rate_claim_requires_independent_forward_test_and_sample_size": true,
+    "include_spread_slippage_commission_and_funding": true,
+    "broker_execution_enabled": false
+  },
+  "promotion_gates": {
+    "strategy_to_actionable_signals": "human_approval_after_out_of_sample_and_forward_test",
+    "merge": "explicit_owner_approval",
+    "deploy": "explicit_owner_approval",
+    "live_broker_execution": "separate_explicit_authorization"
+  },
+  "evaluation": {
+    "nightly": ["data_freshness", "signal_volume_by_horizon", "candidate_to_signal_conversion", "outcomes", "net_expectancy", "drawdown", "regime_performance", "calibration", "duplicates", "provider_errors", "strategy_drift"],
+    "weekly": ["baseline_vs_challenger", "ablation", "weak_method_repair_or_disable_proposal", "new_tool_or_model_review", "risk_and_quality_report", "chief_and_external_advisor_brief"],
+    "reports_must_include": ["target_vs_actual", "sample_size", "uncertainty", "validated_status", "costs", "risk", "incidents", "next_actions"]
+  }
+}

@@ -1,0 +1,1684 @@
+diff --git a/independent_market_intelligence/app/data/provider_client.py b/independent_market_intelligence/app/data/provider_client.py
+--- a/independent_market_intelligence/app/data/provider_client.py
++++ b/independent_market_intelligence/app/data/provider_client.py
+@@ -1,301 +1,284 @@
+-"""Configured HTTPS market-data provider adapter; never synthesizes candles."""
+-from __future__ import annotations
+-
+-import os
+-from dataclasses import dataclass
+-from typing import Any
+-
+-import httpx
+-
+-from app.data.snapshot_registry import SnapshotRegistry
+-from app.data.egress_policy import validate_https_provider_target
+-
+-
+-class ProviderNotConfigured(RuntimeError):
+-    pass
+-
+-
+-class ProviderContractError(ValueError):
+-    pass
+-
+-
+-@dataclass(frozen=True)
+-class ProviderConfig:
+-    base_url: str
+-    token: str
+-    provider_id: str
+-    license_reference: str
+-    dataset_id: str
+-    allowed_hosts: tuple[str, ...]
+-    timeout_seconds: float = 20.0
+-
+-    @classmethod
+-    def from_env(cls) -> "ProviderConfig":
+-        values = {
+-            "IMI_MARKET_DATA_URL": os.getenv("IMI_MARKET_DATA_URL", "").strip(),
+-            "IMI_MARKET_DATA_TOKEN": os.getenv("IMI_MARKET_DATA_TOKEN", "").strip(),
+-            "IMI_PROVIDER_ID": os.getenv("IMI_PROVIDER_ID", "").strip(),
+-            "IMI_PROVIDER_LICENSE_REF": os.getenv("IMI_PROVIDER_LICENSE_REF", "").strip(),
+-            "IMI_PROVIDER_DATASET_ID": os.getenv("IMI_PROVIDER_DATASET_ID", "").strip(),
+-            "IMI_ALLOWED_PROVIDER_HOSTS": os.getenv("IMI_ALLOWED_PROVIDER_HOSTS", "").strip(),
+-        }
+-        missing = [key for key, value in values.items() if not value]
+-        if missing:
+-            raise ProviderNotConfigured("Market-data provider configuration is incomplete: " + ", ".join(missing))
+-        allowed_hosts = tuple(item.strip() for item in values["IMI_ALLOWED_PROVIDER_HOSTS"].split(",") if item.strip())
+-        try:
+-            validate_https_provider_target(
+-                values["IMI_MARKET_DATA_URL"], allowed_hosts, label="Market-data provider")
+-        except ValueError as exc:
+-            raise ProviderNotConfigured(str(exc)) from exc
+-        return cls(
+-            base_url=values["IMI_MARKET_DATA_URL"].rstrip("/"),
+-            token=values["IMI_MARKET_DATA_TOKEN"],
+-            provider_id=values["IMI_PROVIDER_ID"],
+-            license_reference=values["IMI_PROVIDER_LICENSE_REF"],
+-            dataset_id=values["IMI_PROVIDER_DATASET_ID"],
+-            allowed_hosts=allowed_hosts,
+-        )
+-
+-
+-def validate_provider_payload(
+-    payload: Any, *, config: ProviderConfig, symbol: str, timeframe: str,
+-) -> dict:
+-    if not isinstance(payload, dict):
+-        raise ProviderContractError("Provider response must be a JSON object")
+-    required = ("provider_id", "dataset_id", "license_reference", "snapshot_id",
+-                "source_timestamp", "symbol", "timeframe", "candles")
+-    if any(not payload.get(key) for key in required):
+-        raise ProviderContractError("Provider response is missing required provenance or candle fields")
+-    if payload["provider_id"] != config.provider_id:
+-        raise ProviderContractError("Provider identity does not match server configuration")
+-    if payload["dataset_id"] != config.dataset_id:
+-        raise ProviderContractError("Dataset identity does not match server configuration")
+-    if payload["license_reference"] != config.license_reference:
+-        raise ProviderContractError("Provider license reference does not match server configuration")
+-    if str(payload["symbol"]).upper() != symbol.upper():
+-        raise ProviderContractError("Provider returned a different symbol than requested")
+-    if str(payload["timeframe"]).upper() != timeframe.upper():
+-        raise ProviderContractError("Provider returned a different timeframe than requested")
+-
+-    snapshot = {
+-        "snapshot_id": str(payload["snapshot_id"]),
+-        "symbol": str(payload["symbol"]),
+-        "timeframe": str(payload["timeframe"]),
+-        "source": config.provider_id,
+-        "source_timestamp": payload["source_timestamp"],
+-        "source_license_ref": payload["license_reference"],
+-        "provider_dataset_id": payload["dataset_id"],
+-        "candles": payload["candles"],
+-    }
+-    try:
+-        SnapshotRegistry.normalize_and_validate(snapshot)
+-    except (ValueError, TypeError) as exc:
+-        raise ProviderContractError(f"Provider candle contract failed: {exc}") from exc
+-    return snapshot
+-
+-
+-def fetch_provider_snapshot(
+-    symbol: str,
+-    timeframe: str,
+-    *,
+-    config: ProviderConfig | None = None,
+-    client: httpx.Client | None = None,
+-) -> dict:
+-    """Fetch only from configured licensed HTTPS provider and validate its payload."""
+-    default_provider = "generic" if config is not None else "biquote"
+-    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", default_provider).strip().lower()
+-    if selected_provider == "biquote":
+-        return fetch_biquote_snapshot(symbol, timeframe, client=client)
+-    if selected_provider == "yahoo":
+-        return fetch_yahoo_snapshot(symbol, timeframe, client=client)
+-    if selected_provider == "stooq":
+-        from app.data.free_public_adapters import fetch_stooq_snapshot, FreeSourceUnavailable
+-        try:
+-            payload = fetch_stooq_snapshot(symbol, timeframe, env=os.environ, client=client)
+-            config = ProviderConfig(
+-                base_url="https://stooq.com", token="free-public-access",
+-                provider_id=payload["provider_id"], license_reference=payload["license_reference"],
+-                dataset_id=payload["dataset_id"], allowed_hosts=("stooq.com",),
+-            )
+-            return validate_provider_payload(payload, config=config, symbol=symbol, timeframe=timeframe)
+-        except FreeSourceUnavailable as exc:
+-            raise ProviderNotConfigured(str(exc)) from exc
+-    config = config or ProviderConfig.from_env()
+-    try:
+-        validate_https_provider_target(config.base_url, config.allowed_hosts, label="Market-data provider")
+-    except ValueError as exc:
+-        raise ProviderNotConfigured(str(exc)) from exc
+-    symbol = symbol.strip().upper()
+-    timeframe = timeframe.strip().upper()
+-    if not symbol or not timeframe:
+-        raise ValueError("symbol and timeframe are required")
+-    owned_client = client is None
+-    http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
+-    try:
+-        response = http.get(
+-            f"{config.base_url}/v1/candles/snapshot",
+-            params={"symbol": symbol, "timeframe": timeframe},
+-            headers={"Authorization": f"Bearer {config.token}",
+-                     "Accept": "application/json"},
+-        )
+-        response.raise_for_status()
+-        try:
+-            payload = response.json()
+-        except ValueError as exc:
+-            raise ProviderContractError("Provider response is not valid JSON") from exc
+-        return validate_provider_payload(payload, config=config,
+-                                         symbol=symbol, timeframe=timeframe)
+-    except httpx.HTTPStatusError as exc:
+-        raise ProviderContractError(f"Market-data provider returned HTTP {exc.response.status_code}") from exc
+-    except httpx.RequestError as exc:
+-        raise ProviderContractError("Market-data provider request failed; no fallback or synthetic candles used") from exc
+-    finally:
+-        if owned_client:
+-            http.close()
+-
+-
+-def fetch_biquote_snapshot(
+-    symbol: str,
+-    timeframe: str,
+-    *,
+-    client: httpx.Client | None = None,
+-    now=None,
+-    require_fresh: bool = True,
+-) -> dict:
+-    """Build an immutable snapshot from BiQuote's documented OHLC endpoint.
+-
+-    Only completed, non-backfilled bars are admitted. The endpoint is public and
+-    keyless; this adapter records attribution and does not imply a redistribution
+-    licence or validated trading edge.
+-    """
+-    import hashlib
+-    import json
+-    from datetime import datetime, timezone, timedelta
+-    from app.data.egress_policy import validate_https_provider_target
+-
+-    intervals = {
+-        "M1": ("1m", 300, 60),
+-        "M5": ("5m", 288, 5 * 60),
+-        "M15": ("15m", 192, 15 * 60),
+-        "M30": ("30m", 192, 30 * 60),
+-        "H1": ("1h", 168, 60 * 60),
+-        "H4": ("4h", 180, 4 * 60 * 60),
+-        "D1": ("1d", 500, 24 * 60 * 60),
+-    }
+-    symbol = str(symbol).strip().upper()
+-    timeframe = str(timeframe).strip().upper()
+-    if symbol not in {"EURUSD", "GBPUSD", "USDJPY", "DXY"}:
+-        raise ProviderNotConfigured("BiQuote chart candles are allowlisted only for EURUSD, GBPUSD, USDJPY and DXY")
+-    if timeframe not in intervals:
+-        raise ProviderNotConfigured("BiQuote signal timeframe must be M5, M15, H1 or D1")
+-    interval, limit, seconds = intervals[timeframe]
+-    base = "https://biquote.io"
+-    validate_https_provider_target(base, ("biquote.io",), label="BiQuote OHLC market data")
+-    owned = client is None
+-    http = client or httpx.Client(timeout=15.0, follow_redirects=False)
+-    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+-    try:
+-        response = http.get(
+-            f"{base}/api/{symbol}/ohlc",
+-            params={"interval": interval, "limit": limit},
+-            headers={"Accept": "application/json", "Cache-Control": "no-cache"},
+-        )
+-        if response.status_code == 429:
+-            raise ProviderNotConfigured("BiQuote OHLC rate limit reached; retry after provider cooldown")
+-        response.raise_for_status()
+-        try:
+-            raw = response.json()
+-        except ValueError as exc:
+-            raise ProviderContractError("BiQuote OHLC response is not valid JSON") from exc
+-        if not isinstance(raw, dict) or str(raw.get("symbol", "")).upper() != symbol:
+-            raise ProviderContractError("BiQuote OHLC symbol/response contract mismatch")
+-        if str(raw.get("interval", "")).lower() != interval:
+-            raise ProviderContractError("BiQuote OHLC interval/response contract mismatch")
+-        bars = raw.get("bars")
+-        if not isinstance(bars, list):
+-            raise ProviderContractError("BiQuote OHLC bars array is missing")
+-        candles = []
+-        for bar in bars:
+-            if not isinstance(bar, dict) or bar.get("isOpen") is True or bar.get("backfilled") is True:
+-                continue
+-            stamp = bar.get("openTime")
+-            if not isinstance(stamp, str) or not stamp.strip():
+-                continue
+-            try:
+-                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+-                if parsed.tzinfo is None or parsed.utcoffset() is None:
+-                    continue
+-                stamp = parsed.astimezone(timezone.utc).isoformat()
+-                values = {key: float(bar[key]) for key in ("open", "high", "low", "close")}
+-            except (KeyError, TypeError, ValueError, OverflowError):
+-                continue
+-            candles.append({"timestamp": stamp, **values})
+-        candles.sort(key=lambda row: row["timestamp"])
+-        if len(candles) < 120:
+-            raise ProviderNotConfigured(
+-                f"BiQuote supplied only {len(candles)} eligible closed bars for {symbol} {timeframe}; 120 required"
+-            )
+-        # The source timestamp is retrieval time; candle freshness is independently
+-        # checked against the most recent completed bar's close time.
+-        latest_open = datetime.fromisoformat(candles[-1]["timestamp"].replace("Z", "+00:00"))
+-        age = (current - (latest_open + timedelta(seconds=seconds))).total_seconds()
+-        if age < -seconds:
+-            raise ProviderNotConfigured("BiQuote latest completed candle has an invalid future timestamp")
+-        if require_fresh and age > max(seconds * 3, 900):
+-            raise ProviderNotConfigured("BiQuote latest completed candle is stale; fresh data is required for signal generation")
+-        dataset_id = f"BIQUOTE:{symbol}:{interval}:CLOSED_NON_BACKFILLED"
+-        identity = json.dumps(
+-            {"symbol": symbol, "timeframe": timeframe, "dataset_id": dataset_id,
+-             "source_timestamp": current.isoformat(), "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False
+-        )
+-        snapshot_id = "biquote-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+-        snapshot = {
+-            "snapshot_id": snapshot_id,
+-            "symbol": symbol,
+-            "timeframe": timeframe,
+-            "source": "BIQUOTE_PUBLIC_MT5_FEED",
+-            "source_timestamp": current.isoformat(),
+-            "source_license_ref": "BIQUOTE_PUBLIC_API_DOCUMENTATION_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED",
+-            "provider_dataset_id": dataset_id,
+-            "candles": candles,
+-        }
+-        try:
+-            SnapshotRegistry.normalize_and_validate(snapshot)
+-        except (ValueError, TypeError) as exc:
+-            raise ProviderContractError(f"BiQuote OHLC snapshot validation failed: {exc}") from exc
+-        return snapshot
+-    except httpx.HTTPStatusError as exc:
+-        raise ProviderContractError(f"BiQuote OHLC returned HTTP {exc.response.status_code}") from exc
+-    except httpx.RequestError as exc:
+-        raise ProviderContractError("BiQuote OHLC request failed; no fallback or synthetic candles used") from exc
+-    finally:
+-        if owned:
+-            http.close()
+-
+-
+-def fetch_yahoo_snapshot(symbol: str, timeframe: str, *, client: httpx.Client | None = None) -> dict:
+-    """Adapt Yahoo personal/research chart history into the IMI immutable snapshot contract."""
+-    from app.data.free_public_adapters import fetch_yahoo_daily_history
+-    import hashlib
+-    import json
+-
+-    payload = fetch_yahoo_daily_history(symbol, timeframe, client=client)
+-    provider_id = payload["provider_id"]
+-    license_reference = "YAHOO_FINANCE_PERSONAL_RESEARCH_ONLY_NO_REDISTRIBUTION"
+-    dataset_id = payload["dataset_id"]
+-    candles = payload["candles"]
+-    source_timestamp = candles[-1]["timestamp"]
+-    identity = json.dumps({"symbol": symbol.upper(), "timeframe": timeframe.upper(),
+-                            "dataset_id": dataset_id, "source_timestamp": source_timestamp,
+-                            "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False)
+-    snapshot_id = "yahoo-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
+-    standard = {"provider_id": provider_id, "dataset_id": dataset_id,
+-                "license_reference": license_reference, "snapshot_id": snapshot_id,
+-                "source_timestamp": source_timestamp, "symbol": symbol.upper(),
+-                "timeframe": timeframe.upper(), "candles": candles}
+-    config = ProviderConfig(base_url="https://query1.finance.yahoo.com", token="public-research",
+-                            provider_id=provider_id, license_reference=license_reference,
+-                            dataset_id=dataset_id, allowed_hosts=("query1.finance.yahoo.com",))
+-    return validate_provider_payload(standard, config=config, symbol=symbol, timeframe=timeframe)
+-
++"""Configured HTTPS market-data provider adapter; never synthesizes candles."""
++from __future__ import annotations
++
++import os
++from dataclasses import dataclass
++from typing import Any
++
++import httpx
++
++from app.data.snapshot_registry import SnapshotRegistry
++from app.data.egress_policy import validate_https_provider_target
++
++
++class ProviderNotConfigured(RuntimeError):
++    pass
++
++
++class ProviderContractError(ValueError):
++    pass
++
++
++@dataclass(frozen=True)
++class ProviderConfig:
++    base_url: str
++    token: str
++    provider_id: str
++    license_reference: str
++    dataset_id: str
++    allowed_hosts: tuple[str, ...]
++    timeout_seconds: float = 20.0
++
++    @classmethod
++    def from_env(cls) -> "ProviderConfig":
++        values = {
++            "IMI_MARKET_DATA_URL": os.getenv("IMI_MARKET_DATA_URL", "").strip(),
++            "IMI_MARKET_DATA_TOKEN": os.getenv("IMI_MARKET_DATA_TOKEN", "").strip(),
++            "IMI_PROVIDER_ID": os.getenv("IMI_PROVIDER_ID", "").strip(),
++            "IMI_PROVIDER_LICENSE_REF": os.getenv("IMI_PROVIDER_LICENSE_REF", "").strip(),
++            "IMI_PROVIDER_DATASET_ID": os.getenv("IMI_PROVIDER_DATASET_ID", "").strip(),
++            "IMI_ALLOWED_PROVIDER_HOSTS": os.getenv("IMI_ALLOWED_PROVIDER_HOSTS", "").strip(),
++        }
++        missing = [key for key, value in values.items() if not value]
++        if missing:
++            raise ProviderNotConfigured("Market-data provider configuration is incomplete: " + ", ".join(missing))
++        allowed_hosts = tuple(item.strip() for item in values["IMI_ALLOWED_PROVIDER_HOSTS"].split(",") if item.strip())
++        try:
++            validate_https_provider_target(
++                values["IMI_MARKET_DATA_URL"], allowed_hosts, label="Market-data provider")
++        except ValueError as exc:
++            raise ProviderNotConfigured(str(exc)) from exc
++        return cls(
++            base_url=values["IMI_MARKET_DATA_URL"].rstrip("/"),
++            token=values["IMI_MARKET_DATA_TOKEN"],
++            provider_id=values["IMI_PROVIDER_ID"],
++            license_reference=values["IMI_PROVIDER_LICENSE_REF"],
++            dataset_id=values["IMI_PROVIDER_DATASET_ID"],
++            allowed_hosts=allowed_hosts,
++        )
++
++
++def validate_provider_payload(
++    payload: Any, *, config: ProviderConfig, symbol: str, timeframe: str,
++) -> dict:
++    if not isinstance(payload, dict):
++        raise ProviderContractError("Provider response must be a JSON object")
++    required = ("provider_id", "dataset_id", "license_reference", "snapshot_id",
++                "source_timestamp", "symbol", "timeframe", "candles")
++    if any(not payload.get(key) for key in required):
++        raise ProviderContractError("Provider response is missing required provenance or candle fields")
++    if payload["provider_id"] != config.provider_id:
++        raise ProviderContractError("Provider identity does not match server configuration")
++    if payload["dataset_id"] != config.dataset_id:
++        raise ProviderContractError("Dataset identity does not match server configuration")
++    if payload["license_reference"] != config.license_reference:
++        raise ProviderContractError("Provider license reference does not match server configuration")
++    if str(payload["symbol"]).upper() != symbol.upper():
++        raise ProviderContractError("Provider returned a different symbol than requested")
++    if str(payload["timeframe"]).upper() != timeframe.upper():
++        raise ProviderContractError("Provider returned a different timeframe than requested")
++
++    snapshot = {
++        "snapshot_id": str(payload["snapshot_id"]),
++        "symbol": str(payload["symbol"]),
++        "timeframe": str(payload["timeframe"]),
++        "source": config.provider_id,
++        "source_timestamp": payload["source_timestamp"],
++        "source_license_ref": payload["license_reference"],
++        "provider_dataset_id": payload["dataset_id"],
++        "candles": payload["candles"],
++    }
++    try:
++        SnapshotRegistry.normalize_and_validate(snapshot)
++    except (ValueError, TypeError) as exc:
++        raise ProviderContractError(f"Provider candle contract failed: {exc}") from exc
++    return snapshot
++
++
++def fetch_provider_snapshot(
++    symbol: str,
++    timeframe: str,
++    *,
++    config: ProviderConfig | None = None,
++    client: httpx.Client | None = None,
++) -> dict:
++    """Fetch only from configured licensed HTTPS provider and validate its payload."""
++    default_provider = "generic" if config is not None else "biquote"
++    selected_provider = os.getenv("IMI_MARKET_DATA_PROVIDER", default_provider).strip().lower()
++    if selected_provider == "biquote":
++        return fetch_biquote_snapshot(symbol, timeframe, client=client)
++    if selected_provider == "yahoo":
++        raise ProviderNotConfigured("Yahoo Finance is disabled by IMI policy; no fallback is permitted")
++    if selected_provider not in {"biquote", "stooq", "generic"}:
++        raise ProviderNotConfigured("Unsupported market-data provider selection; no fallback is permitted")
++    if selected_provider == "stooq":
++        from app.data.free_public_adapters import fetch_stooq_snapshot, FreeSourceUnavailable
++        try:
++            payload = fetch_stooq_snapshot(symbol, timeframe, env=os.environ, client=client)
++            config = ProviderConfig(
++                base_url="https://stooq.com", token="free-public-access",
++                provider_id=payload["provider_id"], license_reference=payload["license_reference"],
++                dataset_id=payload["dataset_id"], allowed_hosts=("stooq.com",),
++            )
++            return validate_provider_payload(payload, config=config, symbol=symbol, timeframe=timeframe)
++        except FreeSourceUnavailable as exc:
++            raise ProviderNotConfigured(str(exc)) from exc
++    config = config or ProviderConfig.from_env()
++    try:
++        validate_https_provider_target(config.base_url, config.allowed_hosts, label="Market-data provider")
++    except ValueError as exc:
++        raise ProviderNotConfigured(str(exc)) from exc
++    symbol = symbol.strip().upper()
++    timeframe = timeframe.strip().upper()
++    if not symbol or not timeframe:
++        raise ValueError("symbol and timeframe are required")
++    owned_client = client is None
++    http = client or httpx.Client(timeout=config.timeout_seconds, follow_redirects=False)
++    try:
++        response = http.get(
++            f"{config.base_url}/v1/candles/snapshot",
++            params={"symbol": symbol, "timeframe": timeframe},
++            headers={"Authorization": f"Bearer {config.token}",
++                     "Accept": "application/json"},
++        )
++        response.raise_for_status()
++        try:
++            payload = response.json()
++        except ValueError as exc:
++            raise ProviderContractError("Provider response is not valid JSON") from exc
++        return validate_provider_payload(payload, config=config,
++                                         symbol=symbol, timeframe=timeframe)
++    except httpx.HTTPStatusError as exc:
++        raise ProviderContractError(f"Market-data provider returned HTTP {exc.response.status_code}") from exc
++    except httpx.RequestError as exc:
++        raise ProviderContractError("Market-data provider request failed; no fallback or synthetic candles used") from exc
++    finally:
++        if owned_client:
++            http.close()
++
++
++def fetch_biquote_snapshot(
++    symbol: str,
++    timeframe: str,
++    *,
++    client: httpx.Client | None = None,
++    now=None,
++    require_fresh: bool = True,
++) -> dict:
++    """Build an immutable snapshot from BiQuote's documented OHLC endpoint.
++
++    Only completed, non-backfilled bars are admitted. The endpoint is public and
++    keyless; this adapter records attribution and does not imply a redistribution
++    licence or validated trading edge.
++    """
++    import hashlib
++    import json
++    from datetime import datetime, timezone, timedelta
++    from app.data.egress_policy import validate_https_provider_target
++
++    intervals = {
++        "M1": ("1m", 300, 60),
++        "M5": ("5m", 288, 5 * 60),
++        "M15": ("15m", 192, 15 * 60),
++        "M30": ("30m", 192, 30 * 60),
++        "H1": ("1h", 168, 60 * 60),
++        "H4": ("4h", 180, 4 * 60 * 60),
++        "D1": ("1d", 500, 24 * 60 * 60),
++    }
++    symbol = str(symbol).strip().upper()
++    timeframe = str(timeframe).strip().upper()
++    if symbol not in {"EURUSD", "GBPUSD", "USDJPY", "DXY"}:
++        raise ProviderNotConfigured("BiQuote chart candles are allowlisted only for EURUSD, GBPUSD, USDJPY and DXY")
++    if timeframe not in intervals:
++        raise ProviderNotConfigured("BiQuote signal timeframe must be M5, M15, H1 or D1")
++    interval, limit, seconds = intervals[timeframe]
++    base = "https://biquote.io"
++    validate_https_provider_target(base, ("biquote.io",), label="BiQuote OHLC market data")
++    current_value = now or datetime.now(timezone.utc)
++    if current_value.tzinfo is None or current_value.utcoffset() is None:
++        raise ValueError("now must be timezone-aware")
++    current = current_value.astimezone(timezone.utc)
++    owned = client is None
++    http = client or httpx.Client(timeout=15.0, follow_redirects=False)
++    try:
++        response = http.get(
++            f"{base}/api/{symbol}/ohlc",
++            params={"interval": interval, "limit": limit},
++            headers={"Accept": "application/json", "Cache-Control": "no-cache"},
++        )
++        if response.status_code == 429:
++            raise ProviderNotConfigured("BiQuote OHLC rate limit reached; retry after provider cooldown")
++        response.raise_for_status()
++        try:
++            raw = response.json()
++        except ValueError as exc:
++            raise ProviderContractError("BiQuote OHLC response is not valid JSON") from exc
++        if not isinstance(raw, dict) or str(raw.get("symbol", "")).upper() != symbol:
++            raise ProviderContractError("BiQuote OHLC symbol/response contract mismatch")
++        if str(raw.get("interval", "")).lower() != interval:
++            raise ProviderContractError("BiQuote OHLC interval/response contract mismatch")
++        bars = raw.get("bars")
++        if not isinstance(bars, list):
++            raise ProviderContractError("BiQuote OHLC bars array is missing")
++        candles = []
++        for bar in bars:
++            if not isinstance(bar, dict) or bar.get("isOpen") is True or bar.get("backfilled") is True:
++                continue
++            stamp = bar.get("openTime")
++            if not isinstance(stamp, str) or not stamp.strip():
++                continue
++            try:
++                parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
++                if parsed.tzinfo is None or parsed.utcoffset() is None:
++                    continue
++                stamp = parsed.astimezone(timezone.utc).isoformat()
++                values = {key: float(bar[key]) for key in ("open", "high", "low", "close")}
++            except (KeyError, TypeError, ValueError, OverflowError):
++                continue
++            candles.append({"timestamp": stamp, **values})
++        candles.sort(key=lambda row: row["timestamp"])
++        if len(candles) < 120:
++            raise ProviderNotConfigured(
++                f"BiQuote supplied only {len(candles)} eligible closed bars for {symbol} {timeframe}; 120 required"
++            )
++        # The source timestamp is retrieval time; candle freshness is independently
++        # checked against the most recent completed bar's close time.
++        latest_open = datetime.fromisoformat(candles[-1]["timestamp"].replace("Z", "+00:00"))
++        age = (current - (latest_open + timedelta(seconds=seconds))).total_seconds()
++        if age < -seconds:
++            raise ProviderNotConfigured("BiQuote latest completed candle has an invalid future timestamp")
++        if require_fresh and age > max(seconds * 3, 900):
++            raise ProviderNotConfigured("BiQuote latest completed candle is stale; fresh data is required for signal generation")
++        dataset_id = f"BIQUOTE:{symbol}:{interval}:CLOSED_NON_BACKFILLED"
++        identity = json.dumps(
++            {"symbol": symbol, "timeframe": timeframe, "dataset_id": dataset_id,
++             "source_timestamp": current.isoformat(), "candles": candles}, sort_keys=True, separators=(",", ":"), allow_nan=False
++        )
++        snapshot_id = "biquote-" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:32]
++        snapshot = {
++            "snapshot_id": snapshot_id,
++            "symbol": symbol,
++            "timeframe": timeframe,
++            "source": "BIQUOTE_PUBLIC_MT5_FEED",
++            "source_timestamp": current.isoformat(),
++            "source_license_ref": "BIQUOTE_PUBLIC_API_DOCUMENTATION_ATTRIBUTION_REQUIRED_TERMS_NOT_INDEPENDENTLY_LICENSE_CERTIFIED",
++            "provider_dataset_id": dataset_id,
++            "candles": candles,
++        }
++        try:
++            SnapshotRegistry.normalize_and_validate(snapshot)
++        except (ValueError, TypeError) as exc:
++            raise ProviderContractError(f"BiQuote OHLC snapshot validation failed: {exc}") from exc
++        return snapshot
++    except httpx.HTTPStatusError as exc:
++        raise ProviderContractError(f"BiQuote OHLC returned HTTP {exc.response.status_code}") from exc
++    except httpx.RequestError as exc:
++        raise ProviderContractError("BiQuote OHLC request failed; no fallback or synthetic candles used") from exc
++    finally:
++        if owned:
++            http.close()
++
++
++def fetch_yahoo_snapshot(symbol: str, timeframe: str, *, client: httpx.Client | None = None) -> dict:
++    """Retained only as a fail-closed compatibility stub; Yahoo is not an IMI provider."""
++    raise ProviderNotConfigured("Yahoo Finance is disabled by IMI policy; no fallback is permitted")
+diff --git a/independent_market_intelligence/app/data/biquote_live.py b/independent_market_intelligence/app/data/biquote_live.py
+--- a/independent_market_intelligence/app/data/biquote_live.py
++++ b/independent_market_intelligence/app/data/biquote_live.py
+@@ -1,131 +1,134 @@
+-"""Read-only live FX/index quotes from BiQuote's public, keyless API.
+-
+-Quotes are indicative MT5-feed data, not exchange-official prices or broker fills.
+-This adapter never creates fallback prices and marks stale/closed quotes explicitly.
+-"""
+-from __future__ import annotations
+-
+-import math
+-from datetime import datetime, timezone
+-from typing import Any
+-
+-import httpx
+-
+-from app.data.egress_policy import validate_https_provider_target
+-
+-BIQUOTE_HOST = "biquote.io"
+-BIQUOTE_BASE = f"https://{BIQUOTE_HOST}"
+-LIVE_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "DXY")
+-
+-
+-class BiQuoteUnavailable(RuntimeError):
+-    pass
+-
+-
+-class BiQuoteContractError(ValueError):
+-    pass
+-
+-
+-def _utc_timestamp(value: Any) -> datetime:
+-    if not isinstance(value, str) or not value.strip():
+-        raise BiQuoteContractError("BiQuote timestamp is missing")
+-    try:
+-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+-    except ValueError as exc:
+-        raise BiQuoteContractError("BiQuote timestamp is invalid") from exc
+-    if parsed.tzinfo is None:
+-        raise BiQuoteContractError("BiQuote timestamp must include a timezone")
+-    return parsed.astimezone(timezone.utc)
+-
+-
+-def fetch_biquote_live_quotes(
+-    symbols: tuple[str, ...] = LIVE_SYMBOLS,
+-    *,
+-    client: httpx.Client | None = None,
+-    now: datetime | None = None,
+-    max_fresh_seconds: int = 180,
+-    max_future_skew_seconds: int = 120,
+-) -> dict[str, Any]:
+-    """Fetch allowlisted live quotes; stale/closed values remain visible but ineligible."""
+-    requested = tuple(dict.fromkeys(str(s).upper().strip() for s in symbols))
+-    if not requested or any(s not in LIVE_SYMBOLS for s in requested):
+-        raise ValueError("symbols must be selected from EURUSD, GBPUSD, USDJPY, DXY")
+-    if isinstance(max_fresh_seconds, bool) or not 1 <= max_fresh_seconds <= 900:
+-        raise ValueError("max_fresh_seconds must be between 1 and 900")
+-    if isinstance(max_future_skew_seconds, bool) or not 0 <= max_future_skew_seconds <= 300:
+-        raise ValueError("max_future_skew_seconds must be between 0 and 300")
+-
+-    owned = client is None
+-    http = client or httpx.Client(timeout=12.0, follow_redirects=False)
+-    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+-    validate_https_provider_target(BIQUOTE_BASE, (BIQUOTE_HOST,), label="BiQuote live market data")
+-    quotes: list[dict[str, Any]] = []
+-    failures: list[dict[str, str]] = []
+-    try:
+-        for symbol in requested:
+-            url = f"{BIQUOTE_BASE}/api/{symbol}"
+-            try:
+-                response = http.get(url, params={"allowStale": "true"},
+-                                    headers={"Accept": "application/json"})
+-                if response.status_code == 429:
+-                    raise BiQuoteUnavailable("provider_rate_limited")
+-                response.raise_for_status()
+-                raw = response.json()
+-                if not isinstance(raw, dict) or str(raw.get("symbol", "")).upper() != symbol:
+-                    raise BiQuoteContractError("quote symbol/JSON contract mismatch")
+-                bid, ask, mid = (float(raw.get(k)) for k in ("bid", "ask", "mid"))
+-                if not all(math.isfinite(v) and v > 0 for v in (bid, ask, mid)) or bid > ask:
+-                    raise BiQuoteContractError("invalid bid/ask/mid values")
+-                stamp = _utc_timestamp(raw.get("timestamp"))
+-                raw_age = (current - stamp).total_seconds()
+-                if raw_age < -max_future_skew_seconds:
+-                    raise BiQuoteContractError("quote timestamp is too far in the future")
+-                age = max(0.0, raw_age)
+-                reported_age = raw.get("quoteAgeSeconds")
+-                if reported_age is not None:
+-                    try:
+-                        reported_age_value = float(reported_age)
+-                        if not math.isfinite(reported_age_value) or reported_age_value < 0:
+-                            raise ValueError("quoteAgeSeconds must be finite and non-negative")
+-                        age = max(age, reported_age_value)
+-                    except (TypeError, ValueError):
+-                        raise BiQuoteContractError("invalid quoteAgeSeconds")
+-                market_state = str(raw.get("marketState", "unknown")).strip().lower()
+-                provider_stale = raw.get("stale") is True
+-                fresh = not provider_stale and age <= max_fresh_seconds and market_state == "open"
+-                quotes.append({
+-                    "symbol": symbol, "description": str(raw.get("description", symbol)),
+-                    "bid": bid, "ask": ask, "mid": mid, "spread": ask - bid,
+-                    "timestamp": stamp.isoformat(), "quote_age_seconds": round(age, 2),
+-                    "clock_skew_seconds": round(max(0.0, -raw_age), 2),
+-                    "market_state": market_state, "provider_stale": provider_stale,
+-                    "freshness": "FRESH" if fresh else ("CLOSED" if market_state == "closed" else "STALE"),
+-                    "signal_eligible": False,
+-                    "upstream_source": str(raw.get("source", "BiQuote MT5 feed"))[:120],
+-                    "source_url": url,
+-                })
+-            except BiQuoteContractError as exc:
+-                failures.append({"symbol": symbol, "error": str(exc)})
+-            except (httpx.HTTPError, ValueError, TypeError, BiQuoteUnavailable) as exc:
+-                failures.append({"symbol": symbol, "error": type(exc).__name__})
+-        if not quotes:
+-            raise BiQuoteUnavailable("BiQuote returned no valid quote for the requested symbols")
+-    finally:
+-        if owned:
+-            http.close()
+-
+-    fresh_count = sum(q["freshness"] == "FRESH" for q in quotes)
+-    return {
+-        "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
+-        "provider_url": BIQUOTE_BASE,
+-        "retrieved_at": current.isoformat(),
+-        "quote_count": len(quotes),
+-        "fresh_count": fresh_count,
+-        "status": "LIVE_QUOTES_AVAILABLE" if fresh_count else "NO_FRESH_QUOTES",
+-        "data_type": "INDICATIVE_BID_ASK_MID_NOT_EXCHANGE_OFFICIAL",
+-        "trading_eligibility": "DISABLED",
+-        "signal_eligibility": "RESEARCH_ONLY_NOT_APPROVED",
+-        "rate_limit_note": "Anonymous REST quota is documented by provider; honour HTTP 429 and Retry-After.",
+-        "quotes": quotes,
+-        "failures": failures,
+-    }
++"""Read-only live FX/index quotes from BiQuote's public, keyless API.
++
++Quotes are indicative MT5-feed data, not exchange-official prices or broker fills.
++This adapter never creates fallback prices and marks stale/closed quotes explicitly.
++"""
++from __future__ import annotations
++
++import math
++from datetime import datetime, timezone
++from typing import Any
++
++import httpx
++
++from app.data.egress_policy import validate_https_provider_target
++
++BIQUOTE_HOST = "biquote.io"
++BIQUOTE_BASE = f"https://{BIQUOTE_HOST}"
++LIVE_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "DXY")
++
++
++class BiQuoteUnavailable(RuntimeError):
++    pass
++
++
++class BiQuoteContractError(ValueError):
++    pass
++
++
++def _utc_timestamp(value: Any) -> datetime:
++    if not isinstance(value, str) or not value.strip():
++        raise BiQuoteContractError("BiQuote timestamp is missing")
++    try:
++        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
++    except ValueError as exc:
++        raise BiQuoteContractError("BiQuote timestamp is invalid") from exc
++    if parsed.tzinfo is None:
++        raise BiQuoteContractError("BiQuote timestamp must include a timezone")
++    return parsed.astimezone(timezone.utc)
++
++
++def fetch_biquote_live_quotes(
++    symbols: tuple[str, ...] = LIVE_SYMBOLS,
++    *,
++    client: httpx.Client | None = None,
++    now: datetime | None = None,
++    max_fresh_seconds: int = 180,
++    max_future_skew_seconds: int = 120,
++) -> dict[str, Any]:
++    """Fetch allowlisted live quotes; stale/closed values remain visible but ineligible."""
++    requested = tuple(dict.fromkeys(str(s).upper().strip() for s in symbols))
++    if not requested or any(s not in LIVE_SYMBOLS for s in requested):
++        raise ValueError("symbols must be selected from EURUSD, GBPUSD, USDJPY, DXY")
++    if isinstance(max_fresh_seconds, bool) or not 1 <= max_fresh_seconds <= 900:
++        raise ValueError("max_fresh_seconds must be between 1 and 900")
++    if isinstance(max_future_skew_seconds, bool) or not 0 <= max_future_skew_seconds <= 300:
++        raise ValueError("max_future_skew_seconds must be between 0 and 300")
++
++    current_value = now or datetime.now(timezone.utc)
++    if current_value.tzinfo is None or current_value.utcoffset() is None:
++        raise ValueError("now must be timezone-aware")
++    current = current_value.astimezone(timezone.utc)
++    owned = client is None
++    http = client or httpx.Client(timeout=12.0, follow_redirects=False)
++    validate_https_provider_target(BIQUOTE_BASE, (BIQUOTE_HOST,), label="BiQuote live market data")
++    quotes: list[dict[str, Any]] = []
++    failures: list[dict[str, str]] = []
++    try:
++        for symbol in requested:
++            url = f"{BIQUOTE_BASE}/api/{symbol}"
++            try:
++                response = http.get(url, params={"allowStale": "true"},
++                                    headers={"Accept": "application/json"})
++                if response.status_code == 429:
++                    raise BiQuoteUnavailable("provider_rate_limited")
++                response.raise_for_status()
++                raw = response.json()
++                if not isinstance(raw, dict) or str(raw.get("symbol", "")).upper() != symbol:
++                    raise BiQuoteContractError("quote symbol/JSON contract mismatch")
++                bid, ask, mid = (float(raw.get(k)) for k in ("bid", "ask", "mid"))
++                if not all(math.isfinite(v) and v > 0 for v in (bid, ask, mid)) or bid > ask or not bid <= mid <= ask:
++                    raise BiQuoteContractError("invalid bid/ask/mid values; mid must be inside the spread")
++                stamp = _utc_timestamp(raw.get("timestamp"))
++                raw_age = (current - stamp).total_seconds()
++                if raw_age < -max_future_skew_seconds:
++                    raise BiQuoteContractError("quote timestamp is too far in the future")
++                age = max(0.0, raw_age)
++                reported_age = raw.get("quoteAgeSeconds")
++                if reported_age is not None:
++                    try:
++                        reported_age_value = float(reported_age)
++                        if not math.isfinite(reported_age_value) or reported_age_value < 0:
++                            raise ValueError("quoteAgeSeconds must be finite and non-negative")
++                        age = max(age, reported_age_value)
++                    except (TypeError, ValueError):
++                        raise BiQuoteContractError("invalid quoteAgeSeconds")
++                market_state = str(raw.get("marketState", "unknown")).strip().lower()
++                provider_stale = raw.get("stale") is True
++                fresh = not provider_stale and age <= max_fresh_seconds and market_state == "open"
++                quotes.append({
++                    "symbol": symbol, "description": str(raw.get("description", symbol)),
++                    "bid": bid, "ask": ask, "mid": mid, "spread": ask - bid,
++                    "timestamp": stamp.isoformat(), "quote_age_seconds": round(age, 2),
++                    "clock_skew_seconds": round(max(0.0, -raw_age), 2),
++                    "market_state": market_state, "provider_stale": provider_stale,
++                    "freshness": "FRESH" if fresh else ("CLOSED" if market_state == "closed" else "STALE"),
++                    "signal_eligible": False,
++                    "upstream_source": str(raw.get("source", "BiQuote MT5 feed"))[:120],
++                    "source_url": url,
++                })
++            except BiQuoteContractError as exc:
++                failures.append({"symbol": symbol, "error": str(exc)})
++            except (httpx.HTTPError, ValueError, TypeError, BiQuoteUnavailable) as exc:
++                failures.append({"symbol": symbol, "error": type(exc).__name__})
++        if not quotes:
++            raise BiQuoteUnavailable("BiQuote returned no valid quote for the requested symbols")
++    finally:
++        if owned:
++            http.close()
++
++    fresh_count = sum(q["freshness"] == "FRESH" for q in quotes)
++    return {
++        "provider_id": "BIQUOTE_PUBLIC_MT5_FEED",
++        "provider_url": BIQUOTE_BASE,
++        "retrieved_at": current.isoformat(),
++        "quote_count": len(quotes),
++        "fresh_count": fresh_count,
++        "status": "LIVE_QUOTES_AVAILABLE" if fresh_count else "NO_FRESH_QUOTES",
++        "data_type": "INDICATIVE_BID_ASK_MID_NOT_EXCHANGE_OFFICIAL",
++        "trading_eligibility": "DISABLED",
++        "signal_eligibility": "RESEARCH_ONLY_NOT_APPROVED",
++        "rate_limit_note": "Anonymous REST quota is documented by provider; honour HTTP 429 and Retry-After.",
++        "quotes": quotes,
++        "failures": failures,
++    }
+diff --git a/independent_market_intelligence/tests/test_provider_client.py b/independent_market_intelligence/tests/test_provider_client.py
+--- a/independent_market_intelligence/tests/test_provider_client.py
++++ b/independent_market_intelligence/tests/test_provider_client.py
+@@ -1,286 +1,287 @@
+-import json
+-import httpx
+-import pytest
+-
+-from app.data.provider_client import (
+-    ProviderConfig, ProviderContractError, ProviderNotConfigured,
+-    fetch_provider_snapshot, validate_provider_payload,
+-)
+-
+-
+-def config():
+-    return ProviderConfig(
+-        base_url="https://feed.example.test",
+-        token="secret-test-token",
+-        provider_id="trusted-feed",
+-        license_reference="license-2026-v1",
+-        dataset_id="EURUSD-M5-v1",
+-        allowed_hosts=("feed.example.test",),
+-    )
+-
+-
+-def payload():
+-    from datetime import datetime, timezone, timedelta
+-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+-    candles = []
+-    for i in range(120):
+-        price = 1.1 + i * 0.00001
+-        candles.append({
+-            "timestamp": (start + timedelta(minutes=5*i)).isoformat(),
+-            "open": price, "high": price + 0.0001,
+-            "low": price - 0.0001, "close": price + 0.00002,
+-        })
+-    return {
+-        "provider_id": "trusted-feed",
+-        "dataset_id": "EURUSD-M5-v1",
+-        "license_reference": "license-2026-v1",
+-        "snapshot_id": "snapshot-eurusd-m5-001",
+-        "source_timestamp": (start + timedelta(minutes=5*120)).isoformat(),
+-        "symbol": "EURUSD", "timeframe": "M5", "candles": candles,
+-    }
+-
+-
+-def test_provider_payload_contract_accepts_verified_metadata_and_real_candles():
+-    result = validate_provider_payload(payload(), config=config(),
+-                                       symbol="EURUSD", timeframe="M5")
+-    assert result["source"] == "trusted-feed"
+-    assert result["source_license_ref"] == "license-2026-v1"
+-    assert result["provider_dataset_id"] == "EURUSD-M5-v1"
+-    assert len(result["candles"]) == 120
+-
+-
+-@pytest.mark.parametrize("field,value", [
+-    ("provider_id", "other-feed"),
+-    ("dataset_id", "different-dataset"),
+-    ("license_reference", "wrong-license"),
+-    ("symbol", "GBPUSD"),
+-    ("timeframe", "H1"),
+-])
+-def test_provider_metadata_mismatch_fails_closed(field, value):
+-    body = payload()
+-    body[field] = value
+-    with pytest.raises(ProviderContractError):
+-        validate_provider_payload(body, config=config(),
+-                                  symbol="EURUSD", timeframe="M5")
+-
+-
+-def test_provider_never_accepts_missing_or_invalid_candle_history():
+-    body = payload()
+-    body["candles"] = body["candles"][:119]
+-    with pytest.raises(ProviderContractError, match="120"):
+-        validate_provider_payload(body, config=config(),
+-                                  symbol="EURUSD", timeframe="M5")
+-    body = payload()
+-    body["candles"][10]["high"] = body["candles"][10]["low"] - 0.1
+-    with pytest.raises(ProviderContractError, match="OHLC"):
+-        validate_provider_payload(body, config=config(),
+-                                  symbol="EURUSD", timeframe="M5")
+-
+-
+-def test_provider_fetch_uses_https_bearer_and_requested_symbol_timeframe():
+-    seen = {}
+-    def handler(request):
+-        seen["url"] = str(request.url)
+-        seen["authorization"] = request.headers.get("Authorization")
+-        return httpx.Response(200, json=payload())
+-    client = httpx.Client(transport=httpx.MockTransport(handler))
+-    result = fetch_provider_snapshot("eurusd", "m5", config=config(), client=client)
+-    assert result["symbol"] == "EURUSD"
+-    assert "symbol=EURUSD" in seen["url"]
+-    assert "timeframe=M5" in seen["url"]
+-    assert seen["authorization"] == "Bearer secret-test-token"
+-    client.close()
+-
+-
+-def test_provider_http_error_does_not_fallback_to_synthetic_data():
+-    client = httpx.Client(transport=httpx.MockTransport(
+-        lambda request: httpx.Response(503, json={"error": "down"})))
+-    with pytest.raises(ProviderContractError, match="HTTP 503"):
+-        fetch_provider_snapshot("EURUSD", "M5", config=config(), client=client)
+-    client.close()
+-
+-
+-def test_provider_configuration_is_required_and_https_only(monkeypatch):
+-    for key in ("IMI_MARKET_DATA_URL", "IMI_MARKET_DATA_TOKEN", "IMI_PROVIDER_ID",
+-                "IMI_PROVIDER_LICENSE_REF", "IMI_PROVIDER_DATASET_ID", "IMI_ALLOWED_PROVIDER_HOSTS"):
+-        monkeypatch.delenv(key, raising=False)
+-    with pytest.raises(ProviderNotConfigured):
+-        ProviderConfig.from_env()
+-    monkeypatch.setenv("IMI_MARKET_DATA_URL", "http://feed.example.test")
+-    monkeypatch.setenv("IMI_MARKET_DATA_TOKEN", "token")
+-    monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
+-    monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
+-    monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
+-    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
+-    with pytest.raises(ProviderNotConfigured, match="HTTPS"):
+-        ProviderConfig.from_env()
+-
+-
+-@pytest.mark.parametrize("url", [
+-    "https://user:pass@feed.example.test",
+-    "https://feed.example.test?token=secret",
+-    "https://feed.example.test#fragment",
+-    "https:///missing-host",
+-    "https://feed.example.test:invalid",
+-])
+-def test_provider_configuration_rejects_credentials_and_ambiguous_urls(monkeypatch, url):
+-    monkeypatch.setenv("IMI_MARKET_DATA_URL", url)
+-    monkeypatch.setenv("IMI_MARKET_DATA_TOKEN", "token")
+-    monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
+-    monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
+-    monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
+-    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
+-    with pytest.raises(ProviderNotConfigured):
+-        ProviderConfig.from_env()
+-
+-
+-
+-def test_provider_egress_requires_exact_public_host_and_origin_only():
+-    from app.data.egress_policy import validate_https_provider_target
+-    with pytest.raises(ValueError, match="allowlist"):
+-        validate_https_provider_target("https://other.example.test", ("feed.example.test",),
+-                                       label="Market-data provider")
+-    with pytest.raises(ValueError, match="non-public"):
+-        validate_https_provider_target("https://127.0.0.1", ("127.0.0.1",),
+-                                       label="Market-data provider")
+-    with pytest.raises(ValueError, match="standard HTTPS port"):
+-        validate_https_provider_target("https://feed.example.test:8443", ("feed.example.test",),
+-                                       label="Market-data provider")
+-    with pytest.raises(ValueError, match="path prefix"):
+-        validate_https_provider_target("https://feed.example.test/api", ("feed.example.test",),
+-                                       label="Market-data provider")
+-
+-
+-def test_yahoo_personal_research_provider_builds_immutable_verified_snapshot(monkeypatch):
+-    from app.data.provider_client import fetch_yahoo_snapshot
+-    from app.data import free_public_adapters
+-
+-    candles = []
+-    from datetime import datetime, timezone, timedelta
+-    start = datetime(2026, 12, 22, tzinfo=timezone.utc)
+-    for i in range(120):
+-        price = 1.10 + i * 0.00001
+-        candles.append({"timestamp": (start + timedelta(minutes=5*i)).isoformat(),
+-                        "open": price, "high": price + 0.0001,
+-                        "low": price - 0.0001, "close": price + 0.00002})
+-    monkeypatch.setattr(free_public_adapters, "fetch_yahoo_daily_history",
+-        lambda symbol, timeframe, client=None: {
+-            "provider_id": "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH",
+-            "dataset_id": "YAHOO:EURUSD=X:5m:5d",
+-            "symbol": symbol, "interval": timeframe, "candles": candles,
+-        })
+-    result = fetch_yahoo_snapshot("EURUSD", "M5")
+-    assert result["source"] == "YAHOO_FINANCE_CHART_PUBLIC_RESEARCH"
+-    assert result["source_license_ref"] == "YAHOO_FINANCE_PERSONAL_RESEARCH_ONLY_NO_REDISTRIBUTION"
+-    assert result["provider_dataset_id"] == "YAHOO:EURUSD=X:5m:5d"
+-    assert result["snapshot_id"].startswith("yahoo-")
+-    assert len(result["candles"]) == 120
+-
+-
+-def test_biquote_ohlc_builds_sorted_snapshot_from_closed_non_backfilled_bars():
+-    from datetime import datetime, timezone, timedelta
+-    from app.data.provider_client import fetch_biquote_snapshot
+-
+-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+-    bars = []
+-    for i in reversed(range(125)):
+-        stamp = now - timedelta(minutes=5 * (i + 1))
+-        price = 1.08 + (124 - i) * 0.00001
+-        bars.append({
+-            "openTime": stamp.isoformat().replace("+00:00", "Z"),
+-            "open": price, "high": price + 0.0002,
+-            "low": price - 0.0002, "close": price + 0.00005,
+-            "isOpen": False, "backfilled": False,
+-        })
+-    # The provider prepends the current forming bar; it must never enter a signal snapshot.
+-    bars.insert(0, {
+-        "openTime": now.isoformat().replace("+00:00", "Z"),
+-        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
+-        "isOpen": True,
+-    })
+-    bars.insert(3, {
+-        "openTime": (now - timedelta(minutes=5 * 4)).isoformat().replace("+00:00", "Z"),
+-        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
+-        "isOpen": False, "backfilled": True,
+-    })
+-    seen = {}
+-    def handler(request):
+-        seen["url"] = str(request.url)
+-        return httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
+-    client = httpx.Client(transport=httpx.MockTransport(handler))
+-    result = fetch_biquote_snapshot("eurusd", "m5", client=client, now=now)
+-    result_again = fetch_biquote_snapshot(
+-        "eurusd", "m5", client=client, now=now + timedelta(seconds=30)
+-    )
+-    client.close()
+-
+-    # Retrieval time is part of the immutable snapshot identity. The same
+-    # closed candles fetched later must not collide with a different payload.
+-    assert result_again["snapshot_id"] != result["snapshot_id"]
+-    assert result_again["source_timestamp"] != result["source_timestamp"]
+-    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
+-    assert result["timeframe"] == "M5"
+-    assert len(result["candles"]) == 125
+-    assert result["candles"][0]["timestamp"] < result["candles"][-1]["timestamp"]
+-    assert "interval=5m" in seen["url"]
+-    assert "isOpen" not in result["candles"][-1]
+-    assert "backfilled" not in result["candles"][-1]
+-
+-
+-def test_biquote_chart_history_allows_stale_closed_market_bars_but_signals_do_not():
+-    from datetime import datetime, timezone, timedelta
+-    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured
+-
+-    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+-    bars = []
+-    for i in reversed(range(125)):
+-        stamp = now - timedelta(days=2, minutes=5 * (i + 1))
+-        price = 1.08 + (124 - i) * 0.00001
+-        bars.append({
+-            "openTime": stamp.isoformat().replace("+00:00", "Z"),
+-            "open": price, "high": price + 0.0002,
+-            "low": price - 0.0002, "close": price + 0.00005,
+-            "isOpen": False, "backfilled": False,
+-        })
+-
+-    client = httpx.Client(transport=httpx.MockTransport(
+-        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
+-    ))
+-    chart = fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=False)
+-    assert len(chart["candles"]) == 125
+-    assert chart["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
+-    with pytest.raises(ProviderNotConfigured, match="stale"):
+-        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=True)
+-    client.close()
+-
+-
+-def test_biquote_ohlc_fails_closed_for_insufficient_or_wrong_interval():
+-    from datetime import datetime, timezone
+-    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
+-
+-    now = datetime.now(timezone.utc)
+-    client = httpx.Client(transport=httpx.MockTransport(
+-        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": []})
+-    ))
+-    with pytest.raises(ProviderNotConfigured, match="120"):
+-        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
+-    client.close()
+-
+-    client = httpx.Client(transport=httpx.MockTransport(
+-        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "1h", "bars": []})
+-    ))
+-    with pytest.raises(ProviderContractError, match="interval"):
+-        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
+-    client.close()
+-
+-
+-def test_biquote_is_the_default_signal_candle_provider(monkeypatch):
+-    from app.data.provider_client import fetch_provider_snapshot
+-
+-    monkeypatch.delenv("IMI_MARKET_DATA_PROVIDER", raising=False)
+-    monkeypatch.setattr("app.data.provider_client.fetch_biquote_snapshot",
+-                        lambda symbol, timeframe, client=None: {
+-                            "symbol": symbol, "timeframe": timeframe, "source": "BIQUOTE_PUBLIC_MT5_FEED"
+-                        })
+-    result = fetch_provider_snapshot("EURUSD", "M5")
+-    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
++import json
++import httpx
++import pytest
++
++from app.data.provider_client import (
++    ProviderConfig, ProviderContractError, ProviderNotConfigured,
++    fetch_provider_snapshot, validate_provider_payload,
++)
++
++
++def config():
++    return ProviderConfig(
++        base_url="https://feed.example.test",
++        token="secret-test-token",
++        provider_id="trusted-feed",
++        license_reference="license-2026-v1",
++        dataset_id="EURUSD-M5-v1",
++        allowed_hosts=("feed.example.test",),
++    )
++
++
++def payload():
++    from datetime import datetime, timezone, timedelta
++    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
++    candles = []
++    for i in range(120):
++        price = 1.1 + i * 0.00001
++        candles.append({
++            "timestamp": (start + timedelta(minutes=5*i)).isoformat(),
++            "open": price, "high": price + 0.0001,
++            "low": price - 0.0001, "close": price + 0.00002,
++        })
++    return {
++        "provider_id": "trusted-feed",
++        "dataset_id": "EURUSD-M5-v1",
++        "license_reference": "license-2026-v1",
++        "snapshot_id": "snapshot-eurusd-m5-001",
++        "source_timestamp": (start + timedelta(minutes=5*120)).isoformat(),
++        "symbol": "EURUSD", "timeframe": "M5", "candles": candles,
++    }
++
++
++def test_provider_payload_contract_accepts_verified_metadata_and_real_candles():
++    result = validate_provider_payload(payload(), config=config(),
++                                       symbol="EURUSD", timeframe="M5")
++    assert result["source"] == "trusted-feed"
++    assert result["source_license_ref"] == "license-2026-v1"
++    assert result["provider_dataset_id"] == "EURUSD-M5-v1"
++    assert len(result["candles"]) == 120
++
++
++@pytest.mark.parametrize("field,value", [
++    ("provider_id", "other-feed"),
++    ("dataset_id", "different-dataset"),
++    ("license_reference", "wrong-license"),
++    ("symbol", "GBPUSD"),
++    ("timeframe", "H1"),
++])
++def test_provider_metadata_mismatch_fails_closed(field, value):
++    body = payload()
++    body[field] = value
++    with pytest.raises(ProviderContractError):
++        validate_provider_payload(body, config=config(),
++                                  symbol="EURUSD", timeframe="M5")
++
++
++def test_provider_never_accepts_missing_or_invalid_candle_history():
++    body = payload()
++    body["candles"] = body["candles"][:119]
++    with pytest.raises(ProviderContractError, match="120"):
++        validate_provider_payload(body, config=config(),
++                                  symbol="EURUSD", timeframe="M5")
++    body = payload()
++    body["candles"][10]["high"] = body["candles"][10]["low"] - 0.1
++    with pytest.raises(ProviderContractError, match="OHLC"):
++        validate_provider_payload(body, config=config(),
++                                  symbol="EURUSD", timeframe="M5")
++
++
++def test_provider_fetch_uses_https_bearer_and_requested_symbol_timeframe():
++    seen = {}
++    def handler(request):
++        seen["url"] = str(request.url)
++        seen["authorization"] = request.headers.get("Authorization")
++        return httpx.Response(200, json=payload())
++    client = httpx.Client(transport=httpx.MockTransport(handler))
++    result = fetch_provider_snapshot("eurusd", "m5", config=config(), client=client)
++    assert result["symbol"] == "EURUSD"
++    assert "symbol=EURUSD" in seen["url"]
++    assert "timeframe=M5" in seen["url"]
++    assert seen["authorization"] == "Bearer secret-test-token"
++    client.close()
++
++
++def test_provider_http_error_does_not_fallback_to_synthetic_data():
++    client = httpx.Client(transport=httpx.MockTransport(
++        lambda request: httpx.Response(503, json={"error": "down"})))
++    with pytest.raises(ProviderContractError, match="HTTP 503"):
++        fetch_provider_snapshot("EURUSD", "M5", config=config(), client=client)
++    client.close()
++
++
++def test_provider_configuration_is_required_and_https_only(monkeypatch):
++    for key in ("IMI_MARKET_DATA_URL", "IMI_MARKET_DATA_TOKEN", "IMI_PROVIDER_ID",
++                "IMI_PROVIDER_LICENSE_REF", "IMI_PROVIDER_DATASET_ID", "IMI_ALLOWED_PROVIDER_HOSTS"):
++        monkeypatch.delenv(key, raising=False)
++    with pytest.raises(ProviderNotConfigured):
++        ProviderConfig.from_env()
++    monkeypatch.setenv("IMI_MARKET_DATA_URL", "http://feed.example.test")
++    monkeypatch.setenv("IMI_MARKET_DATA_TOKEN", "token")
++    monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
++    monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
++    monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
++    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
++    with pytest.raises(ProviderNotConfigured, match="HTTPS"):
++        ProviderConfig.from_env()
++
++
++@pytest.mark.parametrize("url", [
++    "https://user:pass@feed.example.test",
++    "https://feed.example.test?token=secret",
++    "https://feed.example.test#fragment",
++    "https:///missing-host",
++    "https://feed.example.test:invalid",
++])
++def test_provider_configuration_rejects_credentials_and_ambiguous_urls(monkeypatch, url):
++    monkeypatch.setenv("IMI_MARKET_DATA_URL", url)
++    monkeypatch.setenv("IMI_MARKET_DATA_TOKEN", "token")
++    monkeypatch.setenv("IMI_PROVIDER_ID", "feed")
++    monkeypatch.setenv("IMI_PROVIDER_LICENSE_REF", "license")
++    monkeypatch.setenv("IMI_PROVIDER_DATASET_ID", "dataset")
++    monkeypatch.setenv("IMI_ALLOWED_PROVIDER_HOSTS", "feed.example.test")
++    with pytest.raises(ProviderNotConfigured):
++        ProviderConfig.from_env()
++
++
++
++def test_provider_egress_requires_exact_public_host_and_origin_only():
++    from app.data.egress_policy import validate_https_provider_target
++    with pytest.raises(ValueError, match="allowlist"):
++        validate_https_provider_target("https://other.example.test", ("feed.example.test",),
++                                       label="Market-data provider")
++    with pytest.raises(ValueError, match="non-public"):
++        validate_https_provider_target("https://127.0.0.1", ("127.0.0.1",),
++                                       label="Market-data provider")
++    with pytest.raises(ValueError, match="standard HTTPS port"):
++        validate_https_provider_target("https://feed.example.test:8443", ("feed.example.test",),
++                                       label="Market-data provider")
++    with pytest.raises(ValueError, match="path prefix"):
++        validate_https_provider_target("https://feed.example.test/api", ("feed.example.test",),
++                                       label="Market-data provider")
++
++
++
++def test_yahoo_provider_selection_and_direct_adapter_fail_closed(monkeypatch):
++    from app.data.provider_client import fetch_yahoo_snapshot
++
++    monkeypatch.setenv("IMI_MARKET_DATA_PROVIDER", "yahoo")
++    with pytest.raises(ProviderNotConfigured, match="Yahoo Finance is disabled"):
++        fetch_provider_snapshot("EURUSD", "M5", config=config())
++    with pytest.raises(ProviderNotConfigured, match="Yahoo Finance is disabled"):
++        fetch_yahoo_snapshot("EURUSD", "M5")
++
++
++def test_unknown_provider_selection_fails_closed_without_generic_fallback(monkeypatch):
++    monkeypatch.setenv("IMI_MARKET_DATA_PROVIDER", "typo-provider")
++    with pytest.raises(ProviderNotConfigured, match="Unsupported market-data provider"):
++        fetch_provider_snapshot("EURUSD", "M5", config=config())
++
++
++def test_biquote_snapshot_rejects_naive_retrieval_clock():
++    from datetime import datetime
++    from app.data.provider_client import fetch_biquote_snapshot
++
++    with pytest.raises(ValueError, match="timezone-aware"):
++        fetch_biquote_snapshot("EURUSD", "M5", client=httpx.Client(transport=httpx.MockTransport(
++            lambda request: httpx.Response(200, json={"symbol":"EURUSD","interval":"5m","bars":[]})
++        )), now=datetime(2026, 12, 23, 9, 0, 0))
++
++
++def test_biquote_ohlc_builds_sorted_snapshot_from_closed_non_backfilled_bars():
++    from datetime import datetime, timezone, timedelta
++    from app.data.provider_client import fetch_biquote_snapshot
++
++    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
++    bars = []
++    for i in reversed(range(125)):
++        stamp = now - timedelta(minutes=5 * (i + 1))
++        price = 1.08 + (124 - i) * 0.00001
++        bars.append({
++            "openTime": stamp.isoformat().replace("+00:00", "Z"),
++            "open": price, "high": price + 0.0002,
++            "low": price - 0.0002, "close": price + 0.00005,
++            "isOpen": False, "backfilled": False,
++        })
++    # The provider prepends the current forming bar; it must never enter a signal snapshot.
++    bars.insert(0, {
++        "openTime": now.isoformat().replace("+00:00", "Z"),
++        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
++        "isOpen": True,
++    })
++    bars.insert(3, {
++        "openTime": (now - timedelta(minutes=5 * 4)).isoformat().replace("+00:00", "Z"),
++        "open": 1.09, "high": 1.091, "low": 1.089, "close": 1.09,
++        "isOpen": False, "backfilled": True,
++    })
++    seen = {}
++    def handler(request):
++        seen["url"] = str(request.url)
++        return httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
++    client = httpx.Client(transport=httpx.MockTransport(handler))
++    result = fetch_biquote_snapshot("eurusd", "m5", client=client, now=now)
++    result_again = fetch_biquote_snapshot(
++        "eurusd", "m5", client=client, now=now + timedelta(seconds=30)
++    )
++    client.close()
++
++    # Retrieval time is part of the immutable snapshot identity. The same
++    # closed candles fetched later must not collide with a different payload.
++    assert result_again["snapshot_id"] != result["snapshot_id"]
++    assert result_again["source_timestamp"] != result["source_timestamp"]
++    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
++    assert result["timeframe"] == "M5"
++    assert len(result["candles"]) == 125
++    assert result["candles"][0]["timestamp"] < result["candles"][-1]["timestamp"]
++    assert "interval=5m" in seen["url"]
++    assert "isOpen" not in result["candles"][-1]
++    assert "backfilled" not in result["candles"][-1]
++
++
++def test_biquote_chart_history_allows_stale_closed_market_bars_but_signals_do_not():
++    from datetime import datetime, timezone, timedelta
++    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured
++
++    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
++    bars = []
++    for i in reversed(range(125)):
++        stamp = now - timedelta(days=2, minutes=5 * (i + 1))
++        price = 1.08 + (124 - i) * 0.00001
++        bars.append({
++            "openTime": stamp.isoformat().replace("+00:00", "Z"),
++            "open": price, "high": price + 0.0002,
++            "low": price - 0.0002, "close": price + 0.00005,
++            "isOpen": False, "backfilled": False,
++        })
++
++    client = httpx.Client(transport=httpx.MockTransport(
++        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": bars})
++    ))
++    chart = fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=False)
++    assert len(chart["candles"]) == 125
++    assert chart["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
++    with pytest.raises(ProviderNotConfigured, match="stale"):
++        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now, require_fresh=True)
++    client.close()
++
++
++def test_biquote_ohlc_fails_closed_for_insufficient_or_wrong_interval():
++    from datetime import datetime, timezone
++    from app.data.provider_client import fetch_biquote_snapshot, ProviderNotConfigured, ProviderContractError
++
++    now = datetime.now(timezone.utc)
++    client = httpx.Client(transport=httpx.MockTransport(
++        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "5m", "bars": []})
++    ))
++    with pytest.raises(ProviderNotConfigured, match="120"):
++        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
++    client.close()
++
++    client = httpx.Client(transport=httpx.MockTransport(
++        lambda request: httpx.Response(200, json={"symbol": "EURUSD", "interval": "1h", "bars": []})
++    ))
++    with pytest.raises(ProviderContractError, match="interval"):
++        fetch_biquote_snapshot("EURUSD", "M5", client=client, now=now)
++    client.close()
++
++
++def test_biquote_is_the_default_signal_candle_provider(monkeypatch):
++    from app.data.provider_client import fetch_provider_snapshot
++
++    monkeypatch.delenv("IMI_MARKET_DATA_PROVIDER", raising=False)
++    monkeypatch.setattr("app.data.provider_client.fetch_biquote_snapshot",
++                        lambda symbol, timeframe, client=None: {
++                            "symbol": symbol, "timeframe": timeframe, "source": "BIQUOTE_PUBLIC_MT5_FEED"
++                        })
++    result = fetch_provider_snapshot("EURUSD", "M5")
++    assert result["source"] == "BIQUOTE_PUBLIC_MT5_FEED"
+diff --git a/independent_market_intelligence/tests/test_biquote_live.py b/independent_market_intelligence/tests/test_biquote_live.py
+--- a/independent_market_intelligence/tests/test_biquote_live.py
++++ b/independent_market_intelligence/tests/test_biquote_live.py
+@@ -1,96 +1,117 @@
+-from datetime import datetime, timezone
+-
+-import httpx
+-import pytest
+-
+-from app.data import biquote_live
+-
+-
+-def _quote(symbol="EURUSD", **overrides):
+-    payload = {
+-        "symbol": symbol, "description": "Euro vs US Dollar",
+-        "bid": 1.08000, "ask": 1.08010, "mid": 1.08005,
+-        "timestamp": "2026-12-23T09:00:00Z", "marketState": "open",
+-        "stale": False, "quoteAgeSeconds": 2, "source": "ScoreCM.com",
+-    }
+-    payload.update(overrides)
+-    return payload
+-
+-
+-def _client(payload):
+-    def handler(request):
+-        symbol = request.url.path.rsplit("/", 1)[-1]
+-        return httpx.Response(200, json=payload(symbol))
+-    return httpx.Client(transport=httpx.MockTransport(handler))
+-
+-
+-def test_biquote_fresh_quote_is_visible_but_not_signal_eligible(monkeypatch):
+-    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
+-    client = _client(lambda symbol: _quote(symbol))
+-    result = biquote_live.fetch_biquote_live_quotes(
+-        symbols=("EURUSD",), client=client,
+-        now=datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc),
+-    )
+-    quote = result["quotes"][0]
+-    assert result["status"] == "LIVE_QUOTES_AVAILABLE"
+-    assert quote["freshness"] == "FRESH"
+-    assert quote["bid"] == 1.08
+-    assert quote["ask"] == 1.0801
+-    assert quote["signal_eligible"] is False
+-    assert result["trading_eligibility"] == "DISABLED"
+-
+-
+-@pytest.mark.parametrize(
+-    ("overrides", "expected"),
+-    [
+-        ({"stale": True}, "STALE"),
+-        ({"marketState": "closed"}, "CLOSED"),
+-        ({"quoteAgeSeconds": 600}, "STALE"),
+-    ],
+-)
+-def test_biquote_stale_or_closed_quote_never_becomes_fresh(monkeypatch, overrides, expected):
+-    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
+-    client = _client(lambda symbol: _quote(symbol, **overrides))
+-    result = biquote_live.fetch_biquote_live_quotes(
+-        symbols=("EURUSD",), client=client,
+-        now=datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc),
+-    )
+-    assert result["quotes"][0]["freshness"] == expected
+-    assert result["quotes"][0]["signal_eligible"] is False
+-
+-
+-def test_biquote_invalid_bid_ask_is_rejected(monkeypatch):
+-    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
+-    client = _client(lambda symbol: _quote(symbol, bid=1.081, ask=1.080, mid=1.0805))
+-    with pytest.raises(biquote_live.BiQuoteUnavailable):
+-        biquote_live.fetch_biquote_live_quotes(symbols=("EURUSD",), client=client)
+-
+-
+-def test_biquote_symbol_allowlist_is_enforced():
+-    with pytest.raises(ValueError):
+-        biquote_live.fetch_biquote_live_quotes(symbols=("EURUSD", "EURGBP"))
+-
+-
+-def test_biquote_timestamp_beyond_future_skew_is_rejected(monkeypatch):
+-    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
+-    now = datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc)
+-    future = (now.replace(second=10) + __import__("datetime").timedelta(seconds=121)).isoformat()
+-    client = _client(lambda symbol: _quote(symbol, timestamp=future))
+-    with pytest.raises(biquote_live.BiQuoteUnavailable):
+-        biquote_live.fetch_biquote_live_quotes(
+-            symbols=("EURUSD",), client=client, now=now,
+-        )
+-
+-
+-def test_biquote_small_future_clock_skew_is_explicit_and_bounded(monkeypatch):
+-    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
+-    now = datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc)
+-    future = (now + __import__("datetime").timedelta(seconds=60)).isoformat()
+-    client = _client(lambda symbol: _quote(symbol, timestamp=future))
+-    result = biquote_live.fetch_biquote_live_quotes(
+-        symbols=("EURUSD",), client=client, now=now,
+-    )
+-    quote = result["quotes"][0]
+-    assert quote["freshness"] == "FRESH"
+-    assert quote["quote_age_seconds"] == 2
+-    assert quote["clock_skew_seconds"] == 60
++from datetime import datetime, timezone
++
++import httpx
++import pytest
++
++from app.data import biquote_live
++
++
++def _quote(symbol="EURUSD", **overrides):
++    payload = {
++        "symbol": symbol, "description": "Euro vs US Dollar",
++        "bid": 1.08000, "ask": 1.08010, "mid": 1.08005,
++        "timestamp": "2026-12-23T09:00:00Z", "marketState": "open",
++        "stale": False, "quoteAgeSeconds": 2, "source": "ScoreCM.com",
++    }
++    payload.update(overrides)
++    return payload
++
++
++def _client(payload):
++    def handler(request):
++        symbol = request.url.path.rsplit("/", 1)[-1]
++        return httpx.Response(200, json=payload(symbol))
++    return httpx.Client(transport=httpx.MockTransport(handler))
++
++
++def test_biquote_fresh_quote_is_visible_but_not_signal_eligible(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    client = _client(lambda symbol: _quote(symbol))
++    result = biquote_live.fetch_biquote_live_quotes(
++        symbols=("EURUSD",), client=client,
++        now=datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc),
++    )
++    quote = result["quotes"][0]
++    assert result["status"] == "LIVE_QUOTES_AVAILABLE"
++    assert quote["freshness"] == "FRESH"
++    assert quote["bid"] == 1.08
++    assert quote["ask"] == 1.0801
++    assert quote["signal_eligible"] is False
++    assert result["trading_eligibility"] == "DISABLED"
++
++
++@pytest.mark.parametrize(
++    ("overrides", "expected"),
++    [
++        ({"stale": True}, "STALE"),
++        ({"marketState": "closed"}, "CLOSED"),
++        ({"quoteAgeSeconds": 600}, "STALE"),
++    ],
++)
++def test_biquote_stale_or_closed_quote_never_becomes_fresh(monkeypatch, overrides, expected):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    client = _client(lambda symbol: _quote(symbol, **overrides))
++    result = biquote_live.fetch_biquote_live_quotes(
++        symbols=("EURUSD",), client=client,
++        now=datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc),
++    )
++    assert result["quotes"][0]["freshness"] == expected
++    assert result["quotes"][0]["signal_eligible"] is False
++
++
++def test_biquote_invalid_bid_ask_is_rejected(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    client = _client(lambda symbol: _quote(symbol, bid=1.081, ask=1.080, mid=1.0805))
++    with pytest.raises(biquote_live.BiQuoteUnavailable):
++        biquote_live.fetch_biquote_live_quotes(symbols=("EURUSD",), client=client)
++
++
++def test_biquote_symbol_allowlist_is_enforced():
++    with pytest.raises(ValueError):
++        biquote_live.fetch_biquote_live_quotes(symbols=("EURUSD", "EURGBP"))
++
++
++
++def test_biquote_mid_must_be_inside_bid_ask_spread(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    client = _client(lambda symbol: _quote(symbol, mid=1.08100))
++    with pytest.raises(biquote_live.BiQuoteUnavailable):
++        biquote_live.fetch_biquote_live_quotes(
++            symbols=("EURUSD",), client=client,
++            now=datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc),
++        )
++
++
++def test_biquote_live_quote_rejects_naive_clock(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    client = _client(lambda symbol: _quote(symbol))
++    with pytest.raises(ValueError, match="timezone-aware"):
++        biquote_live.fetch_biquote_live_quotes(
++            symbols=("EURUSD",), client=client,
++            now=datetime(2026, 12, 23, 9, 0, 10),
++        )
++
++
++def test_biquote_timestamp_beyond_future_skew_is_rejected(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    now = datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc)
++    future = (now.replace(second=10) + __import__("datetime").timedelta(seconds=121)).isoformat()
++    client = _client(lambda symbol: _quote(symbol, timestamp=future))
++    with pytest.raises(biquote_live.BiQuoteUnavailable):
++        biquote_live.fetch_biquote_live_quotes(
++            symbols=("EURUSD",), client=client, now=now,
++        )
++
++
++def test_biquote_small_future_clock_skew_is_explicit_and_bounded(monkeypatch):
++    monkeypatch.setattr(biquote_live, "validate_https_provider_target", lambda *a, **k: None)
++    now = datetime(2026, 12, 23, 9, 0, 10, tzinfo=timezone.utc)
++    future = (now + __import__("datetime").timedelta(seconds=60)).isoformat()
++    client = _client(lambda symbol: _quote(symbol, timestamp=future))
++    result = biquote_live.fetch_biquote_live_quotes(
++        symbols=("EURUSD",), client=client, now=now,
++    )
++    quote = result["quotes"][0]
++    assert quote["freshness"] == "FRESH"
++    assert quote["quote_age_seconds"] == 2
++    assert quote["clock_skew_seconds"] == 60
+diff --git a/docs/imi-build/WP-01-DATA-QUALITY-GATE.md b/docs/imi-build/WP-01-DATA-QUALITY-GATE.md
+new file mode 100644
+--- /dev/null
++++ b/docs/imi-build/WP-01-DATA-QUALITY-GATE.md
+@@ -0,0 +1,27 @@
++# WP-01 — Market Data Quality Gate
++
++**Work package:** WP-01-DATA-QUALITY-GATE  
++**Scope:** IMI market-data provider selection and quote validation  
++**Status:** Implementation in progress; evidence is not yet QA-approved.
++
++## Decisions
++
++- BiQuote remains the default read-only market-data adapter for the approved shadow-research path.
++- Stooq is available only when explicitly selected and its source metadata validates.
++- Yahoo Finance is disabled by IMI policy. Both environment selection and direct compatibility calls fail closed.
++- Unknown provider names are rejected. They are never reinterpreted as the generic provider.
++- Generic HTTPS providers require explicit endpoint, token, provider ID, dataset ID, license reference, and exact host allowlist.
++- No provider outage, invalid response, stale data, or licensing uncertainty triggers an implicit fallback or synthetic data.
++
++## Quote contract
++
++- Bid, ask, and mid must be finite positive numbers.
++- Bid must not exceed ask; mid must lie within the bid/ask spread.
++- Source timestamps and supplied evaluation clocks must be timezone-aware.
++- Future clock skew is bounded; stale and closed quotes remain ineligible.
++- BiQuote quotes remain indicative research observations, not exchange-official prices or broker fills.
++- Signal eligibility and live trading remain disabled by policy.
++
++## Acceptance evidence
++
++The work package must pass targeted provider and quote tests plus the complete IMI test suite, compile, Bandit, and dependency audit on one exact Git tree SHA. No live market certification or redistribution licence is inferred from passing software tests.

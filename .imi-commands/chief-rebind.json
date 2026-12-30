@@ -1,0 +1,8 @@
+{
+  "task_id": "310f3ff0757d",
+  "expected_old_sha": "8cc5a5057bdef8b8a5815a98c07a779b95ce2f4f",
+  "new_sha": "f5fd8c87d3333482a6622ee731b53a9132428ebf",
+  "reason": "The initial execution workflow applied the same insertion-only WP-00A patch twice: the recreation helper already applied it, then a second executor invocation applied it again. The independent reconstruction artifact confirms the canonical single-application Git tree SHA. Rebind the task to that exact independently reconstructed tree; no source or runtime code is changed by this correction.",
+  "approval_ref": "owner-authenticated GitHub push event: IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",
+  "corrected_goal": "Implement the complete IMI product strictly from docs/imi-build/IMI_MASTER_BUILD_SPEC.md. First decompose into architecture-approved work packages, dependencies, acceptance criteria, risk controls, and a resource-aware delivery plan. Then implement in isolated IMI-only workspaces through authenticated Chief authorization, bounded executor, deterministic non-Qwen independent engineering review, independent exact-SHA QA, and explicit Chief release approval. Deliver reproducible source, tests, documentation, operations/migration/rollback runbooks, SBOM, checksums, and evidence. Qwen/Ollama remains PAUSED (⏸️): do not invoke it and do not make it a mandatory gate. Do not modify ELIA QUANT, ELIA98, or YK65; do not enable live trading; do not publish signals automatically; do not auto-commit/push/merge/deploy; and do not execute arbitrary shell commands from manifests. If safe prerequisites or exact-SHA evidence are missing, block and report them rather than bypassing gates."
+}

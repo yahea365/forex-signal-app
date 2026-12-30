@@ -4,8 +4,9 @@ on:
   push:
     branches:
       - independent-market-intelligence/bootstrap
+      - imi/popebot-qwen-workbench
     paths:
-      - ".imi-commands/**"
+      - ".imi-commands/dispatch.json"
 
 permissions:
   contents: read
@@ -17,12 +18,12 @@ concurrency:
 
 jobs:
   dispatch:
-    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
+    if: github.repository == 'yahea365/forex-signal-app' && github.event_name == 'push' && github.actor == 'yahea365' && (github.ref == 'refs/heads/independent-market-intelligence/bootstrap' || github.ref == 'refs/heads/imi/popebot-qwen-workbench')
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 360
     steps:
       - name: Checkout the exact command commit in an isolated workspace
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.sha }}
           path: imi-command-source-${{ github.run_id }}
@@ -38,6 +39,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
+          test "$GITHUB_ACTOR" = "yahea365"
           HOST_SHORT="$(hostname -s)"
           HOST_FQDN="$(hostname -f 2>/dev/null || hostname)"
           test "$HOST_SHORT" = "azar" || test "$HOST_FQDN" = "azar.win2612211"
@@ -48,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation","IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW":"factory_task_engineering_review","IMI_CMD: FACTORY_TASK_QA":"factory_task_qa","IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE":"factory_chief_approve_release","IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION":"factory_chief_rebind_implementation","IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE":"factory_chief_approve_next_work_package","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -62,7 +64,7 @@ jobs:
             echo "Command commit: $COMMAND_SHA"
             echo "Source checkout: isolated temporary workflow workspace"
             echo "Persistent IMI checkout: not modified"
-            echo "ELIA projects: not accessed"
+            echo "ELIA files: not modified; executor allowlist rejects ELIA paths"
             echo "Live trading: disabled"
           } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
           echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
@@ -70,7 +72,7 @@ jobs:
 
       - name: Inspect Popebot CLI without launching a task
         id: popebot
-        if: github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'"
         shell: bash
         run: |
           set -uo pipefail
@@ -106,9 +108,72 @@ jobs:
           cat "$REPORT"
           test -s "$REPORT"
 
+
+      - name: Inspect existing Cloudflare Tunnel configuration (read only)
+        id: cloudflared
+        if: "github.event.head_commit.message == 'IMI_CMD: CLOUDFLARED_INSPECT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/CLOUDFLARED_INSPECTION.txt"
+          {
+            echo "CLOUDFLARE TUNNEL INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if command -v cloudflared >/dev/null 2>&1; then
+              echo "CLOUDFLARED_BINARY=$(command -v cloudflared)"
+              cloudflared --version 2>&1 || true
+            else
+              echo "CLOUDFLARED_BINARY=NOT_FOUND_IN_RUNNER_PATH"
+            fi
+            if systemctl is-active --quiet cloudflared; then
+              echo "CLOUDFLARED_SERVICE=ACTIVE"
+            else
+              echo "CLOUDFLARED_SERVICE=NOT_ACTIVE_OR_NOT_VISIBLE"
+            fi
+            systemctl show cloudflared --property=LoadState,ActiveState,SubState,User 2>&1 || true
+            python3 - <<'PY'
+          import pathlib,re
+          candidates=[
+            pathlib.Path("/etc/cloudflared/config.yml"),
+            pathlib.Path("/etc/cloudflared/config.yaml"),
+            pathlib.Path("/root/.cloudflared/config.yml"),
+            pathlib.Path("/home/imi-runner/.cloudflared/config.yml"),
+            pathlib.Path("/home/imi-runner/.cloudflared/config.yaml"),
+            pathlib.Path("/home/imi-runner/.config/cloudflared/config.yml"),
+          ]
+          found=False
+          for p in candidates:
+              if not p.is_file():
+                  continue
+              found=True
+              print("CONFIG_FILE_PRESENT="+str(p))
+              try:
+                  raw=p.read_text(encoding="utf-8",errors="replace")
+              except Exception as e:
+                  print("CONFIG_READABLE=NO ("+type(e).__name__+")")
+                  continue
+              tunnel=re.search(r"(?m)^\\s*tunnel:\\s*([^#\\s]+)",raw)
+              creds=re.search(r"(?m)^\\s*credentials-file:\\s*([^#\\s]+)",raw)
+              hosts=re.findall(r"(?m)^\\s*hostname:\\s*([^#\\s]+)",raw)
+              print("TUNNEL_ID_PRESENT="+("YES" if tunnel else "NO"))
+              print("CREDENTIALS_FILE_CONFIGURED="+("YES" if creds else "NO"))
+              if creds:
+                  cp=pathlib.Path(creds.group(1).strip("'\\\""))
+                  print("CREDENTIALS_FILE_EXISTS="+("YES" if cp.is_file() else "NO"))
+              print("INGRESS_HOSTNAMES="+(",".join(h.strip("'\\\"") for h in hosts) if hosts else "NONE"))
+          if not found:
+              print("CLOUDFLARED_CONFIG_FILES=NOT_FOUND_IN_CHECKED_LOCATIONS")
+          PY
+            echo "No credentials, tokens, certificates or private-key contents were read or printed."
+            echo "No tunnel, DNS, service or persistent configuration was changed."
+          } | tee "$REPORT"
+          test -s "$REPORT"
+
       - name: Run independent full-project Qwen audit (read-only)
         id: qwen
-        if: github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'
+        if: "github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'"
         shell: bash
         env:
           IMI_QWEN_MODEL: qwen2.5-coder:3b
@@ -133,7 +198,7 @@ jobs:
 
       - name: Install Red Queen and verify worker prerequisites
         id: redqueen
-        if: github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'
+        if: "github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -163,9 +228,1020 @@ jobs:
           echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
           test -s "$REPORT"
 
+      - name: Audit Popebot bootstrap prerequisites (secret-safe)
+        id: popebot_bootstrap_probe
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_BOOTSTRAP_PROBE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_BOOTSTRAP_PROBE.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo "POPEBOT_BOOTSTRAP_PROBE=START"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "USER=$(id -un)"
+            echo "HOST=$(hostname -f 2>/dev/null || hostname)"
+            echo "POPEBOT_DIR=$([ -d "$ROOT" ] && echo PRESENT || echo MISSING)"
+            echo "POPEBOT_CLI=$("$HOME/.local/bin/thepopebot" --version 2>&1 | head -n 1 || echo MISSING)"
+            echo "DOCKER_ENGINE=$(docker info --format '{{.ServerVersion}}' 2>/dev/null || echo UNAVAILABLE)"
+            echo "DOCKER_COMPOSE=$(docker compose version --short 2>/dev/null || echo UNAVAILABLE)"
+            echo "GITHUB_CLI=$(command -v gh 2>/dev/null || echo MISSING)"
+            if command -v gh >/dev/null 2>&1 && gh auth status --hostname github.com >/dev/null 2>&1; then
+              echo "GH_AUTHENTICATED=YES"
+              echo "GH_ACCOUNT=$(gh api user --jq .login 2>/dev/null || echo UNAVAILABLE)"
+              token="$(gh auth token --hostname github.com 2>/dev/null || true)"
+              if [ -n "$token" ]; then
+                GH_AUDIT_TOKEN="$token" python3 - <<'PY'
+          import json,os,urllib.request,urllib.error
+          token=os.environ["GH_AUDIT_TOKEN"]
+          req=urllib.request.Request("https://api.github.com/repos/yahea365/forex-signal-app",
+            headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"})
+          try:
+            with urllib.request.urlopen(req,timeout=12) as r:
+              d=json.load(r); p=d.get("permissions") or {}
+              print("GH_TOKEN_REPO_ACCESS=YES")
+              print("GH_TOKEN_REPO_ADMIN="+str(bool(p.get("admin"))).upper())
+              print("GH_TOKEN_REPO_PUSH="+str(bool(p.get("push"))).upper())
+              print("GH_TOKEN_TYPE="+("CLASSIC_SCOPE_TOKEN" if r.headers.get("X-OAuth-Scopes") else "FINE_GRAINED_OR_APP"))
+              if r.headers.get("X-OAuth-Scopes"):
+                print("GH_TOKEN_SCOPES="+r.headers.get("X-OAuth-Scopes"))
+          except urllib.error.HTTPError as e:
+            print("GH_TOKEN_REPO_ACCESS=NO")
+            print("GH_TOKEN_HTTP_STATUS="+str(e.code))
+          except Exception as e:
+            print("GH_TOKEN_REPO_ACCESS=UNKNOWN")
+            print("GH_TOKEN_ERROR="+type(e).__name__)
+          PY
+                unset token
+              else
+                echo "GH_TOKEN_RETRIEVAL=UNAVAILABLE"
+              fi
+              echo "GH_SECRETS_READ=$(gh secret list --repo yahea365/forex-signal-app >/dev/null 2>&1 && echo YES || echo NO)"
+              echo "GH_VARIABLES_READ=$(gh variable list --repo yahea365/forex-signal-app >/dev/null 2>&1 && echo YES || echo NO)"
+            else
+              echo "GH_AUTHENTICATED=NO"
+            fi
+            echo "POPEBOT_ENV_KEYS_BEGIN"
+            python3 - "$ROOT/.env" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          print("POPEBOT_ENV_FILE_EXISTS="+str(p.is_file()).upper())
+          values={}
+          if p.is_file():
+            for line in p.read_text(encoding="utf-8",errors="replace").splitlines():
+              s=line.strip()
+              if s and not s.startswith("#") and "=" in s:
+                k,v=s.split("=",1); values[k.strip()]=v.strip().strip('"').strip("'")
+          for k in ("GH_OWNER","GH_REPO","GH_TOKEN","GH_WEBHOOK_SECRET","AUTH_SECRET","APP_URL","APP_HOSTNAME","DATABASE_PATH","THEPOPEBOT_VERSION"):
+            print("POPEBOT_"+k+"_PRESENT="+str(bool(values.get(k))).upper())
+          print("POPEBOT_AUTH_SECRET_LENGTH="+str(len(values.get("AUTH_SECRET",""))))
+          print("POPEBOT_APP_URL_HTTPS="+str(values.get("APP_URL","").startswith("https://")).upper())
+          PY
+            echo "POPEBOT_ENV_KEYS_END"
+            echo "POPEBOT_DB_BEGIN"
+            python3 - "$ROOT/data/db/thepopebot.sqlite" <<'PY'
+          import pathlib,sqlite3,sys
+          p=pathlib.Path(sys.argv[1]); print("POPEBOT_DB_EXISTS="+str(p.is_file()).upper())
+          if p.is_file():
+            try:
+              c=sqlite3.connect(f"file:{p}?mode=ro",uri=True,timeout=3)
+              tables={x[0] for x in c.execute("select name from sqlite_master where type='table'")}
+              if "settings" in tables:
+                for t,k in c.execute("select type,key from settings order by type,key"):
+                  print("POPEBOT_DB_SETTING="+str(t)+":"+str(k))
+              if "users" in tables: print("POPEBOT_DB_USER_COUNT="+str(c.execute("select count(*) from users").fetchone()[0]))
+              c.close()
+            except Exception as e: print("POPEBOT_DB_READ=FAILED_"+type(e).__name__)
+          PY
+            echo "POPEBOT_DB_END"
+            echo "CLOUDFLARED_BEGIN"
+            echo "CLOUDFLARED_BIN=$(command -v cloudflared 2>/dev/null || echo MISSING)"
+            printf 'CLOUDFLARED_SYSTEM='; systemctl is-active cloudflared.service 2>/dev/null || true
+            printf 'CLOUDFLARED_USER='; systemctl --user is-active cloudflared.service 2>/dev/null || true
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 2 | sort -u || true
+              echo "EXISTING_TUNNEL_TARGET=127.0.0.1:8018"
+            fi
+            echo "CLOUDFLARED_END"
+            echo "APP_HTTP_CHECK=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:80/api/ping 2>/dev/null || echo NO_CONNECT)"
+            echo "OLLAMA_API=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://172.18.0.1:11434/api/tags 2>/dev/null || echo NO_CONNECT)"
+            echo "IMI_LIVE_TRADING=DISABLED"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "FILES_CHANGED=NO"
+            echo "SERVICES_RESTARTED=NO"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+
+      - name: Inspect Popebot container and stored integration settings (secret-safe)
+        id: popebot_container_audit
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CONTAINER_AUDIT.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          export DOCKER_HOST="unix:///run/user/1000/docker.sock"
+          {
+            echo "POPEBOT_CONTAINER_AUDIT=START"
+            echo "DOCKER_HOST=$DOCKER_HOST"
+            if [ -S /run/user/1000/docker.sock ]; then echo "ROOTLESS_SOCKET=EXISTS"; else echo "ROOTLESS_SOCKET=MISSING"; fi
+            docker info --format 'ROOTLESS_ENGINE={{.ServerVersion}}|SECURITY={{json .SecurityOptions}}' 2>&1 || true
+            echo "ROOTLESS_CONTAINERS_BEGIN"
+            docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' 2>&1 || true
+            echo "ROOTLESS_CONTAINERS_END"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "SUDO_CAPABILITY_BEGIN"
+            sudo -n -l 2>&1 | sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' | head -n 40 || true
+            if [ -x /usr/local/sbin/imi-admin ]; then
+              echo "IMI_ADMIN_WRAPPER=AVAILABLE"
+              sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 60 || true
+            else
+              echo "IMI_ADMIN_WRAPPER=MISSING"
+            fi
+            echo "SUDO_CAPABILITY_END"
+            echo "COMPOSE_STATUS_BEGIN"
+            cd "$ROOT"
+            docker compose ps -a 2>&1 || true
+            echo "COMPOSE_STATUS_END"
+            echo "EVENT_HANDLER_ENV_KEYS_BEGIN"
+            docker compose exec -T event-handler sh -lc 'echo CONTAINER_USER=$(id -un); echo APP_CWD=$PWD; env | cut -d= -f1 | sort | grep -Ei "^(GH_|APP_|AUTH_|DATABASE_|LLM_|CUSTOM_|CODING_AGENT|OLLAMA)" || true' 2>&1 || true
+            echo "EVENT_HANDLER_ENV_KEYS_END"
+            echo "CONTAINER_DB_CANDIDATES_BEGIN"
+            docker compose exec -T event-handler sh -lc 'for p in "${DATABASE_PATH:-}" /app/data/db/thepopebot.sqlite /project/data/db/thepopebot.sqlite /app/data/thepopebot.sqlite /project/data/thepopebot.sqlite; do [ -n "$p" ] && [ -f "$p" ] && stat -c "DB_FILE=%n|SIZE=%s|MODE=%a|OWNER=%u:%g" "$p"; done; find /app /project -maxdepth 5 -type f \( -name "thepopebot.sqlite" -o -name "*.sqlite" \) -printf "DB_FOUND=%p|SIZE=%s|MODE=%m\n" 2>/dev/null | head -n 20' 2>&1 || true
+            echo "CONTAINER_DB_CANDIDATES_END"
+            echo "CONTAINER_SETTINGS_KEYS_BEGIN"
+            docker compose exec -T event-handler node --input-type=module - <<'JS'
+          import fs from "node:fs";
+          import path from "node:path";
+          import Database from "better-sqlite3";
+          const cwd=process.cwd();
+          const candidates=[
+            process.env.DATABASE_PATH,
+            "/app/data/db/thepopebot.sqlite",
+            "/project/data/db/thepopebot.sqlite",
+            path.join(cwd,"data/db/thepopebot.sqlite")
+          ].filter(Boolean);
+          let dbPath=candidates.find(p=>fs.existsSync(p));
+          console.log("CONTAINER_DATABASE_PATH="+(dbPath||"NOT_FOUND"));
+          if(dbPath){
+            try{
+              const db=new Database(dbPath,{readonly:true,fileMustExist:true});
+              const tables=new Set(db.prepare("select name from sqlite_master where type='table'").all().map(x=>x.name));
+              console.log("CONTAINER_DB_SETTINGS_TABLE="+tables.has("settings"));
+              if(tables.has("settings")){
+                for(const r of db.prepare("select type,key from settings order by type,key").all()){
+                  console.log("CONTAINER_SETTING_KEY="+r.type+":"+r.key);
+                }
+              }
+              if(tables.has("users")) console.log("CONTAINER_DB_USER_COUNT="+db.prepare("select count(*) n from users").get().n);
+              db.close();
+            }catch(e){console.log("CONTAINER_DB_READ_ERROR="+e.name+":"+e.message.slice(0,200));}
+          }
+          JS
+            echo "CONTAINER_SETTINGS_KEYS_END"
+            echo "OLLAMA_FROM_EVENT_HANDLER=$(docker compose exec -T event-handler sh -lc 'curl -fsS --max-time 5 http://172.18.0.1:11434/api/tags >/dev/null && echo REACHABLE || echo BLOCKED' 2>/dev/null || echo CONTAINER_EXEC_FAILED)"
+            echo "CLOUDFLARED_LOG_BEGIN"
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 3 | sort -u || true
+            else
+              echo CLOUDFLARED_LOG_MISSING
+            fi
+            echo "CLOUDFLARED_LOG_END"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "FILES_CHANGED=NO"
+            echo "SERVICES_RESTARTED=NO"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "LIVE_TRADING=DISABLED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Inspect restricted IMI admin wrapper help
+        id: popebot_admin_help
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_ADMIN_HELP'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_ADMIN_WRAPPER_HELP.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "IMI_ADMIN_WRAPPER_HELP=START"
+            echo "RUNNER_USER=$(id -un)"
+            echo "SUDO_ALLOWLIST_BEGIN"
+            sudo -n -l 2>&1 | head -n 40 || true
+            echo "SUDO_ALLOWLIST_END"
+            echo "WRAPPER_PATH_METADATA"
+            echo "NORMAL_EXECUTABLE=$([ -x /usr/local/sbin/imi-admin ] && echo YES || echo NO)"
+            echo "SUDO_HELP_BEGIN"
+            sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 100 || true
+            echo "SUDO_HELP_END"
+            echo "SUDO_USAGE_BEGIN"
+            sudo -n /usr/local/sbin/imi-admin 2>&1 | head -n 60 || true
+            echo "SUDO_USAGE_END"
+            echo "NO_DOCKER_MUTATION=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Probe rootful Docker socket access without mutation
+        id: popebot_rootful_docker_probe
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_ROOTFUL_DOCKER_PROBE.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "ROOTFUL_DOCKER_PROBE=START"
+            echo "RUNNER_USER=$(id -un)"
+            echo "RUNNER_GROUPS=$(id -nG)"
+            for sock in /var/run/docker.sock /run/docker.sock /run/user/1000/docker.sock; do
+              if [ -S "$sock" ]; then
+                echo "SOCKET=$sock|EXISTS|$(stat -c '%a:%U:%G' "$sock" 2>/dev/null || echo STAT_DENIED)"
+                if curl --silent --show-error --max-time 3 --unix-socket "$sock" http://localhost/_ping >/dev/null 2>&1; then
+                  echo "SOCKET_API=$sock|ACCESSIBLE"
+                  curl --silent --show-error --max-time 3 --unix-socket "$sock" http://localhost/containers/json?all=1 2>&1 |
+                    python3 -c 'import json,sys; d=json.load(sys.stdin); [print("CONTAINER="+",".join(c.get("Names",[]))+"|"+c.get("State","")+"|"+c.get("Image","")) for c in d]' || true
+                else
+                  echo "SOCKET_API=$sock|DENIED_OR_UNREACHABLE"
+                fi
+              else
+                echo "SOCKET=$sock|MISSING"
+              fi
+            done
+            echo "DOCKER_DEFAULT_HOST=${DOCKER_HOST:-UNSET}"
+            echo "SUDO_ALLOWLIST_BEGIN"
+            sudo -n -l 2>&1 | head -n 40 || true
+            echo "SUDO_ALLOWLIST_END"
+            echo "NO_DOCKER_MUTATION=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+            echo "ELIA_SCOPE=UNTOUCHED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Probe Popebot HTTP listener and filesystem permissions
+        id: popebot_http_permissions
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_HTTP_PERMISSIONS'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ROOT="$HOME/popebot-imi"
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_HTTP_PERMISSIONS.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "POPEBOT_HTTP_PERMISSION_PROBE=START"
+            echo "ENV_FILE_METADATA=$(stat -c '%a:%U:%G:%s' "$ROOT/.env" 2>/dev/null || echo UNAVAILABLE)"
+            echo "ENV_FILE_READABLE=$([ -r "$ROOT/.env" ] && echo YES || echo NO)"
+            echo "ENV_FILE_WRITABLE=$([ -w "$ROOT/.env" ] && echo YES || echo NO)"
+            echo "PROJECT_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DATA_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT/data" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DB_DIR_METADATA=$(stat -c '%a:%U:%G' "$ROOT/data/db" 2>/dev/null || echo UNAVAILABLE)"
+            echo "DB_FILE_METADATA=$(stat -c '%a:%U:%G:%s' "$ROOT/data/db/thepopebot.sqlite" 2>/dev/null || echo UNAVAILABLE)"
+            for path in / /api/ping /admin /setup /api/health; do
+              code="$(curl --silent --show-error --max-time 4 -o /dev/null -w '%{http_code}' "http://127.0.0.1:80$path" 2>/dev/null || echo NO_CONNECT)"
+              echo "HOST_HTTP=$path|$code"
+            done
+            for host in localhost 127.0.0.1; do
+              code="$(curl --silent --show-error --max-time 4 -H "Host: $host" -o /dev/null -w '%{http_code}' http://127.0.0.1:80/api/ping 2>/dev/null || echo NO_CONNECT)"
+              echo "HOST_ROUTER=$host|$code"
+            done
+            echo "IMI_API_HEALTH=$(curl --silent --show-error --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:8018/health 2>/dev/null || echo NO_CONNECT)"
+            echo "PERSISTENT_CLOUDFLARED_PROCESS=$(pgrep -a -u imi-runner -f '[c]loudflared' | sed -E 's#https?://[^ ]+#URL_REDACTED#g' | head -n 5 || true)"
+            echo "SECRET_VALUES_PRINTED=NO"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Bootstrap and test isolated IMI Software Factory v2
+        id: factory_bootstrap
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_BOOTSTRAP' || github.event.head_commit.message == 'IMI_CMD: FACTORY_BOOTSTRAP_RETRY'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          test -d "$SOURCE/independent_market_intelligence/software_factory_v2"
+          test -f "$SOURCE/independent_market_intelligence/scripts/install_software_factory_v2.py"
+          python3 "$SOURCE/independent_market_intelligence/scripts/install_software_factory_v2.py" 2>&1 | tee "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          test -L "$HOME/imi-runtime/software-factory/v2/current"
+          test -f "$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          echo "FACTORY_V2_RELEASE_LINK=VERIFIED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "FACTORY_V1_UNTOUCHED=YES" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "ELIA_SCOPE=UNTOUCHED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+          echo "LIVE_TRADING=DISABLED" | tee -a "$RUNNER_TEMP/imi-command/FACTORY_V2_BOOTSTRAP.txt"
+
+      - name: Create an idempotent IMI factory task from a strict manifest
+        id: factory_task_create
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_CREATE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          cd "$SOURCE"
+          test -f "$SOURCE/.imi-commands/factory-task.json"
+          python3 -m independent_market_intelligence.software_factory_v2.task_manifest \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            --manifest "$SOURCE/.imi-commands/factory-task.json" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_CREATE.json"
+          echo "TASK_SCOPE=IMI_ONLY"
+          echo "ARBITRARY_COMMAND_EXECUTION=DISABLED"
+          echo "REPOSITORY_MUTATION=DISABLED"
+
+      - name: Specify the IMI build campaign through bounded orchestrator
+        id: factory_task_specify
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_SPECIFY'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json"
+          python3 - "$SOURCE" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json" "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_EVIDENCE.json" <<'PY'
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="INTAKE" or task.get("scope")!="IMI_ONLY" or task.get("request_id")!="IMI-BUILD-20261229-001":
+              raise SystemExit("task is not eligible for specification")
+          paths=["docs/imi-build/IMI_MASTER_BUILD_SPEC.md","docs/imi-build/IMI_BUILD_WORK_PACKAGES.md","docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md"]
+          hashes={}
+          for rel in paths:
+              p=root/rel
+              if not p.is_file(): raise SystemExit("missing required specification: "+rel)
+              hashes[rel]=subprocess.run(["git","hash-object",str(p)],cwd=root,check=True,capture_output=True,text=True).stdout.strip()
+          evidence={"scope":"IMI_ONLY","master_spec_blob_sha":hashes[paths[0]],"work_packages_blob_sha":hashes[paths[1]],"baseline_audit_blob_sha":hashes[paths[2]],"acceptance":"WP-00A baseline audit and reuse-first gap matrix required before implementation"}
+          open(sys.argv[3],"w").write(json.dumps(evidence,sort_keys=True))
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_SPECIFICATION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          export IMI_FACTORY_ROLE_CONTEXT=project_manager
+          export IMI_FACTORY_ACTOR="Bounded Factory Orchestrator"
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to SPECIFICATION \
+            --evidence "$(cat "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_EVIDENCE.json")" \
+            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_SPECIFICATION_TRANSITION.json"
+
+      - name: Record IMI target architecture against exact document blob SHA
+        id: factory_task_architect
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_ARCHITECT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json"
+          python3 - "$SOURCE" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json" "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_EVIDENCE.json" <<'PY'
+          import json,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="SPECIFICATION" or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for architecture")
+          paths=["docs/imi-build/IMI_TARGET_ARCHITECTURE.md","docs/imi-build/IMI_MASTER_BUILD_SPEC.md","docs/imi-build/IMI_BUILD_WORK_PACKAGES.md","docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md"]
+          hashes={}
+          for rel in paths:
+              p=root/rel
+              if not p.is_file(): raise SystemExit("missing architecture input: "+rel)
+              hashes[rel]=subprocess.run(["git","hash-object",str(p)],cwd=root,check=True,capture_output=True,text=True).stdout.strip()
+          evidence={"architecture_sha":hashes[paths[0]],"architecture_document":paths[0],"master_spec_blob_sha":hashes[paths[1]],"work_packages_blob_sha":hashes[paths[2]],"baseline_audit_blob_sha":hashes[paths[3]],"implementation_gate":"Chief approval required against architecture_sha"}
+          open(sys.argv[3],"w").write(json.dumps(evidence,sort_keys=True))
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ARCHITECTURE.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          export IMI_FACTORY_ROLE_CONTEXT=architect
+          export IMI_FACTORY_ACTOR="ChatGPT"
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to ARCHITECTURE \
+            --evidence "$(cat "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_EVIDENCE.json")" \
+            --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_ARCHITECTURE_TRANSITION.json"
+
+      - name: Process explicit Chief implementation authorization
+        id: factory_chief_approve_implementation
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          MANIFEST="$SOURCE/.imi-commands/chief-approval.json"
+          test -s "$MANIFEST"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" "$DB" "$TASK_ID" <<'PY'
+          import json,re,subprocess,sys
+          manifest_path,task_path,db,task_id=sys.argv[1:]
+          m=json.load(open(manifest_path))
+          if set(m)!={"task_id","request_id","decision","architecture_sha","reason"}: raise SystemExit("Chief approval manifest schema mismatch")
+          if m["task_id"]!=task_id or m["request_id"]!="IMI-BUILD-20261229-001": raise SystemExit("Chief approval targets wrong task")
+          if m["decision"] not in {"APPROVE","REJECT"}: raise SystemExit("invalid Chief decision")
+          if not re.fullmatch(r"[0-9a-f]{40}",m["architecture_sha"]): raise SystemExit("architecture SHA must be full")
+          if not isinstance(m["reason"],str) or not m["reason"].strip() or len(m["reason"])>2000: raise SystemExit("Chief reason is required")
+          PY
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2]))
+          if task.get("stage")!="ARCHITECTURE": raise SystemExit("task is not awaiting Chief implementation decision")
+          if task.get("evidence",{}).get("architecture_sha")!=m["architecture_sha"]: raise SystemExit("Chief approval SHA does not match stored architecture")
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_CHIEF_DECISION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          APPROVAL_REF="https://github.com/$GITHUB_REPOSITORY/commit/$IMI_SHA"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          DECISION="$(python3 - "$MANIFEST" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["decision"])
+          PY
+          )"
+          if [ "$DECISION" = "APPROVE" ]; then
+            TARGET=IMPLEMENTATION
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"architecture_sha":m["architecture_sha"],"approval_ref":sys.argv[2],"chief_decision":"APPROVE","reason":m["reason"]}))
+          PY
+          )"
+          else
+            TARGET=BLOCKED
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"reason":m["reason"],"approval_ref":sys.argv[2],"chief_decision":"REJECT","architecture_sha":m["architecture_sha"]}))
+          PY
+          )"
+          fi
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to "$TARGET" --evidence "$EVIDENCE" --expected-version "$VERSION" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_CHIEF_DECISION.json"
+          echo "CHIEF_DECISION=$DECISION"
+          echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
+      - name: Process explicit Chief final release authorization
+        id: factory_chief_approve_release
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          MANIFEST="$SOURCE/.imi-commands/chief-release-approval.json"
+          test -s "$MANIFEST"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json"
+          python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" <<'PY'
+          import json,re,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2]))
+          if set(m)!={"task_id","request_id","decision","implementation_sha","reason"}: raise SystemExit("Chief release manifest schema mismatch")
+          if m["task_id"]!=task["id"] or m["request_id"]!="IMI-BUILD-20261229-001": raise SystemExit("Chief release targets wrong task")
+          if m["decision"] not in {"APPROVE","REJECT"}: raise SystemExit("invalid Chief release decision")
+          if not re.fullmatch(r"[0-9a-f]{40}",m["implementation_sha"]): raise SystemExit("implementation SHA must be full")
+          if task.get("stage")!="CHIEF_APPROVAL" or task.get("implementation_sha")!=m["implementation_sha"]: raise SystemExit("task or implementation SHA is not awaiting release approval")
+          evidence=task.get("evidence",{})
+          if evidence.get("reviewed_sha")!=m["implementation_sha"] or evidence.get("tested_sha")!=m["implementation_sha"]: raise SystemExit("review and QA do not bind to implementation SHA")
+          if evidence.get("review_status") not in {"PASS","PASS_WITH_NOTES"} or evidence.get("reviewer")!="Qwen" or evidence.get("qa_status")!="PASS" or not evidence.get("test_run_url"): raise SystemExit("review/QA evidence is incomplete")
+          if not isinstance(m["reason"],str) or not m["reason"].strip() or len(m["reason"])>2000: raise SystemExit("Chief reason is required")
+          PY
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          APPROVAL_REF="https://github.com/$GITHUB_REPOSITORY/commit/$IMI_SHA"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          DECISION="$(python3 - "$MANIFEST" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["decision"])
+          PY
+          )"
+          if [ "$DECISION" = "APPROVE" ]; then
+            TARGET=READY_FOR_MERGE
+            EVIDENCE="$(python3 - "$MANIFEST" "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_RELEASE_DECISION.json" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1])); task=json.load(open(sys.argv[2])); e=task["evidence"]
+          print(json.dumps({"chief_decision":"APPROVE","approval_ref":sys.argv[3],"reason":m["reason"],"reviewed_sha":e["reviewed_sha"],"tested_sha":e["tested_sha"],"reviewer":e["reviewer"],"review_status":e["review_status"],"qa_status":e["qa_status"]}))
+          PY
+          )"
+          else
+            TARGET=BLOCKED
+            EVIDENCE="$(python3 - "$MANIFEST" "$APPROVAL_REF" <<'PY'
+          import json,sys
+          m=json.load(open(sys.argv[1]))
+          print(json.dumps({"reason":m["reason"],"approval_ref":sys.argv[2],"chief_decision":"REJECT","implementation_sha":m["implementation_sha"]}))
+          PY
+          )"
+          fi
+          python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to "$TARGET" --evidence "$EVIDENCE" --expected-version "$VERSION" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_CHIEF_RELEASE_DECISION.json"
+          echo "CHIEF_RELEASE_DECISION=$DECISION"
+          echo "MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
+      - name: Chief authorizes the next IMI work package after exact-SHA QA
+        id: factory_chief_approve_next_work_package
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE/independent_market_intelligence:$RUNTIME"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          MANIFEST="$SOURCE/.imi-commands/chief-next-work-package.json"
+          python3 - "$MANIFEST" "$HOME/imi-runtime/software-factory/v2/data/factory.db" <<'PY'
+          import json,re,subprocess,sys
+          p,db=sys.argv[1:]
+          d=json.load(open(p))
+          required={"task_id","expected_version","previous_qa_sha","work_package_id","acceptance_criteria","approval_ref","reason"}
+          if set(d)!=required or d["task_id"]!="310f3ff0757d" or not isinstance(d["expected_version"],int):
+              raise SystemExit("invalid next-work-package approval manifest")
+          if not re.fullmatch(r"[0-9a-f]{40}",d["previous_qa_sha"]):
+              raise SystemExit("previous QA SHA must be a full Git tree SHA")
+          if not re.fullmatch(r"WP-[A-Z0-9-]{3,48}",d["work_package_id"]):
+              raise SystemExit("invalid work package ID")
+          criteria=d["acceptance_criteria"]
+          if not isinstance(criteria,list) or not 1<=len(criteria)<=20 or any(not isinstance(x,str) or not x.strip() for x in criteria):
+              raise SystemExit("invalid work package acceptance criteria")
+          if not d["approval_ref"] or not d["reason"]:
+              raise SystemExit("Chief approval reference and reason are required")
+          evidence={
+              "chief_decision":"APPROVE_NEXT_WORK_PACKAGE",
+              "previous_qa_sha":d["previous_qa_sha"],
+              "work_package_id":d["work_package_id"],
+              "acceptance_criteria":criteria,
+              "approval_ref":d["approval_ref"],
+              "reason":d["reason"],
+          }
+          subprocess.run([
+              sys.executable,"-m","software_factory_v2.cli","--db",db,"transition",
+              "--id",d["task_id"],"--to","IMPLEMENTATION",
+              "--expected-version",str(d["expected_version"]),
+              "--evidence",json.dumps(evidence,separators=(",",":")),
+          ],check=True)
+          PY
+          echo "NEXT_WORK_PACKAGE=CHIEF_APPROVED"
+          echo "QWEN=PAUSED"
+          echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
+
+      - name: Execute only hash-pinned IMI patch manifest in disposable sparse workspace
+        id: factory_task_execute
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_EXECUTE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          test -L "$RUNTIME"
+          grep -Fq 'Bounded Factory Executor' "$RUNTIME/software_factory_v2/engine.py" || {
+            echo "TASK_EXECUTION_BLOCKED=FACTORY_RUNTIME_NOT_UPDATED"
+            exit 0
+          }
+          export PYTHONPATH="$RUNTIME"
+          python3 -m software_factory_v2.cli --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_EXECUTION.json"
+          if ! python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_EXECUTION.json" <<'PY'
+          import json,sys
+          task=json.load(open(sys.argv[1]))
+          ok=(task.get("scope")=="IMI_ONLY" and task.get("request_id")=="IMI-BUILD-20261229-001" and task.get("stage")=="IMPLEMENTATION")
+          print("TASK_EXECUTION_PRECONDITION="+("PASS" if ok else "BLOCKED"))
+          sys.exit(0 if ok else 1)
+          PY
+          then
+            echo "TASK_EXECUTION_BLOCKED=CHIEF_IMPLEMENTATION_APPROVAL_REQUIRED"
+            echo "CODE_EXECUTION_STARTED=NO"
+            exit 0
+          fi
+          sha256sum "$SOURCE/.imi-commands/patches/0001-wp00a-reuse-gap-matrix.patch" | tee "$RUNNER_TEMP/imi-command/WP00A_PATCH_SHA256.txt"
+          WORKSPACE="$RUNNER_TEMP/imi-build-workspace"
+          rm -rf "$WORKSPACE"
+          export PYTHONPATH="$SOURCE:$RUNTIME"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_recreate_workspace.py" \
+            --source "$SOURCE" \
+            --manifest "$SOURCE/.imi-commands/build-manifest.json" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" \
+            | tee "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.txt"
+          TREE_SHA="$(python3 - "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_EXECUTION.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+          export IMI_FACTORY_ROLE_CONTEXT=executor
+          export IMI_FACTORY_ACTOR="Bounded Factory Executor"
+          python3 -m software_factory_v2.cli \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            transition --id "$TASK_ID" --to INDEPENDENT_REVIEW \
+            --evidence "{\"implementation_sha\":\"$TREE_SHA\"}" \
+            --expected-version "$VERSION" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_EXECUTION_TRANSITION.json"
+          echo "NO_GIT_COMMIT=YES"
+          echo "NO_GIT_PUSH=YES"
+          echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
+
+      - name: Apply Chief-authorized correction to exact implementation tree SHA
+        id: factory_chief_rebind_implementation
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE/independent_market_intelligence:$RUNTIME"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          MANIFEST="$SOURCE/.imi-commands/chief-rebind.json"
+          python3 - "$MANIFEST" <<'PY'
+          import json,re,sys
+          d=json.load(open(sys.argv[1]))
+          required={"task_id","expected_old_sha","new_sha","reason","approval_ref","corrected_goal"}
+          if set(d)!=required or d["task_id"]!="310f3ff0757d":
+              raise SystemExit("invalid Chief SHA correction manifest")
+          for key in ("expected_old_sha","new_sha"):
+              if not isinstance(d[key],str) or not re.fullmatch(r"[0-9a-f]{40}",d[key]):
+                  raise SystemExit("invalid "+key)
+          if d["expected_old_sha"]==d["new_sha"] or not d["reason"] or not d["approval_ref"] or not d["corrected_goal"] or len(d["corrected_goal"])>2000:
+              raise SystemExit("incomplete or no-op Chief SHA correction")
+          PY
+          python3 -m software_factory_v2.cli --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            rebind-implementation --id 310f3ff0757d \
+            --expected-old-sha "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["expected_old_sha"])')" \
+            --new-sha "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["new_sha"])')" \
+            --reason "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["reason"])')" \
+            --approval-ref "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["approval_ref"])')" \
+            --corrected-goal "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["corrected_goal"])' "$MANIFEST")" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_SHA_CORRECTION.json"
+          echo "QWEN=PAUSED"
+          echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
+
+      - name: Recreate exact IMI implementation tree and run task-specific engineering review
+        id: factory_task_engineering_review
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE:$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json"
+          DELIVERY_MODE="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          event=json.load(open(sys.argv[1]))
+          print("true" if ((event.get("head_commit") or {}).get("message") or "").strip()=="IMI_CMD: FACTORY_DELIVER_IMI" else "false")
+          PY
+          )"
+          export IMI_DELIVERY_MODE="$DELIVERY_MODE"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" "$DELIVERY_MODE" <<'PY'
+          import json,sys
+          task=json.load(open(sys.argv[1]))
+          expected="READY_FOR_MERGE" if sys.argv[2]=="true" else "INDEPENDENT_REVIEW"
+          if task.get("stage")!=expected or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for engineering review: expected "+expected)
+          PY
+          WORKSPACE="$RUNNER_TEMP/imi-task-review-workspace"
+          rm -rf "$WORKSPACE"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_recreate_workspace.py" \
+            --source "$SOURCE" \
+            --manifest "$SOURCE/.imi-commands/build-manifest.json" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json"
+          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          ACTUAL_SHA="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          test "$EXPECTED_SHA" = "$ACTUAL_SHA"
+          export IMI_ENGINEERING_REVIEW_DIR="$RUNNER_TEMP/imi-command"
+          python3 "$SOURCE/independent_market_intelligence/scripts/independent_engineering_review.py" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_PATCH_RECEIPT.json" \
+            --output-dir "$RUNNER_TEMP/imi-command"
+          if [ "$DELIVERY_MODE" = "false" ]; then
+            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_ENGINEERING_REVIEW.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["status"])
+          PY
+          )"
+            REVIEW_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" | awk '{print $1}')"
+            export IMI_FACTORY_ROLE_CONTEXT=engineering_reviewer
+            export IMI_FACTORY_ACTOR="Independent Engineering Reviewer"
+            python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to TESTING \
+              --evidence "{\"reviewed_sha\":\"$ACTUAL_SHA\",\"reviewer\":\"Independent Engineering Reviewer\",\"review_status\":\"$REVIEW_STATUS\",\"review_report_sha256\":\"$REVIEW_SHA\"}" \
+              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_ENGINEERING_REVIEW_TRANSITION.json"
+          else
+            echo "DELIVERY_MODE=REVIEW_ONLY_NO_TASK_TRANSITION"
+          fi
+
+      - name: Prepare Python 3.11 for full IMI task QA
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: independent_market_intelligence/requirements.txt
+
+      - name: Recreate exact IMI implementation tree and run independent full QA
+        id: factory_task_qa
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_QA' || github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE:$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json"
+          DELIVERY_MODE="$(python3 - "$GITHUB_EVENT_PATH" <<'PY'
+          import json,sys
+          event=json.load(open(sys.argv[1]))
+          print("true" if ((event.get("head_commit") or {}).get("message") or "").strip()=="IMI_CMD: FACTORY_DELIVER_IMI" else "false")
+          PY
+          )"
+          export IMI_DELIVERY_MODE="$DELIVERY_MODE"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" "$DELIVERY_MODE" <<'PY'
+          import json,sys
+          task=json.load(open(sys.argv[1]))
+          expected="READY_FOR_MERGE" if sys.argv[2]=="true" else "TESTING"
+          if task.get("stage")!=expected or task.get("scope")!="IMI_ONLY":
+              raise SystemExit("task is not eligible for QA: expected "+expected)
+          PY
+          WORKSPACE="$RUNNER_TEMP/imi-task-qa-workspace"
+          rm -rf "$WORKSPACE"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_recreate_workspace.py" \
+            --source "$SOURCE" \
+            --manifest "$SOURCE/.imi-commands/build-manifest.json" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json"
+          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          ACTUAL_SHA="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          test "$EXPECTED_SHA" = "$ACTUAL_SHA"
+          cd "$WORKSPACE/independent_market_intelligence"
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install bandit pip-audit
+          python -m pip check
+          cd "$SOURCE"
+          python3 "$SOURCE/independent_market_intelligence/scripts/qa_imi_task.py" \
+            --workspace "$WORKSPACE" \
+            --receipt "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json" \
+            --output-dir "$RUNNER_TEMP/imi-command"
+          if [ "$DELIVERY_MODE" = "false" ]; then
+            VERSION="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["version"])
+          PY
+          )"
+            REVIEWED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["reviewed_sha"])
+          PY
+          )"
+            REVIEWER="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["reviewer"])
+          PY
+          )"
+            REVIEW_STATUS="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_QA.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["evidence"]["review_status"])
+          PY
+          )"
+            QA_SHA="$(sha256sum "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" | awk '{print $1}')"
+            TEST_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            export IMI_FACTORY_ROLE_CONTEXT=quality_assurance
+            export IMI_FACTORY_ACTOR="Independent QA"
+            python3 -m software_factory_v2.cli --db "$DB" transition --id "$TASK_ID" --to CHIEF_APPROVAL \
+              --evidence "{\"tested_sha\":\"$ACTUAL_SHA\",\"reviewed_sha\":\"$REVIEWED_SHA\",\"reviewer\":\"$REVIEWER\",\"review_status\":\"$REVIEW_STATUS\",\"qa_status\":\"PASS\",\"test_run_url\":\"$TEST_URL\",\"qa_report_sha256\":\"$QA_SHA\"}" \
+              --expected-version "$VERSION" | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_QA_TRANSITION.json"
+          else
+            echo "DELIVERY_MODE=QA_ONLY_NO_TASK_TRANSITION"
+          fi
+
+      - name: Package complete IMI handover after Chief approval and exact-SHA review/QA
+        id: factory_deliver_imi
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_DELIVER_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          TASK_ID=310f3ff0757d
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$RUNTIME"
+          DB="$HOME/imi-runtime/software-factory/v2/data/factory.db"
+          python3 -m software_factory_v2.cli --db "$DB" show --id "$TASK_ID" > "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json"
+          python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" <<'PY'
+          import json,sys
+          task=json.load(open(sys.argv[1])); review=json.load(open(sys.argv[2])); qa=json.load(open(sys.argv[3]))
+          if task.get("stage")!="READY_FOR_MERGE" or task.get("scope")!="IMI_ONLY": raise SystemExit("task is not Chief-approved for delivery")
+          if task.get("evidence",{}).get("chief_decision")!="APPROVE": raise SystemExit("Chief release approval evidence missing")
+          expected=task.get("implementation_sha")
+          if review.get("source_sha")!=expected or qa.get("source_sha")!=expected: raise SystemExit("review/QA source SHA differs from approved implementation")
+          if review.get("status") not in {"PASS","PASS_WITH_NOTES"} or qa.get("status")!="PASS": raise SystemExit("engineering review or independent QA did not pass")
+          PY
+          EXPECTED_SHA="$(python3 - "$RUNNER_TEMP/imi-command/FACTORY_TASK_BEFORE_DELIVERY.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          RECEIPT_SHA="$(python3 - "$RUNNER_TEMP/imi-command/IMI_TASK_QA_PATCH_RECEIPT.json" <<'PY'
+          import json,sys
+          print(json.load(open(sys.argv[1]))["implementation_sha"])
+          PY
+          )"
+          test "$EXPECTED_SHA" = "$RECEIPT_SHA"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_package_delivery.py" \
+            --workspace "$RUNNER_TEMP/imi-task-qa-workspace" \
+            --output "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" \
+            --source-sha "$EXPECTED_SHA" \
+            --review-report "$RUNNER_TEMP/imi-command/IMI_TASK_ENGINEERING_REVIEW.json" \
+            --qa-report "$RUNNER_TEMP/imi-command/IMI_TASK_QA.json" \
+            | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip"
+          sha256sum "$RUNNER_TEMP/imi-command/IMI_DELIVERY.zip" | tee "$RUNNER_TEMP/imi-command/IMI_DELIVERY_SHA256.txt"
+          echo "DELIVERY_REQUIRES_FINAL_HUMAN_REVIEW=YES"
+          echo "AUTO_MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
+      - name: Run independent engineering review of Software Factory v2
+        id: factory_qwen_review
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QWEN_REVIEW'"
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://172.18.0.1:11434
+          IMI_ENGINEERING_REVIEW_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_factory_review.py" \
+            | tee "$RUNNER_TEMP/imi-command/QWEN_FACTORY_REVIEW_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/QWEN_FACTORY_V2_REVIEW.md"
+          echo "QWEN_AUTHORITY=ADVISORY_ONLY"
+          echo "CODE_MODIFICATION=DISABLED"
+
+      - name: Run independent deterministic QA for Software Factory v2
+        id: factory_qa
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_QA'"
+        shell: bash
+        env:
+          IMI_QA_REPORT_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          python3 "$SOURCE/independent_market_intelligence/scripts/qa_factory_v2.py" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_QA_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/FACTORY_V2_INDEPENDENT_QA.md"
+          echo "QA_AUTHORITY=INDEPENDENT_TEST_EVIDENCE_ONLY"
+          echo "CHIEF_APPROVAL=NOT_GRANTED"
+
+      - name: Read the persisted IMI factory task from the installed v2 runtime
+        id: factory_task_status
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_TASK_STATUS'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -L "$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$HOME/imi-runtime/software-factory/v2/current"
+          python3 -m software_factory_v2.cli \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            list | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_LIST.json"
+          python3 -m software_factory_v2.cli \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            show --id 310f3ff0757d \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_STATUS.json"
+          echo "STATUS_SOURCE=INSTALLED_V2_RUNTIME"
+          echo "TASK_EXECUTION=NOT_STARTED"
+
+      - name: Audit installed Popebot source for safe target-branch controls
+        id: popebot_source_audit
+        if: "github.event.head_commit.message == 'IMI_CMD: POPEBOT_SOURCE_AUDIT' || github.event.head_commit.message == 'IMI_CMD: POPEBOT_SOURCE_CONTEXT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 "$SOURCE/independent_market_intelligence/scripts/popebot_source_audit.py" \
+            | tee "$RUNNER_TEMP/imi-command/POPEBOT_SOURCE_AUDIT_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/POPEBOT_SOURCE_AUDIT.json"
+          echo "WORKER_LAUNCH=NO"
+          echo "FILES_MODIFIED=NO"
+
+      - name: Audit bounded AI coding-worker prerequisites (read only)
+        id: ai_worker_capability_audit
+        if: "github.event.head_commit.message == 'IMI_CMD: AI_WORKER_CAPABILITY_AUDIT'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/AI_WORKER_CAPABILITY_AUDIT.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "AI_WORKER_CAPABILITY_AUDIT=READ_ONLY"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "RUNNER_USER=$(id -un)"
+            echo "HOST=$(hostname -f 2>/dev/null || hostname)"
+            if command -v claude >/dev/null 2>&1; then
+              echo "CLAUDE_CLI=AVAILABLE"
+              echo "CLAUDE_VERSION=$(claude --version 2>&1 | head -n 1)"
+              if claude auth status >/dev/null 2>&1; then
+                echo "CLAUDE_AUTH_STATUS=AUTHENTICATED"
+              else
+                echo "CLAUDE_AUTH_STATUS=NOT_AUTHENTICATED_OR_UNSUPPORTED"
+              fi
+              claude --help > "$RUNNER_TEMP/imi-command/claude-help.txt" 2>&1 || true
+              for option in --print --allowedTools --disallowedTools --permission-mode --output-format; do
+                key="$(printf '%s' "$option" | sed 's/^--//')"
+                grep -Fq -- "$option" "$RUNNER_TEMP/imi-command/claude-help.txt" && echo "CLAUDE_OPTION_$key=AVAILABLE" || echo "CLAUDE_OPTION_$key=NOT_CONFIRMED"
+              done
+            else
+              echo "CLAUDE_CLI=MISSING"
+              echo "CLAUDE_AUTH_STATUS=UNAVAILABLE"
+            fi
+            if command -v redqueen >/dev/null 2>&1; then
+              echo "REDQUEEN_CLI=AVAILABLE"
+              redqueen --version 2>&1 | head -n 1 || true
+            else
+              echo "REDQUEEN_CLI=MISSING"
+            fi
+            if test -S /run/user/1000/docker.sock; then
+              echo "ROOTLESS_DOCKER_SOCKET=AVAILABLE"
+              DOCKER_HOST=unix:///run/user/1000/docker.sock docker info --format 'ROOTLESS_DOCKER={{.ServerVersion}}' 2>&1 || echo "ROOTLESS_DOCKER_ENGINE=UNAVAILABLE"
+            else
+              echo "ROOTLESS_DOCKER_SOCKET=MISSING"
+            fi
+            if curl --fail --silent --show-error --max-time 5 http://172.18.0.1:11434/api/tags > "$RUNNER_TEMP/imi-command/ollama-tags.json"; then
+              python3 - "$RUNNER_TEMP/imi-command/ollama-tags.json" <<'PY'
+          import json,sys
+          names=sorted(x.get("name","") for x in json.load(open(sys.argv[1])).get("models",[]))
+          print("OLLAMA_MODELS="+",".join(names))
+          print("QWEN_CODER_PRESENT="+str("qwen2.5-coder:3b" in names).upper())
+          PY
+            else
+              echo "OLLAMA_API=UNAVAILABLE"
+            fi
+            echo "WORKER_LAUNCH=DISABLED"
+            echo "GITHUB_WRITE_CREDENTIALS_EXPOSED_TO_WORKER=NO"
+            echo "AUTO_MERGE=DISABLED"
+            echo "DEPLOYMENT=DISABLED"
+            echo "LIVE_TRADING=DISABLED"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "SECRET_VALUES_PRINTED=NO"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+
+      - name: Run fail-closed one-command IMI build campaign preflight
+        id: factory_build_imi
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_BUILD_IMI'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "$SOURCE"
+          export PYTHONPATH="$SOURCE"
+          python3 "$SOURCE/independent_market_intelligence/scripts/factory_build_campaign_preflight.py" \
+            --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            --task-id 310f3ff0757d \
+            --repo-root "$SOURCE" \
+            --output "$RUNNER_TEMP/imi-command/IMI_BUILD_CAMPAIGN_PREFLIGHT.json" \
+            | tee "$RUNNER_TEMP/imi-command/IMI_BUILD_CAMPAIGN_PREFLIGHT_RECEIPT.txt"
+          test -s "$RUNNER_TEMP/imi-command/IMI_BUILD_CAMPAIGN_PREFLIGHT.json"
+          echo "NO_CODE_EXECUTION=YES"
+          echo "NO_REPOSITORY_MUTATION=YES"
+
       - name: Upload command evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: imi-command-evidence-${{ github.run_id }}
           path: ${{ runner.temp }}/imi-command/

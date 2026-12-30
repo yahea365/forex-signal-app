@@ -1,0 +1,361 @@
+name: IMI Popebot and Qwen workbench preflight
+
+on:
+  push:
+    branches:
+      - imi/popebot-qwen-workbench
+    paths:
+      - docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
+      - docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
+      - docs/POPEBOT_QWEN_HANDOFF.md
+      - docs/IMI_BRANCH_CONSOLIDATION_STATUS.md
+      - .github/workflows/imi-popebot-qwen-preflight.yml
+      - independent_market_intelligence/scripts/qwen_local_smoke.py
+      - independent_market_intelligence/app/research/local_model_client.py
+      - independent_market_intelligence/app/research/specialist_contract.py
+      - .imi-commands/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-popebot-qwen-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: github.repository == 'yahea365/forex-signal-app' && github.event_name == 'push' && github.actor == 'yahea365' && github.ref == 'refs/heads/imi/popebot-qwen-workbench'
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the exact workbench revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the dedicated IMI runner and workbench checkout
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          test "$GITHUB_REF" = "refs/heads/imi/popebot-qwen-workbench"
+          test -f docs/POPEBOT_QWEN_HANDOFF.md
+          test -f docs/IMI_COMPLETION_MASTER_TASK_POPEBOT.md
+          test -f docs/IMI_COMPLETION_MASTER_TASK_QWEN.md
+          mkdir -p "$RUNNER_TEMP/imi-preflight"
+          {
+            echo "RUNNER_USER=$(id -un)"
+            echo "RUNNER_HOST_SHORT=$(hostname -s)"
+            echo "CHECKOUT_BRANCH=$(git branch --show-current)"
+            echo "CHECKOUT_SHA=$(git rev-parse HEAD)"
+            echo "WORKTREE_STATUS_BEGIN"
+            git status --short
+            echo "WORKTREE_STATUS_END"
+          } | tee "$RUNNER_TEMP/imi-preflight/runner.txt"
+      - name: Inspect Popebot CLI without launching an agent
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v thepopebot
+          {
+            echo "POPEBOT_EXECUTABLE=$(command -v thepopebot)"
+            npm list --prefix "$HOME/.local" --global --depth=0
+            echo "===== THEPOPEBOT HELP ====="
+            set +e
+            thepopebot --help
+            help_status=$?
+            set -e
+            echo "POPEBOT_HELP_EXIT_CODE=$help_status"
+            test "$help_status" -le 1
+          } 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
+          if docker info >/dev/null 2>&1; then
+            echo "DOCKER_ENGINE=AVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
+            docker compose version | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
+          else
+            echo "DOCKER_ENGINE=BLOCKED_OR_UNAVAILABLE" | tee -a "$RUNNER_TEMP/imi-preflight/popebot-cli.txt"
+          fi
+      - name: Scaffold a disposable Popebot v1.2.82 project and audit its templates
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: POPEBOT_SCAFFOLD_SMOKE' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          PROJECT="$RUNNER_TEMP/popebot-scaffold-smoke"
+          mkdir -p "$PROJECT"
+          cd "$PROJECT"
+          thepopebot init --no-managed
+          test -f docker-compose.yml
+          test -f agent-job/SYSTEM.md
+          test -f event-handler/TRIGGERS.json
+          test -f .env
+          grep -q '^AUTH_SECRET=' .env
+          rm -f .env
+          test ! -f .env
+          thepopebot audit 2>&1 | tee "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
+          grep -Eq '[0-9]+ file\(s\) match package templates' "$RUNNER_TEMP/imi-preflight/popebot-scaffold-audit.txt"
+          if find . -type f \( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \) | grep -q .; then
+            echo "Unexpected database created in disposable scaffold."
+            exit 1
+          fi
+          echo "POPEBOT_SCAFFOLD=PASS"
+          echo "POPEBOT_VERSION=$(thepopebot --version 2>&1 | head -n 1)"
+          echo "POPEBOT_AGENT_JOB_TEMPLATE=PASS"
+          echo "POPEBOT_EVENT_HANDLER_TEMPLATE=PASS"
+          echo "POPEBOT_RUNTIME_SECRETS_CREATED=NO"
+          echo "POPEBOT_DOCKER_STACK_STARTED=NO"
+          rm -rf "$PROJECT"
+      - name: Check existing Popebot bootstrap inputs by name only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python3 - "$HOME/.config/imi/runtime.env" <<'PY'
+          import pathlib,sys
+          path=pathlib.Path(sys.argv[1])
+          keys=set()
+          if path.is_file():
+              for raw in path.read_text(encoding="utf-8",errors="replace").splitlines():
+                  line=raw.strip()
+                  if line.startswith("export "): line=line[7:].lstrip()
+                  if not line or line.startswith("#") or "=" not in line: continue
+                  keys.add(line.split("=",1)[0].strip())
+          print("IMI_RUNTIME_ENV="+str(path.is_file()).upper())
+          for key in ("APP_URL","GH_OWNER","GH_REPO","GH_TOKEN","GITHUB_TOKEN","AUTH_SECRET","LLM_PROVIDER","LLM_MODEL","OPENAI_API_KEY","ANTHROPIC_API_KEY","OLLAMA_BASE_URL","OLLAMA_URL"):
+              print("POPEBOT_"+key+"_PRESENT="+str(key in keys).upper())
+          PY
+      - name: Verify Docker isolation and runner resource headroom for Popebot
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          security_options="$(docker info --format '{{json .SecurityOptions}}')"
+          echo "DOCKER_SECURITY_OPTIONS=$security_options" | tee "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          if printf '%s' "$security_options" | grep -qi rootless; then
+            echo "DOCKER_ROOTLESS=YES" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          else
+            echo "DOCKER_ROOTLESS=NOT_CONFIRMED" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          fi
+          if id -nG | tr ' ' '\\n' | grep -qx docker; then
+            echo "RUNNER_HAS_DOCKER_GROUP=YES" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          else
+            echo "RUNNER_HAS_DOCKER_GROUP=NO" | tee -a "$RUNNER_TEMP/imi-preflight/docker-isolation.txt"
+          fi
+          free -h | tee "$RUNNER_TEMP/imi-preflight/memory.txt"
+          df -h "$HOME" | tee "$RUNNER_TEMP/imi-preflight/disk.txt"
+      - name: Verify local Qwen/Ollama availability without inference
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          curl --fail --silent --show-error --max-time 5 http://172.18.0.1:11434/api/tags -o "$RUNNER_TEMP/imi-preflight/ollama-tags.json"
+          python3 - "$RUNNER_TEMP/imi-preflight/ollama-tags.json" <<'PY'
+          import json, pathlib, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          models=[x.get('name','') for x in data.get('models',[])]
+          print('OLLAMA_API=AVAILABLE')
+          print('OLLAMA_MODELS='+(','.join(models) if models else 'NONE'))
+          if not any('qwen2.5-coder:3b' in x for x in models):
+              raise SystemExit('Expected local qwen2.5-coder:3b model is not listed')
+          PY
+      - name: Probe deployed Qwen market-advisor status without exposing credentials
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RUNTIME_ENV="$HOME/.config/imi/runtime.env"
+          if test ! -f "$RUNTIME_ENV"; then
+            echo "IMI_RUNTIME_ENV=NOT_FOUND"
+            exit 0
+          fi
+          set -a
+          source "$RUNTIME_ENV"
+          set +a
+          if test -n "${IMI_API_TOKEN:-}"; then echo "IMI_API_TOKEN=PRESENT"; else echo "IMI_API_TOKEN=MISSING"; fi
+          response_file="$RUNNER_TEMP/imi-preflight/generator-status.json"
+          metrics="$(curl --silent --show-error --max-time 10 -o "$response_file" -w '%{http_code} %{content_type} %{size_download}' -H "Authorization: Bearer ${IMI_API_TOKEN:-}" http://127.0.0.1:8018/api/research/independent-ai/generator/status || true)"
+          echo "GENERATOR_STATUS_HTTP_CONTENT_BYTES=$metrics"
+          python3 - "$response_file" <<'PY'
+          import json, pathlib, sys
+          p=pathlib.Path(sys.argv[1])
+          raw=p.read_text(encoding="utf-8",errors="replace") if p.exists() else ""
+          if not raw.strip():
+              print("GENERATOR_STATUS_BODY=EMPTY")
+          else:
+              try:
+                  data=json.loads(raw)
+              except Exception:
+                  print("GENERATOR_STATUS_BODY=NON_JSON")
+              else:
+                  for key in ("status","provider_id","model_id","model_version","local_provider","signal_emission","trading","reason"):
+                      if key in data: print("GENERATOR_"+key.upper()+"="+str(data[key])[:240])
+          PY
+      - name: Run one live Qwen inference through the IMI local reviewer adapter
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: QWEN_LIVE_SMOKE' }}"
+        shell: bash
+        env:
+          IMI_LOCAL_MODEL_BASE_URL: http://172.18.0.1:11434
+          IMI_LOCAL_MODEL_NAME: qwen2.5-coder:3b
+        run: |
+          set -Eeuo pipefail
+          python3 -m pip install --disable-pip-version-check --no-warn-script-location --target "$RUNNER_TEMP/imi-qwen-deps" "httpx==0.28.1"
+          export PYTHONPATH="$RUNNER_TEMP/imi-qwen-deps:$GITHUB_WORKSPACE/independent_market_intelligence${PYTHONPATH:+:$PYTHONPATH}"
+          python3 "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_local_smoke.py" | tee "$RUNNER_TEMP/imi-preflight/qwen-live-inference.txt"
+      - name: Audit Popebot activation inputs (secret-safe)
+        if: "${{ github.event.head_commit.message == 'IMI_CMD: POPEBOT_ACTIVATION_AUDIT' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/imi-preflight"
+          REPORT="$RUNNER_TEMP/imi-preflight/popebot-activation-audit.txt"
+          ROOT="$HOME/popebot-imi"
+          export PATH="$HOME/.local/bin:$PATH"
+          {
+            echo "POPEBOT_ACTIVATION_AUDIT=START"
+            echo "UTC=$(date -u +%FT%TZ)"
+            echo "RUNNER_USER=$(id -un)"
+            echo "RUNNER_HOST=$(hostname -f 2>/dev/null || hostname)"
+            echo "POPEBOT_DIR_EXISTS=$([ -d "$ROOT" ] && echo YES || echo NO)"
+            echo "POPEBOT_CLI=$("$HOME/.local/bin/thepopebot" --version 2>&1 | head -n 1 || echo MISSING)"
+            echo "NODE=$(node --version 2>/dev/null || echo MISSING)"
+            echo "DOCKER=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo UNAVAILABLE)"
+            echo "COMPOSE_SERVICES_BEGIN"
+            (cd "$ROOT" && docker compose config --services 2>/dev/null || true)
+            echo "COMPOSE_SERVICES_END"
+            echo "CONTAINERS_BEGIN"
+            docker ps -a --format '{{.Names}}|{{.Status}}|{{.Image}}' | grep -Ei 'popebot|traefik|runner' || true
+            echo "CONTAINERS_END"
+            echo "GITHUB_CLI_BEGIN"
+            if command -v gh >/dev/null 2>&1; then
+              echo "GH_CLI=AVAILABLE"
+              if gh auth status --hostname github.com > "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" 2>&1; then
+                echo "GH_AUTHENTICATED=YES"
+                sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" | head -n 20
+                echo "GH_ACCOUNT=$(gh api user --jq .login 2>/dev/null || echo UNAVAILABLE)"
+                token="$(gh auth token --hostname github.com 2>/dev/null || true)"
+                if [ -n "$token" ]; then
+                  GH_AUDIT_TOKEN="$token" python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token=os.environ["GH_AUDIT_TOKEN"]
+          req=urllib.request.Request(
+              "https://api.github.com/repos/yahea365/forex-signal-app",
+              headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"}
+          )
+          try:
+              with urllib.request.urlopen(req,timeout=12) as r:
+                  d=json.load(r)
+                  p=d.get("permissions") or {}
+                  print("GH_TOKEN_REPO_ACCESS=YES")
+                  print("GH_TOKEN_REPO_ADMIN="+str(bool(p.get("admin"))).upper())
+                  print("GH_TOKEN_REPO_PUSH="+str(bool(p.get("push"))).upper())
+                  print("GH_TOKEN_REPO_PULL="+str(bool(p.get("pull"))).upper())
+                  print("GH_TOKEN_SCOPES="+(r.headers.get("X-OAuth-Scopes") or "FINE_GRAINED_OR_APP_TOKEN"))
+          except urllib.error.HTTPError as e:
+              print("GH_TOKEN_REPO_ACCESS=NO")
+              print("GH_TOKEN_HTTP_STATUS="+str(e.code))
+          except Exception as e:
+              print("GH_TOKEN_REPO_ACCESS=UNKNOWN")
+              print("GH_TOKEN_ERROR="+type(e).__name__)
+          PY
+                  unset token
+                else
+                  echo "GH_TOKEN_RETRIEVAL=UNAVAILABLE"
+                fi
+              else
+                echo "GH_AUTHENTICATED=NO"
+                sed -E 's/(gh[pousr]_[A-Za-z0-9_]+)/[REDACTED]/g; s/(github_pat_[A-Za-z0-9_]+)/[REDACTED]/g' "$RUNNER_TEMP/imi-preflight/gh-auth-status.txt" | head -n 20
+              fi
+            else
+              echo "GH_CLI=NOT_INSTALLED"
+            fi
+            echo "GITHUB_CLI_END"
+            echo "ENV_FILES_BEGIN"
+            python3 - "$ROOT" "$HOME/.config" <<'PY'
+          import os, pathlib, sys
+          roots=[pathlib.Path(x) for x in sys.argv[1:]]
+          wanted={"GH_OWNER","GH_REPO","GH_TOKEN","GH_WEBHOOK_SECRET","AUTH_SECRET","APP_URL","APP_HOSTNAME","GH_APP_ID","GITHUB_APP_ID","GH_APP_PRIVATE_KEY","GITHUB_APP_PRIVATE_KEY","DATABASE_PATH","THEPOPEBOT_VERSION"}
+          seen=set()
+          for root in roots:
+              if not root.exists(): continue
+              for base,dirs,files in os.walk(root):
+                  dirs[:]=[d for d in dirs if d not in {".git","node_modules","cache","tmp"}]
+                  depth=len(pathlib.Path(base).relative_to(root).parts)
+                  if depth>4: dirs[:]=[]; continue
+                  for name in files:
+                      if name==".env" or (name.startswith(".env.") and name.endswith(("env","local","production"))):
+                          p=pathlib.Path(base)/name
+                          if str(p) in seen: continue
+                          seen.add(str(p))
+                          keys=set()
+                          try:
+                              for raw in p.read_text(encoding="utf-8",errors="replace").splitlines():
+                                  s=raw.strip()
+                                  if s.startswith("export "): s=s[7:].lstrip()
+                                  if s and not s.startswith("#") and "=" in s:
+                                      keys.add(s.split("=",1)[0].strip())
+                          except Exception:
+                              print("ENV_FILE_READABLE=NO "+str(p)); continue
+                          print("ENV_FILE="+str(p))
+                          for k in sorted(wanted):
+                              if k in keys:
+                                  print("ENV_KEY_PRESENT="+k)
+          PY
+            echo "ENV_FILES_END"
+            echo "POPEBOT_DB_BEGIN"
+            python3 - "$ROOT/data/db/thepopebot.sqlite" <<'PY'
+          import pathlib,sqlite3,sys
+          p=pathlib.Path(sys.argv[1])
+          print("POPEBOT_DB_EXISTS="+str(p.is_file()).upper())
+          if p.is_file():
+              try:
+                  c=sqlite3.connect(f"file:{p}?mode=ro",uri=True,timeout=3)
+                  tables={x[0] for x in c.execute("select name from sqlite_master where type='table'")}
+                  print("POPEBOT_DB_TABLES="+",".join(sorted(tables)))
+                  if "settings" in tables:
+                      for typ,key in c.execute("select type,key from settings order by type,key"):
+                          print("POPEBOT_SETTING="+str(typ)+":"+str(key))
+                  if "users" in tables:
+                      print("POPEBOT_USER_COUNT="+str(c.execute("select count(*) from users").fetchone()[0]))
+                  c.close()
+              except Exception as e:
+                  print("POPEBOT_DB_READ=FAILED_"+type(e).__name__)
+          PY
+            echo "POPEBOT_DB_END"
+            echo "CLOUDFLARED_BEGIN"
+            if command -v cloudflared >/dev/null 2>&1; then echo "CLOUDFLARED_BINARY=AVAILABLE"; else echo "CLOUDFLARED_BINARY=MISSING"; fi
+            for svc in cloudflared.service; do
+              printf '%s=' "$svc"; systemctl is-active "$svc" 2>/dev/null || true
+            done
+            printf 'USER_CLOUDFLARED='; systemctl --user is-active cloudflared 2>/dev/null || true
+            if [ -f "$HOME/.local/state/imi/cloudflared.log" ]; then
+              echo "CLOUDFLARED_LOG=FOUND"
+              grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$HOME/.local/state/imi/cloudflared.log" | tail -n 3 | sort -u || true
+              echo "CLOUDFLARED_LOG_TARGET=IMI_API_PORT_8018 (per installed process arguments)"
+            else
+              echo "CLOUDFLARED_LOG=NOT_FOUND"
+            fi
+            echo "CLOUDFLARED_END"
+            echo "LOCAL_HTTP_CHECKS_BEGIN"
+            for url in http://127.0.0.1:80/api/ping http://127.0.0.1:80/ http://127.0.0.1:8018/health http://172.18.0.1:11434/api/tags; do
+              code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null || echo NO_CONNECT)"
+              echo "HTTP_CHECK=$url|$code"
+            done
+            echo "LOCAL_HTTP_CHECKS_END"
+            echo "RESOURCE_HEADROOM_BEGIN"
+            uptime
+            free -h
+            df -h "$HOME"
+            echo "RESOURCE_HEADROOM_END"
+            echo "NO_SECRET_VALUES_PRINTED=YES"
+            echo "NO_FILES_CHANGED=YES"
+            echo "NO_SERVICES_RESTARTED=YES"
+            echo "NO_EXTERNAL_AI_OR_PAID_PROVIDER=YES"
+            echo "ELIA_SCOPE=UNTOUCHED"
+            echo "LIVE_TRADING=DISABLED"
+          } | tee "$REPORT"
+          test -s "$REPORT"
+      - name: Upload preflight evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: imi-popebot-qwen-preflight-${{ github.run_id }}
+          path: ${{ runner.temp }}/imi-preflight/
+          if-no-files-found: warn
+          retention-days: 14

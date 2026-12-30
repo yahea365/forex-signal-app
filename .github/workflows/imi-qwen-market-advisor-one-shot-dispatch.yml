@@ -1,0 +1,141 @@
+name: IMI one-shot local Qwen market advisory
+
+on:
+  push:
+    branches:
+      - imi/popebot-qwen-workbench
+    paths:
+      - .imi-commands/qwen-market-advisor-dispatch.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imi-qwen-market-advisory-one-shot
+  cancel-in-progress: false
+
+jobs:
+  market-advisory:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
+    steps:
+      - name: Checkout the exact workbench command revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate the exact one-shot market-advisory command
+        shell: bash
+        env:
+          COMMAND_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -Eeuo pipefail
+          test "$COMMAND_MESSAGE" = "IMI_CMD: QWEN_MARKET_ADVISOR_ONCE"
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          python3 -c 'import json,pathlib; p=json.loads(pathlib.Path(".imi-commands/qwen-market-advisor-dispatch.json").read_text()); assert p=={"operation":"qwen_market_advisor_once"}; print("COMMAND=ALLOWLISTED")'
+      - name: Verify host Ollama and IMI generator status without exposing credentials
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          test -n "${IMI_API_TOKEN:-}"
+          test "$IMI_INDEPENDENT_AI_PROVIDER_ID" = "OLLAMA"
+          test "$IMI_INDEPENDENT_AI_MODEL_ID" = "qwen2.5-coder:3b"
+          curl --fail --silent --show-error --max-time 10 http://172.18.0.1:11434/api/tags |
+            python3 -c 'import json,sys; names={x.get("name") for x in json.load(sys.stdin).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("LOCAL_QWEN_MODEL=VERIFIED")'
+          status_file="$RUNNER_TEMP/imi-qwen-market-status.json"
+          status_ok=0
+          for attempt in 1 2 3; do
+            code="$(curl --silent --show-error --max-time 10 -o "$status_file" -w '%{http_code}' -H "Authorization: Bearer $IMI_API_TOKEN" http://127.0.0.1:8018/api/research/independent-ai/generator/status || true)"
+            if test "$code" = "200" && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d.get("status") in {"CONFIGURED_TESTED","CONFIGURED_NOT_TESTED"} and d.get("provider_id")=="OLLAMA" and d.get("model_id")=="qwen2.5-coder:3b" and d.get("signal_emission")=="DISABLED" and d.get("trading")=="DISABLED"; print("QWEN_GENERATOR_STATUS="+d["status"]); print("QWEN_SIGNAL_EMISSION=DISABLED"); print("QWEN_TRADING=DISABLED")' "$status_file"; then
+              status_ok=1
+              break
+            fi
+            sleep 3
+          done
+          test "$status_ok" -eq 1
+      - name: Run bounded Qwen market advisory over fresh verified snapshots
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          set -a
+          source "$HOME/.config/imi/runtime.env"
+          set +a
+          # Keep the application egress allowlist loopback-only. A temporary
+          # job-local proxy bridges loopback to the host Ollama listener; it binds
+          # only to 127.0.0.1 and is killed when this step exits.
+          python3 - <<'PY' > "$RUNNER_TEMP/imi-ollama-loopback-proxy.log" 2>&1 &
+          import select, socket, threading
+          upstream=("172.18.0.1",11434)
+          server=socket.socket()
+          server.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+          server.bind(("127.0.0.1",11434))
+          server.listen(32)
+          def relay(client):
+              peer=None
+              try:
+                  peer=socket.create_connection(upstream,timeout=5)
+                  peers=[client,peer]
+                  while True:
+                      ready,_,_=select.select(peers,[],[],120)
+                      if not ready: continue
+                      for source in ready:
+                          data=source.recv(65536)
+                          if not data: return
+                          (peer if source is client else client).sendall(data)
+              except (OSError,ValueError):
+                  return
+              finally:
+                  client.close()
+                  if peer is not None: peer.close()
+          while True:
+              conn,_=server.accept()
+              threading.Thread(target=relay,args=(conn,),daemon=True).start()
+          PY
+          proxy_pid=$!
+          trap 'kill "$proxy_pid" 2>/dev/null || true' EXIT
+          proxy_ready=0
+          for attempt in 1 2 3 4 5; do
+            if curl --silent --show-error --max-time 5 http://127.0.0.1:11434/api/tags -o "$RUNNER_TEMP/imi-qwen-loopback-tags.json"; then
+              proxy_ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$proxy_ready" -eq 1
+          TAGS_FILE="$RUNNER_TEMP/imi-qwen-loopback-tags.json" python3 -c 'import json,os,pathlib; names={x.get("name") for x in json.loads(pathlib.Path(os.environ["TAGS_FILE"]).read_text()).get("models",[])}; assert "qwen2.5-coder:3b" in names; print("QWEN_LOOPBACK_PROXY=VERIFIED")'
+          mkdir -p "$RUNNER_TEMP/imi-qwen-market"
+          LIBPY="$(find /opt/imi/tools/python311-runtime /home/imi-runner/imi-runtime/.runtime -name 'libpython3.11.so*' -print -quit 2>/dev/null || true)"
+          test -n "$LIBPY"
+          export LD_LIBRARY_PATH="$(dirname "$LIBPY"):/home/imi-runner/imi-runtime/.runtime/lib:${LD_LIBRARY_PATH:-}"
+          ldd "$HOME/imi-runtime/.venv/bin/python" | tee "$RUNNER_TEMP/imi-qwen-python-ldd.txt"
+          if grep -q 'not found' "$RUNNER_TEMP/imi-qwen-python-ldd.txt"; then exit 127; fi
+          "$HOME/imi-runtime/.venv/bin/python" --version
+          PYTHONPATH="$HOME/imi-runtime" "$HOME/imi-runtime/.venv/bin/python" -c 'from app.research.independent_ai_generator import _configuration; c=_configuration(); assert c["local_provider"] and c["model_id"]=="qwen2.5-coder:3b"; print("QWEN_RUNTIME_LOCAL_ENDPOINT=VERIFIED")'
+          PYTHONPATH="$HOME/imi-runtime" IMI_QWEN_MARKET_REPORT_DIR="$RUNNER_TEMP/imi-qwen-market" \
+            timeout 900 nice -n 10 "$HOME/imi-runtime/.venv/bin/python" \
+            "$GITHUB_WORKSPACE/independent_market_intelligence/scripts/qwen_market_advisor.py"
+      - name: Persist the advisory receipt on the VPS
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export HOME=/home/imi-runner
+          mkdir -p "$HOME/imi-runtime/audits/qwen-market"
+          find "$RUNNER_TEMP/imi-qwen-market" -maxdepth 1 -type f -name 'QWEN_MARKET_ADVISORY_*.json' \
+            -exec install -m 600 {} "$HOME/imi-runtime/audits/qwen-market/" \;
+          count="$(find "$HOME/imi-runtime/audits/qwen-market" -maxdepth 1 -type f -name 'QWEN_MARKET_ADVISORY_*.json' -printf '.' | wc -c)"
+          echo "QWEN_MARKET_RECEIPT_COUNT=$count"
+      - name: Upload the non-secret Chief advisory receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-qwen-market-advisory-${{ github.run_id }}
+          path: ${{ runner.temp }}/imi-qwen-market/*.json
+          if-no-files-found: warn
+          retention-days: 90

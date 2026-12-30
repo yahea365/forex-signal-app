@@ -50,7 +50,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation","IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW":"factory_task_engineering_review","IMI_CMD: FACTORY_TASK_QA":"factory_task_qa","IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE":"factory_chief_approve_release","IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION":"factory_chief_rebind_implementation","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: CLOUDFLARED_INSPECT":"cloudflared_inspect","IMI_CMD: POPEBOT_BOOTSTRAP_PROBE":"popebot_bootstrap_probe","IMI_CMD: POPEBOT_CONTAINER_AUDIT":"popebot_container_audit","IMI_CMD: POPEBOT_CONTAINER_AUDIT_ROOTLESS":"popebot_container_audit_rootless","IMI_CMD: POPEBOT_ADMIN_HELP":"popebot_admin_help","IMI_CMD: POPEBOT_ROOTFUL_DOCKER_PROBE":"popebot_rootful_docker_probe","IMI_CMD: POPEBOT_HTTP_PERMISSIONS":"popebot_http_permissions","IMI_CMD: FACTORY_BOOTSTRAP":"factory_bootstrap","IMI_CMD: FACTORY_BOOTSTRAP_RETRY":"factory_bootstrap_retry","IMI_CMD: FACTORY_TASK_CREATE":"factory_task_create","IMI_CMD: FACTORY_QA":"factory_qa","IMI_CMD: FACTORY_TASK_STATUS":"factory_task_status","IMI_CMD: POPEBOT_SOURCE_AUDIT":"popebot_source_audit","IMI_CMD: POPEBOT_SOURCE_CONTEXT":"popebot_source_context","IMI_CMD: AI_WORKER_CAPABILITY_AUDIT":"ai_worker_capability_audit","IMI_CMD: FACTORY_BUILD_IMI":"factory_build_imi","IMI_CMD: FACTORY_TASK_EXECUTE":"factory_task_execute","IMI_CMD: FACTORY_TASK_SPECIFY":"factory_task_specify","IMI_CMD: FACTORY_TASK_ARCHITECT":"factory_task_architect","IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION":"factory_chief_approve_implementation","IMI_CMD: FACTORY_TASK_ENGINEERING_REVIEW":"factory_task_engineering_review","IMI_CMD: FACTORY_TASK_QA":"factory_task_qa","IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE":"factory_chief_approve_release","IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION":"factory_chief_rebind_implementation","IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE":"factory_chief_approve_next_work_package","IMI_CMD: FACTORY_DELIVER_IMI":"factory_deliver_imi"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -750,6 +750,52 @@ jobs:
             | tee "$RUNNER_TEMP/imi-command/FACTORY_CHIEF_RELEASE_DECISION.json"
           echo "CHIEF_RELEASE_DECISION=$DECISION"
           echo "MERGE_DEPLOY_LIVE_TRADING=DISABLED"
+
+      - name: Chief authorizes the next IMI work package after exact-SHA QA
+        id: factory_chief_approve_next_work_package
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_APPROVE_NEXT_WORK_PACKAGE'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE/independent_market_intelligence:$RUNTIME"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          MANIFEST="$SOURCE/.imi-commands/chief-next-work-package.json"
+          python3 - "$MANIFEST" "$HOME/imi-runtime/software-factory/v2/data/factory.db" <<'PY'
+          import json,re,subprocess,sys
+          p,db=sys.argv[1:]
+          d=json.load(open(p))
+          required={"task_id","expected_version","previous_qa_sha","work_package_id","acceptance_criteria","approval_ref","reason"}
+          if set(d)!=required or d["task_id"]!="310f3ff0757d" or not isinstance(d["expected_version"],int):
+              raise SystemExit("invalid next-work-package approval manifest")
+          if not re.fullmatch(r"[0-9a-f]{40}",d["previous_qa_sha"]):
+              raise SystemExit("previous QA SHA must be a full Git tree SHA")
+          if not re.fullmatch(r"WP-[A-Z0-9-]{3,48}",d["work_package_id"]):
+              raise SystemExit("invalid work package ID")
+          criteria=d["acceptance_criteria"]
+          if not isinstance(criteria,list) or not 1<=len(criteria)<=20 or any(not isinstance(x,str) or not x.strip() for x in criteria):
+              raise SystemExit("invalid work package acceptance criteria")
+          if not d["approval_ref"] or not d["reason"]:
+              raise SystemExit("Chief approval reference and reason are required")
+          evidence={
+              "chief_decision":"APPROVE_NEXT_WORK_PACKAGE",
+              "previous_qa_sha":d["previous_qa_sha"],
+              "work_package_id":d["work_package_id"],
+              "acceptance_criteria":criteria,
+              "approval_ref":d["approval_ref"],
+              "reason":d["reason"],
+          }
+          subprocess.run([
+              sys.executable,"-m","software_factory_v2.cli","--db",db,"transition",
+              "--id",d["task_id"],"--to","IMPLEMENTATION",
+              "--expected-version",str(d["expected_version"]),
+              "--evidence",json.dumps(evidence,separators=(",",":")),
+          ],check=True)
+          PY
+          echo "NEXT_WORK_PACKAGE=CHIEF_APPROVED"
+          echo "QWEN=PAUSED"
+          echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
 
       - name: Execute only hash-pinned IMI patch manifest in disposable sparse workspace
         id: factory_task_execute

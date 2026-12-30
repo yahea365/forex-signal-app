@@ -1,0 +1,72 @@
+diff --git a/docs/imi-build/IMI_WP00A_REUSE_GAP_MATRIX.md b/docs/imi-build/IMI_WP00A_REUSE_GAP_MATRIX.md
+new file mode 100644
+--- /dev/null
++++ b/docs/imi-build/IMI_WP00A_REUSE_GAP_MATRIX.md
+@@ -0,0 +1,67 @@
++# IMI WP-00A — Existing Baseline Reuse and Gap Matrix
++
++**Program:** IMI-MASTER-001  
++**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`  
++**Scope:** repository source-tree inventory and requirement-to-component mapping  
++**Status:** source-level baseline only; not a runtime, data-quality, security, or live-market certification
++
++## 1. Inventory evidence
++
++The recursive Git tree at the baseline commit contains 441 paths under `independent_market_intelligence/`. The earlier baseline note recorded 418 files; the 23-path discrepancy is explicitly unresolved and must be reconciled before WP-00A closure. Current recursive-tree counts are:
++- `app/`: 148 paths, including 112 research modules, 18 data modules, 7 core modules, `main.py`, `signals.py`, and existing dashboard/terminal HTML.
++- `tests/`: 163 paths.
++- `docs/`: 80 paths.
++- `scripts/`: 22 paths.
++- `software_factory_v2/`: 10 paths.
++- Remaining paths include deployment, Docker, MT4 contract, configuration, and dependency files.
++
++The existing baseline audit records `app/main.py` at approximately 268 KB. Treat this as a maintainability risk: refactor incrementally behind existing tests and API contracts; do not replace the entrypoint wholesale.
++
++## 2. Reuse / extend / repair map
++
++| Requirement area | Existing source evidence | Decision | Evidence still required |
++|---|---|---|---|
++| API and application shell | `app/main.py`, `app/core/config.py`, `app/core/readiness.py`, `app/core/request_limits.py` | REUSE, then modularize | Router registration map, API contract tests, runtime health |
++| Data providers and provenance | `app/data/contracts.py`, `provider_client.py`, `free_public_adapters.py`, `biquote_context.py`, `biquote_live.py`, `snapshot_registry.py`, `provenance_attestation_registry.py` | EXTEND | Actual provider allowlist, source terms, timestamps, stale-data and timeout tests against runtime |
++| Calendar and event intelligence | `app/research/economic_calendar_api.py`, `research_calendar.py`, `market_calendar_gate.py`, `event_intelligence.py`, `news_intelligence.py` | EXTEND | Coverage for required regions, freshness, source provenance, holiday/session behavior |
++| Market anatomy and quantitative research | `app/research/regimes.py`, `dependence.py`, `changepoint.py`, `spectral.py`, `engines.py`, `scanner_suite.py`, `multi_timeframe_imaging.py` | REUSE / EXTEND | Input granularity suitability, reproducibility, uncertainty, leakage and OOS tests |
++| Four signal families | `family_contract.py`, `family_market_engines.py`, `specialists.py`, `specialist_contract.py`, `signal_path_service.py`, `signal_path_evaluator.py` | EXTEND | Prove four independent manager pipelines and family-specific evidence on shared contracts |
++| AI advisory separation | `independent_ai_family.py`, `independent_ai_generator.py`, `local_model_client.py`, `specialist_provider_client.py` | KEEP INTERFACE; PAUSE Qwen | No Qwen invocation in current factory; validate advisory-only permissions and schema before future activation |
++| Chief governance | `organization_governance.py`, `organizational.py`, `chief_decision_registry.py`, `family_manager_decision_registry.py`, `gates.py` | REUSE / REPAIR | End-to-end authenticated approval, append-only decision history, stale/duplicate actor tests |
++| Invention lab | `invention.py`, `invention_registry.py`, `invention_evaluation_registry.py`, `sandbox.py`, `sandbox_run_registry.py` | REUSE / EXTEND | Demonstrate isolated offline evaluation and Chief approval before integration |
++| Evaluation and outcomes | `evaluation.py`, `outcome_ledger.py`, `outcome_evaluator.py`, `outcome_walk_forward.py`, `probability_calibration.py`, `probability_drift.py`, `comparison.py` | REUSE / VALIDATE | OOS methodology, realistic spread/slippage/commission assumptions, reproducible seeds |
++| Paper trading | `paper_simulator.py`, `paper_trading_api.py`, `paper_portfolio_api.py`, `demo_order_lifecycle.py`, `alpari_mt4_demo_contract.py` | REUSE / HARDEN | Prove isolation from live broker paths; validate contract size, pip value, $100 and 0.01-lot assumptions |
++| UI and charts | `app/dashboard.html`, `app/professional_terminal.html`, `tests/test_android_research_workspaces.py` | EXTEND | Screen-to-API wiring, accessibility, responsive Android and Chief workflow acceptance |
++| Operations and security | `Dockerfile`, `compose.yaml`, `deploy/`, `app/data/egress_policy.py`, `app/core/request_limits.py` | REPAIR / VERIFY | Threat model, dependency/SBOM, secret handling, ports, backup encryption and restore drill |
++| Test coverage | 163 existing test paths | REUSE | Map each test to a requirement; run full suite on exact implementation tree and retain reports |
++
++## 3. Confirmed design constraints
++
++1. Preserve existing components; additions and incremental refactors take precedence over replacement.
++2. PostgreSQL and Redis installation does not prove application migration. Existing SQLite registries remain authoritative until a separate migration and restore test is approved.
++3. Provider adapter presence does not prove valid, licensed, fresh market data. Do not claim live-market readiness from source inventory.
++4. Qwen is PAUSED (⏸️). No model call, Qwen review, or Qwen dependency is permitted in the active implementation/release gate. A deterministic non-Qwen engineering review and separate QA are used for this phase.
++5. The shared repository remains a documented isolation limitation. The bounded executor must continue to restrict changes to `independent_market_intelligence/` and `docs/imi-build/`.
++6. No ELIA QUANT, ELIA98, or YK65 changes; no live trading, automatic signal publication, automatic merge, or production deployment.
++
++## 4. WP-00A closure gaps
++
++The source inventory is useful but WP-00A is not fully closed until the following evidence is produced:
++- complete router-to-service-to-registry map for `app/main.py`;
++- service, scheduler, and data-adapter wiring map;
++- SQLite database inventory and ownership map (read-only; no migration);
++- UI screen-to-API map for Chief, four families, AI advisory, invention, ledger, news/calendar, charts, and paper trading;
++- requirement-to-test traceability matrix with exact test names and results;
++- current runtime readiness blockers and provider/licensing evidence, with secrets excluded;
++- independent review and QA reports tied to the same exact source tree SHA.
++
++## 5. Next implementation order
++
++1. Complete the missing WP-00A maps and test traceability without changing runtime data.
++2. Build or repair platform contracts and non-destructive PostgreSQL/Redis adapters (WP-01).
++3. Validate provider provenance, freshness, timeout isolation, and calendar coverage (WP-02).
++4. Only then deepen market anatomy and the four family engines (WP-03/WP-04).
++5. Keep AI advisory paused; wire the interface without invoking Qwen until separately authorized.
++6. Connect Chief governance, UI, paper trading, reliability, and final handover in dependency order.
++
++**Conclusion:** IMI already contains substantial research, governance, data, paper-trading, UI, and test assets. The correct strategy is reuse-first integration and evidence closure, not a greenfield rewrite. This report does not certify operational readiness or close WP-00A by itself.

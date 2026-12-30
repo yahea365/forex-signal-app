@@ -2,7 +2,7 @@
 
 **Parent specification:** `docs/imi-build/IMI_MASTER_BUILD_SPEC.md`  
 **Program:** IMI-MASTER-001  
-**Status:** Planning baseline; no implementation authorization implied.
+**Status:** Chief implementation authorization recorded 2026-12-30. Execution begins with WP-00A reuse/gap evidence, then proceeds in dependency order; Qwen is paused.
 
 ## Dependency order
 

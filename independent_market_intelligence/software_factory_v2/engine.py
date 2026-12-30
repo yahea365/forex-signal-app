@@ -138,6 +138,7 @@ def _chief_context() -> bool:
             return ref == "refs/heads/imi/popebot-qwen-workbench" and marker in {
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION",
                 "IMI_CMD: FACTORY_CHIEF_APPROVE_RELEASE",
+                "IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION",
             }
         return False
     except Exception:
@@ -257,7 +258,7 @@ def transition_task(
             db.execute("UPDATE tasks SET implementation_sha=? WHERE id=?", (impl_sha, task_id))
         if target == "TESTING":
             if evidence.get("reviewed_sha") != row["implementation_sha"]:
-                raise FactoryError("Qwen review must bind to the exact implementation SHA")
+                raise FactoryError("independent engineering review must bind to the exact implementation SHA")
             if not evidence.get("reviewer") or evidence.get("reviewer") == row["executor"]:
                 raise FactoryError("independent reviewer must differ from executor")
             if evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}:

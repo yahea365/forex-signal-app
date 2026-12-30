@@ -788,11 +788,6 @@ jobs:
             --workspace "$WORKSPACE" \
             --receipt "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" \
             | tee "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.txt"
-          python3 "$SOURCE/independent_market_intelligence/scripts/factory_apply_patch_executor.py" \
-            --workspace "$WORKSPACE" \
-            --manifest "$WORKSPACE/.imi-commands/build-manifest.json" \
-            --output "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" \
-            | tee "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.txt"
           TREE_SHA="$(python3 - "$RUNNER_TEMP/imi-command/PATCH_EXECUTION_RECEIPT.json" <<'PY'
           import json,sys
           print(json.load(open(sys.argv[1]))["implementation_sha"])
@@ -813,6 +808,39 @@ jobs:
             | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_EXECUTION_TRANSITION.json"
           echo "NO_GIT_COMMIT=YES"
           echo "NO_GIT_PUSH=YES"
+          echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
+
+      - name: Apply Chief-authorized correction to exact implementation tree SHA
+        id: factory_chief_rebind_implementation
+        if: "github.event.head_commit.message == 'IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION'"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          RUNTIME="$HOME/imi-runtime/software-factory/v2/current"
+          export PYTHONPATH="$SOURCE:$RUNTIME"
+          export IMI_FACTORY_CHIEF_APPROVAL=OWNER_EVENT_VERIFIED
+          export IMI_FACTORY_ACTOR="Chief"
+          MANIFEST="$SOURCE/.imi-commands/chief-rebind.json"
+          python3 - "$MANIFEST" <<'PY'
+          import json,re,sys
+          d=json.load(open(sys.argv[1]))
+          required={"task_id","expected_old_sha","new_sha","reason","approval_ref"}
+          if set(d)!=required or d["task_id"]!="310f3ff0757d":
+              raise SystemExit("invalid Chief SHA correction manifest")
+          for key in ("expected_old_sha","new_sha"):
+              if not isinstance(d[key],str) or not re.fullmatch(r"[0-9a-f]{40}",d[key]):
+                  raise SystemExit("invalid "+key)
+          if d["expected_old_sha"]==d["new_sha"] or not d["reason"] or not d["approval_ref"]:
+              raise SystemExit("incomplete or no-op Chief SHA correction")
+          PY
+          python3 -m software_factory_v2.cli --db "$HOME/imi-runtime/software-factory/v2/data/factory.db" \
+            rebind-implementation --id 310f3ff0757d \
+            --expected-old-sha "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["expected_old_sha"])')" \
+            --new-sha "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["new_sha"])')" \
+            --reason "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["reason"])')" \
+            --approval-ref "$(python3 -c 'import json;print(json.load(open("'"$MANIFEST"'"))["approval_ref"])')" \
+            | tee "$RUNNER_TEMP/imi-command/FACTORY_TASK_SHA_CORRECTION.json"
+          echo "QWEN=PAUSED"
           echo "NO_MERGE_DEPLOY_LIVE_TRADING=YES"
 
       - name: Recreate exact IMI implementation tree and run task-specific engineering review

@@ -142,6 +142,14 @@ def apply_bundle(workspace: Path, manifest_path: Path, output: Path) -> dict:
             raise ExecutorError("git apply failed: " + apply.stderr[-2000:])
         applied.append({"path": item["path"], "sha256": item["sha256"], "targets": targets})
 
+    # Include newly created, non-ignored files in the exact change set.
+    # git diff omits untracked files unless they are marked intent-to-add.
+    untracked = git(workspace, "ls-files", "--others", "--exclude-standard").splitlines()
+    for target in untracked:
+        validate_target_path(target)
+    if untracked:
+        git(workspace, "add", "-N", "--", *untracked)
+
     changed = git(workspace, "diff", "--name-status", "HEAD").splitlines()
     actual = []
     for line in changed:

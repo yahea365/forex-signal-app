@@ -30,7 +30,7 @@ def main() -> int:
         if not path.is_file() or path.suffix != ".py":
             continue
         rel = path.relative_to(workspace).as_posix()
-        if not (rel.startswith("independent_market_intelligence/") or rel.startswith("docs/imi-build/")):
+        if not (rel.startswith("independent_market_intelligence/") or rel.startswith("imi-android/") or rel.startswith("docs/imi-build/")):
             findings.append({"severity": "BLOCKER", "path": rel, "message": "file outside IMI patch allowlist"})
             continue
         checked += 1

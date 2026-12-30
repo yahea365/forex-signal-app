@@ -5,9 +5,9 @@ new file mode 100644
 @@ -0,0 +1,67 @@
 +# IMI WP-00A — Existing Baseline Reuse and Gap Matrix
 +
-+**Program:** IMI-MASTER-001  
-+**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`  
-+**Scope:** repository source-tree inventory and requirement-to-component mapping  
++**Program:** IMI-MASTER-001
++**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`
++**Scope:** repository source-tree inventory and requirement-to-component mapping
 +**Status:** source-level baseline only; not a runtime, data-quality, security, or live-market certification
 +
 +## 1. Inventory evidence

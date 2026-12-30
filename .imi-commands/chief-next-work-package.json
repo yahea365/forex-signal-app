@@ -1,0 +1,18 @@
+{
+  "task_id": "310f3ff0757d",
+  "expected_version": 8,
+  "previous_qa_sha": "f5fd8c87d3333482a6622ee731b53a9132428ebf",
+  "work_package_id": "WP-01-DATA-QUALITY-GATE",
+  "acceptance_criteria": [
+    "Yahoo Finance is disabled as an operational IMI provider; selecting it fails closed and never invokes Yahoo endpoints.",
+    "Unknown provider selections fail closed; they are not silently treated as the generic configured provider.",
+    "BiQuote live quotes require finite positive bid, ask and mid values with bid <= mid <= ask.",
+    "Quote timestamps must be timezone-aware; future skew and stale/closed states remain explicitly ineligible.",
+    "No invalid, stale, unavailable, or unlicensed provider silently falls back to another source or synthetic data.",
+    "Existing BiQuote and Stooq adapters retain source identity, dataset identity, timestamps and explicit terms/licence limitations.",
+    "Unit tests cover Yahoo rejection, unknown provider rejection, quote mid outside bid/ask, and timezone/quality edge cases.",
+    "Full IMI test suite, compile, Bandit and pip-audit pass on one exact implementation SHA; live trading and signal publication remain disabled."
+  ],
+  "approval_ref": "owner-instruction: continue and build — 2026-12-30",
+  "reason": "The owner directed continuation of the approved IMI build. WP-00A has passed exact-SHA deterministic engineering review and independent QA. WP-01 implements the architecture's fail-closed data-source selection and quote-quality contract, while honoring the prior explicit policy that Yahoo is removed and must not be used."
+}

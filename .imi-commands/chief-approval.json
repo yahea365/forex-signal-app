@@ -1,0 +1,7 @@
+{
+  "task_id": "310f3ff0757d",
+  "request_id": "IMI-BUILD-20261229-001",
+  "decision": "APPROVE",
+  "architecture_sha": "3311664414bed4060a9a1a3a8f81623ab9b29c3e",
+  "reason": "The owner explicitly approved this exact IMI architecture in the ChatGPT conversation on 2026-12-30 and reaffirmed the existing master execution authorization. Authorize entry into IMPLEMENTATION only. Qwen remains PAUSED and must not be invoked or treated as a mandatory gate. Before independent review, the factory must use a separately authorized non-Qwen reviewer/QA path or stop safely for a workflow change. Preserve all boundaries: IMI-only workspace, no ELIA changes, no live trading, no signal publication, no automatic commit/push/merge, and no production deployment."
+}

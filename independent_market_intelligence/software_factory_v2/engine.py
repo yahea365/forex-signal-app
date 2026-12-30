@@ -297,6 +297,56 @@ def transition_task(
         return next_version
 
 
+
+def rebind_implementation_sha(
+    db_path: str | Path,
+    task_id: str,
+    expected_old_sha: str,
+    new_sha: str,
+    reason: str,
+    approval_ref: str,
+) -> int:
+    """Correct a task SHA only under an authenticated, append-only Chief decision."""
+    for value, label in ((expected_old_sha, "expected_old_sha"), (new_sha, "new_sha")):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+            raise FactoryError(f"{label} must be a full Git tree SHA")
+    if expected_old_sha == new_sha:
+        raise FactoryError("new implementation SHA must differ from the current SHA")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
+        raise FactoryError("a bounded correction reason is required")
+    if not isinstance(approval_ref, str) or not approval_ref.strip() or len(approval_ref) > 500:
+        raise FactoryError("a Chief approval reference is required")
+    if not _chief_context():
+        raise FactoryError("implementation SHA correction requires an authenticated Chief owner event")
+    with connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryError("task not found")
+        if row["stage"] != "INDEPENDENT_REVIEW":
+            raise FactoryError("implementation SHA can only be corrected before independent review completes")
+        if row["implementation_sha"] != expected_old_sha:
+            raise FactoryError("current implementation SHA does not match the Chief correction manifest")
+        evidence = json.loads(row["evidence_json"])
+        evidence["implementation_sha_correction"] = {
+            "previous_sha": expected_old_sha,
+            "corrected_sha": new_sha,
+            "reason": reason.strip(),
+            "approval_ref": approval_ref.strip(),
+        }
+        next_version = row["version"] + 1
+        db.execute(
+            "UPDATE tasks SET implementation_sha=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
+            (new_sha, json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
+        )
+        _audit(db, task_id, "Chief", "chief", "IMPLEMENTATION_SHA_REBOUND", {
+            "previous_sha": expected_old_sha,
+            "corrected_sha": new_sha,
+            "reason": reason.strip(),
+            "approval_ref": approval_ref.strip(),
+        })
+        return next_version
+
+
 def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
     with connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()

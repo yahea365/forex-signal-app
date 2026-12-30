@@ -1,13 +1,13 @@
 {
-  "operation": "apply_approved_patch",
-  "task_id": "310f3ff0757d",
-  "request_id": "IMI-BUILD-20261229-001",
-  "scope": "IMI_ONLY",
-  "base_sha": "f3cfbb3e729157a8f521fd78217463c274fa7779",
-  "patches": [
-    {
-      "path": ".imi-commands/patches/0001-wp00a-reuse-gap-matrix.patch",
-      "sha256": "7abde2a32ac5abb600dcfb0e6fb3e50052f74c1e3a49d44319ec5d645ad3125a"
-    }
-  ]
+    "operation": "apply_approved_patch",
+    "task_id": "310f3ff0757d",
+    "request_id": "IMI-BUILD-20261229-001",
+    "scope": "IMI_ONLY",
+    "base_sha": "f3cfbb3e729157a8f521fd78217463c274fa7779",
+    "patches": [
+        {
+            "path": ".imi-commands/patches/0001-wp00a-reuse-gap-matrix.patch",
+            "sha256": "7abde2a32ac5abb600dcfb0e6fb3e50052f74c1e3a49d44319ec5d645ad3125a"
+        }
+    ]
 }

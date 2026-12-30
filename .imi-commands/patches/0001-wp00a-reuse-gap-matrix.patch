@@ -1,15 +1,15 @@
 diff --git a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md b/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 --- a/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
 +++ b/docs/imi-build/IMI_EXISTING_BASELINE_AUDIT.md
-@@ -61,5 +61,49 @@
+@@ -61,5 +61,48 @@
  - No access to or changes in ELIA QUANT, ELIA98, or YK65.
  - No SQLite migration, schema migration, production service restart, or package install as part of this source inventory.
  - No live data claims based only on mock/synthetic fixtures.
  - No live trading, broker execution, automatic signal publication, merge, or deployment.
- 
+
 +## 6. WP-00A reuse and gap matrix — 2026-12-30
 +
-+**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`  
++**Baseline commit inspected:** `f3cfbb3e729157a8f521fd78217463c274fa7779`
 +**Status:** source-tree mapping only; not a runtime, data-quality, security, or live-market certification.
 +
 +The recursive Git tree contains 441 paths under `independent_market_intelligence/`. The earlier inventory recorded 418 files; this 23-path discrepancy is unresolved and must be reconciled before WP-00A is closed. Current tree counts: app 148 (112 research, 18 data, 7 core, plus entrypoint/signals/UI assets), tests 163, docs 80, scripts 22, and Software Factory v2 10; the remainder are deployment, Docker, MT4 contract, configuration, and dependency files.

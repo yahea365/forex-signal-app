@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from .engine import (
-    FactoryError, audit_count, create_task, get_task, get_task_by_request_id, init_db, list_tasks, transition_task,
+    FactoryError, audit_count, create_task, get_task, get_task_by_request_id, init_db, list_tasks, rebind_implementation_sha, transition_task,
 )
 
 
@@ -212,6 +212,36 @@ class FactoryV2Tests(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("UPDATE audit SET action='tampered' WHERE task_id=?", (self.task,))
+
+
+    def test_chief_can_correct_implementation_sha_with_append_only_audit(self):
+        with self.role_event("project_manager", "IMI_CMD: FACTORY_TASK_SPECIFY"):
+            transition_task(self.db, self.task, "SPECIFICATION", "project_manager", "Bounded Factory Orchestrator", {})
+        with self.role_event("architect", "IMI_CMD: FACTORY_TASK_ARCHITECT"):
+            transition_task(self.db, self.task, "ARCHITECTURE", "architect", "ChatGPT", {"architecture_sha": "a" * 40})
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_APPROVE_IMPLEMENTATION"):
+            transition_task(self.db, self.task, "IMPLEMENTATION", "chief", "Chief", {"architecture_sha": "a" * 40, "approval_ref": "commit:implementation-approval"})
+        with self.role_event("executor", "IMI_CMD: FACTORY_TASK_EXECUTE"):
+            transition_task(self.db, self.task, "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor", {"implementation_sha": "b" * 40})
+        with self.chief_push_event("IMI_CMD: FACTORY_CHIEF_REBIND_IMPLEMENTATION"):
+            version = rebind_implementation_sha(
+                self.db, self.task, "b" * 40, "c" * 40,
+                "Corrected duplicate patch application; exact single-application tree independently reproduced.",
+                "commit:chief-sha-correction",
+            )
+        task = get_task(self.db, self.task)
+        self.assertEqual(task["implementation_sha"], "c" * 40)
+        self.assertEqual(task["stage"], "INDEPENDENT_REVIEW")
+        self.assertEqual(task["version"], version)
+        self.assertEqual(task["evidence"]["implementation_sha_correction"]["previous_sha"], "b" * 40)
+        self.assertEqual(audit_count(self.db, self.task), 5)
+
+    def test_implementation_sha_correction_requires_chief_event(self):
+        with self.assertRaises(FactoryError):
+            rebind_implementation_sha(
+                self.db, self.task, "b" * 40, "c" * 40,
+                "unauthorized correction", "fake",
+            )
 
 
 if __name__ == "__main__":

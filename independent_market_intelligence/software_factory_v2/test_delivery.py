@@ -20,9 +20,9 @@ SPEC.loader.exec_module(MODULE)
 
 
 class FactoryDeliveryPolicyTests(unittest.TestCase):
-    def test_only_imi_and_build_docs_are_included(self):
+    def test_imi_android_source_and_build_docs_are_included(self):
         self.assertTrue(MODULE.safe_member("independent_market_intelligence/app/main.py"))
-        self.assertTrue(MODULE.safe_member("docs/imi-build/IMI_MASTER_BUILD_SPEC.md"))
+        self.assertTrue(MODULE.safe_member("docs/imi-build/IMI_MASTER_BUILD_SPEC.md"))\n        self.assertTrue(MODULE.safe_member("imi-android/app/src/main/assets/index.html"))
         self.assertFalse(MODULE.safe_member("ELIA_QUANT/src/main.py"))
         self.assertFalse(MODULE.safe_member("other_project/private.py"))
 
@@ -45,7 +45,7 @@ class FactoryDeliveryPolicyTests(unittest.TestCase):
             root = Path(temp)
             workspace = root / "workspace"
             (workspace / "independent_market_intelligence" / "app").mkdir(parents=True)
-            (workspace / "docs" / "imi-build").mkdir(parents=True)
+            (workspace / "docs" / "imi-build").mkdir(parents=True)\n            (workspace / "imi-android" / "app" / "src" / "main" / "assets").mkdir(parents=True)\n            (workspace / "imi-android" / "app" / "src" / "main" / "assets").mkdir(parents=True)
             (workspace / "ELIA_QUANT").mkdir()
             (workspace / "independent_market_intelligence" / "app" / "main.py").write_text("print('IMI')\n")
             (workspace / "docs" / "imi-build" / "spec.md").write_text("# IMI\n")
@@ -78,7 +78,7 @@ class FactoryDeliveryPolicyTests(unittest.TestCase):
             with zipfile.ZipFile(output) as archive:
                 names = set(archive.namelist())
             self.assertIn("independent_market_intelligence/app/main.py", names)
-            self.assertIn("docs/imi-build/spec.md", names)
+            self.assertIn("docs/imi-build/spec.md", names)\n            self.assertIn("imi-android/app/src/main/assets/index.html", names)
             self.assertIn("DELIVERY_MANIFEST.json", names)
             self.assertNotIn("ELIA_QUANT/secret.txt", names)
             self.assertNotIn(".env", names)

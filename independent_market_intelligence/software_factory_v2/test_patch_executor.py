@@ -86,6 +86,25 @@ class FactoryPatchExecutorTests(unittest.TestCase):
             self.assertFalse(receipt["execution"]["git_commit_created"])
             self.assertFalse(receipt["execution"]["git_push"])
 
+    def test_hash_pinned_patch_adds_new_allowlisted_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            workspace, base_sha, _ = self.make_workspace(root)
+            patch = (
+                "diff --git a/docs/imi-build/new-report.md b/docs/imi-build/new-report.md\\n"
+                "new file mode 100644\\n"
+                "--- /dev/null\\n"
+                "+++ b/docs/imi-build/new-report.md\\n"
+                "@@ -0,0 +1 @@\\n"
+                "+# New report\\n"
+            ).encode()
+            manifest = self.write_manifest(workspace, base_sha, patch)
+            receipt = MODULE.apply_bundle(workspace, manifest, root / "receipt.json")
+            target = workspace / "docs/imi-build/new-report.md"
+            self.assertEqual(target.read_text(encoding="utf-8"), "# New report\\n")
+            self.assertEqual(receipt["changed_files"], [{"status": "A", "path": "docs/imi-build/new-report.md"}])
+            self.assertEqual(git(workspace, "diff", "--cached", "--name-status"), "A\\tdocs/imi-build/new-report.md")
+
     def test_manifest_rejects_elia_or_path_traversal_targets(self):
         for target in (
             "ELIA_QUANT/private.py", "../ELIA_QUANT/private.py", "/tmp/escape.py",

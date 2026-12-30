@@ -261,7 +261,7 @@ def transition_task(
             if not evidence.get("reviewer") or evidence.get("reviewer") == row["executor"]:
                 raise FactoryError("independent reviewer must differ from executor")
             if evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}:
-                raise FactoryError("Qwen review did not pass")
+                raise FactoryError("independent engineering review did not pass")
         if target == "CHIEF_APPROVAL":
             if evidence.get("tested_sha") != row["implementation_sha"] or evidence.get("qa_status") != "PASS":
                 raise FactoryError("QA must pass on the exact implementation SHA")

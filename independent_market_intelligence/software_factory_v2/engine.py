@@ -305,8 +305,9 @@ def rebind_implementation_sha(
     new_sha: str,
     reason: str,
     approval_ref: str,
+    corrected_goal: str | None = None,
 ) -> int:
-    """Correct a task SHA only under an authenticated, append-only Chief decision."""
+    """Correct implementation identity and its stale gate description under Chief audit."""
     for value, label in ((expected_old_sha, "expected_old_sha"), (new_sha, "new_sha")):
         if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
             raise FactoryError(f"{label} must be a full Git tree SHA")
@@ -316,6 +317,8 @@ def rebind_implementation_sha(
         raise FactoryError("a bounded correction reason is required")
     if not isinstance(approval_ref, str) or not approval_ref.strip() or len(approval_ref) > 500:
         raise FactoryError("a Chief approval reference is required")
+    if corrected_goal is not None and (not isinstance(corrected_goal, str) or not corrected_goal.strip() or len(corrected_goal) > 2000):
+        raise FactoryError("corrected_goal must be non-empty and at most 2000 characters")
     if not _chief_context():
         raise FactoryError("implementation SHA correction requires an authenticated Chief owner event")
     with connect(db_path) as db:
@@ -333,16 +336,28 @@ def rebind_implementation_sha(
             "reason": reason.strip(),
             "approval_ref": approval_ref.strip(),
         }
+        if corrected_goal is not None:
+            evidence["goal_correction"] = {
+                "reason": "Remove superseded Qwen-required gate; align task record with approved non-Qwen specification.",
+                "approval_ref": approval_ref.strip(),
+            }
         next_version = row["version"] + 1
-        db.execute(
-            "UPDATE tasks SET implementation_sha=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
-            (new_sha, json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
-        )
+        if corrected_goal is None:
+            db.execute(
+                "UPDATE tasks SET implementation_sha=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
+                (new_sha, json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
+            )
+        else:
+            db.execute(
+                "UPDATE tasks SET implementation_sha=?,goal=?,evidence_json=?,version=?,updated_at=? WHERE id=? AND version=?",
+                (new_sha, corrected_goal.strip(), json.dumps(evidence, sort_keys=True), next_version, utc_now(), task_id, row["version"]),
+            )
         _audit(db, task_id, "Chief", "chief", "IMPLEMENTATION_SHA_REBOUND", {
             "previous_sha": expected_old_sha,
             "corrected_sha": new_sha,
             "reason": reason.strip(),
             "approval_ref": approval_ref.strip(),
+            "goal_corrected": corrected_goal is not None,
         })
         return next_version
 

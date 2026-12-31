@@ -236,6 +236,26 @@ jobs:
           echo "=== ADMIN WRAPPER METADATA ==="
           stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin /usr/local/sbin 2>&1 || true
           echo "=== END POPEBOT HEALTH PROBES ==="
+      - name: Inspect Popebot native agent-job API (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_JOB_HANDLER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PKG=/home/imi-runner/.local/lib/node_modules/thepopebot
+          echo "=== AGENT/JOB/CHAT SOURCE FILES ==="
+          find "$PKG/lib" -maxdepth 4 -type f \
+            | grep -Ei '/(agent|agents|job|jobs|chat|channels)/|agent-job' | sort | sed -n '1,180p' || true
+          echo "=== EXISTING JOB API SYMBOLS ==="
+          grep -R -nE 'createAgentJob|runAgentJob|spawnAgentJob|startAgentJob|executeAgentJob|launchAgentJob|agentJob|createJob|runJob|startJob' "$PKG/lib" 2>/dev/null | sed -n '1,240p' || true
+          echo "=== TELEGRAM COMMAND DISPATCH FLOW ==="
+          sed -n '95,150p' "$PKG/lib/channels/telegram.js"
+          echo "=== AGENT JOB PROJECT FILES ==="
+          find /home/imi-runner/popebot-imi/agent-job -maxdepth 3 -type f -printf '%P\n' 2>/dev/null | sort | sed -n '1,120p' || true
+          echo "=== AGENT JOB CONFIG FILE CONTENTS (NO ENV FILES) ==="
+          for f in /home/imi-runner/popebot-imi/agent-job/Dockerfile /home/imi-runner/popebot-imi/agent-job/entrypoint.sh /home/imi-runner/popebot-imi/agent-job/package.json; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n '1,240p' "$f"; fi
+          done
+          echo "=== END POPEBOT JOB API INSPECTION ==="
       - name: Deploy multi-project Bridge API with database backup and service rollback
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
         shell: bash

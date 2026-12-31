@@ -8,9 +8,6 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: software-factory-command-${{ github.event.issue.number }}
-  cancel-in-progress: false
 
 jobs:
   factory-command:

@@ -1,3 +1,4 @@
+# Execute only the allowlisted python-smoke build for this command commit
 # Owner-authorized read-only VPS discovery
 name: IMI Canonical Factory VPS Inspection
 on:

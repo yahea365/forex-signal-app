@@ -26,7 +26,7 @@ permissions:
 
 jobs:
   factory-command:
-    if: github.repository == 'yahea365/forex-signal-app'
+    if: ${{ always() }}
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:

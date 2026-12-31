@@ -161,6 +161,30 @@ jobs:
             \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) \
             -printf '%p\n' 2>/dev/null | sed -n '1,100p' || true
           echo "=== END READ-ONLY INTEGRATION INSPECTION ==="
+      - name: Probe Popebot runtime and deployment boundaries (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_HEALTH' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== POPEBOT PROJECT PERMISSIONS ==="
+          for p in /home/imi-runner/popebot-imi /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml /home/imi-runner/popebot-imi/.env /home/imi-runner/popebot-imi/event-handler /home/imi-runner/popebot-imi/skills /home/imi-runner/popebot-imi/agents; do
+            stat -c 'owner=%U group=%G mode=%a type=%F path=%n' "$p" 2>&1 || true
+          done
+          echo "=== POPEBOT HTTP HEALTH PROBES (STATUS ONLY) ==="
+          for port in 80 8080; do
+            for path in / /api/ping /api/health /admin/event-handler/telegram /profile/telegram; do
+              printf 'port=%s path=%s ' "$port" "$path"
+              curl -sS -o /dev/null -w 'HTTP=%{http_code} remote=%{remote_ip}\n' --max-time 4 "http://127.0.0.1:$port$path" 2>&1 || true
+            done
+          done
+          echo "=== ROOTFUL DOCKER SERVICE AND SOCKET ==="
+          systemctl show docker.service -p ActiveState -p SubState -p MainPID 2>&1 || true
+          stat -c 'owner=%U group=%G mode=%a type=%F path=%n' /var/run/docker.sock 2>&1 || true
+          echo "=== RESTRICTED SUDO POLICY ==="
+          sudo -n -l 2>&1 || true
+          echo "=== ADMIN WRAPPER METADATA ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin /usr/local/sbin 2>&1 || true
+          echo "=== END POPEBOT HEALTH PROBES ==="
       - name: Deploy canonical Factory compatibility repair with backup and rollback
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
         shell: bash

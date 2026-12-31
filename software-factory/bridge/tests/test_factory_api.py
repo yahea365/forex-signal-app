@@ -7,6 +7,7 @@ import sys
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import factory_api
 from factory_api import (
     FactoryAPIError, approve_task, cancel_task, create_factory_task,
     list_task_events, list_tasks, migrate_multi_project_schema,
@@ -97,6 +98,68 @@ class FactoryAPITests(unittest.TestCase):
         events = list_task_events(self.db, task["id"])
         self.assertEqual(events[0]["action"], "TASK_CREATED")
         self.assertEqual(events[0]["details"]["project_id"], "imi")
+
+    def _register_test_chief(self):
+        chief = Path(self.tmp.name) / "telegram-chief.json"
+        chief.write_text(json.dumps({"user_id": "owner-1", "channel": "telegram", "chat_id": "chat-1"}))
+        return patch("factory_api._chief_identity_path", return_value=chief)
+
+    def test_cancel_requires_chief_and_writes_audit(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-cancel1", project_id="product-a",
+            title="Product A", goal="Cancel test",
+        )
+        with self._register_test_chief():
+            cancelled = cancel_task(
+                self.db, task["id"], user_id="owner-1", channel="telegram",
+                chat_id="chat-1", reason="Owner cancelled",
+            )
+        self.assertEqual(cancelled["stage"], "CANCELLED")
+        self.assertEqual(list_task_events(self.db, task["id"])[0]["action"], "TASK_CANCELLED")
+
+    def test_retry_only_unblocks_a_blocked_task(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-retry1", project_id="product-b",
+            title="Product B", goal="Retry test",
+        )
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE tasks SET stage='BLOCKED' WHERE id=?", (task["id"],))
+        db.commit()
+        db.close()
+        with self._register_test_chief():
+            retried = retry_task(
+                self.db, task["id"], user_id="owner-1", channel="telegram",
+                chat_id="chat-1", reason="Fix the blocker", target_stage="IMPLEMENTATION",
+            )
+        self.assertEqual(retried["stage"], "IMPLEMENTATION")
+
+    def test_approval_requires_matching_review_and_qa_evidence(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-approve1", project_id="product-c",
+            title="Product C", goal="Approval test",
+        )
+        sha = "a" * 40
+        evidence = {
+            "tested_sha": sha, "qa_status": "PASS",
+            "reviewed_sha": sha, "review_status": "PASS",
+            "reviewer": "Independent Reviewer", "test_run_url": "https://github.com/example/run/1",
+        }
+        db = sqlite3.connect(self.db)
+        db.execute(
+            "UPDATE tasks SET stage='CHIEF_APPROVAL',implementation_sha=?,evidence_json=? WHERE id=?",
+            (sha, json.dumps(evidence), task["id"]),
+        )
+        db.commit()
+        db.close()
+        with self._register_test_chief():
+            approved = approve_task(
+                self.db, task["id"], user_id="owner-1", channel="telegram",
+                chat_id="chat-1", approval_ref="telegram-owner-approval-1",
+            )
+        self.assertEqual(approved["stage"], "READY_FOR_MERGE")
+        db = sqlite3.connect(self.db)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM approvals WHERE task_id=?", (task["id"],)).fetchone()[0], 1)
+        db.close()
 
     def test_chief_actions_require_registered_identity(self):
         task, _ = create_factory_task(

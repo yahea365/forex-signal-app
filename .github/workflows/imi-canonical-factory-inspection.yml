@@ -38,6 +38,12 @@ jobs:
           done
           echo "=== FACTORY CONFIG KEY NAMES ONLY ==="
           if [ -r /opt/imi/factory/config/factory.env ]; then sed -n "s/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /opt/imi/factory/config/factory.env | sort | sed -n "1,100p"; else echo "FACTORY_ENV_NOT_READABLE"; fi
+          echo "=== FACTORYCTL SOURCE ==="
+          for f in /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n "1,260p" "$f"; fi
+          done
+          echo "=== FACTORY CONFIG KEY NAMES ONLY ==="
+          if [ -r /opt/imi/factory/config/factory.env ]; then sed -n "s/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /opt/imi/factory/config/factory.env | sort | sed -n "1,100p"; else echo "FACTORY_ENV_NOT_READABLE"; fi
           echo "=== FACTORY GIT STATE ==="
           if git -C /opt/imi/factory rev-parse --is-inside-work-tree >/dev/null 2>&1; then
             git -C /opt/imi/factory status --short --branch

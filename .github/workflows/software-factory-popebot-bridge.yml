@@ -83,6 +83,15 @@ jobs:
               if [ -r "$SERVER" ]; then sed -n "1,240p" "$SERVER"; fi
               echo "=== BRIDGE FILE METADATA ==="
               stat -c 'owner=%U group=%G mode=%a size=%s path=%n' "$SERVER" 2>&1 || true
+              echo "=== FACTORY V2 MANIFEST CONTRACT ==="
+              MANIFEST_SOURCE="/home/imi-runner/imi-runtime/software-factory/v2/current/software_factory_v2/task_manifest.py"
+              if [ -r "$MANIFEST_SOURCE" ]; then sed -n "1,260p" "$MANIFEST_SOURCE"; else echo "manifest source missing"; fi
+              echo "=== INSTALLED POPEBOT COMMAND REGISTRY ==="
+              POPEBOT_SOURCE="/home/imi-runner/.local/lib/node_modules/thepopebot"
+              for f in lib/channels/commands/index.js lib/channels/commands/verify.js lib/channels/telegram.js; do
+                echo "--- $f"
+                if [ -r "$POPEBOT_SOURCE/$f" ]; then sed -n "1,240p" "$POPEBOT_SOURCE/$f"; else echo "missing"; fi
+              done
               echo "=== SYSTEMD DIRECTIVES (NO ENV VALUES) ==="
               for f in /etc/systemd/system/imi-factory-bridge.service /etc/systemd/system/imi-factory-bridge.service.d/override.conf; do
                 echo "--- $f"

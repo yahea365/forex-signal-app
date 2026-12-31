@@ -174,7 +174,9 @@ def _task_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
 
 def create_factory_task(
     db_path: str | Path, *, request_id: str, project_id: str,
-    title: str, goal: str, actor: str = "Popebot Telegram",
+    title: str, goal: str, repo_full_name: str | None = None,
+    user_id: str = "", channel: str = "", chat_id: str = "",
+    actor: str = "Popebot Telegram",
 ) -> tuple[dict[str, Any], bool]:
     if not isinstance(request_id, str) or not REQUEST_RE.fullmatch(request_id):
         raise FactoryAPIError("invalid_request_id", "request_id is invalid")
@@ -186,20 +188,29 @@ def create_factory_task(
         raise FactoryAPIError("invalid_goal", "goal is invalid")
 
     project_id = project_id.lower()
+    if repo_full_name is not None:
+        if not isinstance(repo_full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name):
+            raise FactoryAPIError("invalid_repo", "repo_full_name is invalid")
     scope = "IMI_ONLY" if project_id == "imi" else "FACTORY_PROJECT"
     now = utc_now()
     task_id = str(uuid.uuid4())
-    details = {"scope": scope, "project_id": project_id, "request_id": request_id}
+    details = {
+        "scope": scope, "project_id": project_id, "request_id": request_id,
+        "repo_full_name": repo_full_name,
+    }
     with db_session(db_path) as db:
         existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
         if existing:
             return _task_dict(existing) or {}, False
         db.execute(
             """INSERT INTO tasks
-               (id,request_id,title,goal,scope,project_id,stage,owner_role,executor,
-                implementation_sha,evidence_json,version,created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (id,request_id,title,goal,scope,project_id,repo_full_name,
+                created_by_user_id,created_by_channel,created_by_chat_id,
+                stage,owner_role,executor,implementation_sha,evidence_json,version,
+                created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (task_id, request_id, title.strip(), goal.strip(), scope, project_id,
+             repo_full_name, user_id or None, channel or None, chat_id or None,
              "INTAKE", "project_manager", None, None, json.dumps(details, sort_keys=True),
              1, now, now),
         )

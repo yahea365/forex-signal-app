@@ -100,6 +100,14 @@ jobs:
               echo "=== ALLOWED SUDO COMMANDS (NO SECRETS) ==="
               sudo -n -l 2>&1 || true
               echo "=== IMI ADMIN WRAPPER HELP ==="
+              stat -c 'owner=%U group=%G mode=%a file=%n' /usr/local/sbin/imi-admin 2>&1 || true
+              if [ -r /usr/local/sbin/imi-admin ]; then
+                echo "Wrapper is readable; listing dispatch branches only:"
+                grep -nE '^[[:space:]]*(case |[a-zA-Z0-9_-]+\\)|esac|usage|Usage:)' /usr/local/sbin/imi-admin | head -n 100 || true
+              else
+                echo "Wrapper is not readable; invoking with no arguments to request usage only:"
+                sudo -n /usr/local/sbin/imi-admin 2>&1 || true
+              fi
               if sudo -n /usr/local/sbin/imi-admin --help >/dev/null 2>&1; then sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 80; else echo "No passwordless access to imi-admin help"; fi
               id
               id -nG

@@ -1,0 +1,137 @@
+name: Software Factory VPS Read-only Operations Bridge
+
+on:
+  push:
+    branches:
+      - "software-factory/secure-ops-bridge"
+    paths:
+      - ".control/requests/*.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-factory-vps-ops-bridge
+  cancel-in-progress: false
+
+jobs:
+  execute-allowlisted-readonly-operation:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 4
+    steps:
+      - name: Checkout exact request commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate request and verify runner identity
+        id: request
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          mapfile -t changed < <(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")
+          test "${#changed[@]}" -eq 1
+          REQUEST_PATH="${changed[0]}"
+          [[ "$REQUEST_PATH" =~ ^\.control/requests/[A-Za-z0-9_-]{1,48}\.json$ ]]
+          test -f "$REQUEST_PATH"
+          jq -e '
+            type == "object" and
+            (keys == ["operation", "request_id"]) and
+            (.request_id | type == "string" and test("^[A-Za-z0-9_-]{1,48}$")) and
+            (.operation | type == "string")
+          ' "$REQUEST_PATH" >/dev/null
+          REQUEST_ID="$(jq -r '.request_id' "$REQUEST_PATH")"
+          OPERATION="$(jq -r '.operation' "$REQUEST_PATH")"
+          test "$REQUEST_PATH" = ".control/requests/$REQUEST_ID.json"
+          case "$OPERATION" in
+            identity|host_readonly|service_readonly|imi_health|repo_readonly) ;;
+            *) echo "REJECTED: operation is not allowlisted"; exit 2 ;;
+          esac
+          echo "request_id=$REQUEST_ID" >> "$GITHUB_OUTPUT"
+          echo "operation=$OPERATION" >> "$GITHUB_OUTPUT"
+          echo "REQUEST_VALIDATED=true"
+          echo "RUNNER_IDENTITY=VERIFIED"
+
+      - name: Execute fixed read-only operation
+        shell: bash
+        env:
+          REQUEST_ID: ${{ steps.request.outputs.request_id }}
+          OPERATION: ${{ steps.request.outputs.operation }}
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/factory-vps-ops-$REQUEST_ID.txt"
+          {
+            echo "SOFTWARE_FACTORY_VPS_OPS_RECEIPT"
+            echo "REQUEST_ID=$REQUEST_ID"
+            echo "OPERATION=$OPERATION"
+            echo "UTC_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "HOST=$(hostname)"
+            echo "RUNNER_USER=$(id -un)"
+            case "$OPERATION" in
+              identity)
+                id
+                printf 'IDENTITY_CHECK=PASS\n'
+                ;;
+              host_readonly)
+                echo "=== UPTIME ==="
+                uptime
+                echo "=== MEMORY ==="
+                free -h
+                echo "=== ROOT DISK ==="
+                df -h /
+                echo "=== SWAP SUMMARY ==="
+                swapon --show --noheadings --output NAME,SIZE,USED 2>/dev/null || true
+                ;;
+              service_readonly)
+                for unit in ssh nginx postgresql redis-server prometheus grafana-server ollama actions.runner.yahea365-forex-signal-app.IMI-RUNNER; do
+                  state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+                  printf 'SERVICE %s %s\n' "$unit" "${state:-unknown}"
+                done
+                ;;
+              imi_health)
+                code="$(curl --silent --show-error --max-time 5 -o "$RUNNER_TEMP/imi-health.json" -w '%{http_code}' http://127.0.0.1:8018/health 2>/dev/null || true)"
+                echo "IMI_HEALTH_HTTP=${code:-NO_RESPONSE}"
+                if [ -s "$RUNNER_TEMP/imi-health.json" ]; then
+                  python3 - "$RUNNER_TEMP/imi-health.json" <<'PY'
+          import json,sys
+          try:
+              d=json.load(open(sys.argv[1],encoding="utf-8"))
+          except Exception:
+              print("HEALTH_BODY=NON_JSON_OR_UNAVAILABLE")
+              raise SystemExit(0)
+          for key in ("status","mode","trading","signal_emission","market_data_provider","live_quote_provider"):
+              if key in d:
+                  value=d[key]
+                  if isinstance(value,(str,int,float,bool)) or value is None:
+                      print(f"HEALTH_{key.upper()}={value}")
+          PY
+                fi
+                ;;
+              repo_readonly)
+                cd /opt/imi/repo/independent_market_intelligence
+                echo "REPO_PATH=$PWD"
+                echo "REPO_BRANCH=$(git branch --show-current)"
+                echo "REPO_HEAD=$(git rev-parse HEAD)"
+                echo "=== WORKTREE STATUS ==="
+                git status --short
+                ;;
+            esac
+            echo "READ_ONLY=true"
+            echo "ARBITRARY_COMMANDS=false"
+            echo "SECRETS_READ=false"
+            echo "SERVICES_RESTARTED=false"
+            echo "DATABASES_MODIFIED=false"
+            echo "TRADING_ENABLED=false"
+          } | tee "$REPORT"
+          echo "REPORT_PATH=$REPORT"
+
+      - name: Upload execution receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-vps-ops-${{ steps.request.outputs.request_id }}
+          path: ${{ runner.temp }}/factory-vps-ops-${{ steps.request.outputs.request_id }}.txt
+          if-no-files-found: error
+          retention-days: 3

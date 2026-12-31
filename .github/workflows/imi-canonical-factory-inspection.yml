@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/imi-canonical-factory-inspection.yml"
       - "software-factory/canonical/**"
+      - "software-factory/bridge/**"
 permissions:
   contents: read
 jobs:

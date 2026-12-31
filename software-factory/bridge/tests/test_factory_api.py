@@ -3,8 +3,11 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+import sys
+from unittest.mock import patch
 
-from software_factory.bridge.factory_api import (
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from factory_api import (
     FactoryAPIError, approve_task, cancel_task, create_factory_task,
     list_task_events, list_tasks, migrate_multi_project_schema,
     retry_task,

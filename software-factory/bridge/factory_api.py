@@ -344,14 +344,28 @@ def list_task_events(db_path: str | Path, task_id: str, limit: int = 100) -> lis
         return result
 
 
-def list_projects() -> list[dict[str, str]]:
-    if not PROJECTS.is_dir():
-        return []
-    return [
-        {"project_id": p.name, "name": p.name, "path": str(p)}
-        for p in sorted(PROJECTS.iterdir(), key=lambda p: p.name.lower())
-        if p.is_dir() and PROJECT_RE.fullmatch(p.name)
-    ]
+def list_projects(db_path: str | Path) -> list[dict[str, str]]:
+    projects: dict[str, dict[str, str]] = {}
+    if PROJECTS.is_dir():
+        for path in sorted(PROJECTS.iterdir(), key=lambda p: p.name.lower()):
+            if path.is_dir() and PROJECT_RE.fullmatch(path.name):
+                projects[path.name.lower()] = {
+                    "project_id": path.name.lower(),
+                    "name": path.name,
+                    "repo_full_name": "",
+                }
+    with db_session(db_path) as db:
+        rows = db.execute(
+            "SELECT project_id,MAX(repo_full_name) AS repo_full_name "
+            "FROM tasks GROUP BY project_id ORDER BY project_id"
+        ).fetchall()
+        for row in rows:
+            key = str(row["project_id"]).lower()
+            item = projects.setdefault(key, {
+                "project_id": key, "name": key, "repo_full_name": "",
+            })
+            item["repo_full_name"] = row["repo_full_name"] or item["repo_full_name"]
+    return sorted(projects.values(), key=lambda p: p["project_id"])
 
 
 def get_project_logs(db_path: str | Path, task_id: str, max_lines: int = 100) -> dict[str, Any]:

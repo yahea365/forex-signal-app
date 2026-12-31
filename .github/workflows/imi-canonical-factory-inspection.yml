@@ -311,10 +311,10 @@ jobs:
           test -d "$PROJECT" && test -w "$PROJECT"
           test -w "$BRIDGE"
           test -s "$BRIDGE/.bridge-token"
-          command -v setfacl >/dev/null 2>&1 || { echo "BLOCKED: setfacl is not installed; no compose change made"; exit 2; }
+          if command -v setfacl >/dev/null 2>&1; then echo "SETFACL=AVAILABLE"; else echo "SETFACL=MISSING (restricted admin deploy will require acl package)"; fi
           test -s "$COMPOSE"
           cp -p "$COMPOSE" "$COMPOSE_BACKUP"
-          trap 'rc=$?; if [ "$PREP_OK" != "1" ]; then cp -p "$COMPOSE_BACKUP" "$COMPOSE" 2>/dev/null || true; setfacl -x u:1001 "$BRIDGE/.bridge-token" 2>/dev/null || true; fi; exit "$rc"' EXIT
+          trap 'rc=$?; if [ "$PREP_OK" != "1" ]; then cp -p "$COMPOSE_BACKUP" "$COMPOSE" 2>/dev/null || true; fi; exit "$rc"' EXIT
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/commands/"*.js "$PROJECT/custom-event-handler/commands/"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/tools/create-agent-job.js" "$PROJECT/custom-event-handler/tools/create-agent-job.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory/SYSTEM.md" "$PROJECT/agents/software-factory/SYSTEM.md"
@@ -322,7 +322,6 @@ jobs:
           install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/install-imi-admin-popebot.sh" "$BRIDGE/install-imi-admin-popebot.sh"
           bash -n "$BRIDGE/imi-admin-popebot.sh"
           bash -n "$BRIDGE/install-imi-admin-popebot.sh"
-          setfacl -m u:1001:r "$BRIDGE/.bridge-token"
           python3 - "$COMPOSE" <<'PY'
           import pathlib, sys
           path=pathlib.Path(sys.argv[1])

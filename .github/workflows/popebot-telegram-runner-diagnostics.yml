@@ -1,0 +1,50 @@
+name: Popebot Telegram Runner Diagnostics
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - '.github/workflows/popebot-telegram-runner-diagnostics.yml'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: self-hosted
+    timeout-minutes: 3
+    steps:
+      - name: Inspect Popebot and Telegram wiring without exposing secrets
+        shell: bash
+        run: |
+          set +e
+          echo "=== RUNNER ==="
+          id
+          hostname
+          echo "=== ENV FILE ACCESS (KEY NAMES ONLY) ==="
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("/home/imi-runner/popebot-imi/.env")
+          print("ENV_FILE_EXISTS:", p.exists())
+          print("ENV_FILE_READABLE:", p.is_file() and __import__("os").access(str(p), __import__("os").R_OK))
+          if p.is_file() and __import__("os").access(str(p), __import__("os").R_OK):
+              keys = []
+              for raw in p.read_text(errors="replace").splitlines():
+                  line = raw.strip()
+                  if line and not line.startswith("#") and "=" in line:
+                      key = line.split("=", 1)[0].strip()
+                      if key.startswith("export "):
+                          key = key[7:].strip()
+                      if re.search(r"TELEGRAM|BOT|APP_URL|WEBHOOK|POPE", key, re.I):
+                          keys.append(key)
+              print("CONFIG_KEYS:", ", ".join(sorted(set(keys))) if keys else "NONE")
+          PY
+          echo "=== POPEBOT SERVICE ==="
+          systemctl is-active popebot 2>/dev/null || true
+          systemctl is-active imi-factory-bridge 2>/dev/null || true
+          echo "=== CONTAINERS (NAMES/IMAGES/STATUS ONLY) ==="
+          docker ps --format '{{.Names}} | {{.Image}} | {{.Status}}' 2>/dev/null | head -40
+          echo "=== LISTENING PORTS ==="
+          ss -ltn 2>/dev/null | grep -E ':(8091|8092|80|443)\\b' || true
+          echo "=== POPEBOT CONFIG FILE NAMES ==="
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f \\( -iname '*compose*.yml' -o -iname '*compose*.yaml' -o -iname '*.service' -o -iname '.env.example' \\) -printf '%p\\n' 2>/dev/null | head -50
+          echo "=== END DIAGNOSTICS ==="

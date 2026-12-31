@@ -26,30 +26,7 @@ permissions:
 
 jobs:
   factory-command:
-    if: >-
-      github.repository == 'yahea365/forex-signal-app' &&
-      (
-        (github.event_name == 'issue_comment' &&
-         github.event.issue.pull_request == null &&
-         github.event.comment.user.login == 'yahea365' &&
-         github.event.comment.author_association == 'OWNER' &&
-         (github.event.comment.body == '/factory popebot-inspect' ||
-          github.event.comment.body == '/factory bridge-status' ||
-          github.event.comment.body == '/factory bridge-db-diagnostics' ||
-          github.event.comment.body == '/factory bridge-config-readonly' ||
-          github.event.comment.body == '/factory telegram-discovery')) ||
-        (github.event_name == 'workflow_dispatch' &&
-         github.actor == 'yahea365' &&
-         (inputs.command == 'popebot-inspect' ||
-          inputs.command == 'bridge-status' ||
-          inputs.command == 'bridge-db-diagnostics' ||
-          inputs.command == 'bridge-config-readonly' ||
-          inputs.command == 'telegram-discovery')) ||
-        (github.event_name == 'push' &&
-         github.actor == 'yahea365' &&
-         (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' ||
-          github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY'))
-      )
+    if: github.repository == 'yahea365/forex-signal-app'
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:
@@ -57,9 +34,40 @@ jobs:
         id: inspect
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          COMMENT_LOGIN: ${{ github.event.comment.user.login }}
+          COMMENT_ASSOCIATION: ${{ github.event.comment.author_association }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          INPUT_COMMAND: ${{ inputs.command }}
           COMMAND: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') }}
         run: |
           set -Eeuo pipefail
+          case "$EVENT_NAME" in
+            issue_comment)
+              test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
+              case "$COMMENT_BODY" in
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-config-readonly"|"/factory telegram-discovery") ;;
+                *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
+              esac
+              ;;
+            workflow_dispatch)
+              test "$ACTOR" = "yahea365"
+              case "$INPUT_COMMAND" in
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-config-readonly|telegram-discovery) ;;
+                *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
+              esac
+              ;;
+            push)
+              test "$ACTOR" = "yahea365"
+              case "$HEAD_MESSAGE" in
+                "FACTORY_CMD: BRIDGE_CONFIG_READONLY"|"FACTORY_CMD: TELEGRAM_DISCOVERY") ;;
+                *) echo "Unauthorized or unsupported push command"; exit 78 ;;
+              esac
+              ;;
+            *) echo "Unsupported event"; exit 78 ;;
+          esac
           test "$(id -un)" = "imi-runner"
           test "$(hostname -s)" = "azar"
           OUT="$RUNNER_TEMP/software-factory-command"

@@ -29,15 +29,23 @@ if marker in text:
     raise SystemExit(0)
 
 lines=text.splitlines()
-message_idx=next((i for i,line in enumerate(lines) if "Command not allowed" in line),None)
-if message_idx is None:
-    raise SystemExit("Cannot safely identify imi-admin default-deny branch; no changes made")
-default_idx=next((i for i in range(message_idx,-1,-1) if re.match(r"^\s*\*\)\s*",lines[i])),None)
-if default_idx is None:
-    raise SystemExit("Cannot safely identify imi-admin case default branch; no changes made")
-case_idx=next((i for i in range(default_idx,-1,-1) if re.search(r"\bcase\b",lines[i])),None)
-if case_idx is None or not re.search(r"\$1|\$\{1",lines[case_idx]):
+# Locate the actual default branch by its body, not by searching backward
+# from the earlier argument-count guard (which has the same denial message).
+candidates=[]
+for i,line in enumerate(lines):
+    if not re.match(r"^\\s*\\*\\)\\s*$", line):
+        continue
+    end=next((j for j in range(i+1,len(lines)) if re.match(r"^\\s*esac\\b",lines[j])),len(lines))
+    if any("Command not allowed" in x for x in lines[i+1:end]):
+        candidates.append((i,end))
+if len(candidates)!=1:
+    raise SystemExit("Cannot uniquely identify imi-admin default-deny branch; no changes made")
+default_idx,case_end=candidates[0]
+case_idx=next((i for i in range(default_idx-1,-1,-1) if re.search(r"^\\s*case\\b",lines[i])),None)
+if case_idx is None or not re.search(r"\\$1|\\$\\{1",lines[case_idx]):
     raise SystemExit("Cannot verify imi-admin command dispatch variable; no changes made")
+if any(re.match(r"^\\s*esac\\b",lines[j]) for j in range(case_idx+1,default_idx)):
+    raise SystemExit("Invalid case/default branch structure; no changes made")
 
 insert=[
     "  "+marker,
@@ -53,7 +61,7 @@ insert=[
 ]
 lines[default_idx:default_idx]=insert
 tmp=path.with_suffix(".new")
-tmp.write_text("\n".join(lines)+"\n")
+tmp.write_text("\\n".join(lines)+"\\n")
 tmp.chmod(path.stat().st_mode & 0o777)
 tmp.replace(path)
 print("Added three fixed Popebot operations before the existing default-deny branch")

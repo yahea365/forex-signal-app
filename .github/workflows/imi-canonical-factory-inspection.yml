@@ -1,3 +1,4 @@
+# Prepare the native Popebot Factory command mount without restarting the live container
 # Inspect the existing restricted admin wrapper help and status only
 # Deploy multi-project Bridge API with backup and rollback
 # Dry-run full multi-project and agent-job schema migration on a live DB copy

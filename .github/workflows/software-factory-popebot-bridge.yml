@@ -79,6 +79,10 @@ jobs:
               SERVER="/home/imi-runner/imi-runtime/software-factory/bridge/server.py"
               echo "=== SERVER.PY DB REFERENCES ==="
               if [ -r "$SERVER" ]; then grep -nE "DB|DATABASE|sqlite|factory.db|Path\(|create_task|dispatch_manifest" "$SERVER" | head -n 120 || true; else echo "server.py missing or unreadable"; fi
+              echo "=== SERVER.PY SOURCE (NO SECRETS EXPECTED) ==="
+              if [ -r "$SERVER" ]; then sed -n "1,240p" "$SERVER"; fi
+              echo "=== BRIDGE FILE METADATA ==="
+              stat -c 'owner=%U group=%G mode=%a size=%s path=%n' "$SERVER" 2>&1 || true
               echo "=== SYSTEMD DIRECTIVES (NO ENV VALUES) ==="
               for f in /etc/systemd/system/imi-factory-bridge.service /etc/systemd/system/imi-factory-bridge.service.d/override.conf; do
                 echo "--- $f"

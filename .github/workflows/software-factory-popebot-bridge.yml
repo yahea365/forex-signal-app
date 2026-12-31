@@ -8,7 +8,6 @@ permissions:
   contents: read
   issues: write
 
-
 jobs:
   factory-command:
     if: >-
@@ -17,7 +16,8 @@ jobs:
       github.event.comment.user.login == 'yahea365' &&
       github.event.comment.author_association == 'OWNER' &&
       (github.event.comment.body == '/factory popebot-inspect' ||
-       github.event.comment.body == '/factory bridge-status')
+       github.event.comment.body == '/factory bridge-status' ||
+       github.event.comment.body == '/factory bridge-db-diagnostics')
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:
@@ -33,6 +33,62 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+
+          if [ "$COMMAND" = "/factory bridge-db-diagnostics" ]; then
+            {
+              echo "SOFTWARE FACTORY — BRIDGE DATABASE DIAGNOSTICS (READ ONLY)"
+              echo "UTC: $(date -u +%FT%TZ)"
+              echo "Host: $(hostname)"
+              echo "User: $(id -un)"
+              echo
+              echo "=== SERVICE PROPERTIES (NO ENVIRONMENT VALUES) ==="
+              systemctl show imi-factory-bridge.service \
+                -p LoadState -p ActiveState -p SubState -p User -p Group \
+                -p WorkingDirectory -p ExecStart -p EnvironmentFiles \
+                -p ReadWritePaths -p ReadOnlyPaths -p ProtectSystem \
+                -p ProtectHome -p StateDirectory -p RuntimeDirectory 2>&1 || true
+              echo
+              echo "=== DROP-IN FILE NAMES ==="
+              systemctl show imi-factory-bridge.service -p DropInPaths --value 2>&1 || true
+              echo
+              echo "=== DATABASE/DATA DIRECTORY METADATA ==="
+              for p in \
+                /home/imi-runner/imi-runtime/software-factory/v2 \
+                /home/imi-runner/imi-runtime/software-factory/v2/data \
+                /home/imi-runner/imi-runtime/software-factory/v2/current \
+                /home/imi-runner/imi-runtime/software-factory/v2/current/data; do
+                echo "--- $p"
+                if [ -e "$p" ]; then
+                  stat -c 'type=%F owner=%U group=%G mode=%a path=%n' "$p" 2>&1 || true
+                  namei -l "$p" 2>&1 || true
+                  find "$p" -maxdepth 3 -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.sqlite-wal' -o -name '*.sqlite-shm' \) -printf '%u:%g %m %p\n' 2>/dev/null | head -n 80
+                else
+                  echo "NOT_FOUND"
+                fi
+              done
+              echo
+              echo "=== SERVICE SOURCE REFERENCES (PATH/SQLITE LINES ONLY) ==="
+              for root in \
+                /home/imi-runner/imi-runtime/software-factory/v2/current \
+                /home/imi-runner/imi-runtime/software-factory/v2; do
+                if [ -d "$root" ]; then
+                  grep -RInE --include='*.py' --include='*.toml' --include='*.yaml' --include='*.yml' \
+                    --exclude-dir=.git --exclude-dir=__pycache__ \
+                    'sqlite3\.connect|DATABASE_PATH|DB_PATH|db_path|sqlite' "$root" 2>/dev/null | head -n 100 || true
+                fi
+              done
+              echo
+              echo "=== SERVICE JOURNAL (RECENT ERROR CONTEXT; SECRET-LIKE VALUES FILTERED) ==="
+              journalctl -u imi-factory-bridge.service -n 40 --no-pager -o cat 2>&1 \
+                | sed -E 's/((TOKEN|SECRET|PASSWORD|API_KEY)[^= ]*=)[^ ]+/\1[REDACTED]/Ig' || true
+              echo
+              echo "No files changed. No permissions changed. No service restarted."
+              echo "No environment values, tokens or credentials printed. No task launched."
+            } > "$REPORT"
+            cat "$REPORT"
+            exit 0
+          fi
+
           {
             echo "SOFTWARE FACTORY — READ-ONLY RUNNER RECEIPT"
             echo "UTC: $(date -u +%FT%TZ)"
@@ -75,12 +131,11 @@ jobs:
               fi
             done
             echo
-            echo
             echo "Factory runtime inventory (names/status only):"
             for d in "$HOME/imi-runtime/software-factory/v2/current" "$HOME/popebot-imi"; do
               echo "--- $d"
               if test -d "$d"; then
-                find "$d" -maxdepth 2 -type f ! -name '.env' ! -name '*.key' ! -name '*.pem' ! -name '*.db' ! -name '*.sqlite*' -printf '%P\\n' 2>/dev/null | head -n 80
+                find "$d" -maxdepth 2 -type f ! -name '.env' ! -name '*.key' ! -name '*.pem' ! -name '*.db' ! -name '*.sqlite*' -printf '%P\n' 2>/dev/null | head -n 80
               fi
             done
             echo

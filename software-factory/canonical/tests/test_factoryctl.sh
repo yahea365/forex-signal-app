@@ -48,6 +48,8 @@ LIST_OUTPUT="$(bash "$HERE/factoryctl" list)"
 [[ "$LIST_OUTPUT" == *"test-project"* ]]
 STATUS_OUTPUT="$(bash "$HERE/factoryctl" status test-project)"
 [[ "$STATUS_OUTPUT" == *"STATE=PRESENT"* ]]
+set -x
+export SHELLOPTS
 bash "$HERE/factoryctl" build test-project > "$TMP/build.out"
 grep -Fxq 'RESULT=SUCCESS' "$TMP/build.out"
 bash "$HERE/factoryctl" logs test-project > "$TMP/logs.out" 2>/dev/null || true

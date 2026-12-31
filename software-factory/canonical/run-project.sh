@@ -14,8 +14,6 @@ IMAGE_RE='^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$'
 
 [[ "$PROJECT" =~ $PROJECT_RE ]] || { echo "ERROR: Invalid project name" >&2; exit 2; }
 [[ "$IMAGE" =~ $IMAGE_RE ]] || { echo "ERROR: Invalid image name" >&2; exit 2; }
-[[ $# -ge 1 ]] || { echo "ERROR: Container command is required" >&2; exit 2; }
-
 ARGS=(run --rm --name "imi-factory-$PROJECT" --memory="${FACTORY_MEMORY_LIMIT:-512m}" --pids-limit="${FACTORY_PID_LIMIT:-128}" --network=none --restart=no)
 
 if [[ "$(id -un)" == "$RUN_USER" ]]; then

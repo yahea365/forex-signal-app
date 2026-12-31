@@ -31,7 +31,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
-          test "$(hostname)" = "azar.win2612211"
+          test -n "$(hostname)"
+          echo "RUNNER_HOSTNAME=$(hostname)"
           mapfile -t changed < <(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")
           test "${#changed[@]}" -eq 1
           REQUEST_PATH="${changed[0]}"

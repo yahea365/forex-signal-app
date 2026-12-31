@@ -29,7 +29,7 @@ if marker in text:
     raise SystemExit(0)
 
 lines=text.splitlines()
-# Find the actual default branch by its body, not the earlier argument guard.
+# Find the actual default branch by its body; the earlier argument guard also denies invalid input.
 candidates=[]
 for i,line in enumerate(lines):
     if not re.match(r"^\s*\*\)\s*$", line):

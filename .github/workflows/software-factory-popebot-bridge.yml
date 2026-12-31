@@ -17,6 +17,7 @@ on:
           - bridge-config-readonly
           - telegram-discovery
           - popebot-admin-status
+          - popebot-telegram-status
   push:
     branches: [main]
     paths:
@@ -42,28 +43,28 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_COMMAND: ${{ inputs.command }}
-          COMMAND: "${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') || (github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_ADMIN_STATUS' && '/factory popebot-admin-status') }}"
+          COMMAND: "${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') || (github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_ADMIN_STATUS' && '/factory popebot-admin-status') || (github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_TELEGRAM_STATUS' && '/factory popebot-telegram-status') }}"
         run: |
           set -Eeuo pipefail
           case "$EVENT_NAME" in
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
             push)
               test "$ACTOR" = "yahea365"
               case "$HEAD_MESSAGE" in
-                "FACTORY_CMD: BRIDGE_CONFIG_READONLY"|"FACTORY_CMD: TELEGRAM_DISCOVERY"|"FACTORY_CMD: POPEBOT_ADMIN_STATUS") ;;
+                "FACTORY_CMD: BRIDGE_CONFIG_READONLY"|"FACTORY_CMD: TELEGRAM_DISCOVERY"|"FACTORY_CMD: POPEBOT_ADMIN_STATUS"|"FACTORY_CMD: POPEBOT_TELEGRAM_STATUS") ;;
                 *) echo "Unauthorized or unsupported push command"; exit 78 ;;
               esac
               ;;
@@ -105,6 +106,17 @@ jobs:
               echo "=== SANDBOX ANALYSIS ==="
               systemd-analyze security imi-factory-bridge.service 2>&1 | tail -n 25 || true
               echo "No files changed. No permissions changed. No service restarted."
+            } > "$REPORT"
+            cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-telegram-status" ]; then
+            {
+              echo "POPEBOT TELEGRAM API STATUS — TOKEN REDACTED"
+              echo "UTC: $(date -u +%FT%TZ)"
+              sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+              echo "No webhook settings changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
             exit 0

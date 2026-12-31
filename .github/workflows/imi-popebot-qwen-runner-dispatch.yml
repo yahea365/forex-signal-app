@@ -17,7 +17,6 @@ concurrency:
 
 jobs:
   dispatch:
-    if: github.repository == 'yahea365/forex-signal-app' && github.ref == 'refs/heads/independent-market-intelligence/bootstrap'
     runs-on: [self-hosted, imi-dedicated2]
     timeout-minutes: 360
     steps:

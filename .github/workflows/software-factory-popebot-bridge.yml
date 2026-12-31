@@ -97,6 +97,10 @@ jobs:
               echo "POPEBOT / TELEGRAM DISCOVERY — READ ONLY"
               echo "UTC: $(date -u +%FT%TZ)"
               echo "=== RUNNER DOCKER CONTEXT ==="
+              echo "=== ALLOWED SUDO COMMANDS (NO SECRETS) ==="
+              sudo -n -l 2>&1 || true
+              echo "=== IMI ADMIN WRAPPER HELP ==="
+              if sudo -n /usr/local/sbin/imi-admin --help >/dev/null 2>&1; then sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 80; else echo "No passwordless access to imi-admin help"; fi
               id
               id -nG
               docker context show 2>&1 || true

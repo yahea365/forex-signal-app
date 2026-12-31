@@ -103,7 +103,7 @@ jobs:
           sudo -n /usr/local/sbin/imi-admin status 2>&1 | sed -n '1,100p' || true
           echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="
       - name: Build and test existing Python smoke project
-        if: github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE'
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE' }}"
         shell: bash
         run: |
           set -Eeuo pipefail

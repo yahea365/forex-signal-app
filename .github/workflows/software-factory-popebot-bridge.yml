@@ -187,17 +187,17 @@ jobs:
             echo
             echo "Factory bridge TCP check (127.0.0.1:8091):"
             python3 - <<'PY'
-          import socket
-          s=socket.socket()
-          s.settimeout(2)
-          try:
-              s.connect(("127.0.0.1",8091))
-              print("TCP_LISTENING")
-          except OSError as e:
-              print("TCP_NOT_REACHABLE:", type(e).__name__, str(e))
-          finally:
-              s.close()
-          PY
+            import socket
+            s=socket.socket()
+            s.settimeout(2)
+            try:
+                s.connect(("127.0.0.1",8091))
+                print("TCP_LISTENING")
+            except OSError as e:
+                print("TCP_NOT_REACHABLE:", type(e).__name__, str(e))
+            finally:
+                s.close()
+            PY
             echo
             echo "Known Factory paths:"
             for p in "$HOME/imi-runtime/software-factory/v2/current" "$HOME/popebot-imi"; do

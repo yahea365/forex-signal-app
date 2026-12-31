@@ -58,7 +58,7 @@ jobs:
             node -e 'const p=require("/home/imi-runner/.local/lib/node_modules/thepopebot/package.json"); console.log(JSON.stringify({name:p.name,version:p.version},null,2))'
           else echo "PACKAGE_METADATA_MISSING"; fi
           echo "=== POPEBOT PROJECT FILES (NAMES ONLY) ==="
-          find /home/imi-runner/popebot-imi -maxdepth 3 -type f \
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f ! -path '*/node_modules/*' ! -path '*/.git/*' \
             ! -name '.env' ! -name '.env.*' ! -name '*.db' ! -name '*.sqlite*' \
             ! -iname '*secret*' ! -iname '*token*' -printf '%P\n' 2>/dev/null | sort | sed -n '1,180p'
           echo "=== POPEBOT COMPOSE SERVICES ==="

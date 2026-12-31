@@ -40,7 +40,11 @@ jobs:
           github.event.comment.body == '/factory telegram-discovery')) ||
         (github.event_name == 'workflow_dispatch' &&
          github.actor == 'yahea365' &&
-         contains(fromJSON('["popebot-inspect","bridge-status","bridge-db-diagnostics","bridge-config-readonly","telegram-discovery"]'), inputs.command)) ||
+         (inputs.command == 'popebot-inspect' ||
+          inputs.command == 'bridge-status' ||
+          inputs.command == 'bridge-db-diagnostics' ||
+          inputs.command == 'bridge-config-readonly' ||
+          inputs.command == 'telegram-discovery')) ||
         (github.event_name == 'push' &&
          github.actor == 'yahea365' &&
          (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' ||

@@ -1,1 +1,3 @@
-{"operation":"bridge_config_readonly"}
+{
+  "operation": "bridge_config_readonly"
+}

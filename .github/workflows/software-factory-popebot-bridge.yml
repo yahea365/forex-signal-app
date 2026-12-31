@@ -78,6 +78,24 @@ jobs:
               fi
             done
             echo
+            echo
+            echo "Factory runtime inventory (names/status only):"
+            for d in "$HOME/imi-runtime/software-factory/v2/current" "$HOME/popebot-imi"; do
+              echo "--- $d"
+              if test -d "$d"; then
+                find "$d" -maxdepth 2 -type f ! -name '.env' ! -name '*.key' ! -name '*.pem' ! -name '*.db' ! -name '*.sqlite*' -printf '%P\\n' 2>/dev/null | head -n 80
+              fi
+            done
+            echo
+            echo "Related systemd services:"
+            systemctl list-units --type=service --all --no-pager 2>/dev/null | grep -Ei 'popebot|factory' | head -n 40 || true
+            echo
+            echo "Docker containers:"
+            docker ps --format '{{.Names}} {{.Status}} {{.Ports}}' 2>/dev/null | head -n 40 || true
+            echo
+            echo "Listening TCP ports:"
+            ss -ltn 2>/dev/null | head -n 60 || true
+            echo
             echo "No files changed. No task launched. No environment values or credentials printed."
             echo "No ELIA project accessed. No trading action."
           } > "$REPORT"

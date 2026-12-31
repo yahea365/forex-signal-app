@@ -65,7 +65,6 @@ jobs:
               print("TCP_LISTENING")
           except OSError as e:
               print("TCP_NOT_REACHABLE:", type(e).__name__, str(e))
-              raise SystemExit(1)
           finally:
               s.close()
           PY

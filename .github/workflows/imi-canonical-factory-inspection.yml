@@ -125,6 +125,50 @@ jobs:
           echo "=== IMI ADMIN STATUS (READ ONLY) ==="
           sudo -n /usr/local/sbin/imi-admin status 2>&1 | sed -n '1,100p' || true
           echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="
+      - name: Dry-run multi-project database migration on a consistent copy
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DRYRUN_MULTI_PROJECT_MIGRATION' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+          test -r "$DB"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          python3 - "$DB" "$TMP/factory-copy.db" <<'PY'
+          import sqlite3, sys
+          src=sqlite3.connect(sys.argv[1])
+          dst=sqlite3.connect(sys.argv[2])
+          src.backup(dst)
+          src.close()
+          dst.close()
+          PY
+          PYTHONPATH=software-factory/bridge python3 - "$TMP/factory-copy.db" <<'PY'
+          import json, sqlite3, sys
+          from factory_api import migrate_multi_project_schema
+          path=sys.argv[1]
+          db=sqlite3.connect(path)
+          before={
+            "tasks": db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+            "audit": db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+            "approvals": db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+          }
+          db.close()
+          result=migrate_multi_project_schema(path)
+          db=sqlite3.connect(path)
+          after={
+            "tasks": db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+            "audit": db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+            "approvals": db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+            "scope_counts": db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
+            "foreign_key_violations": db.execute("PRAGMA foreign_key_check").fetchall(),
+            "project_id_columns": [r[1] for r in db.execute("PRAGMA table_info(tasks)") if r[1]=="project_id"],
+          }
+          db.close()
+          assert before == {k:after[k] for k in before}, (before,after)
+          assert not after["foreign_key_violations"], after
+          assert after["project_id_columns"] == ["project_id"], after
+          print(json.dumps({"migration":result,"before":before,"after":after},default=str,sort_keys=True))
+          PY
       - name: Inspect existing Bridge and Popebot integration (read only)
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_BRIDGE_AND_POPEBOT' }}"
         shell: bash

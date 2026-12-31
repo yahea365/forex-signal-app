@@ -17,10 +17,10 @@ MAX_BODY = 16_384
 sys.path.insert(0, "/home/imi-runner/imi-runtime/software-factory/v2/current")
 from software_factory_v2.engine import connect as engine_connect
 from factory_api import (
-    FactoryAPIError, approve_task, bootstrap_chief, cancel_task,
-    create_factory_task, get_project_logs, get_task, list_projects,
-    list_task_events, list_tasks, migrate_multi_project_schema,
-    register_chief, retry_task,
+    FactoryAPIError, approve_task, attach_agent_job, block_task,
+    bootstrap_chief, cancel_task, create_factory_task, get_project_logs,
+    get_task, list_projects, list_task_events, list_tasks,
+    migrate_multi_project_schema, register_chief, retry_task,
 )
 
 
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if path == "/projects":
-                return self.reply(200, {"projects": list_projects()})
+                return self.reply(200, {"projects": list_projects(DB)})
             if path == "/tasks":
                 query = parse_qs(parsed.query)
                 project_id = query.get("project_id", [None])[0]
@@ -120,8 +120,12 @@ class Handler(BaseHTTPRequestHandler):
             obj = self.read_json()
             if path == "/intake":
                 old_keys = {"operation", "scope", "request_id", "title", "goal"}
-                new_keys = old_keys | {"project_id"}
-                if set(obj) not in (old_keys, new_keys):
+                allowed_keys = (
+                    old_keys,
+                    old_keys | {"project_id"},
+                    old_keys | {"project_id", "repo_full_name"},
+                )
+                if set(obj) not in allowed_keys:
                     return self.reply(400, {"error": "manifest_schema_mismatch"})
                 if obj.get("operation") != "create_task":
                     return self.reply(400, {"error": "operation_not_allowlisted"})
@@ -129,9 +133,12 @@ class Handler(BaseHTTPRequestHandler):
                 expected_scope = "IMI_ONLY" if str(project_id).lower() == "imi" else "FACTORY_PROJECT"
                 if obj.get("scope") != expected_scope:
                     return self.reply(400, {"error": "scope_project_mismatch"})
+                ident = self.request_identity()
                 task, created = create_factory_task(
                     DB, request_id=obj.get("request_id"), project_id=project_id,
                     title=obj.get("title"), goal=obj.get("goal"),
+                    repo_full_name=obj.get("repo_full_name"),
+                    user_id=ident["user_id"], channel=ident["channel"], chat_id=ident["chat_id"],
                 )
                 return self.reply(202 if created else 200, {
                     "status": "accepted" if created else "duplicate",
@@ -152,6 +159,19 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 3 and parts[0] == "tasks":
                 task_id, action = parts[1], parts[2]
                 ident = self.request_identity()
+                if action == "agent-job":
+                    task = attach_agent_job(
+                        DB, task_id, agent_job_id=obj.get("agent_job_id", ""),
+                        branch=obj.get("branch", ""), user_id=ident["user_id"],
+                        channel=ident["channel"], chat_id=ident["chat_id"],
+                    )
+                    return self.reply(200, {"task": task})
+                if action == "block":
+                    task = block_task(
+                        DB, task_id, user_id=ident["user_id"], channel=ident["channel"],
+                        chat_id=ident["chat_id"], reason=obj.get("reason", ""),
+                    )
+                    return self.reply(200, {"task": task})
                 if action == "cancel":
                     task = cancel_task(
                         DB, task_id, user_id=ident["user_id"], channel=ident["channel"],

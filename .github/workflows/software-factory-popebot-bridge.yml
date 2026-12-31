@@ -21,7 +21,7 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       (github.event.comment.body == '/factory popebot-inspect' ||
        github.event.comment.body == '/factory bridge-status')
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, dedicated2]
     timeout-minutes: 5
     steps:
       - name: Verify runner identity and inspect existing Factory bridge

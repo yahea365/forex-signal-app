@@ -255,6 +255,9 @@ jobs:
           sed -n '870,990p' "$PKG/lib/tools/docker.js"
           echo "--- github.js agent job status and logs"
           sed -n '1,230p' "$PKG/lib/tools/github.js"
+          echo "--- github.js exports"
+          grep -n '^export' "$PKG/lib/tools/github.js" || true
+          tail -n 100 "$PKG/lib/tools/github.js"
           grep -R -nE 'createAgentJob|runAgentJob|spawnAgentJob|startAgentJob|executeAgentJob|launchAgentJob|agentJob|createJob|runJob|startJob' "$PKG/lib" 2>/dev/null | sed -n '1,240p' || true
           echo "=== TELEGRAM COMMAND DISPATCH FLOW ==="
           sed -n '95,150p' "$PKG/lib/channels/telegram.js"

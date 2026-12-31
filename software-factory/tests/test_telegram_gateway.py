@@ -7,7 +7,7 @@ from factory_core import FactoryLedger
 
 class TelegramGatewayTests(unittest.TestCase):
     def setUp(self):
-        self.ledger = FactoryLedger(":memory:", "/tmp/factory-gateway-tests")
+        self.temp = tempfile.TemporaryDirectory()\n        self.ledger = FactoryLedger(self.temp.name + "/factory.sqlite3", self.temp.name + "/workspace")\n\n    def tearDown(self):\n        self.temp.cleanup()
 
     def update(self, text, chat="123", message="9"):
         return {"message": {"chat": {"id": int(chat)}, "message_id": int(message), "text": text}}

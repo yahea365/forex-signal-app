@@ -93,6 +93,7 @@ jobs:
           fi
 
           if [ "$COMMAND" = "/factory telegram-discovery" ]; then
+            set +e
             {
               echo "POPEBOT / TELEGRAM DISCOVERY — READ ONLY"
               echo "UTC: $(date -u +%FT%TZ)"
@@ -129,7 +130,7 @@ jobs:
               echo "=== POPEBOT FILE INVENTORY AND PERMISSIONS ==="
               BOTROOT="/home/imi-runner/popebot-imi"
               if [ -d "$BOTROOT" ]; then
-                find "$BOTROOT" -maxdepth 2 -type f \( -name "compose.y*ml" -o -name "docker-compose.y*ml" -o -name ".env*" -o -name "package.json" -o -name "README*" \) -printf "%P\\n" | sort | head -n 100
+                find "$BOTROOT" -maxdepth 2 -type f \( -name "compose.y*ml" -o -name "docker-compose.y*ml" -o -name ".env*" -o -name "package.json" -o -name "README*" \) -printf "%P\\n" | sort | sed -n "1,100p"
                 stat -c 'owner=%U group=%G mode=%a file=%n' "$BOTROOT/.env" "$BOTROOT/docker-compose.yml" 2>&1 || true
                 namei -l "$BOTROOT/.env" 2>&1 || true
                 (cd "$BOTROOT" && docker compose config --services 2>&1) || true
@@ -204,6 +205,7 @@ jobs:
               else echo "Event-handler container not visible to runner Docker or passwordless root Docker"; fi
               echo "No files, webhook settings, services or credentials were changed."
             } > "$REPORT"
+            set -e
             cat "$REPORT"
             exit 0
           fi

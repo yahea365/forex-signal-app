@@ -37,9 +37,9 @@ def telegram_send(token: str, chat_id: str, text: str) -> dict[str, Any]:
 def parse_create(text: str, chat_id: str, message_id: str) -> TaskManifest:
     """Format: /factory create PROJECT_ID | TITLE | GOAL"""
     parts = text.strip().split("|", 2)
-    if len(parts) != 3 or parts[0].strip() != "/factory create":
+    if len(parts) != 3:
         raise ValueError("فرمت: /factory create شناسه | عنوان | شرح پروژه")
-    project_id, title, goal = (p.strip() for p in parts)
+    first = parts[0].strip()\n    if not first.startswith("/factory create "):\n        raise ValueError("فرمت: /factory create شناسه | عنوان | شرح پروژه")\n    project_id = first[len("/factory create "):].strip()\n    title, goal = parts[1].strip(), parts[2].strip()
     if not PROJECT_RE.fullmatch(project_id):
         raise ValueError("شناسه پروژه فقط حروف انگلیسی، عدد، _ و - باشد.")
     return TaskManifest(
@@ -63,7 +63,7 @@ def handle_update(update: dict[str, Any], *, allowed_chat: str,
                  "/factory create شناسه | عنوان | شرح پروژه\n"
                  "/factory status شناسه‌وظیفه")
     elif text.startswith("/factory create "):
-        manifest = parse_create(text[len("/factory create ")-len("/factory create "):], chat_id,
+        manifest = parse_create(text, chat_id,
                                 str(message.get("message_id", "")))
         task = ledger.create_task(manifest)
         reply = f"پروژه ثبت شد.\nTask: {task['id']}\nStatus: {task['state']}\nWorkspace: {task['workspace']}"

@@ -135,6 +135,26 @@ jobs:
                 (cd "$BOTROOT" && docker compose config --services 2>&1) || true
                 if [ "$ROOT_DOCKER" = "1" ]; then (cd "$BOTROOT" && sudo -n docker compose ps 2>&1) || true; fi
               else echo "Popebot directory missing"; fi
+              echo "=== TELEGRAM / WORKSPACE SOURCE TRACE (READ ONLY) ==="
+              for SRC in "$BOTROOT/event-handler" "$BOTROOT/agents" "$BOTROOT/agent-job"; do
+                echo "--- SOURCE ROOT: $SRC"
+                if [ -d "$SRC" ]; then
+                  grep -RInE --include='*.js' --include='*.ts' --include='*.mjs' --include='*.cjs' --include='*.json' --include='*.md' --exclude-dir=node_modules --exclude='*.map' 'workspace|telegram|sendMessage|callback_query|message\.text|update_id|webhook|bot command|chat\.id' "$SRC" 2>/dev/null | head -n 180 || true
+                else echo "NOT_FOUND"; fi
+              done
+              echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
+              for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
+                if [ -r "$F" ]; then
+                  echo "--- $F"
+                  python3 - "$F" <<'PY'
+          import json,sys
+          try:
+              d=json.load(open(sys.argv[1]))
+              print(json.dumps({k:d.get(k) for k in ("name","version","main","type","scripts","dependencies") if k in d},ensure_ascii=False))
+          except Exception as e: print(type(e).__name__)
+          PY
+                fi
+              done
               echo "=== CLOUDFLARED PROCESS ==="
               pgrep -a cloudflared || true
               echo "=== TELEGRAM API CHECK (TOKEN NEVER PRINTED) ==="

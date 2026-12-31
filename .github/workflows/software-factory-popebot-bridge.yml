@@ -17,7 +17,9 @@ jobs:
       github.event.comment.author_association == 'OWNER' &&
       (github.event.comment.body == '/factory popebot-inspect' ||
        github.event.comment.body == '/factory bridge-status' ||
-       github.event.comment.body == '/factory bridge-db-diagnostics')
+       github.event.comment.body == '/factory bridge-db-diagnostics' ||
+       github.event.comment.body == '/factory bridge-config-readonly' ||
+       github.event.comment.body == '/factory telegram-discovery')
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:
@@ -34,6 +36,51 @@ jobs:
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
 
+          if [ "$COMMAND" = "/factory bridge-config-readonly" ]; then
+            {
+              echo "FACTORY CONFIG PATH INSPECTION — READ ONLY"
+              SERVER="/home/imi-runner/imi-runtime/software-factory/bridge/server.py"
+              echo "=== SERVER.PY DB REFERENCES ==="
+              if [ -r "$SERVER" ]; then grep -nE "DB|DATABASE|sqlite|factory.db|Path\(|create_task|dispatch_manifest" "$SERVER" | head -n 120 || true; else echo "server.py missing or unreadable"; fi
+              echo "=== SYSTEMD DIRECTIVES (NO ENV VALUES) ==="
+              for f in /etc/systemd/system/imi-factory-bridge.service /etc/systemd/system/imi-factory-bridge.service.d/override.conf; do
+                echo "--- $f"
+                if [ -r "$f" ]; then grep -nE "^[[:space:]]*(\[|User=|Group=|WorkingDirectory=|ExecStart=|EnvironmentFile=|ProtectHome=|ProtectSystem=|ReadWritePaths=|ReadOnlyPaths=|StateDirectory=|RuntimeDirectory=)" "$f" || true; else echo "UNREADABLE_OR_MISSING"; fi
+              done
+              echo "=== SANDBOX ANALYSIS ==="
+              systemd-analyze security imi-factory-bridge.service 2>&1 | tail -n 25 || true
+              echo "No files changed. No permissions changed. No service restarted."
+            } > "$REPORT"
+            cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory telegram-discovery" ]; then
+            {
+              echo "POPEBOT / TELEGRAM DISCOVERY — READ ONLY"
+              echo "UTC: $(date -u +%FT%TZ)"
+              echo "=== RELATED CONTAINERS ==="
+              docker ps --format "{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}" | grep -Ei "pope|event|traefik|cloudflared|nginx" || true
+              echo "=== POPEBOT FILE INVENTORY ==="
+              BOTROOT="/home/imi-runner/popebot-imi"
+              if [ -d "$BOTROOT" ]; then find "$BOTROOT" -maxdepth 2 -type f \( -name "compose.y*ml" -o -name "docker-compose.y*ml" -o -name ".env*" -o -name "package.json" -o -name "README*" \) -printf "%P\n" | sort | head -n 100; (cd "$BOTROOT" && docker compose config --services 2>&1) || true; (cd "$BOTROOT" && docker compose ps 2>&1) || true; else echo "Popebot directory missing"; fi
+              echo "=== CLOUDFLARED PROCESS ==="
+              pgrep -a cloudflared || true
+              echo "=== TELEGRAM API CHECK (TOKEN NEVER PRINTED) ==="
+              CID="$(docker ps -q --filter ancestor=stephengpope/thepopebot:event-handler-1.2.82 | head -1)"
+              if [ -n "$CID" ]; then
+                ENVVARS="$(docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"
+                TOKEN="$(printf "%s\n" "$ENVVARS" | sed -n "s/^TELEGRAM_BOT_TOKEN=//p" | head -1)"
+                if [ -n "$TOKEN" ]; then
+                  curl -fsS --max-time 15 "https://api.telegram.org/bot${TOKEN}/getMe" | jq -c "{ok: .ok, username: .result.username, first_name: .result.first_name}"
+                  curl -fsS --max-time 15 "https://api.telegram.org/bot${TOKEN}/getWebhookInfo" | jq -c "{url: .result.url, pending_update_count: .result.pending_update_count, last_error_date: .result.last_error_date, last_error_message: .result.last_error_message, allowed_updates: .result.allowed_updates}"
+                else echo "TELEGRAM_BOT_TOKEN missing from event-handler container"; fi
+              else echo "Expected Popebot event-handler container not found by image"; fi
+              echo "No files, webhook settings, services or credentials were changed."
+            } > "$REPORT"
+            cat "$REPORT"
+            exit 0
+          fi
           if [ "$COMMAND" = "/factory bridge-db-diagnostics" ]; then
             {
               echo "SOFTWARE FACTORY — BRIDGE DATABASE DIAGNOSTICS (READ ONLY)"

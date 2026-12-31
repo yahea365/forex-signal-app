@@ -48,13 +48,7 @@ LIST_OUTPUT="$(bash "$HERE/factoryctl" list)"
 [[ "$LIST_OUTPUT" == *"test-project"* ]]
 STATUS_OUTPUT="$(bash "$HERE/factoryctl" status test-project)"
 [[ "$STATUS_OUTPUT" == *"STATE=PRESENT"* ]]
-set -x
-export SHELLOPTS
-if ! bash "$HERE/factoryctl" build test-project > "$TMP/build.out" 2>&1; then
-  cat "$TMP/build.out"
-  bash -x "$ROOT/build-test.sh" test-project || true
-  exit 1
-fi
+bash "$HERE/factoryctl" build test-project > "$TMP/build.out" 2>&1
 grep -Fxq 'RESULT=SUCCESS' "$TMP/build.out"
 bash "$HERE/factoryctl" logs test-project > "$TMP/logs.out" 2>/dev/null || true
 grep -q 'docker build' "$DOCKER_CALL_LOG"

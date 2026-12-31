@@ -48,7 +48,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: TELEGRAM_DISCOVERY":"telegram_discovery"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -67,6 +67,296 @@ jobs:
           } > "$RUNNER_TEMP/imi-command/runner-receipt.txt"
           echo "SOURCE=$SOURCE" >> "$GITHUB_ENV"
           echo "IMI_SHA=$COMMAND_SHA" >> "$GITHUB_ENV"
+
+      - name: Discover Popebot, Telegram and tunnel state (read-only)
+        id: telegram_discovery
+        if: github.event.head_commit.message == 'IMI_CMD: TELEGRAM_DISCOVERY'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/TELEGRAM_POPEBOT_DISCOVERY.txt"
+          BOTROOT="/home/imi-runner/popebot-imi"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "POPEBOT / TELEGRAM / TUNNEL DISCOVERY — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname -f 2>/dev/null || hostname)"
+            echo "User: $(id -un)"
+            echo "Project directory exists: $([ -d "$BOTROOT" ] && echo yes || echo no)"
+            if [ -d "$BOTROOT" ]; then
+              echo "Project files:"
+              find "$BOTROOT" -maxdepth 2 -type f \\( -name 'compose.y*ml' -o -name 'docker-compose.y*ml' -o -name '.env*' -o -name 'package.json' -o -name 'README*' \\) -printf '%P\\n' | sort | head -100
+              echo "Compose services/status:"
+              (cd "$BOTROOT" && docker compose ps --format json 2>&1) || true
+              echo "Compose service names:"
+              (cd "$BOTROOT" && docker compose config --services 2>&1) || true
+            fi
+            echo "Relevant containers:"
+            docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>&1 | grep -Ei 'pope|event|traefik|cloudflared|runner|litellm|nginx' || true
+            echo "Cloudflared process:"
+            pgrep -a cloudflared || true
+            echo "Cloudflared config candidates (values redacted):"
+            for f in /etc/cloudflared/config.yml /etc/cloudflared/config.yaml /home/imi-runner/.cloudflared/config.yml /home/imi-runner/.cloudflared/config.yaml; do
+              if [ -f "$f" ]; then
+                echo "CONFIG=$f"
+                grep -E '^\\s*(hostname|service|ingress):|^\\s*- hostname:|^\\s*service:' "$f" || true
+              fi
+            done
+            echo "Event-handler container environment variable names only:"
+            CID="$(docker ps -q --filter ancestor=stephengpope/thepopebot:event-handler-1.2.82 | head -1)"
+            if [ -n "$CID" ]; then
+              docker inspect "$CID" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed 's/=.*//' | sort -u
+              echo "Container port bindings:"
+              docker inspect "$CID" --format '{{json .NetworkSettings.Ports}}'
+              echo "Container networks/IPs:"
+              docker inspect "$CID" --format '{{json .NetworkSettings.Networks}}'
+            fi
+            echo "Local HTTP probes:"
+            for u in http://127.0.0.1/api/ping http://127.0.0.1/admin/event-handler/telegram http://127.0.0.1/profile/telegram; do
+              printf '%s ' "$u"
+              curl -sS -o /dev/null -w 'HTTP %{http_code}\\n' --max-time 5 "$u" || true
+            done
+            echo "Telegram credential presence (names only; values never printed):"
+            python3 - "$BOTROOT" <<'PY'
+          import pathlib,sys,re,subprocess,json,urllib.request,urllib.error
+          root=pathlib.Path(sys.argv[1])
+          vals={}
+          for f in [root/'.env',root/'.env.local',root/'docker-compose.yml',root/'compose.yml']:
+              if not f.exists(): continue
+              try:
+                  for line in f.read_text(errors='ignore').splitlines():
+                      m=re.match(r'^\\s*(TELEGRAM_[A-Z0-9_]+|APP_URL|APP_HOSTNAME)\\s*[:=]\\s*(.*)        id: popebot
+        if: github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CAPABILITY_INSPECTION.txt"
+          BOT="$HOME/.local/bin/thepopebot"
+          {
+            echo "POPEBOT CAPABILITY INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if test -x "$BOT"; then
+              echo "Binary: $BOT"
+              echo "Version:"
+              "$BOT" --version 2>&1 || true
+              echo
+              echo "CLI help:"
+              "$BOT" --help 2>&1 || true
+              echo
+              echo "Installed package metadata:"
+              PKG="$HOME/.local/lib/node_modules/thepopebot/package.json"
+              if test -f "$PKG"; then
+                node -e 'const p=require(process.argv[1]); console.log(JSON.stringify({name:p.name,version:p.version,bin:p.bin,scripts:p.scripts},null,2))' "$PKG"
+              else
+                echo "Package metadata not found at expected path."
+              fi
+            else
+              echo "Popebot executable missing: $BOT"
+              command -v thepopebot || true
+            fi
+            echo
+            echo "No Popebot task was launched. No persistent repository files were changed."
+          } > "$REPORT"
+          cat "$REPORT"
+          test -s "$REPORT"
+
+      - name: Run independent full-project Qwen audit (read-only)
+        id: qwen
+        if: github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://172.18.0.1:11434
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          curl --fail --silent --show-error --max-time 15 "$OLLAMA_URL/api/tags" > "$RUNNER_TEMP/imi-command/ollama-tags.json"
+          python3 - <<'PY'
+          import json, os
+          p=os.path.join(os.environ["RUNNER_TEMP"], "imi-command", "ollama-tags.json")
+          names=[m.get("name","") for m in json.load(open(p)).get("models",[])]
+          print("Installed Ollama models:", ", ".join(names))
+          if os.environ["IMI_QWEN_MODEL"] not in names:
+              raise SystemExit("Required exact Qwen model is missing; no fallback will be used.")
+          PY
+          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_full_audit.py"
+          test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
+          echo "Qwen completed a read-only audit. It did not edit code or configuration."
+
+      - name: Install Red Queen and verify worker prerequisites
+        id: redqueen
+        if: github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/REDQUEEN_INSTALL_REPORT.txt"
+          {
+            echo "RED QUEEN INSTALLATION — IMI"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            echo "Persistent IMI checkout: $SOURCE"
+            echo "Node: $(node --version 2>&1 || true)"
+            echo "npm: $(npm --version 2>&1 || true)"
+            echo "Claude Code: $(claude --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Codex: $(codex --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Popebot: $("$HOME/.local/bin/thepopebot" --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Qwen CLI: $(qwen --version 2>&1 || echo NOT_INSTALLED)"
+          } | tee "$REPORT"
+          NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+          if [ "$NODE_MAJOR" -lt 24 ]; then
+            echo "BLOCKED: Red Queen requires Node.js >=24; no system Node upgrade was attempted." | tee -a "$REPORT"
+            exit 2
+          fi
+          npm install --global redqueen 2>&1 | tee -a "$REPORT"
+          redqueen --version 2>&1 | tee -a "$REPORT"
+          echo "PACKAGE_INSTALLED=1" | tee -a "$REPORT"
+          echo "No redqueen init, service install, GitHub token creation, or worker launch was performed." | tee -a "$REPORT"
+          echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
+          test -s "$REPORT"
+
+      - name: Upload command evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-command-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/imi-command/
+          if-no-files-found: warn
+          retention-days: 30
+,line)
+                      if m:
+                          v=m.group(2).strip().strip('"\\'')
+                          if v and not v.startswith('        id: popebot
+        if: github.event.head_commit.message == 'IMI_CMD: POPEBOT_INSPECT'
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/POPEBOT_CAPABILITY_INSPECTION.txt"
+          BOT="$HOME/.local/bin/thepopebot"
+          {
+            echo "POPEBOT CAPABILITY INSPECTION — READ ONLY"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            if test -x "$BOT"; then
+              echo "Binary: $BOT"
+              echo "Version:"
+              "$BOT" --version 2>&1 || true
+              echo
+              echo "CLI help:"
+              "$BOT" --help 2>&1 || true
+              echo
+              echo "Installed package metadata:"
+              PKG="$HOME/.local/lib/node_modules/thepopebot/package.json"
+              if test -f "$PKG"; then
+                node -e 'const p=require(process.argv[1]); console.log(JSON.stringify({name:p.name,version:p.version,bin:p.bin,scripts:p.scripts},null,2))' "$PKG"
+              else
+                echo "Package metadata not found at expected path."
+              fi
+            else
+              echo "Popebot executable missing: $BOT"
+              command -v thepopebot || true
+            fi
+            echo
+            echo "No Popebot task was launched. No persistent repository files were changed."
+          } > "$REPORT"
+          cat "$REPORT"
+          test -s "$REPORT"
+
+      - name: Run independent full-project Qwen audit (read-only)
+        id: qwen
+        if: github.event.head_commit.message == 'IMI_CMD: QWEN_AUDIT'
+        shell: bash
+        env:
+          IMI_QWEN_MODEL: qwen2.5-coder:3b
+          OLLAMA_URL: http://172.18.0.1:11434
+          IMI_QWEN_AUDIT_DIR: ${{ runner.temp }}/imi-command
+        run: |
+          set -Eeuo pipefail
+          export GITHUB_WORKSPACE="$SOURCE"
+          export GITHUB_SHA="$IMI_SHA"
+          curl --fail --silent --show-error --max-time 15 "$OLLAMA_URL/api/tags" > "$RUNNER_TEMP/imi-command/ollama-tags.json"
+          python3 - <<'PY'
+          import json, os
+          p=os.path.join(os.environ["RUNNER_TEMP"], "imi-command", "ollama-tags.json")
+          names=[m.get("name","") for m in json.load(open(p)).get("models",[])]
+          print("Installed Ollama models:", ", ".join(names))
+          if os.environ["IMI_QWEN_MODEL"] not in names:
+              raise SystemExit("Required exact Qwen model is missing; no fallback will be used.")
+          PY
+          python3 "$SOURCE/independent_market_intelligence/scripts/qwen_full_audit.py"
+          test -s "$IMI_QWEN_AUDIT_DIR"/QWEN_FULL_IMI_AUDIT_*.md
+          echo "Qwen completed a read-only audit. It did not edit code or configuration."
+
+      - name: Install Red Queen and verify worker prerequisites
+        id: redqueen
+        if: github.event.head_commit.message == 'IMI_CMD: REDQUEEN_INSTALL'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/REDQUEEN_INSTALL_REPORT.txt"
+          {
+            echo "RED QUEEN INSTALLATION — IMI"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname)"
+            echo "User: $(id -un)"
+            echo "Persistent IMI checkout: $SOURCE"
+            echo "Node: $(node --version 2>&1 || true)"
+            echo "npm: $(npm --version 2>&1 || true)"
+            echo "Claude Code: $(claude --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Codex: $(codex --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Popebot: $("$HOME/.local/bin/thepopebot" --version 2>&1 || echo NOT_INSTALLED)"
+            echo "Qwen CLI: $(qwen --version 2>&1 || echo NOT_INSTALLED)"
+          } | tee "$REPORT"
+          NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+          if [ "$NODE_MAJOR" -lt 24 ]; then
+            echo "BLOCKED: Red Queen requires Node.js >=24; no system Node upgrade was attempted." | tee -a "$REPORT"
+            exit 2
+          fi
+          npm install --global redqueen 2>&1 | tee -a "$REPORT"
+          redqueen --version 2>&1 | tee -a "$REPORT"
+          echo "PACKAGE_INSTALLED=1" | tee -a "$REPORT"
+          echo "No redqueen init, service install, GitHub token creation, or worker launch was performed." | tee -a "$REPORT"
+          echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
+          test -s "$REPORT"
+
+      - name: Upload command evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imi-command-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/imi-command/
+          if-no-files-found: warn
+          retention-days: 30
+): vals[m.group(1)]=v
+              except Exception: pass
+          try:
+              cid=subprocess.check_output(['docker','ps','-q','--filter','ancestor=stephengpope/thepopebot:event-handler-1.2.82'],text=True).strip().splitlines()[0]
+              env=subprocess.check_output(['docker','inspect',cid,'--format','{{range .Config.Env}}{{println .}}{{end}}'],text=True)
+              for line in env.splitlines():
+                  k,sep,v=line.partition('=')
+                  if sep and (k.startswith('TELEGRAM_') or k in ('APP_URL','APP_HOSTNAME')) and v: vals[k]=v
+          except Exception: pass
+          for k in sorted(set(vals)|{'TELEGRAM_BOT_TOKEN','TELEGRAM_WEBHOOK_SECRET','APP_URL','APP_HOSTNAME'}):
+              print(f'{k}='+('SET' if vals.get(k) else 'MISSING'))
+          token=vals.get('TELEGRAM_BOT_TOKEN')
+          if token:
+              for method in ('getMe','getWebhookInfo'):
+                  try:
+                      req=urllib.request.Request(f'https://api.telegram.org/bot{token}/{method}')
+                      with urllib.request.urlopen(req,timeout=12) as resp: data=json.load(resp)
+                      result=data.get('result',{})
+                      if method=='getMe': print('TELEGRAM_BOT='+str(result.get('username','unknown'))+'; valid='+str(data.get('ok')))
+                      else: print('TELEGRAM_WEBHOOK_URL='+str(result.get('url',''))); print('TELEGRAM_PENDING_UPDATES='+str(result.get('pending_update_count','unknown'))); print('TELEGRAM_LAST_ERROR='+str(result.get('last_error_message','')))
+                  except Exception as e: print(method+'_ERROR='+type(e).__name__+': '+str(e)[:180])
+          PY
+            echo "No files, services, webhook settings or credentials were changed."
+          } | tee "$REPORT"
+          test -s "$REPORT"
 
       - name: Inspect Popebot CLI without launching a task
         id: popebot

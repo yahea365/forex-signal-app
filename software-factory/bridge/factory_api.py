@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,16 @@ def db_connect(db_path: str | Path) -> sqlite3.Connection:
     db.execute("PRAGMA busy_timeout=15000")
     db.execute("PRAGMA journal_mode=WAL")
     return db
+
+
+@contextmanager
+def db_session(db_path: str | Path):
+    db = db_connect(db_path)
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
 
 
 def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
@@ -152,11 +163,12 @@ def create_factory_task(
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 4000:
         raise FactoryAPIError("invalid_goal", "goal is invalid")
 
-    scope = "IMI_ONLY" if project_id.lower() == "imi" else "FACTORY_PROJECT"
+    project_id = project_id.lower()
+    scope = "IMI_ONLY" if project_id == "imi" else "FACTORY_PROJECT"
     now = utc_now()
     task_id = str(uuid.uuid4())
     details = {"scope": scope, "project_id": project_id, "request_id": request_id}
-    with db_connect(db_path) as db:
+    with db_session(db_path) as db:
         existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
         if existing:
             return _task_dict(existing) or {}, False

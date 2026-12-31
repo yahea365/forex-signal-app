@@ -8,6 +8,9 @@ trap 'rm -rf "$TMP"' EXIT
 ROOT="$TMP/factory"
 BIN="$TMP/bin"
 mkdir -p "$ROOT/templates/python/tests" "$ROOT/projects" "$ROOT/logs" "$BIN"
+install -m 755 "$HERE/create-project.sh" "$ROOT/create-project.sh"
+install -m 755 "$HERE/build-test.sh" "$ROOT/build-test.sh"
+install -m 755 "$HERE/run-project.sh" "$ROOT/run-project.sh"
 
 cat > "$ROOT/templates/python/Dockerfile" <<'EOF'
 FROM python:3.12-slim

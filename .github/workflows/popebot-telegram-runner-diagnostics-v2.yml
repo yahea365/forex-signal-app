@@ -1,0 +1,47 @@
+name: Popebot Telegram Runner Diagnostics v2
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - '.github/workflows/popebot-telegram-runner-diagnostics-v2.yml'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: self-hosted
+    timeout-minutes: 3
+    steps:
+      - name: Diagnose runtime and bridge without exposing secrets
+        shell: bash
+        run: |
+          set +e
+          echo "=== IDENTITY ==="
+          id
+          echo "=== ENV PERMISSIONS ==="
+          stat -c 'ENV_MODE_OWNER_GROUP: %a %U %G' /home/imi-runner/popebot-imi/.env 2>/dev/null
+          namei -l /home/imi-runner/popebot-imi/.env 2>/dev/null | tail -8
+          echo "=== SUDO CAPABILITIES ==="
+          sudo -n -l 2>&1 | head -20
+          echo "=== SERVICES ==="
+          systemctl is-active popebot 2>/dev/null
+          systemctl is-active imi-factory-bridge 2>/dev/null
+          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -iE 'pope|telegram|factory' | head -30
+          echo "=== DOCKER CONTAINERS ==="
+          docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}}' 2>/dev/null | head -40
+          echo "=== PORTS ==="
+          ss -ltn 2>/dev/null | grep -E '8091|8092|:80 |:443 ' | head -20
+          echo "=== BRIDGE HTTP ==="
+          python3 - <<'PY'
+          import urllib.request
+          for url in ("http://127.0.0.1:8091/health", "http://172.18.0.1:8091/health",
+                      "http://127.0.0.1:8092/health", "http://172.18.0.1:8092/health"):
+              try:
+                  r = urllib.request.urlopen(url, timeout=2)
+                  print(url, "HTTP", r.status)
+              except Exception as e:
+                  print(url, type(e).__name__)
+          PY
+          echo "=== POPEBOT FILE TREE (NAMES ONLY) ==="
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f -printf '%p\\n' 2>/dev/null | head -80
+          echo "=== END ==="

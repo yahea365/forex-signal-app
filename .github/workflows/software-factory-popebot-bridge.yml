@@ -1,0 +1,114 @@
+name: Software Factory — Popebot Runner Bridge
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: software-factory-command-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  factory-command:
+    if: >-
+      github.repository == 'yahea365/forex-signal-app' &&
+      github.event.issue.pull_request == null &&
+      github.event.comment.user.login == 'yahea365' &&
+      github.event.comment.author_association == 'OWNER' &&
+      (github.event.comment.body == '/factory popebot-inspect' ||
+       github.event.comment.body == '/factory bridge-status')
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner identity and inspect existing Factory bridge
+        id: inspect
+        shell: bash
+        env:
+          COMMAND: ${{ github.event.comment.body }}
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          OUT="$RUNNER_TEMP/software-factory-command"
+          mkdir -p "$OUT"
+          REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+          {
+            echo "SOFTWARE FACTORY — READ-ONLY RUNNER RECEIPT"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Host: $(hostname)"
+            echo "User: $(id -un)"
+            echo "Requested command: $COMMAND"
+            echo
+            echo "Popebot CLI:"
+            BOT="$HOME/.local/bin/thepopebot"
+            if test -x "$BOT"; then
+              echo "Executable present: $BOT"
+              "$BOT" --version 2>&1 || true
+              echo "CLI help (first 100 lines):"
+              "$BOT" --help 2>&1 | head -n 100 || true
+            else
+              echo "Expected executable absent; PATH lookup:"
+              command -v thepopebot || true
+            fi
+            echo
+            echo "Factory bridge TCP check (127.0.0.1:8091):"
+            python3 - <<'PY'
+          import socket
+          s=socket.socket()
+          s.settimeout(2)
+          try:
+              s.connect(("127.0.0.1",8091))
+              print("TCP_LISTENING")
+          except OSError as e:
+              print("TCP_NOT_REACHABLE:", type(e).__name__, str(e))
+              raise SystemExit(1)
+          finally:
+              s.close()
+          PY
+            echo
+            echo "Known Factory paths:"
+            for p in "$HOME/imi-runtime/software-factory/v2/current" "$HOME/popebot-imi"; do
+              if test -d "$p"; then
+                echo "PRESENT: $p"
+              else
+                echo "NOT_FOUND: $p"
+              fi
+            done
+            echo
+            echo "No files changed. No task launched. No environment values or credentials printed."
+            echo "No ELIA project accessed. No trading action."
+          } > "$REPORT"
+          cat "$REPORT"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: software-factory-runner-evidence-${{ github.event.issue.number }}
+          path: ${{ runner.temp }}/software-factory-command/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Post result
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const outcome = ${{ toJSON(steps.inspect.outcome) }};
+            const runUrl = "https://github.com/" + context.repo.owner + "/" + context.repo.repo + "/actions/runs/" + context.runId;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: [
+                "## Software Factory runner bridge",
+                "",
+                "Command result: " + outcome,
+                "Read-only inspection only; no task launched and no files or credentials changed.",
+                "[Workflow evidence and logs](" + runUrl + ")"
+              ].join("\n")
+            });

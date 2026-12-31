@@ -46,27 +46,73 @@ test('help is local and does not call Bridge', async () => {
   assert.match(result.reply, /\/factory create/);
 });
 
-test('create sends a multi-project manifest with Telegram identity', async () => {
+test('create provisions a private project repo and starts the native agent job', async () => {
+  const agentJobId = '12345678-1234-1234-1234-123456789abc';
   await withBridge((req, res, body) => {
-    assert.equal(req.method, 'POST');
-    assert.equal(req.url, '/intake');
     assert.equal(req.headers.authorization, 'Bearer test-bridge-token');
     assert.equal(req.headers['x-popebot-user-id'], 'owner-user');
     assert.equal(req.headers['x-popebot-channel'], 'telegram');
     assert.equal(req.headers['x-popebot-chat-id'], '123456789');
-    assert.equal(body.scope, 'FACTORY_PROJECT');
-    assert.equal(body.project_id, 'inventory-app');
-    json(res, 202, {
-      status: 'accepted',
-      task: { id: '12345678-aaaa', project_id: 'inventory-app', stage: 'INTAKE', title: 'Create project inventory-app', version: 1 },
-    });
+    if (req.url === '/intake') {
+      assert.equal(req.method, 'POST');
+      assert.equal(body.scope, 'FACTORY_PROJECT');
+      assert.equal(body.project_id, 'inventory-app');
+      assert.equal(body.repo_full_name, 'yahea365/inventory-app');
+      json(res, 202, {
+        status: 'accepted',
+        task: {
+          id: 'task-12345678', project_id: 'inventory-app',
+          repo_full_name: 'yahea365/inventory-app', stage: 'INTAKE',
+          title: 'Build inventory-app', version: 1,
+        },
+      });
+      return;
+    }
+    if (req.url === '/tasks/task-12345678/agent-job') {
+      assert.equal(req.method, 'POST');
+      assert.equal(body.agent_job_id, agentJobId);
+      assert.equal(body.branch, `agent-job/${agentJobId}`);
+      json(res, 200, {
+        task: {
+          id: 'task-12345678', project_id: 'inventory-app',
+          repo_full_name: 'yahea365/inventory-app', stage: 'SPECIFICATION',
+          title: 'Build inventory-app', version: 2,
+          agent_job_id: agentJobId, agent_job_branch: `agent-job/${agentJobId}`,
+        },
+      });
+      return;
+    }
+    json(res, 404, { error: 'unexpected_path' });
   }, async () => {
+    let launched = false;
+    const dependencies = {
+      repoOwner: 'yahea365',
+      defaultRepo: 'forex-signal-app',
+      getDefaultBranch: async () => null,
+      createRepository: async (name) => ({
+        full_name: `yahea365/${name}`, default_branch: 'main',
+      }),
+      createAgentJob: async (prompt, options) => {
+        launched = true;
+        assert.match(prompt, /Factory task ID: task-12345678/);
+        assert.equal(options.repoFullName, 'yahea365/inventory-app');
+        assert.equal(options.baseBranch, 'main');
+        assert.equal(options.factoryTaskId, 'task-12345678');
+        assert.equal(options.projectId, 'inventory-app');
+        assert.equal(options.scope, 'agents/software-factory');
+        return { agent_job_id: agentJobId, branch: `agent-job/${agentJobId}` };
+      },
+      github: {},
+      docker: {},
+    };
     const result = await factoryCommand({
       args: ['create', 'inventory-app', 'Build a stock management system'],
       normalized: { metadata: { messageId: 77 } },
       ctx,
+      dependencies,
     });
-    assert.match(result.reply, /درخواست کارخانه ثبت شد/);
+    assert.equal(launched, true);
+    assert.match(result.reply, /عامل اجرایی شروع به کار کرد/);
     assert.match(result.reply, /inventory-app/);
   });
 });

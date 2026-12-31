@@ -445,6 +445,11 @@ jobs:
               timeout 4 sudo -n /usr/local/sbin/imi-admin "$subcommand" 2>&1 | head -n 40 || true
               echo "WRAPPER_PROBE_${subcommand^^}_END"
             done
+            for subcommand in docker-ps docker-status popebot-status popebot-inspect bridge-status factory-status; do
+              echo "WRAPPER_PROBE_${subcommand^^}_BEGIN"
+              timeout 4 sudo -n /usr/local/sbin/imi-admin "$subcommand" 2>&1 | head -n 40 || true
+              echo "WRAPPER_PROBE_${subcommand^^}_END"
+            done
             echo "NO_DOCKER_MUTATION=YES"
             echo "NO_FILES_CHANGED=YES"
             echo "NO_SERVICES_RESTARTED=YES"

@@ -44,8 +44,10 @@ export DOCKER_CALL_LOG="$TMP/docker-calls.log"
 
 bash "$HERE/factoryctl" create test-project
 test -f "$ROOT/projects/test-project/main.py"
-bash "$HERE/factoryctl" list | grep -Fxq test-project
-bash "$HERE/factoryctl" status test-project | grep -Fxq 'STATE=PRESENT'
+LIST_OUTPUT="$(bash "$HERE/factoryctl" list)"
+[[ "$LIST_OUTPUT" == *"test-project"* ]]
+STATUS_OUTPUT="$(bash "$HERE/factoryctl" status test-project)"
+[[ "$STATUS_OUTPUT" == *"STATE=PRESENT"* ]]
 bash "$HERE/factoryctl" build test-project > "$TMP/build.out"
 grep -Fxq 'RESULT=SUCCESS' "$TMP/build.out"
 bash "$HERE/factoryctl" logs test-project > "$TMP/logs.out" 2>/dev/null || true

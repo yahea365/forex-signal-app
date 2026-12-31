@@ -251,7 +251,7 @@ jobs:
           ROLLBACK="$BACKUP_DIR/restore-bridge-$TS.sh"
           TMP="$(mktemp -d)"
           DEPLOY_OK=0
-          trap 'rc=$?; if [ "$DEPLOY_OK" != "1" ]; then echo "DEPLOY_FAILED — automatic rollback"; bash "$ROLLBACK" || true; fi; rm -rf "$TMP"; exit "$rc"' EXIT
+          trap 'rc=$?; if [ "$DEPLOY_OK" != "1" ]; then echo "DEPLOY_FAILED — automatic rollback"; bash "$ROLLBACK" "$DB_BACKUP" "$CODE_BACKUP" || true; fi; rm -rf "$TMP"; exit "$rc"' EXIT
           test -d "$TARGET" && test -w "$TARGET"
           test -r "$DB" && test -w "$DB"
           mkdir -p "$BACKUP_DIR"
@@ -278,14 +278,16 @@ jobs:
           fi
           tar -czf "$CODE_BACKUP" -C "$TMP/old-code" .
           chmod 600 "$CODE_BACKUP"
-          cat > "$ROLLBACK" <<EOF
+          cat > "$ROLLBACK" <<'EOF'
           #!/usr/bin/env bash
           set -Eeuo pipefail
-          TARGET="$TARGET"
-          DB="$DB"
-          DB_BACKUP="$DB_BACKUP"
-          CODE_BACKUP="$CODE_BACKUP"
+          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
+          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+          DB_BACKUP="${1:?database backup path required}"
+          CODE_BACKUP="${2:?code backup path required}"
           TMP_RB="$(mktemp -d)"
+          cleanup() { rm -rf "$TMP_RB"; }
+          trap cleanup EXIT
           PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
           if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
             kill -KILL "$PID" 2>/dev/null || true
@@ -293,7 +295,7 @@ jobs:
           fi
           tar -xzf "$CODE_BACKUP" -C "$TMP_RB"
           install -m 644 "$TMP_RB/server.py" "$TARGET/server.py"
-          if [[ -f "$TMP_RB/factory_api.py" ]]; then
+          if [[ "$(cat "$TMP_RB/factory_api.existed")" == "1" ]]; then
             install -m 644 "$TMP_RB/factory_api.py" "$TARGET/factory_api.py"
           else
             rm -f "$TARGET/factory_api.py"
@@ -306,7 +308,6 @@ jobs:
           src.close()
           dst.close()
           PY
-          rm -rf "$TMP_RB"
           PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
           if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
             kill -KILL "$PID" 2>/dev/null || true

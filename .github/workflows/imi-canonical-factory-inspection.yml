@@ -36,6 +36,11 @@ jobs:
             ! -path '*/.git/*' ! -path '*/__pycache__/*' \
             ! -name '.env' ! -name '.env.*' ! -iname '*secret*' ! -iname '*token*' \
             -printf '%P\n' 2>/dev/null | sort | sed -n '1,250p' || true
+          echo "=== FACTORY SCRIPT FILE OWNERSHIP ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh 2>&1 || true
+          echo "=== IMI ADMIN HELP PROBE (READ ONLY) ==="
+          sudo -n /usr/local/sbin/imi-admin help 2>&1 || true
+          sudo -n /usr/local/sbin/imi-admin --help 2>&1 || true
           echo "=== FACTORYCTL AND SCRIPT SOURCE ==="
           for f in /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh; do
             if [ -r "$f" ]; then

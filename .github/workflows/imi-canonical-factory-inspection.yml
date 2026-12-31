@@ -7,6 +7,7 @@ on:
       - factory-workspace-completion-2026-12-31
     paths:
       - ".github/workflows/imi-canonical-factory-inspection.yml"
+      - "software-factory/canonical/**"
 permissions:
   contents: read
 jobs:
@@ -14,6 +15,16 @@ jobs:
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:
+      - name: Checkout exact command commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Test canonical Factory scripts in an isolated temporary root
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash software-factory/canonical/tests/test_factoryctl.sh
       - name: Inspect canonical Factory and Popebot runtime (read-only)
         shell: bash
         run: |
@@ -108,6 +119,54 @@ jobs:
           echo "=== IMI ADMIN STATUS (READ ONLY) ==="
           sudo -n /usr/local/sbin/imi-admin status 2>&1 | sed -n '1,100p' || true
           echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="
+      - name: Deploy canonical Factory compatibility repair with backup and rollback
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          TARGET="/opt/imi/factory"
+          SOURCE="$GITHUB_WORKSPACE/software-factory/canonical"
+          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          BACKUP="$BACKUP_DIR/canonical-factory-scripts.pre-$TS.tar.gz"
+          ROLLBACK="$BACKUP_DIR/restore-canonical-factory-scripts-$TS.sh"
+          test -d "$TARGET" && test -w "$TARGET"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+          tar -czf "$BACKUP" -C "$TARGET" factoryctl create-project.sh build-test.sh run-project.sh
+          chmod 600 "$BACKUP"
+          SHA256="$(sha256sum "$BACKUP" | awk '{print $1}')"
+          cat > "$ROLLBACK" <<EOF
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          tar --no-same-owner -xzf "$BACKUP" -C "$TARGET"
+          chmod 755 "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
+          echo "ROLLBACK_RESTORED=$BACKUP"
+          EOF
+          chmod 700 "$ROLLBACK"
+          restore_on_error() {
+            rc=$?
+            trap - ERR
+            echo "DEPLOY_FAILED — restoring previous canonical scripts"
+            "$ROLLBACK" || true
+            exit "$rc"
+          }
+          trap restore_on_error ERR
+          for f in factoryctl create-project.sh build-test.sh run-project.sh; do
+            test -s "$SOURCE/$f"
+            bash -n "$SOURCE/$f"
+            install -m 755 "$SOURCE/$f" "$TARGET/$f"
+          done
+          bash -n "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
+          "$TARGET/factoryctl" build python-smoke
+          "$TARGET/factoryctl" status python-smoke
+          trap - ERR
+          echo "DEPLOYMENT=SUCCESS"
+          echo "BACKUP=$BACKUP"
+          echo "BACKUP_SHA256=$SHA256"
+          echo "ROLLBACK=$ROLLBACK"
       - name: Build and test existing Python smoke project
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE' }}"
         shell: bash

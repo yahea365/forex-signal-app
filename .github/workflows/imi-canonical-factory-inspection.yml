@@ -1,3 +1,4 @@
+# Read-only inspection of native Popebot job APIs
 # Inspect Popebot native agent-job API without changing runtime
 # Dry-run multi-project schema migration against a consistent database copy
 # Read-only Popebot runtime and permission checks

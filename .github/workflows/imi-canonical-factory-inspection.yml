@@ -1,3 +1,4 @@
+# Owner-authorized read-only VPS discovery
 name: IMI Canonical Factory VPS Inspection
 on:
   push:

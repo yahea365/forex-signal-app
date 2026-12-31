@@ -278,13 +278,16 @@ def attach_agent_job(
             raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach an agent job", 403)
         if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
             raise FactoryAPIError("task_not_runnable", "task is not eligible for an agent job", 409)
+        next_stage = "SPECIFICATION" if row["stage"] == "INTAKE" else row["stage"]
+        next_owner = "architect" if next_stage == "SPECIFICATION" else row["owner_role"]
         db.execute(
-            "UPDATE tasks SET agent_job_id=?,agent_job_branch=?,version=version+1,updated_at=? WHERE id=? AND version=?",
-            (agent_job_id, branch, now, task_id, row["version"]),
+            "UPDATE tasks SET agent_job_id=?,agent_job_branch=?,stage=?,owner_role=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+            (agent_job_id, branch, next_stage, next_owner, now, task_id, row["version"]),
         )
         details = {
             "agent_job_id": agent_job_id, "branch": branch,
             "repo_full_name": row["repo_full_name"], "project_id": row["project_id"],
+            "from_stage": row["stage"], "to_stage": next_stage,
         }
         db.execute(
             "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",

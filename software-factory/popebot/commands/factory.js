@@ -35,7 +35,7 @@ async function bridgeRequest(path, ctx, options = {}) {
     'X-Popebot-Chat-Id': String(ctx.channelChatId || ''),
   };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const response = await fetch(new URL(path, baseUrl), {
       method: options.method || 'GET',
@@ -54,6 +54,71 @@ async function bridgeRequest(path, ctx, options = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function loadTools(dependencies = {}) {
+  const github = dependencies.github || await import('../../tools/github.js');
+  const docker = dependencies.docker || await import('../../tools/docker.js');
+  const createAgentJob = dependencies.createAgentJob
+    || (await import('../../tools/create-agent-job.js')).createAgentJob;
+  return {
+    createAgentJob,
+    createRepository: dependencies.createRepository || github.createRepository,
+    getDefaultBranch: dependencies.getDefaultBranch || github.getDefaultBranch,
+    getAgentJobStatus: dependencies.getAgentJobStatus || github.getAgentJobStatus,
+    githubApi: dependencies.githubApi || github.githubApi,
+    stopContainer: dependencies.stopContainer || docker.stopContainer,
+  };
+}
+
+async function resolveRepo(projectId, tools, dependencies = {}) {
+  const owner = dependencies.repoOwner || process.env.GH_OWNER;
+  const defaultRepo = dependencies.defaultRepo || process.env.GH_REPO;
+  if (!owner || !defaultRepo) throw new BridgeError('github_repo_unconfigured');
+
+  if (projectId === 'imi' || projectId === 'software-factory') {
+    const repoFullName = `${owner}/${defaultRepo}`;
+    const baseBranch = projectId === 'software-factory'
+      ? (dependencies.factoryBaseBranch || process.env.FACTORY_BASE_BRANCH || 'main')
+      : ((await tools.getDefaultBranch(repoFullName)) || 'main');
+    return { repoFullName, baseBranch };
+  }
+
+  let repoFullName = `${owner}/${projectId}`;
+  let baseBranch = await tools.getDefaultBranch(repoFullName);
+  if (!baseBranch) {
+    const created = await tools.createRepository(projectId);
+    repoFullName = created.full_name;
+    baseBranch = created.default_branch;
+  }
+  if (!baseBranch) throw new BridgeError('github_repository_unavailable');
+  return { repoFullName, baseBranch };
+}
+
+function buildAgentPrompt(task) {
+  return [
+    '# Software Factory execution task',
+    `Factory task ID: ${task.id}`,
+    `Project ID: ${task.project_id}`,
+    `Repository: ${task.repo_full_name}`,
+    `Task title: ${task.title}`,
+    '',
+    '## Goal',
+    task.goal,
+    '',
+    '## Required execution',
+    '1. Inspect the repository and its existing conventions before editing.',
+    '2. Build the requested product as a complete, maintainable software project.',
+    '3. Add automated tests, validation, setup documentation, and a concise delivery guide.',
+    '4. Run the tests and report exact commands and results; never claim an unrun test passed.',
+    '5. Keep changes scoped to this project. Do not change unrelated repositories or credentials.',
+    '6. Do not merge the branch. Create a pull request against the supplied base branch and include evidence.',
+    '7. Do not create another dispatcher, task database, or alternate Factory control plane.',
+    '8. Preserve existing components and make changes additive unless the task explicitly requires otherwise.',
+    '',
+    '## Completion report',
+    'Include implementation summary, changed paths, test evidence, known limitations, and the pull-request URL.',
+  ].join('\n');
 }
 
 function helpText() {
@@ -81,8 +146,11 @@ function formatTask(task) {
     `Project: ${task.project_id || 'imi'}`,
     `Stage: ${task.stage}`,
     `Title: ${task.title}`,
+    task.repo_full_name ? `Repo: ${task.repo_full_name}` : null,
+    task.agent_job_id ? `Agent job: ${shortId(task.agent_job_id)}` : 'Agent job: not started',
+    task.agent_job_branch ? `Branch: ${task.agent_job_branch}` : null,
     `Version: ${task.version}`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 function errorReply(error) {
@@ -95,6 +163,8 @@ function errorReply(error) {
       return 'احراز هویت اتصال Factory ناموفق بود.';
     case 'chief_authorization_required':
       return 'این عملیات فقط برای Chief ثبت‌شده مجاز است.';
+    case 'task_owner_required':
+      return 'این وظیفه متعلق به حساب شما نیست.';
     case 'chief_already_registered':
       return 'Chief قبلاً ثبت شده است.';
     case 'registration_code_invalid':
@@ -110,12 +180,68 @@ function errorReply(error) {
       return 'وظیفه هنوز در مرحله تأیید Chief نیست.';
     case 'stale_task_version':
       return 'وضعیت وظیفه تغییر کرده؛ دوباره status بگیر.';
+    case 'github_repo_unconfigured':
+      return 'اتصال GitHub برای ساخت مخزن پروژه پیکربندی نشده است.';
+    case 'github_repository_unavailable':
+      return 'مخزن GitHub پروژه در دسترس نیست.';
     default:
       return `خطای کارخانه: ${error.code || 'unknown'}`;
   }
 }
 
-export async function factoryCommand({ args = [], normalized = {}, ctx = {} }) {
+async function launchTaskAgent(task, ctx, request, dependencies = {}) {
+  const tools = await loadTools(dependencies);
+  const baseBranch = task.project_id === 'software-factory'
+    ? (dependencies.factoryBaseBranch || process.env.FACTORY_BASE_BRANCH || 'main')
+    : ((await tools.getDefaultBranch(task.repo_full_name)) || 'main');
+  const job = await tools.createAgentJob(buildAgentPrompt(task), {
+    scope: 'agents/software-factory',
+    userId: ctx.userId,
+    repoFullName: task.repo_full_name,
+    baseBranch,
+    factoryTaskId: task.id,
+    projectId: task.project_id,
+  });
+  const attached = await request(`/tasks/${encodeURIComponent(task.id)}/agent-job`, ctx, {
+    method: 'POST',
+    body: { agent_job_id: job.agent_job_id, branch: job.branch },
+  });
+  return { job, task: attached.task || task };
+}
+
+async function getAgentLog(task, tools) {
+  if (!task.agent_job_id || !task.repo_full_name || !task.agent_job_branch) return '';
+  const [owner, repo] = task.repo_full_name.split('/');
+  try {
+    const ref = await tools.githubApi(`/repos/${owner}/${repo}/git/ref/heads/${task.agent_job_branch}`);
+    const sha = ref?.object?.sha;
+    if (!sha) return '';
+    const files = await tools.githubApi(
+      `/repos/${owner}/${repo}/contents/logs/${task.agent_job_id}?ref=${encodeURIComponent(sha)}`
+    );
+    if (!Array.isArray(files)) return '';
+    const file = files.find((item) => item.name?.endsWith('.jsonl') && item.content);
+    if (!file) return '';
+    return Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+async function getTaskPullRequest(task, tools) {
+  if (!task.repo_full_name || !task.agent_job_branch) return null;
+  const [owner, repo] = task.repo_full_name.split('/');
+  try {
+    const prs = await tools.githubApi(
+      `/repos/${owner}/${repo}/pulls?state=open&head=${owner}:${task.agent_job_branch}&per_page=5`
+    );
+    return Array.isArray(prs) ? prs[0] || null : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dependencies = {} }) {
   if (ctx.channel !== 'telegram') {
     return { handled: true, reply: 'این دستور فقط از کانال Telegram فعال است.' };
   }
@@ -123,6 +249,7 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {} }) {
     return { handled: true, reply: 'ابتدا حساب Telegram را با /verify متصل کن.' };
   }
 
+  const request = dependencies.bridgeRequest || bridgeRequest;
   const sub = String(args[0] || 'help').toLowerCase();
   const rest = args.slice(1);
 
@@ -145,14 +272,16 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {} }) {
     if (sub === 'register-chief') {
       const code = rest[0];
       if (!code) return { handled: true, reply: 'Usage: /factory register-chief <one-time-code>' };
-      await bridgeRequest('/chief/register', ctx, { method: 'POST', body: { code } });
+      await request('/chief/register', ctx, { method: 'POST', body: { code } });
       return { handled: true, reply: 'هویت Chief این حساب Telegram ثبت شد.' };
     }
 
     if (sub === 'projects') {
-      const data = await bridgeRequest('/projects', ctx);
-      const projects = (data.projects || []).map((p) => `• ${p.project_id}`);
-      return { handled: true, reply: projects.length ? `پروژه‌های ثبت‌شده:\n${projects.join('\n')}` : 'هنوز پروژه‌ای ثبت نشده است.' };
+      const data = await request('/projects', ctx);
+      const projects = (data.projects || []).map((p) =>
+        `• ${p.project_id}${p.repo_full_name ? ` — ${p.repo_full_name}` : ''}`
+      );
+      return { handled: true, reply: projects.length ? `پروژه‌ها:\n${projects.join('\n')}` : 'هنوز پروژه‌ای ثبت نشده است.' };
     }
 
     if (sub === 'create') {
@@ -161,50 +290,97 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {} }) {
       if (!projectId || !goal) {
         return { handled: true, reply: 'Usage: /factory create <project_id> <goal>' };
       }
+      const tools = await loadTools(dependencies);
+      const { repoFullName, baseBranch } = await resolveRepo(projectId, tools, dependencies);
       const messageId = normalized.metadata?.messageId || normalized.messageId || randomUUID();
       const requestId = `telegram-${ctx.channelChatId}-${messageId}`.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 80);
-      const data = await bridgeRequest('/intake', ctx, {
+      const data = await request('/intake', ctx, {
         method: 'POST',
         body: {
           operation: 'create_task',
           scope: projectId === 'imi' ? 'IMI_ONLY' : 'FACTORY_PROJECT',
           project_id: projectId,
+          repo_full_name: repoFullName,
           request_id: requestId,
-          title: `Create project ${projectId}`,
+          title: `Build ${projectId}`,
           goal,
         },
       });
-      return { handled: true, reply: `درخواست کارخانه ثبت شد.\n${formatTask(data.task)}\nوضعیت: ${data.status}` };
+      const task = data.task;
+      if (task.agent_job_id) {
+        return { handled: true, reply: `این درخواست قبلاً اجرا شده است.\n${formatTask(task)}` };
+      }
+      try {
+        const job = await tools.createAgentJob(buildAgentPrompt(task), {
+          scope: 'agents/software-factory',
+          userId: ctx.userId,
+          repoFullName,
+          baseBranch,
+          factoryTaskId: task.id,
+          projectId,
+        });
+        const attached = await request(`/tasks/${encodeURIComponent(task.id)}/agent-job`, ctx, {
+          method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
+        });
+        return {
+          handled: true,
+          reply: `پروژه ثبت شد و عامل اجرایی شروع به کار کرد.\n${formatTask(attached.task || task)}`,
+        };
+      } catch (error) {
+        await request(`/tasks/${encodeURIComponent(task.id)}/block`, ctx, {
+          method: 'POST', body: { reason: `Agent launch failed: ${String(error.message || error).slice(0, 700)}` },
+        }).catch(() => {});
+        return {
+          handled: true,
+          reply: `وظیفه ثبت شد، اما اجرای عامل شروع نشد.\nTask: ${shortId(task.id)}\nعلت: ${String(error.message || error).slice(0, 300)}`,
+        };
+      }
     }
 
     if (sub === 'status') {
       if (rest[0]) {
-        const data = await bridgeRequest(`/tasks/${encodeURIComponent(rest[0])}`, ctx);
-        return { handled: true, reply: formatTask(data.task) };
+        const data = await request(`/tasks/${encodeURIComponent(rest[0])}`, ctx);
+        const task = data.task;
+        let jobLine = 'Agent status: not started';
+        let prLine = '';
+        if (task.agent_job_id) {
+          const tools = await loadTools(dependencies);
+          const status = await tools.getAgentJobStatus(task.agent_job_id);
+          const job = (status.agent_jobs || [])[0];
+          jobLine = `Agent status: ${job?.status || 'not running (may have completed)'}`;
+          const pr = await getTaskPullRequest(task, tools);
+          if (pr?.html_url) prLine = `PR: ${pr.html_url}`;
+        }
+        return { handled: true, reply: [formatTask(task), jobLine, prLine].filter(Boolean).join('\n') };
       }
-      const data = await bridgeRequest('/tasks?limit=20', ctx);
+      const data = await request('/tasks?limit=20', ctx);
       const tasks = data.tasks || [];
-      const lines = tasks.map((t) => `${shortId(t.id)} | ${t.project_id} | ${t.stage} | ${t.title}`);
+      const lines = tasks.map((t) =>
+        `${shortId(t.id)} | ${t.project_id} | ${t.stage} | ${t.agent_job_id ? 'agent started' : 'queued'} | ${t.title}`
+      );
       return { handled: true, reply: lines.length ? `وظایف اخیر:\n${lines.join('\n')}` : 'وظیفه‌ای ثبت نشده است.' };
     }
 
     if (sub === 'logs') {
       const taskId = rest[0];
       if (!taskId) return { handled: true, reply: 'Usage: /factory logs <task_id>' };
-      const [events, logs] = await Promise.all([
-        bridgeRequest(`/tasks/${encodeURIComponent(taskId)}/events`, ctx),
-        bridgeRequest(`/tasks/${encodeURIComponent(taskId)}/logs`, ctx),
+      const [data, events] = await Promise.all([
+        request(`/tasks/${encodeURIComponent(taskId)}`, ctx),
+        request(`/tasks/${encodeURIComponent(taskId)}/events`, ctx),
       ]);
+      const task = data.task;
       const eventLines = (events.events || []).slice(0, 12).map((e) => `${e.action} — ${e.created_at}`);
-      const logLines = (logs.lines || []).slice(-30);
+      const tools = await loadTools(dependencies);
+      const agentLog = await getAgentLog(task, tools);
+      const logLines = agentLog ? agentLog.split('\n').slice(-30) : [];
       return {
         handled: true,
         reply: [
-          `Task ${shortId(taskId)}`,
+          `Task ${shortId(taskId)} — ${task.stage}`,
           'Events:',
           eventLines.length ? eventLines.join('\n') : 'No events.',
-          'Build log:',
-          logLines.length ? logLines.join('\n') : 'No build log yet.',
+          'Agent log:',
+          logLines.length ? logLines.join('\n') : 'No agent log available yet.',
         ].join('\n'),
       };
     }
@@ -213,33 +389,62 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {} }) {
       const taskId = rest[0];
       const reason = rest.slice(1).join(' ').trim();
       if (!taskId || !reason) return { handled: true, reply: 'Usage: /factory cancel <task_id> <reason>' };
-      const current = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}`, ctx);
-      const data = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}/cancel`, ctx, {
+      const current = await request(`/tasks/${encodeURIComponent(taskId)}`, ctx);
+      const data = await request(`/tasks/${encodeURIComponent(taskId)}/cancel`, ctx, {
         method: 'POST', body: { reason, expected_version: current.task.version },
       });
-      return { handled: true, reply: `وظیفه لغو شد.\n${formatTask(data.task)}` };
+      let stopped = '';
+      if (current.task.agent_job_id) {
+        const tools = await loadTools(dependencies);
+        const status = await tools.getAgentJobStatus(current.task.agent_job_id);
+        const job = (status.agent_jobs || [])[0];
+        if (job?.container_name) {
+          await tools.stopContainer(job.container_name);
+          stopped = '\nAgent container stop requested.';
+        }
+      }
+      return { handled: true, reply: `وظیفه لغو شد.\n${formatTask(data.task)}${stopped}` };
     }
 
     if (sub === 'retry') {
       const taskId = rest[0];
       if (!taskId || rest.length < 2) return { handled: true, reply: 'Usage: /factory retry <task_id> [stage] <reason>' };
-      const target = RETRY_STAGES.has(String(rest[1]).toUpperCase()) ? String(rest[1]).toUpperCase() : 'INTAKE';
-      const reason = (target === 'INTAKE' && !RETRY_STAGES.has(String(rest[1]).toUpperCase())
-        ? rest.slice(1) : rest.slice(2)).join(' ').trim();
+      const hasStage = RETRY_STAGES.has(String(rest[1]).toUpperCase());
+      const target = hasStage ? String(rest[1]).toUpperCase() : 'INTAKE';
+      const reason = (hasStage ? rest.slice(2) : rest.slice(1)).join(' ').trim();
       if (!reason) return { handled: true, reply: 'علت تلاش مجدد را وارد کن.' };
-      const current = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}`, ctx);
-      const data = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}/retry`, ctx, {
+      const current = await request(`/tasks/${encodeURIComponent(taskId)}`, ctx);
+      if (current.task.agent_job_id) {
+        const tools = await loadTools(dependencies);
+        const status = await tools.getAgentJobStatus(current.task.agent_job_id);
+        const job = (status.agent_jobs || [])[0];
+        if (job?.container_name) await tools.stopContainer(job.container_name).catch(() => {});
+      }
+      const data = await request(`/tasks/${encodeURIComponent(taskId)}/retry`, ctx, {
         method: 'POST', body: { reason, target_stage: target, expected_version: current.task.version },
       });
-      return { handled: true, reply: `تلاش مجدد ثبت شد.\n${formatTask(data.task)}` };
+      const tools = await loadTools(dependencies);
+      const baseBranch = (await tools.getDefaultBranch(data.task.repo_full_name)) || 'main';
+      const job = await tools.createAgentJob(buildAgentPrompt(data.task), {
+        scope: 'agents/software-factory',
+        userId: ctx.userId,
+        repoFullName: data.task.repo_full_name,
+        baseBranch,
+        factoryTaskId: data.task.id,
+        projectId: data.task.project_id,
+      });
+      const attached = await request(`/tasks/${encodeURIComponent(taskId)}/agent-job`, ctx, {
+        method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
+      });
+      return { handled: true, reply: `عامل دوباره اجرا شد.\n${formatTask(attached.task || data.task)}` };
     }
 
     if (sub === 'approve') {
       const taskId = rest[0];
       const approvalRef = rest[1];
       if (!taskId || !approvalRef) return { handled: true, reply: 'Usage: /factory approve <task_id> <approval_ref>' };
-      const current = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}`, ctx);
-      const data = await bridgeRequest(`/tasks/${encodeURIComponent(taskId)}/approve`, ctx, {
+      const current = await request(`/tasks/${encodeURIComponent(taskId)}`, ctx);
+      const data = await request(`/tasks/${encodeURIComponent(taskId)}/approve`, ctx, {
         method: 'POST', body: { approval_ref: approvalRef, expected_version: current.task.version },
       });
       return { handled: true, reply: `تأیید Chief ثبت شد.\n${formatTask(data.task)}` };

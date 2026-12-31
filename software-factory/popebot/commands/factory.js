@@ -95,12 +95,13 @@ async function resolveRepo(projectId, tools, dependencies = {}) {
   return { repoFullName, baseBranch };
 }
 
-function buildAgentPrompt(task) {
+function buildAgentPrompt(task, baseBranch = 'main') {
   return [
     '# Software Factory execution task',
     `Factory task ID: ${task.id}`,
     `Project ID: ${task.project_id}`,
     `Repository: ${task.repo_full_name}`,
+    `Base branch: ${baseBranch}`,
     `Task title: ${task.title}`,
     '',
     '## Goal',
@@ -194,7 +195,7 @@ async function launchTaskAgent(task, ctx, request, dependencies = {}) {
   const baseBranch = task.project_id === 'software-factory'
     ? (dependencies.factoryBaseBranch || process.env.FACTORY_BASE_BRANCH || 'main')
     : ((await tools.getDefaultBranch(task.repo_full_name)) || 'main');
-  const job = await tools.createAgentJob(buildAgentPrompt(task), {
+  const job = await tools.createAgentJob(buildAgentPrompt(task, baseBranch), {
     scope: 'agents/software-factory',
     userId: ctx.userId,
     repoFullName: task.repo_full_name,
@@ -289,6 +290,9 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
       const goal = rest.slice(1).join(' ').trim();
       if (!projectId || !goal) {
         return { handled: true, reply: 'Usage: /factory create <project_id> <goal>' };
+      }
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(projectId)) {
+        return { handled: true, reply: 'project_id باید با حروف کوچک، عدد، خط تیره یا زیرخط باشد.' };
       }
       const tools = await loadTools(dependencies);
       const { repoFullName, baseBranch } = await resolveRepo(projectId, tools, dependencies);
@@ -415,10 +419,14 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
       if (!reason) return { handled: true, reply: 'علت تلاش مجدد را وارد کن.' };
       const current = await request(`/tasks/${encodeURIComponent(taskId)}`, ctx);
       if (current.task.agent_job_id) {
-        const tools = await loadTools(dependencies);
-        const status = await tools.getAgentJobStatus(current.task.agent_job_id);
-        const job = (status.agent_jobs || [])[0];
-        if (job?.container_name) await tools.stopContainer(job.container_name).catch(() => {});
+        try {
+          const tools = await loadTools(dependencies);
+          const status = await tools.getAgentJobStatus(current.task.agent_job_id);
+          const job = (status.agent_jobs || [])[0];
+          if (job?.container_name) await tools.stopContainer(job.container_name).catch(() => {});
+        } catch {
+          // A stopped or already-finished job must not prevent a Chief retry.
+        }
       }
       const data = await request(`/tasks/${encodeURIComponent(taskId)}/retry`, ctx, {
         method: 'POST', body: { reason, target_stage: target, expected_version: current.task.version },

@@ -245,6 +245,32 @@ jobs:
               systemctl show imi-factory-bridge.service -p DropInPaths --value 2>&1 || true
               echo
               echo "=== DATABASE/DATA DIRECTORY METADATA ==="
+              DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+              echo "=== FACTORY DB BASELINE (READ ONLY) ==="
+              stat -c 'owner=%U group=%G mode=%a size=%s path=%n' "$DB" "$DB-wal" "$DB-shm" 2>&1 || true
+              python3 - "$DB" <<'PY'
+          import json, sqlite3, sys
+          path=sys.argv[1]
+          try:
+              db=sqlite3.connect("file:"+path+"?mode=ro", uri=True, timeout=5)
+              db.row_factory=sqlite3.Row
+              print("INTEGRITY_CHECK="+str(db.execute("PRAGMA integrity_check").fetchone()[0]))
+              print("USER_VERSION="+str(db.execute("PRAGMA user_version").fetchone()[0]))
+              tables=[r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+              print("TABLES="+",".join(tables))
+              for name in ("tasks","audit","approvals"):
+                  if name in tables:
+                      print("COUNT_"+name.upper()+"="+str(db.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0]))
+                      if name=="tasks":
+                          print("TASK_COLUMNS="+",".join(r[1] for r in db.execute("PRAGMA table_info(tasks)")))
+                          row=db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'").fetchone()
+                          print("TASKS_DDL="+str(row[0] if row else "MISSING"))
+              print("FOREIGN_KEY_CHECK="+json.dumps([tuple(r) for r in db.execute("PRAGMA foreign_key_check")]))
+              db.close()
+          except Exception as e:
+              print("DB_READ_FAILED="+type(e).__name__+":"+str(e))
+              raise
+          PY
               for p in \
                 /home/imi-runner/imi-runtime/software-factory/v2 \
                 /home/imi-runner/imi-runtime/software-factory/v2/data \

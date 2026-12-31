@@ -9,9 +9,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import factory_api
 from factory_api import (
-    FactoryAPIError, approve_task, cancel_task, create_factory_task,
-    list_task_events, list_tasks, migrate_multi_project_schema,
-    retry_task,
+    FactoryAPIError, approve_task, attach_agent_job, block_task, cancel_task,
+    create_factory_task, list_task_events, list_tasks,
+    migrate_multi_project_schema, retry_task,
 )
 
 
@@ -66,6 +66,11 @@ class FactoryAPITests(unittest.TestCase):
         self.assertEqual(db.execute("PRAGMA foreign_key_check").fetchall(), [])
         sql = db.execute("SELECT sql FROM sqlite_master WHERE name='tasks'").fetchone()[0]
         self.assertIn("FACTORY_PROJECT", sql)
+        columns = {r[1] for r in db.execute("PRAGMA table_info(tasks)")}
+        self.assertTrue({
+            "repo_full_name", "agent_job_id", "agent_job_branch",
+            "created_by_user_id", "created_by_channel", "created_by_chat_id",
+        }.issubset(columns))
         db.close()
 
     def test_multi_project_task_creation_is_idempotent(self):
@@ -160,6 +165,47 @@ class FactoryAPITests(unittest.TestCase):
         db = sqlite3.connect(self.db)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM approvals WHERE task_id=?", (task["id"],)).fetchone()[0], 1)
         db.close()
+
+    def test_agent_job_attach_is_correlated_to_task_creator(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-agent-job1", project_id="product-job",
+            title="Agent job", goal="Attach job", repo_full_name="yahea365/product-job",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        job_id = "12345678-1234-1234-1234-123456789abc"
+        attached = attach_agent_job(
+            self.db, task["id"], agent_job_id=job_id, branch=f"agent-job/{job_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        self.assertEqual(attached["agent_job_id"], job_id)
+        self.assertEqual(attached["repo_full_name"], "yahea365/product-job")
+        self.assertEqual(list_task_events(self.db, task["id"])[0]["action"], "AGENT_JOB_ATTACHED")
+
+    def test_agent_job_attach_rejects_another_telegram_user(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-agent-job2", project_id="product-job2",
+            title="Agent job", goal="Attach job", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        job_id = "12345678-1234-1234-1234-123456789abc"
+        with self.assertRaises(FactoryAPIError) as ctx:
+            attach_agent_job(
+                self.db, task["id"], agent_job_id=job_id, branch=f"agent-job/{job_id}",
+                user_id="other-user", channel="telegram", chat_id="other-chat",
+            )
+        self.assertEqual(ctx.exception.code, "task_owner_required")
+
+    def test_task_creator_can_mark_agent_launch_failure_blocked(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-block1", project_id="product-block",
+            title="Blocked job", goal="Launch failure", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        blocked = block_task(
+            self.db, task["id"], user_id="owner-1", channel="telegram",
+            chat_id="chat-1", reason="Docker launch failed",
+        )
+        self.assertEqual(blocked["stage"], "BLOCKED")
 
     def test_chief_actions_require_registered_identity(self):
         task, _ = create_factory_task(

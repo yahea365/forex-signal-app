@@ -71,7 +71,11 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
         if not row:
             raise FactoryAPIError("schema_missing", "Factory tasks table is missing", 500)
         table_sql = row[0] or ""
-        if "project_id" in cols and "FACTORY_PROJECT" in table_sql:
+        required_cols = {
+            "project_id", "repo_full_name", "agent_job_id", "agent_job_branch",
+            "created_by_user_id", "created_by_channel", "created_by_chat_id",
+        }
+        if required_cols.issubset(cols) and "FACTORY_PROJECT" in table_sql:
             db.execute("PRAGMA foreign_keys=ON")
             violations = db.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
@@ -85,6 +89,12 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
             "SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='tasks' AND sql IS NOT NULL"
         ).fetchall()
         project_expr = "project_id" if "project_id" in cols else "'imi'"
+        repo_expr = "repo_full_name" if "repo_full_name" in cols else "NULL"
+        job_expr = "agent_job_id" if "agent_job_id" in cols else "NULL"
+        branch_expr = "agent_job_branch" if "agent_job_branch" in cols else "NULL"
+        user_expr = "created_by_user_id" if "created_by_user_id" in cols else "NULL"
+        channel_expr = "created_by_channel" if "created_by_channel" in cols else "NULL"
+        chat_expr = "created_by_chat_id" if "created_by_chat_id" in cols else "NULL"
 
         db.execute("BEGIN IMMEDIATE")
         db.execute("""
@@ -95,6 +105,12 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
               goal TEXT NOT NULL,
               scope TEXT NOT NULL CHECK(scope IN ('IMI_ONLY','FACTORY_PROJECT')),
               project_id TEXT NOT NULL DEFAULT 'imi',
+              repo_full_name TEXT,
+              agent_job_id TEXT,
+              agent_job_branch TEXT,
+              created_by_user_id TEXT,
+              created_by_channel TEXT,
+              created_by_chat_id TEXT,
               stage TEXT NOT NULL,
               owner_role TEXT NOT NULL,
               executor TEXT,
@@ -107,10 +123,12 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
         """)
         db.execute(f"""
             INSERT INTO tasks_new
-              (id,request_id,title,goal,scope,project_id,stage,owner_role,executor,
-               implementation_sha,evidence_json,version,created_at,updated_at)
-            SELECT id,request_id,title,goal,scope,{project_expr},stage,owner_role,executor,
-                   implementation_sha,evidence_json,version,created_at,updated_at
+              (id,request_id,title,goal,scope,project_id,repo_full_name,agent_job_id,
+               agent_job_branch,created_by_user_id,created_by_channel,created_by_chat_id,
+               stage,owner_role,executor,implementation_sha,evidence_json,version,created_at,updated_at)
+            SELECT id,request_id,title,goal,scope,{project_expr},{repo_expr},{job_expr},
+                   {branch_expr},{user_expr},{channel_expr},{chat_expr},
+                   stage,owner_role,executor,implementation_sha,evidence_json,version,created_at,updated_at
             FROM tasks
         """)
         db.execute("DROP TABLE tasks")
@@ -129,7 +147,11 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
         violations = db.execute("PRAGMA foreign_key_check").fetchall()
         if violations:
             raise FactoryAPIError("foreign_key_violation", "Factory database foreign-key check failed", 500)
-        return {"migrated": True, "project_id_default": "imi", "scope_values": ["IMI_ONLY", "FACTORY_PROJECT"]}
+        return {
+            "migrated": True, "project_id_default": "imi",
+            "scope_values": ["IMI_ONLY", "FACTORY_PROJECT"],
+            "added_columns": sorted(required_cols),
+        }
     except Exception:
         if db.in_transaction:
             db.rollback()

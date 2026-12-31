@@ -324,7 +324,7 @@ jobs:
           import pathlib, re, sys
           path=pathlib.Path(sys.argv[1])
           lines=path.read_text().splitlines()
-          start=next((i for i,line in enumerate(lines) if re.match(r'^  event-handler:\\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
+          start=next((i for i,line in enumerate(lines) if re.match(r'^  event-handler:\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -526,7 +526,7 @@ jobs:
 ,line)),None)
           if start is None:
               raise SystemExit("event-handler service not found; compose file unchanged")
-          end=next((i for i in range(start+1,len(lines)) if re.match(r'^  [A-Za-z0-9_-]+:\\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
+          end=next((i for i in range(start+1,len(lines)) if re.match(r'^  [A-Za-z0-9_-]+:\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -748,7 +748,7 @@ jobs:
               if line not in section:
                   section.insert(env_anchor+1,line)
           lines[start:end]=section
-          path.write_text("\\n".join(lines)+"\\n")
+          path.write_text("\n".join(lines)+"\n")
           print("Popebot event-handler compose override prepared; no container was restarted.")
           PY
           setfacl -m u:1001:r "$BRIDGE/.bridge-token"

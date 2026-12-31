@@ -294,7 +294,7 @@ jobs:
           sudo -n /usr/local/sbin/imi-admin status 2>&1 || true
           echo "=== WRAPPER INSPECTION COMPLETE ==="
       - name: Prepare native Popebot Factory commands and restricted admin extension
-        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: PREPARE_POPEBOT_COMMANDS' }}"
+        if: "\${{ github.event.head_commit.message == 'FACTORY_CMD: PREPARE_POPEBOT_COMMANDS' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -748,12 +748,12 @@ jobs:
               if line not in section:
                   section.insert(env_anchor+1,line)
           lines[start:end]=section
-          path.write_text("\\n".join(lines)+"\\n")
+          path.write_text("\n".join(lines)+"\n")
           print("Popebot event-handler compose override prepared; no container was restarted.")
           PY
           setfacl -m u:1001:r "$BRIDGE/.bridge-token"
           echo "=== PREPARED COMMAND FILES ==="
-          find "$PROJECT/custom-event-handler" -maxdepth 3 -type f -printf '%P %m\\n' | sort
+          find "$PROJECT/custom-event-handler" -maxdepth 3 -type f -printf '%P %m\n' | sort
           echo "=== FACTORY EXECUTION SCOPE ==="
           test -s "$PROJECT/agents/software-factory/SYSTEM.md" && echo "SYSTEM_MD=READY"
           echo "=== COMPOSE OVERRIDE ADDED ==="

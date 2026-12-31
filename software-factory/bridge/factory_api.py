@@ -1,0 +1,433 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+BASE = Path("/home/imi-runner/imi-runtime/software-factory/bridge")
+PROJECTS = Path("/opt/imi/factory/projects")
+BUILD_LOGS = Path("/opt/imi/factory/logs")
+PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+REQUEST_RE = re.compile(r"^[A-Za-z0-9._-]{8,80}$")
+STAGES = {
+    "INTAKE", "SPECIFICATION", "ARCHITECTURE", "IMPLEMENTATION",
+    "INDEPENDENT_REVIEW", "TESTING", "CHIEF_APPROVAL",
+    "READY_FOR_MERGE", "BLOCKED", "CANCELLED",
+}
+RETRY_TARGETS = {
+    "INTAKE", "SPECIFICATION", "ARCHITECTURE",
+    "IMPLEMENTATION", "INDEPENDENT_REVIEW", "TESTING",
+}
+
+
+class FactoryAPIError(RuntimeError):
+    def __init__(self, code: str, message: str, status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def db_connect(db_path: str | Path) -> sqlite3.Connection:
+    db = sqlite3.connect(str(db_path), timeout=15)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA busy_timeout=15000")
+    db.execute("PRAGMA journal_mode=WAL")
+    return db
+
+
+def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
+    """Add project_id and a generic project scope without losing existing IMI rows."""
+    db = sqlite3.connect(str(db_path), timeout=30)
+    db.execute("PRAGMA foreign_keys=OFF")
+    try:
+        cols = {r[1] for r in db.execute("PRAGMA table_info(tasks)")}
+        row = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
+        ).fetchone()
+        if not row:
+            raise FactoryAPIError("schema_missing", "Factory tasks table is missing", 500)
+        table_sql = row[0] or ""
+        if "project_id" in cols and "FACTORY_PROJECT" in table_sql:
+            db.execute("PRAGMA foreign_keys=ON")
+            violations = db.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise FactoryAPIError("foreign_key_violation", "Factory database foreign-key check failed", 500)
+            return {"migrated": False, "reason": "already_current"}
+
+        old_indexes = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='tasks' AND sql IS NOT NULL"
+        ).fetchall()
+        old_triggers = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND tbl_name='tasks' AND sql IS NOT NULL"
+        ).fetchall()
+        project_expr = "project_id" if "project_id" in cols else "'imi'"
+
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("""
+            CREATE TABLE tasks_new (
+              id TEXT PRIMARY KEY,
+              request_id TEXT,
+              title TEXT NOT NULL,
+              goal TEXT NOT NULL,
+              scope TEXT NOT NULL CHECK(scope IN ('IMI_ONLY','FACTORY_PROJECT')),
+              project_id TEXT NOT NULL DEFAULT 'imi',
+              stage TEXT NOT NULL,
+              owner_role TEXT NOT NULL,
+              executor TEXT,
+              implementation_sha TEXT,
+              evidence_json TEXT NOT NULL DEFAULT '{}',
+              version INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+        """)
+        db.execute(f"""
+            INSERT INTO tasks_new
+              (id,request_id,title,goal,scope,project_id,stage,owner_role,executor,
+               implementation_sha,evidence_json,version,created_at,updated_at)
+            SELECT id,request_id,title,goal,scope,{project_expr},stage,owner_role,executor,
+                   implementation_sha,evidence_json,version,created_at,updated_at
+            FROM tasks
+        """)
+        db.execute("DROP TABLE tasks")
+        db.execute("ALTER TABLE tasks_new RENAME TO tasks")
+        db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS tasks_request_id_unique "
+            "ON tasks(request_id) WHERE request_id IS NOT NULL"
+        )
+        for (sql,) in old_indexes:
+            if "tasks_request_id_unique" not in sql:
+                db.execute(sql)
+        for (sql,) in old_triggers:
+            db.execute(sql)
+        db.commit()
+        db.execute("PRAGMA foreign_keys=ON")
+        violations = db.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            raise FactoryAPIError("foreign_key_violation", "Factory database foreign-key check failed", 500)
+        return {"migrated": True, "project_id_default": "imi", "scope_values": ["IMI_ONLY", "FACTORY_PROJECT"]}
+    except Exception:
+        if db.in_transaction:
+            db.rollback()
+        db.execute("PRAGMA foreign_keys=ON")
+        raise
+    finally:
+        db.close()
+
+
+def _task_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    item = dict(row)
+    try:
+        item["evidence"] = json.loads(item.pop("evidence_json", "{}") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        item["evidence"] = {}
+    return item
+
+
+def create_factory_task(
+    db_path: str | Path, *, request_id: str, project_id: str,
+    title: str, goal: str, actor: str = "Popebot Telegram",
+) -> tuple[dict[str, Any], bool]:
+    if not isinstance(request_id, str) or not REQUEST_RE.fullmatch(request_id):
+        raise FactoryAPIError("invalid_request_id", "request_id is invalid")
+    if not isinstance(project_id, str) or not PROJECT_RE.fullmatch(project_id):
+        raise FactoryAPIError("invalid_project_id", "project_id is invalid")
+    if not isinstance(title, str) or not title.strip() or len(title) > 160:
+        raise FactoryAPIError("invalid_title", "title is invalid")
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > 4000:
+        raise FactoryAPIError("invalid_goal", "goal is invalid")
+
+    scope = "IMI_ONLY" if project_id.lower() == "imi" else "FACTORY_PROJECT"
+    now = utc_now()
+    task_id = str(uuid.uuid4())
+    details = {"scope": scope, "project_id": project_id, "request_id": request_id}
+    with db_connect(db_path) as db:
+        existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
+        if existing:
+            return _task_dict(existing) or {}, False
+        db.execute(
+            """INSERT INTO tasks
+               (id,request_id,title,goal,scope,project_id,stage,owner_role,executor,
+                implementation_sha,evidence_json,version,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (task_id, request_id, title.strip(), goal.strip(), scope, project_id,
+             "INTAKE", "project_manager", None, None, json.dumps(details, sort_keys=True),
+             1, now, now),
+        )
+        db.execute(
+            """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)
+               VALUES(?,?,?,?,?,?)""",
+            (task_id, actor, "gateway", "TASK_CREATED",
+             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
+        )
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return _task_dict(row) or {}, True
+
+
+def list_tasks(db_path: str | Path, project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    limit = max(1, min(int(limit), 100))
+    with db_connect(db_path) as db:
+        if project_id:
+            rows = db.execute(
+                "SELECT * FROM tasks WHERE project_id=? ORDER BY created_at DESC LIMIT ?",
+                (project_id, limit),
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [_task_dict(row) or {} for row in rows]
+
+
+def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
+    with db_connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        return _task_dict(row) or {}
+
+
+def list_task_events(db_path: str | Path, task_id: str, limit: int = 100) -> list[dict[str, Any]]:
+    limit = max(1, min(int(limit), 200))
+    with db_connect(db_path) as db:
+        exists = db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not exists:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        rows = db.execute(
+            "SELECT id,task_id,actor,role,action,details_json,created_at "
+            "FROM audit WHERE task_id=? ORDER BY id DESC LIMIT ?",
+            (task_id, limit),
+        ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["details"] = json.loads(item.pop("details_json") or "{}")
+            except json.JSONDecodeError:
+                item["details"] = {}
+            result.append(item)
+        return result
+
+
+def list_projects() -> list[dict[str, str]]:
+    if not PROJECTS.is_dir():
+        return []
+    return [
+        {"project_id": p.name, "name": p.name, "path": str(p)}
+        for p in sorted(PROJECTS.iterdir(), key=lambda p: p.name.lower())
+        if p.is_dir() and PROJECT_RE.fullmatch(p.name)
+    ]
+
+
+def get_project_logs(db_path: str | Path, task_id: str, max_lines: int = 100) -> dict[str, Any]:
+    task = get_task(db_path, task_id)
+    project_id = task.get("project_id") or "imi"
+    candidates = sorted(
+        BUILD_LOGS.glob(f"{project_id}-*.log"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    ) if BUILD_LOGS.is_dir() else []
+    if not candidates:
+        return {"task_id": task_id, "project_id": project_id, "log": None, "lines": []}
+    path = candidates[0]
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-max_lines:]
+    return {"task_id": task_id, "project_id": project_id, "log": path.name, "lines": lines}
+
+
+def _chief_identity_path() -> Path:
+    return BASE / "telegram-chief.json"
+
+
+def is_chief(user_id: str, channel: str, chat_id: str) -> bool:
+    try:
+        data = json.loads(_chief_identity_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    expected = (str(data.get("user_id", "")), str(data.get("channel", "")), str(data.get("chat_id", "")))
+    actual = (str(user_id), str(channel), str(chat_id))
+    return all(hmac.compare_digest(a, b) for a, b in zip(expected, actual))
+
+
+def _require_chief(user_id: str, channel: str, chat_id: str) -> None:
+    if channel != "telegram" or not is_chief(user_id, channel, chat_id):
+        raise FactoryAPIError("chief_authorization_required", "Chief authorization is required", 403)
+
+
+def bootstrap_chief() -> dict[str, Any]:
+    if _chief_identity_path().exists():
+        raise FactoryAPIError("chief_already_registered", "Chief identity is already registered", 409)
+    path = BASE / "telegram-chief-registration.json"
+    code = secrets.token_urlsafe(24)
+    payload = {
+        "code_sha256": hashlib.sha256(code.encode()).hexdigest(),
+        "expires_at": int(time.time()) + 600,
+        "created_at": utc_now(),
+    }
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    return {"registration_code": code, "expires_in_seconds": 600}
+
+
+def register_chief(code: str, user_id: str, channel: str, chat_id: str) -> dict[str, Any]:
+    if not code or not user_id or not chat_id or channel != "telegram":
+        raise FactoryAPIError("invalid_registration", "registration details are invalid")
+    if _chief_identity_path().exists():
+        raise FactoryAPIError("chief_already_registered", "Chief identity is already registered", 409)
+    reg_path = BASE / "telegram-chief-registration.json"
+    try:
+        reg = json.loads(reg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise FactoryAPIError("registration_not_available", "Chief registration is not available", 403)
+    supplied = hashlib.sha256(code.encode()).hexdigest()
+    if int(reg.get("expires_at", 0)) < int(time.time()) or not hmac.compare_digest(
+        supplied, str(reg.get("code_sha256", ""))
+    ):
+        raise FactoryAPIError("registration_code_invalid", "registration code is invalid or expired", 403)
+    payload = {
+        "user_id": str(user_id),
+        "channel": "telegram",
+        "chat_id": str(chat_id),
+        "registered_at": utc_now(),
+        "registration_method": "one_time_owner_bootstrap",
+    }
+    target = _chief_identity_path()
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, sort_keys=True), encoding="utf-8")
+    tmp.chmod(0o600)
+    tmp.replace(target)
+    reg_path.unlink(missing_ok=True)
+    return {"registered": True, "channel": "telegram"}
+
+
+def cancel_task(
+    db_path: str | Path, task_id: str, *, user_id: str, channel: str,
+    chat_id: str, reason: str, expected_version: int | None = None,
+) -> dict[str, Any]:
+    _require_chief(user_id, channel, chat_id)
+    if not reason.strip() or len(reason) > 1000:
+        raise FactoryAPIError("reason_required", "a cancellation reason is required")
+    now = utc_now()
+    with db_connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if row["stage"] == "CANCELLED":
+            return _task_dict(row) or {}
+        if expected_version is not None and row["version"] != expected_version:
+            raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
+        db.execute(
+            "UPDATE tasks SET stage='CANCELLED',version=version+1,updated_at=? WHERE id=? AND version=?",
+            (now, task_id, row["version"]),
+        )
+        details = {"reason": reason.strip(), "from": row["stage"], "to": "CANCELLED", "channel": channel}
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Chief", "chief", "TASK_CANCELLED",
+             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+
+
+def retry_task(
+    db_path: str | Path, task_id: str, *, user_id: str, channel: str,
+    chat_id: str, reason: str, target_stage: str = "INTAKE",
+    expected_version: int | None = None,
+) -> dict[str, Any]:
+    _require_chief(user_id, channel, chat_id)
+    if target_stage not in RETRY_TARGETS:
+        raise FactoryAPIError("invalid_retry_target", "retry target is not allowed")
+    if not reason.strip() or len(reason) > 1000:
+        raise FactoryAPIError("reason_required", "a retry reason is required")
+    now = utc_now()
+    with db_connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if row["stage"] != "BLOCKED":
+            raise FactoryAPIError("task_not_blocked", "only BLOCKED tasks can be retried", 409)
+        if expected_version is not None and row["version"] != expected_version:
+            raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
+        db.execute(
+            "UPDATE tasks SET stage=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+            (target_stage, now, task_id, row["version"]),
+        )
+        details = {"reason": reason.strip(), "from": "BLOCKED", "to": target_stage, "channel": channel}
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Chief", "chief", "TASK_RETRIED",
+             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+
+
+def approve_task(
+    db_path: str | Path, task_id: str, *, user_id: str, channel: str,
+    chat_id: str, approval_ref: str, expected_version: int | None = None,
+) -> dict[str, Any]:
+    _require_chief(user_id, channel, chat_id)
+    if not approval_ref.strip() or len(approval_ref) > 200:
+        raise FactoryAPIError("approval_reference_required", "approval reference is required")
+    now = utc_now()
+    with db_connect(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if row["stage"] == "READY_FOR_MERGE":
+            return _task_dict(row) or {}
+        if row["stage"] != "CHIEF_APPROVAL":
+            raise FactoryAPIError("task_not_ready_for_approval", "task is not at CHIEF_APPROVAL", 409)
+        if expected_version is not None and row["version"] != expected_version:
+            raise FactoryAPIError("stale_task_version", "task changed; reload before approval", 409)
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+        except json.JSONDecodeError:
+            evidence = {}
+        impl_sha = row["implementation_sha"] or ""
+        if (
+            not impl_sha
+            or evidence.get("tested_sha") != impl_sha
+            or evidence.get("qa_status") != "PASS"
+            or evidence.get("reviewed_sha") != impl_sha
+            or evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}
+            or not evidence.get("reviewer")
+            or evidence.get("reviewer") == row["executor"]
+            or not evidence.get("test_run_url")
+        ):
+            raise FactoryAPIError("approval_evidence_incomplete", "independent review and QA evidence must pass on the exact implementation SHA", 409)
+        duplicate = db.execute(
+            "SELECT 1 FROM approvals WHERE task_id=? AND approval_ref=?",
+            (task_id, approval_ref.strip()),
+        ).fetchone()
+        if not duplicate:
+            db.execute(
+                "INSERT INTO approvals(task_id,approver,decision,evidence_sha,approval_ref,created_at) VALUES(?,?,?,?,?,?)",
+                (task_id, "Chief", "APPROVE", impl_sha, approval_ref.strip(), now),
+            )
+        db.execute(
+            "UPDATE tasks SET stage='READY_FOR_MERGE',version=version+1,updated_at=? WHERE id=? AND version=?",
+            (now, task_id, row["version"]),
+        )
+        details = {"approval_ref": approval_ref.strip(), "evidence_sha": impl_sha, "channel": channel}
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Chief", "chief", "CHIEF_APPROVED",
+             json.dumps(details, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}

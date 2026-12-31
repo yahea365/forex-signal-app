@@ -51,8 +51,8 @@ STATUS_OUTPUT="$(bash "$HERE/factoryctl" status test-project)"
 bash "$HERE/factoryctl" build test-project > "$TMP/build.out" 2>&1
 grep -Fxq 'RESULT=SUCCESS' "$TMP/build.out"
 bash "$HERE/factoryctl" logs test-project > "$TMP/logs.out" 2>/dev/null || true
-grep -q 'docker build' "$DOCKER_CALL_LOG"
-grep -q 'docker run' "$DOCKER_CALL_LOG"
+grep -q '^build ' "$DOCKER_CALL_LOG"
+grep -q '^run ' "$DOCKER_CALL_LOG"
 
 if bash "$HERE/factoryctl" create '../bad' >/dev/null 2>&1; then
   echo "path traversal should have been rejected" >&2

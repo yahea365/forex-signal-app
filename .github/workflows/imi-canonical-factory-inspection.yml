@@ -120,6 +120,46 @@ jobs:
           echo "=== IMI ADMIN STATUS (READ ONLY) ==="
           sudo -n /usr/local/sbin/imi-admin status 2>&1 | sed -n '1,100p' || true
           echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="
+      - name: Inspect existing Bridge and Popebot integration (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_BRIDGE_AND_POPEBOT' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== BRIDGE SERVER SOURCE ==="
+          if [ -r /home/imi-runner/imi-runtime/software-factory/bridge/server.py ]; then
+            sed -n '1,420p' /home/imi-runner/imi-runtime/software-factory/bridge/server.py
+          fi
+          echo "=== BRIDGE SERVICE RESTART POLICY ==="
+          systemctl show imi-factory-bridge.service \
+            -p ActiveState -p SubState -p MainPID -p User -p Restart -p RestartUSec \
+            -p FragmentPath -p ExecStart -p ReadWritePaths -p ProtectHome -p ProtectSystem 2>&1 || true
+          echo "=== BRIDGE SERVICE UNIT ==="
+          systemctl cat imi-factory-bridge.service 2>&1 || true
+          echo "=== POPEBOT COMPOSE TOPOLOGY (NO ENV VALUES) ==="
+          for f in /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml; do
+            if [ -r "$f" ]; then
+              echo "--- $f"
+              grep -nE '^(services:|  [A-Za-z0-9_-]+:)|^[[:space:]]+(image|build|container_name|ports|volumes|user|command|network_mode|depends_on|env_file):|^[[:space:]]+-[[:space:]]+[^=]+' "$f" | sed -n '1,220p' || true
+            fi
+          done
+          echo "=== POPEBOT PACKAGE COMMAND REGISTRY ==="
+          PKG=/home/imi-runner/.local/lib/node_modules/thepopebot/lib/channels/commands
+          for f in "$PKG/index.js" "$PKG/verify.js" "$PKG/session.js"; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n '1,260p' "$f"; fi
+          done
+          echo "=== POPEBOT TELEGRAM ADAPTER COMMAND FLOW ==="
+          TG=/home/imi-runner/.local/lib/node_modules/thepopebot/lib/channels/telegram.js
+          if [ -r "$TG" ]; then grep -nE 'dispatchPreAuthCommand|dispatchCommand|userId|channelChatId|reactToMessage|formatToolCall|sendMessage|streamChatResponse' "$TG" | sed -n '1,180p'; fi
+          echo "=== HOST DOCKER DAEMONS AND SOCKET PERMISSIONS ==="
+          systemctl is-active docker.service containerd.service 2>&1 || true
+          stat -c 'owner=%U group=%G mode=%a type=%F path=%n' /var/run/docker.sock 2>&1 || true
+          docker context show 2>&1 || true
+          ps -eo user,pid,comm | grep -E 'dockerd|containerd|cloudflared|node|thepopebot' | sed -n '1,100p' || true
+          echo "=== POPEBOT DATA FILE METADATA (NAMES ONLY) ==="
+          find /home/imi-runner/popebot-imi/data -maxdepth 5 -type f \
+            \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) \
+            -printf '%p\n' 2>/dev/null | sed -n '1,100p' || true
+          echo "=== END READ-ONLY INTEGRATION INSPECTION ==="
       - name: Deploy canonical Factory compatibility repair with backup and rollback
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
         shell: bash

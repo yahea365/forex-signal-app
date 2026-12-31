@@ -27,7 +27,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash -x software-factory/canonical/tests/test_factoryctl.sh
+          bash software-factory/canonical/tests/test_factoryctl.sh
+          python3 -m py_compile software-factory/bridge/server.py software-factory/bridge/factory_api.py
+          PYTHONPATH=software-factory/bridge python3 -m unittest discover -s software-factory/bridge/tests -p 'test_*.py' -v
       - name: Inspect canonical Factory and Popebot runtime (read-only)
         shell: bash
         run: |

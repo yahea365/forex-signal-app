@@ -1,8 +1,6 @@
 name: Software Factory — Popebot Runner Bridge
 
 on:
-  push:
-    branches: [main]
   issue_comment:
     types: [created]
 
@@ -14,14 +12,13 @@ permissions:
 jobs:
   factory-command:
     if: >-
-      github.event_name == 'push' || (
       github.repository == 'yahea365/forex-signal-app' &&
       github.event.issue.pull_request == null &&
       github.event.comment.user.login == 'yahea365' &&
       github.event.comment.author_association == 'OWNER' &&
       (github.event.comment.body == '/factory popebot-inspect' ||
-       github.event.comment.body == '/factory bridge-status'))
-    runs-on: [self-hosted, linux, x64]
+       github.event.comment.body == '/factory bridge-status')
+    runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:
       - name: Verify runner identity and inspect existing Factory bridge

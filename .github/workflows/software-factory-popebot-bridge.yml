@@ -97,12 +97,23 @@ jobs:
               echo "POPEBOT / TELEGRAM DISCOVERY — READ ONLY"
               echo "UTC: $(date -u +%FT%TZ)"
               echo "=== RUNNER DOCKER CONTEXT ==="
+              id
+              id -nG
               docker context show 2>&1 || true
               docker info --format 'daemon={{.Name}} root={{.DockerRootDir}}' 2>&1 || true
               docker ps --format "{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}" 2>&1 | grep -Ei "pope|event|traefik|cloudflared|nginx" || true
+              echo "=== SYSTEM DOCKER SOCKET ACCESS (READ ONLY) ==="
+              stat -c 'owner=%U group=%G mode=%a path=%n' /var/run/docker.sock 2>&1 || true
+              SYSTEM_DOCKER=0
+              if DOCKER_HOST=unix:///var/run/docker.sock docker info >/dev/null 2>&1; then
+                SYSTEM_DOCKER=1
+                DOCKER_HOST=unix:///var/run/docker.sock docker ps --format "{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}" | grep -Ei "pope|event|traefik|cloudflared|nginx" || true
+              else
+                echo "Runner cannot access /var/run/docker.sock"
+              fi
               echo "=== ROOT DOCKER VIA NONINTERACTIVE SUDO ==="
               ROOT_DOCKER=0
-              if sudo -n docker ps --format "{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}" 2>&1 | grep -Ei "pope|event|traefik|cloudflared|nginx"; then ROOT_DOCKER=1; else echo "Root Docker socket not available through passwordless sudo"; fi
+              if sudo -n docker ps --format "{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}" 2>&1 | grep -Ei "pope|event|traefik|cloudflared|nginx"; then ROOT_DOCKER=1; else echo "Passwordless sudo Docker unavailable"; fi
               echo "=== POPEBOT FILE INVENTORY AND PERMISSIONS ==="
               BOTROOT="/home/imi-runner/popebot-imi"
               if [ -d "$BOTROOT" ]; then
@@ -116,13 +127,17 @@ jobs:
               pgrep -a cloudflared || true
               echo "=== TELEGRAM API CHECK (TOKEN NEVER PRINTED) ==="
               CID="$(docker ps -q --filter ancestor=stephengpope/thepopebot:event-handler-1.2.82 2>/dev/null | head -1)"
-              DOCKER_CMD="docker"
+              DOCKER_MODE="runner"
+              if [ -z "$CID" ] && [ "$SYSTEM_DOCKER" = "1" ]; then
+                CID="$(DOCKER_HOST=unix:///var/run/docker.sock docker ps -q --filter name=thepopebot-event-handler 2>/dev/null | head -1)"
+                DOCKER_MODE="system"
+              fi
               if [ -z "$CID" ] && [ "$ROOT_DOCKER" = "1" ]; then
-                CID="$(sudo -n docker ps -q --filter ancestor=stephengpope/thepopebot:event-handler-1.2.82 2>/dev/null | head -1)"
-                DOCKER_CMD="sudo -n docker"
+                CID="$(sudo -n docker ps -q --filter name=thepopebot-event-handler 2>/dev/null | head -1)"
+                DOCKER_MODE="sudo"
               fi
               if [ -n "$CID" ]; then
-                if [ "$DOCKER_CMD" = "docker" ]; then ENVVARS="$(docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"; else ENVVARS="$(sudo -n docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"; fi
+                if [ "$DOCKER_MODE" = "runner" ]; then ENVVARS="$(docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"; elif [ "$DOCKER_MODE" = "system" ]; then ENVVARS="$(DOCKER_HOST=unix:///var/run/docker.sock docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"; else ENVVARS="$(sudo -n docker inspect "$CID" --format "{{range .Config.Env}}{{println .}}{{end}}")"; fi
                 TOKEN="$(printf "%s\\n" "$ENVVARS" | sed -n "s/^TELEGRAM_BOT_TOKEN=//p" | head -1)"
                 if [ -n "$TOKEN" ]; then
                   curl -fsS --max-time 15 "https://api.telegram.org/bot${TOKEN}/getMe" | jq -c "{ok: .ok, username: .result.username, first_name: .result.first_name}"

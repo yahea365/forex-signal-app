@@ -1,0 +1,68 @@
+name: IMI Canonical Factory VPS Inspection
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - ".github/workflows/imi-canonical-factory-inspection.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: [self-hosted, linux, x64, azar-vps]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect canonical Factory and Popebot runtime (read-only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          echo "=== RUNNER IDENTITY ==="
+          printf 'user=%s host=%s groups=%s\n' "$(id -un)" "$(hostname -f)" "$(id -nG)"
+          echo "=== CANONICAL FACTORY ROOT ==="
+          for p in /opt/imi/factory /opt/imi/factory/factoryctl /opt/imi/factory/logs; do
+            if [ -e "$p" ]; then stat -c 'type=%F owner=%U group=%G mode=%a size=%s path=%n' "$p"; namei -l "$p" | tail -8; else echo "MISSING $p"; fi
+          done
+          echo "=== FACTORY SOURCE INVENTORY (NAMES ONLY) ==="
+          if [ -d /opt/imi/factory ]; then
+            find /opt/imi/factory -maxdepth 4 -type f \
+              ! -path '*/.git/*' ! -path '*/__pycache__/*' \
+              ! -name '.env' ! -name '.env.*' ! -iname '*secret*' ! -iname '*token*' \
+              -printf '%P\n' | sort | head -250
+          fi
+          echo "=== FACTORY GIT STATE ==="
+          if git -C /opt/imi/factory rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git -C /opt/imi/factory status --short --branch
+            git -C /opt/imi/factory rev-parse HEAD
+          else echo "NOT_A_GIT_CHECKOUT"; fi
+          echo "=== FACTORYCTL HELP ==="
+          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl --help 2>&1 | head -100 || true; else echo "factoryctl missing or not executable"; fi
+          echo "=== FACTORYCTL LIST (READ ONLY) ==="
+          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl list 2>&1 | head -160 || true; fi
+          echo "=== POPEBOT PACKAGE VERSION ==="
+          if [ -f /home/imi-runner/.local/lib/node_modules/thepopebot/package.json ]; then
+            node -e 'const p=require("/home/imi-runner/.local/lib/node_modules/thepopebot/package.json"); console.log(JSON.stringify({name:p.name,version:p.version},null,2))'
+          else echo "PACKAGE_METADATA_MISSING"; fi
+          echo "=== POPEBOT PROJECT FILES (NAMES ONLY) ==="
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f \
+            ! -name '.env' ! -name '.env.*' ! -name '*.db' ! -name '*.sqlite*' \
+            ! -iname '*secret*' ! -iname '*token*' -printf '%P\n' 2>/dev/null | sort | head -180
+          echo "=== POPEBOT COMPOSE SERVICES ==="
+          if [ -f /home/imi-runner/popebot-imi/docker-compose.yml ]; then
+            (cd /home/imi-runner/popebot-imi && docker compose config --services 2>&1) || true
+            (cd /home/imi-runner/popebot-imi && docker compose ps 2>&1) || true
+          fi
+          echo "=== RUNNER DOCKER CONTAINERS ==="
+          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>&1 | head -100 || true
+          echo "=== SYSTEMD SERVICES ==="
+          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -Ei 'popebot|factory|telegram|cloudflared' | head -80 || true
+          echo "=== FACTORY BRIDGE SERVICE ==="
+          systemctl show imi-factory-bridge.service \
+            -p LoadState -p ActiveState -p SubState -p User -p Group \
+            -p ExecStart -p WorkingDirectory -p ReadWritePaths -p ProtectHome -p ProtectSystem 2>&1 || true
+          echo "=== LISTENING PORTS ==="
+          ss -ltn 2>/dev/null | grep -E '8091|8092|:80 |:443 |:8080 ' || true
+          echo "=== IMI ADMIN STATUS (READ ONLY) ==="
+          sudo -n /usr/local/sbin/imi-admin status 2>&1 | head -100 || true
+          echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="

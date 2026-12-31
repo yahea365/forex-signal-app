@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          bash software-factory/canonical/tests/test_factoryctl.sh
+          bash -x software-factory/canonical/tests/test_factoryctl.sh
       - name: Inspect canonical Factory and Popebot runtime (read-only)
         shell: bash
         run: |

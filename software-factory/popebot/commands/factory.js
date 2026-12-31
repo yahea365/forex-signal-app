@@ -315,7 +315,7 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         return { handled: true, reply: `این درخواست قبلاً اجرا شده است.\n${formatTask(task)}` };
       }
       try {
-        const job = await tools.createAgentJob(buildAgentPrompt(task), {
+        const job = await tools.createAgentJob(buildAgentPrompt(task, baseBranch), {
           scope: 'agents/software-factory',
           userId: ctx.userId,
           repoFullName,
@@ -403,8 +403,12 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         const status = await tools.getAgentJobStatus(current.task.agent_job_id);
         const job = (status.agent_jobs || [])[0];
         if (job?.container_name) {
-          await tools.stopContainer(job.container_name);
-          stopped = '\nAgent container stop requested.';
+          try {
+            await tools.stopContainer(job.container_name);
+            stopped = '\nAgent container stop requested.';
+          } catch {
+            stopped = '\nTask cancelled; agent container stop could not be confirmed.';
+          }
         }
       }
       return { handled: true, reply: `وظیفه لغو شد.\n${formatTask(data.task)}${stopped}` };
@@ -432,19 +436,31 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         method: 'POST', body: { reason, target_stage: target, expected_version: current.task.version },
       });
       const tools = await loadTools(dependencies);
-      const baseBranch = (await tools.getDefaultBranch(data.task.repo_full_name)) || 'main';
-      const job = await tools.createAgentJob(buildAgentPrompt(data.task), {
-        scope: 'agents/software-factory',
-        userId: ctx.userId,
-        repoFullName: data.task.repo_full_name,
-        baseBranch,
-        factoryTaskId: data.task.id,
-        projectId: data.task.project_id,
-      });
-      const attached = await request(`/tasks/${encodeURIComponent(taskId)}/agent-job`, ctx, {
-        method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
-      });
-      return { handled: true, reply: `عامل دوباره اجرا شد.\n${formatTask(attached.task || data.task)}` };
+      if (!data.task.repo_full_name) {
+        return { handled: true, reply: 'برای این وظیفه مخزن GitHub ثبت نشده است؛ باید یک وظیفه جدید با /factory create بسازی.' };
+      }
+      const baseBranch = data.task.project_id === 'software-factory'
+        ? (dependencies.factoryBaseBranch || process.env.FACTORY_BASE_BRANCH || 'main')
+        : ((await tools.getDefaultBranch(data.task.repo_full_name)) || 'main');
+      try {
+        const job = await tools.createAgentJob(buildAgentPrompt(data.task, baseBranch), {
+          scope: 'agents/software-factory',
+          userId: ctx.userId,
+          repoFullName: data.task.repo_full_name,
+          baseBranch,
+          factoryTaskId: data.task.id,
+          projectId: data.task.project_id,
+        });
+        const attached = await request(`/tasks/${encodeURIComponent(taskId)}/agent-job`, ctx, {
+          method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
+        });
+        return { handled: true, reply: `عامل دوباره اجرا شد.\n${formatTask(attached.task || data.task)}` };
+      } catch (error) {
+        await request(`/tasks/${encodeURIComponent(taskId)}/block`, ctx, {
+          method: 'POST', body: { reason: `Retry agent launch failed: ${String(error.message || error).slice(0, 700)}` },
+        }).catch(() => {});
+        return { handled: true, reply: `تلاش مجدد ثبت شد اما عامل اجرا نشد: ${String(error.message || error).slice(0, 250)}` };
+      }
     }
 
     if (sub === 'approve') {

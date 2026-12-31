@@ -24,6 +24,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Validate request and verify runner identity
         id: request
@@ -33,7 +34,9 @@ jobs:
           test "$(id -un)" = "imi-runner"
           test -n "$(hostname)"
           echo "RUNNER_HOSTNAME=$(hostname)"
-          mapfile -t changed < <(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")
+          mapfile -t changed < <(git diff-tree --root --no-commit-id --name-only -r "$GITHUB_SHA")
+          printf "CHANGED_PATH_COUNT=%s\\n" "${#changed[@]}"
+          printf "CHANGED_PATH=%s\\n" "${changed[@]}"
           test "${#changed[@]}" -eq 1
           REQUEST_PATH="${changed[0]}"
           [[ "$REQUEST_PATH" =~ ^\.control/requests/[A-Za-z0-9_-]{1,48}\.json$ ]]

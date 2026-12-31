@@ -26,7 +26,6 @@ permissions:
 
 jobs:
   factory-command:
-    if: ${{ always() }}
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 5
     steps:

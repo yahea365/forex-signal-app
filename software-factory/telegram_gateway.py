@@ -2,7 +2,7 @@
 
 Configure TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET,
 FACTORY_DB and FACTORY_WORKSPACE via the deployment secret manager.
-Only the configured chat may submit structured /factory create commands.
+Only the configured chat may submit structured /factory commands.
 No user-provided shell commands are executed.
 """
 from __future__ import annotations
@@ -12,7 +12,6 @@ import os
 import re
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from typing import Any
 
 from factory_core import FactoryLedger, TaskManifest
@@ -39,7 +38,12 @@ def parse_create(text: str, chat_id: str, message_id: str) -> TaskManifest:
     parts = text.strip().split("|", 2)
     if len(parts) != 3:
         raise ValueError("فرمت: /factory create شناسه | عنوان | شرح پروژه")
-    first = parts[0].strip()\n    if not first.startswith("/factory create "):\n        raise ValueError("فرمت: /factory create شناسه | عنوان | شرح پروژه")\n    project_id = first[len("/factory create "):].strip()\n    title, goal = parts[1].strip(), parts[2].strip()
+    first = parts[0].strip()
+    prefix = "/factory create "
+    if not first.startswith(prefix):
+        raise ValueError("فرمت: /factory create شناسه | عنوان | شرح پروژه")
+    project_id = first[len(prefix):].strip()
+    title, goal = parts[1].strip(), parts[2].strip()
     if not PROJECT_RE.fullmatch(project_id):
         raise ValueError("شناسه پروژه فقط حروف انگلیسی، عدد، _ و - باشد.")
     return TaskManifest(
@@ -63,8 +67,7 @@ def handle_update(update: dict[str, Any], *, allowed_chat: str,
                  "/factory create شناسه | عنوان | شرح پروژه\n"
                  "/factory status شناسه‌وظیفه")
     elif text.startswith("/factory create "):
-        manifest = parse_create(text, chat_id,
-                                str(message.get("message_id", "")))
+        manifest = parse_create(text, chat_id, str(message.get("message_id", "")))
         task = ledger.create_task(manifest)
         reply = f"پروژه ثبت شد.\nTask: {task['id']}\nStatus: {task['state']}\nWorkspace: {task['workspace']}"
     elif text.startswith("/factory status "):
@@ -105,11 +108,9 @@ def make_handler(*, secret: str, allowed_chat: str, token: str,
             except (ValueError, KeyError, json.JSONDecodeError):
                 self.send_error(400, "Invalid update or command")
             except Exception:
-                # Do not leak bot tokens, request bodies or internal paths to HTTP clients.
                 self.send_error(502, "Telegram delivery or factory intake failed")
 
         def log_message(self, fmt, *args):
-            # Keep webhook payloads and user messages out of logs.
             return
     return Handler
 

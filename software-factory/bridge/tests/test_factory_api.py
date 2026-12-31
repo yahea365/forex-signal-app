@@ -179,6 +179,8 @@ class FactoryAPITests(unittest.TestCase):
         )
         self.assertEqual(attached["agent_job_id"], job_id)
         self.assertEqual(attached["repo_full_name"], "yahea365/product-job")
+        self.assertEqual(attached["stage"], "SPECIFICATION")
+        self.assertEqual(attached["owner_role"], "architect")
         self.assertEqual(list_task_events(self.db, task["id"])[0]["action"], "AGENT_JOB_ATTACHED")
 
     def test_agent_job_attach_rejects_another_telegram_user(self):

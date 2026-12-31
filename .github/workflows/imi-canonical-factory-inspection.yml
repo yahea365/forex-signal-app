@@ -277,6 +277,21 @@ jobs:
             if [ -r "$f" ]; then echo "--- $f"; sed -n '1,240p' "$f"; fi
           done
           echo "=== END POPEBOT JOB API INSPECTION ==="
+      - name: Inspect existing restricted imi-admin command surface (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_IMI_ADMIN_HELP' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== WRAPPER METADATA ==="
+          stat -c '%U:%G %a %n' /usr/local/sbin/imi-admin
+          echo "=== ALLOWED SUDO COMMANDS ==="
+          sudo -n -l 2>&1 || true
+          echo "=== WRAPPER HELP ==="
+          sudo -n /usr/local/sbin/imi-admin --help 2>&1 || true
+          sudo -n /usr/local/sbin/imi-admin help 2>&1 || true
+          echo "=== WRAPPER STATUS ==="
+          sudo -n /usr/local/sbin/imi-admin status 2>&1 || true
+          echo "=== WRAPPER INSPECTION COMPLETE ==="
       - name: Deploy multi-project Bridge API with database backup and service rollback
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
         shell: bash

@@ -155,6 +155,32 @@ jobs:
           PY
                 fi
               done
+              echo "=== POPEBOT DATA / TELEGRAM LINKAGE (READ ONLY) ==="
+              DATA="$BOTROOT/data"
+              if [ -d "$DATA" ]; then
+                find "$DATA" -maxdepth 3 -type f \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) -printf '%u:%g %m %s %p\n' 2>/dev/null | head -n 50
+                python3 - "$DATA" <<'PY'
+          import glob,os,sqlite3,sys
+          root=sys.argv[1]
+          for p in glob.glob(root+'/**/*.db',recursive=True)+glob.glob(root+'/**/*.sqlite*',recursive=True):
+              if not os.path.isfile(p) or p.endswith(('-wal','-shm')): continue
+              print("DB:",os.path.basename(p))
+              try:
+                  c=sqlite3.connect("file:"+p+"?mode=ro",uri=True,timeout=2)
+                  tabs=[r[0] for r in c.execute("select name from sqlite_master where type='table'")]
+                  print("TABLES:",",".join(tabs[:80]))
+                  if "user_channels" in tabs:
+                      cols=[r[1] for r in c.execute("pragma table_info(user_channels)")]
+                      print("USER_CHANNELS_COLUMNS:",",".join(cols))
+                      if "channel" in cols:
+                          print("CHANNEL_COUNTS:",list(c.execute("select channel,count(*) from user_channels group by channel")))
+                  c.close()
+              except Exception as e: print("DB_READ:",type(e).__name__)
+          PY
+              else echo "DATA_DIR_NOT_FOUND"; fi
+              echo "=== CONFIG TEMPLATES (KEY NAMES ONLY) ==="
+              if [ -r "$BOTROOT/.env.example" ]; then grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$BOTROOT/.env.example" | cut -d= -f1 | grep -Ei 'telegram|bot|app_url|database' || true; fi
+              if [ -r "$BOTROOT/event-handler/TRIGGERS.json" ]; then echo "TRIGGERS_JSON:"; cat "$BOTROOT/event-handler/TRIGGERS.json"; fi
               echo "=== CLOUDFLARED PROCESS ==="
               pgrep -a cloudflared || true
               echo "=== TELEGRAM API CHECK (TOKEN NEVER PRINTED) ==="

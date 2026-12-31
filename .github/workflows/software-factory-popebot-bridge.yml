@@ -148,6 +148,8 @@ jobs:
               if [ -d "$BOTROOT" ]; then
                 find "$BOTROOT" -maxdepth 2 -type f \( -name "compose.y*ml" -o -name "docker-compose.y*ml" -o -name ".env*" -o -name "package.json" -o -name "README*" \) -printf "%P\\n" | sort | sed -n "1,100p"
                 stat -c 'owner=%U group=%G mode=%a file=%n' "$BOTROOT/.env" "$BOTROOT/docker-compose.yml" 2>&1 || true
+              echo "=== POPEBOT COMPOSE IMAGE / BUILD / MOUNT TOPOLOGY (NO ENV VALUES) ==="
+              if [ -r "$BOTROOT/docker-compose.yml" ]; then grep -nE "^[[:space:]]*(services:|[A-Za-z0-9_-]+:|image:|build:|context:|dockerfile:|volumes:|-[[:space:]]*\.?/?[^#]*:)" "$BOTROOT/docker-compose.yml" | sed -E "s/(TOKEN|SECRET|PASSWORD|API_KEY)[^:]*:.*/\\1: [REDACTED]/Ig" | sed -n "1,160p"; fi
                 namei -l "$BOTROOT/.env" 2>&1 || true
                 (cd "$BOTROOT" && docker compose config --services 2>&1) || true
                 if [ "$ROOT_DOCKER" = "1" ]; then (cd "$BOTROOT" && sudo -n docker compose ps 2>&1) || true; fi

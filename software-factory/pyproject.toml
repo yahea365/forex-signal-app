@@ -1,0 +1,9 @@
+[project]
+name = "software-factory-workspace"
+version = "0.1.0"
+description = "Durable, scope-validated software factory task orchestration core"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

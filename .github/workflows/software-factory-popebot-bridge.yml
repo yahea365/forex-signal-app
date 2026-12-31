@@ -40,7 +40,7 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_COMMAND: ${{ inputs.command }}
-          COMMAND: ${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') }}
+          COMMAND: "${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') }}"
         run: |
           set -Eeuo pipefail
           case "$EVENT_NAME" in

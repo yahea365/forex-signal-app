@@ -166,11 +166,13 @@ class FactoryAPITests(unittest.TestCase):
             self.db, request_id="telegram-abcdefgh", project_id="imi",
             title="IMI task", goal="Test cancellation",
         )
-        with self.assertRaises(FactoryAPIError) as ctx:
-            cancel_task(
-                self.db, task["id"], user_id="u1", channel="telegram",
-                chat_id="c1", reason="stop",
-            )
+        missing_identity = Path(self.tmp.name) / "missing-chief.json"
+        with patch("factory_api._chief_identity_path", return_value=missing_identity):
+            with self.assertRaises(FactoryAPIError) as ctx:
+                cancel_task(
+                    self.db, task["id"], user_id="u1", channel="telegram",
+                    chat_id="c1", reason="stop",
+                )
         self.assertEqual(ctx.exception.code, "chief_authorization_required")
 
 

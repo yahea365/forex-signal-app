@@ -247,6 +247,81 @@ def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
         return _task_dict(row) or {}
 
 
+def _creator_or_chief(row: sqlite3.Row, user_id: str, channel: str, chat_id: str) -> bool:
+    if is_chief(user_id, channel, chat_id):
+        return True
+    expected = (
+        str(row["created_by_user_id"] or ""),
+        str(row["created_by_channel"] or ""),
+        str(row["created_by_chat_id"] or ""),
+    )
+    actual = (str(user_id), str(channel), str(chat_id))
+    return bool(expected[0] and expected[1] and expected[2]) and all(
+        hmac.compare_digest(a, b) for a, b in zip(expected, actual)
+    )
+
+
+def attach_agent_job(
+    db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
+    user_id: str, channel: str, chat_id: str,
+) -> dict[str, Any]:
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(agent_job_id)):
+        raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
+    if branch != f"agent-job/{agent_job_id}":
+        raise FactoryAPIError("invalid_agent_job_branch", "agent job branch does not match its id")
+    now = utc_now()
+    with db_session(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if not _creator_or_chief(row, user_id, channel, chat_id):
+            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach an agent job", 403)
+        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+            raise FactoryAPIError("task_not_runnable", "task is not eligible for an agent job", 409)
+        db.execute(
+            "UPDATE tasks SET agent_job_id=?,agent_job_branch=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+            (agent_job_id, branch, now, task_id, row["version"]),
+        )
+        details = {
+            "agent_job_id": agent_job_id, "branch": branch,
+            "repo_full_name": row["repo_full_name"], "project_id": row["project_id"],
+        }
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Popebot", "gateway", "AGENT_JOB_ATTACHED",
+             json.dumps(details, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+
+
+def block_task(
+    db_path: str | Path, task_id: str, *, user_id: str, channel: str,
+    chat_id: str, reason: str,
+) -> dict[str, Any]:
+    if not reason.strip() or len(reason) > 1000:
+        raise FactoryAPIError("reason_required", "a block reason is required")
+    now = utc_now()
+    with db_session(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if not _creator_or_chief(row, user_id, channel, chat_id):
+            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can block this task", 403)
+        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+            raise FactoryAPIError("task_not_blockable", "task cannot be blocked from its current stage", 409)
+        db.execute(
+            "UPDATE tasks SET stage='BLOCKED',version=version+1,updated_at=? WHERE id=? AND version=?",
+            (now, task_id, row["version"]),
+        )
+        details = {"reason": reason.strip(), "from": row["stage"], "to": "BLOCKED"}
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Popebot", "gateway", "TASK_BLOCKED",
+             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+
+
 def list_task_events(db_path: str | Path, task_id: str, limit: int = 100) -> list[dict[str, Any]]:
     limit = max(1, min(int(limit), 200))
     with db_connect(db_path) as db:

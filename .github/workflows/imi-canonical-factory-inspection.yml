@@ -357,6 +357,8 @@ jobs:
           echo "BRIDGE_ROLLBACK_RESTORED=1"
           EOF
           chmod 700 "$ROLLBACK"
+          bash -n "$ROLLBACK"
+          echo "ROLLBACK_SCRIPT_SYNTAX=PASS"
           echo "BACKUP_DB=$DB_BACKUP"
           echo "BACKUP_CODE=$CODE_BACKUP"
           echo "ROLLBACK=$ROLLBACK"

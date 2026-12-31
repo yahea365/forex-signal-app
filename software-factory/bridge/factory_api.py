@@ -499,7 +499,7 @@ def retry_task(
         if expected_version is not None and row["version"] != expected_version:
             raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
         db.execute(
-            "UPDATE tasks SET stage=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+            "UPDATE tasks SET stage=?,agent_job_id=NULL,agent_job_branch=NULL,version=version+1,updated_at=? WHERE id=? AND version=?",
             (target_stage, now, task_id, row["version"]),
         )
         details = {"reason": reason.strip(), "from": "BLOCKED", "to": target_stage, "channel": channel}

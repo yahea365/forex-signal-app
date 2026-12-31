@@ -30,17 +30,23 @@ jobs:
             find /opt/imi/factory -maxdepth 4 -type f \
               ! -path '*/.git/*' ! -path '*/__pycache__/*' \
               ! -name '.env' ! -name '.env.*' ! -iname '*secret*' ! -iname '*token*' \
-              -printf '%P\n' | sort | head -250
+              -printf '%P\n' | sort | sed -n '1,250p'
           fi
+          echo "=== FACTORYCTL SOURCE ==="
+          for f in /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n "1,260p" "$f"; fi
+          done
+          echo "=== FACTORY CONFIG KEY NAMES ONLY ==="
+          if [ -r /opt/imi/factory/config/factory.env ]; then sed -n "s/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p" /opt/imi/factory/config/factory.env | sort | sed -n "1,100p"; else echo "FACTORY_ENV_NOT_READABLE"; fi
           echo "=== FACTORY GIT STATE ==="
           if git -C /opt/imi/factory rev-parse --is-inside-work-tree >/dev/null 2>&1; then
             git -C /opt/imi/factory status --short --branch
             git -C /opt/imi/factory rev-parse HEAD
           else echo "NOT_A_GIT_CHECKOUT"; fi
           echo "=== FACTORYCTL HELP ==="
-          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl --help 2>&1 | head -100 || true; else echo "factoryctl missing or not executable"; fi
+          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl --help 2>&1 | sed -n '1,100p' || true; else echo "factoryctl missing or not executable"; fi
           echo "=== FACTORYCTL LIST (READ ONLY) ==="
-          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl list 2>&1 | head -160 || true; fi
+          if [ -x /opt/imi/factory/factoryctl ]; then /opt/imi/factory/factoryctl list 2>&1 | sed -n '1,160p' || true; fi
           echo "=== POPEBOT PACKAGE VERSION ==="
           if [ -f /home/imi-runner/.local/lib/node_modules/thepopebot/package.json ]; then
             node -e 'const p=require("/home/imi-runner/.local/lib/node_modules/thepopebot/package.json"); console.log(JSON.stringify({name:p.name,version:p.version},null,2))'
@@ -48,16 +54,16 @@ jobs:
           echo "=== POPEBOT PROJECT FILES (NAMES ONLY) ==="
           find /home/imi-runner/popebot-imi -maxdepth 3 -type f \
             ! -name '.env' ! -name '.env.*' ! -name '*.db' ! -name '*.sqlite*' \
-            ! -iname '*secret*' ! -iname '*token*' -printf '%P\n' 2>/dev/null | sort | head -180
+            ! -iname '*secret*' ! -iname '*token*' -printf '%P\n' 2>/dev/null | sort | sed -n '1,180p'
           echo "=== POPEBOT COMPOSE SERVICES ==="
           if [ -f /home/imi-runner/popebot-imi/docker-compose.yml ]; then
             (cd /home/imi-runner/popebot-imi && docker compose config --services 2>&1) || true
             (cd /home/imi-runner/popebot-imi && docker compose ps 2>&1) || true
           fi
           echo "=== RUNNER DOCKER CONTAINERS ==="
-          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>&1 | head -100 || true
+          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Ports}}|{{.Status}}' 2>&1 | sed -n '1,100p' || true
           echo "=== SYSTEMD SERVICES ==="
-          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -Ei 'popebot|factory|telegram|cloudflared' | head -80 || true
+          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -Ei 'popebot|factory|telegram|cloudflared' | sed -n '1,80p' || true
           echo "=== FACTORY BRIDGE SERVICE ==="
           systemctl show imi-factory-bridge.service \
             -p LoadState -p ActiveState -p SubState -p User -p Group \

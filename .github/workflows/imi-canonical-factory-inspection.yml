@@ -294,7 +294,7 @@ jobs:
           sudo -n /usr/local/sbin/imi-admin status 2>&1 || true
           echo "=== WRAPPER INSPECTION COMPLETE ==="
       - name: Prepare native Popebot Factory commands and restricted admin extension
-        if: "\${{ github.event.head_commit.message == 'FACTORY_CMD: PREPARE_POPEBOT_COMMANDS' }}"
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: PREPARE_POPEBOT_COMMANDS' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -306,6 +306,7 @@ jobs:
           TS="$(date -u +%Y%m%dT%H%M%SZ)"
           COMPOSE="$PROJECT/docker-compose.custom.yml"
           COMPOSE_BACKUP="$BACKUP_DIR/docker-compose.custom.yml.pre-factory-$TS"
+          PREP_OK=0
           mkdir -p "$BACKUP_DIR" "$PROJECT/custom-event-handler/commands" "$PROJECT/custom-event-handler/tools" "$PROJECT/agents/software-factory"
           test -d "$PROJECT" && test -w "$PROJECT"
           test -w "$BRIDGE"
@@ -313,6 +314,7 @@ jobs:
           command -v setfacl >/dev/null 2>&1 || { echo "BLOCKED: setfacl is not installed; no compose change made"; exit 2; }
           test -s "$COMPOSE"
           cp -p "$COMPOSE" "$COMPOSE_BACKUP"
+          trap 'rc=$?; if [ "$PREP_OK" != "1" ]; then cp -p "$COMPOSE_BACKUP" "$COMPOSE" 2>/dev/null || true; setfacl -x u:1001 "$BRIDGE/.bridge-token" 2>/dev/null || true; fi; exit "$rc"' EXIT
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/commands/"*.js "$PROJECT/custom-event-handler/commands/"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/tools/create-agent-job.js" "$PROJECT/custom-event-handler/tools/create-agent-job.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory/SYSTEM.md" "$PROJECT/agents/software-factory/SYSTEM.md"
@@ -320,440 +322,44 @@ jobs:
           install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/install-imi-admin-popebot.sh" "$BRIDGE/install-imi-admin-popebot.sh"
           bash -n "$BRIDGE/imi-admin-popebot.sh"
           bash -n "$BRIDGE/install-imi-admin-popebot.sh"
+          setfacl -m u:1001:r "$BRIDGE/.bridge-token"
           python3 - "$COMPOSE" <<'PY'
-          import pathlib, re, sys
+          import pathlib, sys
           path=pathlib.Path(sys.argv[1])
           lines=path.read_text().splitlines()
-          start=next((i for i,line in enumerate(lines) if re.match(r'^  event-handler:\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
-          SOURCE="$GITHUB_WORKSPACE/software-factory/bridge"
-          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
-          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
-          TS="$(date -u +%Y%m%dT%H%M%SZ)"
-          DB_BACKUP="$BACKUP_DIR/factory.db.pre-multiproject-$TS"
-          CODE_BACKUP="$BACKUP_DIR/bridge-code.pre-multiproject-$TS.tar.gz"
-          ROLLBACK="$BACKUP_DIR/restore-bridge-$TS.sh"
-          TMP="$(mktemp -d)"
-          DEPLOY_OK=0
-          trap 'rc=$?; if [ "$DEPLOY_OK" != "1" ]; then echo "DEPLOY_FAILED — automatic rollback"; bash "$ROLLBACK" "$DB_BACKUP" "$CODE_BACKUP" || true; fi; rm -rf "$TMP"; exit "$rc"' EXIT
-          test -d "$TARGET" && test -w "$TARGET"
-          test -r "$DB" && test -w "$DB"
-          mkdir -p "$BACKUP_DIR"
-          chmod 700 "$BACKUP_DIR"
-          test -s "$SOURCE/server.py" && test -s "$SOURCE/factory_api.py"
-          python3 -m py_compile "$SOURCE/server.py" "$SOURCE/factory_api.py"
-          PYTHONPATH="$SOURCE" python3 -m unittest discover -s "$SOURCE/tests" -p 'test_*.py' -v
-          python3 - "$DB" "$DB_BACKUP" <<'PY'
-          import sqlite3, sys
-          src=sqlite3.connect(sys.argv[1])
-          dst=sqlite3.connect(sys.argv[2])
-          src.backup(dst)
-          src.close()
-          dst.close()
-          PY
-          chmod 600 "$DB_BACKUP"
-          mkdir -p "$TMP/old-code"
-          cp -p "$TARGET/server.py" "$TMP/old-code/server.py"
-          if [ -f "$TARGET/factory_api.py" ]; then
-            cp -p "$TARGET/factory_api.py" "$TMP/old-code/factory_api.py"
-            echo "1" > "$TMP/old-code/factory_api.existed"
-          else
-            echo "0" > "$TMP/old-code/factory_api.existed"
-          fi
-          tar -czf "$CODE_BACKUP" -C "$TMP/old-code" .
-          chmod 600 "$CODE_BACKUP"
-          cat > "$ROLLBACK" <<'EOF'
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
-          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
-          DB_BACKUP="${1:?database backup path required}"
-          CODE_BACKUP="${2:?code backup path required}"
-          TMP_RB="$(mktemp -d)"
-          cleanup() { rm -rf "$TMP_RB"; }
-          trap cleanup EXIT
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
-          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
-            kill -KILL "$PID" 2>/dev/null || true
-            sleep 1
-          fi
-          tar -xzf "$CODE_BACKUP" -C "$TMP_RB"
-          install -m 644 "$TMP_RB/server.py" "$TARGET/server.py"
-          if [[ "$(cat "$TMP_RB/factory_api.existed")" == "1" ]]; then
-            install -m 644 "$TMP_RB/factory_api.py" "$TARGET/factory_api.py"
-          else
-            rm -f "$TARGET/factory_api.py"
-          fi
-          python3 - "$DB_BACKUP" "$DB" <<'PY'
-          import sqlite3, sys
-          src=sqlite3.connect(sys.argv[1])
-          dst=sqlite3.connect(sys.argv[2])
-          src.backup(dst)
-          src.close()
-          dst.close()
-          PY
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
-          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
-            kill -KILL "$PID" 2>/dev/null || true
-          fi
-          echo "BRIDGE_ROLLBACK_RESTORED=1"
-          EOF
-          chmod 700 "$ROLLBACK"
-          bash -n "$ROLLBACK"
-          echo "ROLLBACK_SCRIPT_SYNTAX=PASS"
-          echo "BACKUP_DB=$DB_BACKUP"
-          echo "BACKUP_CODE=$CODE_BACKUP"
-          echo "ROLLBACK=$ROLLBACK"
-          echo "=== INSTALL BRIDGE CODE ==="
-          install -m 644 "$SOURCE/server.py" "$TARGET/server.py"
-          install -m 644 "$SOURCE/factory_api.py" "$TARGET/factory_api.py"
-          python3 -m py_compile "$TARGET/server.py" "$TARGET/factory_api.py"
-          echo "=== RESTART EXISTING BRIDGE VIA ITS ON-FAILURE RESTART POLICY ==="
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value)"
-          test "$PID" -gt 1
-          test "$(ps -o user= -p "$PID" | xargs)" = "imi-runner"
-          kill -KILL "$PID"
-          HEALTH=0
-          for _ in $(seq 1 30); do
-            if curl -fsS --max-time 2 http://172.18.0.1:8091/health > "$TMP/health.json"; then
-              HEALTH=1
-              break
-            fi
-            sleep 1
-          done
-          test "$HEALTH" = "1"
-          python3 - "$TMP/health.json" <<'PY'
-          import json,sys
-          data=json.load(open(sys.argv[1]))
-          assert data.get("status")=="ok", data
-          assert data.get("api_version")==2, data
-          print("BRIDGE_HEALTH=PASS")
-          PY
-          python3 - "$DB" <<'PY'
-          import json,sqlite3,sys
-          db=sqlite3.connect(sys.argv[1])
-          out={
-            "tasks":db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
-            "audit":db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
-            "approvals":db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
-            "scope_counts":db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
-            "project_counts":db.execute("SELECT project_id,COUNT(*) FROM tasks GROUP BY project_id").fetchall(),
-            "foreign_key_violations":db.execute("PRAGMA foreign_key_check").fetchall(),
-            "project_id_column":any(r[1]=="project_id" for r in db.execute("PRAGMA table_info(tasks)")),
-          }
-          db.close()
-          assert out["tasks"]==9 and out["audit"]==17 and out["approvals"]==0, out
-          assert out["project_id_column"] and not out["foreign_key_violations"], out
-          print(json.dumps(out,default=str,sort_keys=True))
-          PY
-          python3 - "$TARGET/.bridge-token" <<'PY'
-          import json,sys,urllib.request
-          token=open(sys.argv[1]).read().strip()
-          req=urllib.request.Request("http://172.18.0.1:8091/projects",headers={"Authorization":"Bearer "+token})
-          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
-          assert isinstance(data.get("projects"),list), data
-          print("PROJECTS_API=PASS count="+str(len(data["projects"])))
-          req=urllib.request.Request("http://172.18.0.1:8091/tasks",headers={"Authorization":"Bearer "+token})
-          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
-          assert len(data.get("tasks",[]))==9, data
-          print("TASKS_API=PASS count="+str(len(data["tasks"])))
-          PY
-          DEPLOY_OK=1
-          echo "BRIDGE_DEPLOYMENT=SUCCESS"
-          echo "DB_BACKUP_SHA256=$(sha256sum "$DB_BACKUP" | awk '{print $1}')"
-          echo "CODE_BACKUP_SHA256=$(sha256sum "$CODE_BACKUP" | awk '{print $1}')"
-      - name: Deploy canonical Factory compatibility repair with backup and rollback
-        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          TARGET="/opt/imi/factory"
-          SOURCE="$GITHUB_WORKSPACE/software-factory/canonical"
-          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
-          TS="$(date -u +%Y%m%dT%H%M%SZ)"
-          BACKUP="$BACKUP_DIR/canonical-factory-scripts.pre-$TS.tar.gz"
-          ROLLBACK="$BACKUP_DIR/restore-canonical-factory-scripts-$TS.sh"
-          test -d "$TARGET" && test -w "$TARGET"
-          mkdir -p "$BACKUP_DIR"
-          chmod 700 "$BACKUP_DIR"
-          tar -czf "$BACKUP" -C "$TARGET" factoryctl create-project.sh build-test.sh run-project.sh
-          chmod 600 "$BACKUP"
-          SHA256="$(sha256sum "$BACKUP" | awk '{print $1}')"
-          cat > "$ROLLBACK" <<EOF
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          tar --no-same-owner -xzf "$BACKUP" -C "$TARGET"
-          chmod 755 "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
-          echo "ROLLBACK_RESTORED=$BACKUP"
-          EOF
-          chmod 700 "$ROLLBACK"
-          restore_on_error() {
-            rc=$?
-            trap - ERR
-            echo "DEPLOY_FAILED — restoring previous canonical scripts"
-            "$ROLLBACK" || true
-            exit "$rc"
-          }
-          trap restore_on_error ERR
-          for f in factoryctl create-project.sh build-test.sh run-project.sh; do
-            test -s "$SOURCE/$f"
-            bash -n "$SOURCE/$f"
-            install -m 755 "$SOURCE/$f" "$TARGET/$f"
-          done
-          bash -n "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
-          "$TARGET/factoryctl" build python-smoke
-          "$TARGET/factoryctl" status python-smoke
-          trap - ERR
-          echo "DEPLOYMENT=SUCCESS"
-          echo "BACKUP=$BACKUP"
-          echo "BACKUP_SHA256=$SHA256"
-          echo "ROLLBACK=$ROLLBACK"
-      - name: Build and test existing Python smoke project
-        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          /opt/imi/factory/factoryctl build python-smoke
-,line)),None)
+          start=next((i for i,line in enumerate(lines) if line.strip()=="event-handler:" and line.startswith("  ")),None)
           if start is None:
               raise SystemExit("event-handler service not found; compose file unchanged")
-          end=next((i for i in range(start+1,len(lines)) if re.match(r'^  [A-Za-z0-9_-]+:\s*        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
-          SOURCE="$GITHUB_WORKSPACE/software-factory/bridge"
-          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
-          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
-          TS="$(date -u +%Y%m%dT%H%M%SZ)"
-          DB_BACKUP="$BACKUP_DIR/factory.db.pre-multiproject-$TS"
-          CODE_BACKUP="$BACKUP_DIR/bridge-code.pre-multiproject-$TS.tar.gz"
-          ROLLBACK="$BACKUP_DIR/restore-bridge-$TS.sh"
-          TMP="$(mktemp -d)"
-          DEPLOY_OK=0
-          trap 'rc=$?; if [ "$DEPLOY_OK" != "1" ]; then echo "DEPLOY_FAILED — automatic rollback"; bash "$ROLLBACK" "$DB_BACKUP" "$CODE_BACKUP" || true; fi; rm -rf "$TMP"; exit "$rc"' EXIT
-          test -d "$TARGET" && test -w "$TARGET"
-          test -r "$DB" && test -w "$DB"
-          mkdir -p "$BACKUP_DIR"
-          chmod 700 "$BACKUP_DIR"
-          test -s "$SOURCE/server.py" && test -s "$SOURCE/factory_api.py"
-          python3 -m py_compile "$SOURCE/server.py" "$SOURCE/factory_api.py"
-          PYTHONPATH="$SOURCE" python3 -m unittest discover -s "$SOURCE/tests" -p 'test_*.py' -v
-          python3 - "$DB" "$DB_BACKUP" <<'PY'
-          import sqlite3, sys
-          src=sqlite3.connect(sys.argv[1])
-          dst=sqlite3.connect(sys.argv[2])
-          src.backup(dst)
-          src.close()
-          dst.close()
-          PY
-          chmod 600 "$DB_BACKUP"
-          mkdir -p "$TMP/old-code"
-          cp -p "$TARGET/server.py" "$TMP/old-code/server.py"
-          if [ -f "$TARGET/factory_api.py" ]; then
-            cp -p "$TARGET/factory_api.py" "$TMP/old-code/factory_api.py"
-            echo "1" > "$TMP/old-code/factory_api.existed"
-          else
-            echo "0" > "$TMP/old-code/factory_api.existed"
-          fi
-          tar -czf "$CODE_BACKUP" -C "$TMP/old-code" .
-          chmod 600 "$CODE_BACKUP"
-          cat > "$ROLLBACK" <<'EOF'
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
-          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
-          DB_BACKUP="${1:?database backup path required}"
-          CODE_BACKUP="${2:?code backup path required}"
-          TMP_RB="$(mktemp -d)"
-          cleanup() { rm -rf "$TMP_RB"; }
-          trap cleanup EXIT
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
-          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
-            kill -KILL "$PID" 2>/dev/null || true
-            sleep 1
-          fi
-          tar -xzf "$CODE_BACKUP" -C "$TMP_RB"
-          install -m 644 "$TMP_RB/server.py" "$TARGET/server.py"
-          if [[ "$(cat "$TMP_RB/factory_api.existed")" == "1" ]]; then
-            install -m 644 "$TMP_RB/factory_api.py" "$TARGET/factory_api.py"
-          else
-            rm -f "$TARGET/factory_api.py"
-          fi
-          python3 - "$DB_BACKUP" "$DB" <<'PY'
-          import sqlite3, sys
-          src=sqlite3.connect(sys.argv[1])
-          dst=sqlite3.connect(sys.argv[2])
-          src.backup(dst)
-          src.close()
-          dst.close()
-          PY
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
-          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
-            kill -KILL "$PID" 2>/dev/null || true
-          fi
-          echo "BRIDGE_ROLLBACK_RESTORED=1"
-          EOF
-          chmod 700 "$ROLLBACK"
-          bash -n "$ROLLBACK"
-          echo "ROLLBACK_SCRIPT_SYNTAX=PASS"
-          echo "BACKUP_DB=$DB_BACKUP"
-          echo "BACKUP_CODE=$CODE_BACKUP"
-          echo "ROLLBACK=$ROLLBACK"
-          echo "=== INSTALL BRIDGE CODE ==="
-          install -m 644 "$SOURCE/server.py" "$TARGET/server.py"
-          install -m 644 "$SOURCE/factory_api.py" "$TARGET/factory_api.py"
-          python3 -m py_compile "$TARGET/server.py" "$TARGET/factory_api.py"
-          echo "=== RESTART EXISTING BRIDGE VIA ITS ON-FAILURE RESTART POLICY ==="
-          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value)"
-          test "$PID" -gt 1
-          test "$(ps -o user= -p "$PID" | xargs)" = "imi-runner"
-          kill -KILL "$PID"
-          HEALTH=0
-          for _ in $(seq 1 30); do
-            if curl -fsS --max-time 2 http://172.18.0.1:8091/health > "$TMP/health.json"; then
-              HEALTH=1
-              break
-            fi
-            sleep 1
-          done
-          test "$HEALTH" = "1"
-          python3 - "$TMP/health.json" <<'PY'
-          import json,sys
-          data=json.load(open(sys.argv[1]))
-          assert data.get("status")=="ok", data
-          assert data.get("api_version")==2, data
-          print("BRIDGE_HEALTH=PASS")
-          PY
-          python3 - "$DB" <<'PY'
-          import json,sqlite3,sys
-          db=sqlite3.connect(sys.argv[1])
-          out={
-            "tasks":db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
-            "audit":db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
-            "approvals":db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
-            "scope_counts":db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
-            "project_counts":db.execute("SELECT project_id,COUNT(*) FROM tasks GROUP BY project_id").fetchall(),
-            "foreign_key_violations":db.execute("PRAGMA foreign_key_check").fetchall(),
-            "project_id_column":any(r[1]=="project_id" for r in db.execute("PRAGMA table_info(tasks)")),
-          }
-          db.close()
-          assert out["tasks"]==9 and out["audit"]==17 and out["approvals"]==0, out
-          assert out["project_id_column"] and not out["foreign_key_violations"], out
-          print(json.dumps(out,default=str,sort_keys=True))
-          PY
-          python3 - "$TARGET/.bridge-token" <<'PY'
-          import json,sys,urllib.request
-          token=open(sys.argv[1]).read().strip()
-          req=urllib.request.Request("http://172.18.0.1:8091/projects",headers={"Authorization":"Bearer "+token})
-          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
-          assert isinstance(data.get("projects"),list), data
-          print("PROJECTS_API=PASS count="+str(len(data["projects"])))
-          req=urllib.request.Request("http://172.18.0.1:8091/tasks",headers={"Authorization":"Bearer "+token})
-          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
-          assert len(data.get("tasks",[]))==9, data
-          print("TASKS_API=PASS count="+str(len(data["tasks"])))
-          PY
-          DEPLOY_OK=1
-          echo "BRIDGE_DEPLOYMENT=SUCCESS"
-          echo "DB_BACKUP_SHA256=$(sha256sum "$DB_BACKUP" | awk '{print $1}')"
-          echo "CODE_BACKUP_SHA256=$(sha256sum "$CODE_BACKUP" | awk '{print $1}')"
-      - name: Deploy canonical Factory compatibility repair with backup and rollback
-        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          TARGET="/opt/imi/factory"
-          SOURCE="$GITHUB_WORKSPACE/software-factory/canonical"
-          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
-          TS="$(date -u +%Y%m%dT%H%M%SZ)"
-          BACKUP="$BACKUP_DIR/canonical-factory-scripts.pre-$TS.tar.gz"
-          ROLLBACK="$BACKUP_DIR/restore-canonical-factory-scripts-$TS.sh"
-          test -d "$TARGET" && test -w "$TARGET"
-          mkdir -p "$BACKUP_DIR"
-          chmod 700 "$BACKUP_DIR"
-          tar -czf "$BACKUP" -C "$TARGET" factoryctl create-project.sh build-test.sh run-project.sh
-          chmod 600 "$BACKUP"
-          SHA256="$(sha256sum "$BACKUP" | awk '{print $1}')"
-          cat > "$ROLLBACK" <<EOF
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          tar --no-same-owner -xzf "$BACKUP" -C "$TARGET"
-          chmod 755 "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
-          echo "ROLLBACK_RESTORED=$BACKUP"
-          EOF
-          chmod 700 "$ROLLBACK"
-          restore_on_error() {
-            rc=$?
-            trap - ERR
-            echo "DEPLOY_FAILED — restoring previous canonical scripts"
-            "$ROLLBACK" || true
-            exit "$rc"
-          }
-          trap restore_on_error ERR
-          for f in factoryctl create-project.sh build-test.sh run-project.sh; do
-            test -s "$SOURCE/$f"
-            bash -n "$SOURCE/$f"
-            install -m 755 "$SOURCE/$f" "$TARGET/$f"
-          done
-          bash -n "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
-          "$TARGET/factoryctl" build python-smoke
-          "$TARGET/factoryctl" status python-smoke
-          trap - ERR
-          echo "DEPLOYMENT=SUCCESS"
-          echo "BACKUP=$BACKUP"
-          echo "BACKUP_SHA256=$SHA256"
-          echo "ROLLBACK=$ROLLBACK"
-      - name: Build and test existing Python smoke project
-        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE' }}"
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          test "$(id -un)" = "imi-runner"
-          test "$(hostname -s)" = "azar"
-          /opt/imi/factory/factoryctl build python-smoke
-,lines[i])),len(lines))
+          end=next((i for i in range(start+1,len(lines)) if lines[i].startswith("  ") and not lines[i].startswith("   ") and lines[i].strip().endswith(":")),len(lines))
           section=lines[start:end]
-          volume_anchor=next((i for i,line in enumerate(section) if '/var/run/docker.sock:/var/run/docker.sock' in line),None)
-          env_anchor=next((i for i,line in enumerate(section) if 'TRAEFIK_CONFIG_DIR=/traefik-config' in line),None)
-          if volume_anchor is None or env_anchor is None:
-              raise SystemExit("Expected event-handler volume/environment anchors not found; compose file unchanged")
+          volume_anchor=next((i for i,line in enumerate(section) if "/var/run/docker.sock:/var/run/docker.sock" in line),None)
+          if volume_anchor is None:
+              raise SystemExit("event-handler Docker socket volume not found; compose file unchanged")
           mounts=[
             "      - ./custom-event-handler/commands:/app/node_modules/thepopebot/lib/channels/commands:ro",
             "      - ./custom-event-handler/tools/create-agent-job.js:/app/node_modules/thepopebot/lib/tools/create-agent-job.js:ro",
             "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro",
           ]
+          for line in reversed(mounts):
+              if line not in section:
+                  section.insert(volume_anchor+1,line)
+          env_anchor=next((i for i,line in enumerate(section) if "TRAEFIK_CONFIG_DIR=/traefik-config" in line),None)
+          if env_anchor is None:
+              raise SystemExit("event-handler environment anchor not found; compose file unchanged")
           envs=[
             "      - FACTORY_BRIDGE_URL=http://172.18.0.1:8091",
             "      - FACTORY_BRIDGE_TOKEN_FILE=/run/secrets/imi-factory-bridge-token",
             "      - FACTORY_BASE_BRANCH=factory-workspace-completion-2026-12-31",
           ]
-          for line in reversed(mounts):
-              if line not in section:
-                  section.insert(volume_anchor+1,line)
           for line in reversed(envs):
               if line not in section:
                   section.insert(env_anchor+1,line)
           lines[start:end]=section
-          path.write_text("\n".join(lines)+"\n")
+          path.write_text(chr(10).join(lines)+chr(10))
           print("Popebot event-handler compose override prepared; no container was restarted.")
           PY
-          setfacl -m u:1001:r "$BRIDGE/.bridge-token"
           echo "=== PREPARED COMMAND FILES ==="
-          find "$PROJECT/custom-event-handler" -maxdepth 3 -type f -printf '%P %m\n' | sort
+          find "$PROJECT/custom-event-handler" -maxdepth 3 -type f -print | sort
           echo "=== FACTORY EXECUTION SCOPE ==="
           test -s "$PROJECT/agents/software-factory/SYSTEM.md" && echo "SYSTEM_MD=READY"
           echo "=== COMPOSE OVERRIDE ADDED ==="
@@ -763,6 +369,7 @@ jobs:
           echo "COMPOSE_BACKUP=$COMPOSE_BACKUP"
           echo "POPEBOT_COMMANDS_PREPARED=1"
           echo "NOTE: active event-handler container not recreated by this preparation step."
+          PREP_OK=1
       - name: Deploy multi-project Bridge API with database backup and service rollback
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
         shell: bash

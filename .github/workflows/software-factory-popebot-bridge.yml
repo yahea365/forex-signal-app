@@ -86,6 +86,9 @@ jobs:
               echo "=== FACTORY V2 MANIFEST CONTRACT ==="
               MANIFEST_SOURCE="/home/imi-runner/imi-runtime/software-factory/v2/current/software_factory_v2/task_manifest.py"
               if [ -r "$MANIFEST_SOURCE" ]; then sed -n "1,260p" "$MANIFEST_SOURCE"; else echo "manifest source missing"; fi
+              ENGINE_SOURCE="/home/imi-runner/imi-runtime/software-factory/v2/current/software_factory_v2/engine.py"
+              echo "=== FACTORY V2 ENGINE CONTRACT ==="
+              if [ -r "$ENGINE_SOURCE" ]; then sed -n "1,420p" "$ENGINE_SOURCE"; else echo "engine source missing"; fi
               echo "=== INSTALLED POPEBOT COMMAND REGISTRY ==="
               POPEBOT_SOURCE="/home/imi-runner/.local/lib/node_modules/thepopebot"
               for f in lib/channels/commands/index.js lib/channels/commands/verify.js lib/channels/telegram.js; do

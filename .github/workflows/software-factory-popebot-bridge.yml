@@ -277,6 +277,7 @@ jobs:
           set -Eeuo pipefail
           DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
           SERVICE="imi-factory-bridge.service"
+          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/v2/backups"
           BACKUP="${1:-}"
           case "$BACKUP" in
             "$BACKUP_DIR"/factory.db.pre-yah9.*.sqlite3) ;;
@@ -347,6 +348,7 @@ jobs:
           echo "SERVICE_REMAINS_STOPPED=YES"
           SH
             chmod 700 "$BACKUP_DIR/restore_factory_db.sh"
+            bash -n "$BACKUP_DIR/restore_factory_db.sh"
             echo "BACKUP_CREATED=$BACKUP"
             echo "BACKUP_METADATA=$BACKUP.json"
             echo "ROLLBACK_SCRIPT=$BACKUP_DIR/restore_factory_db.sh"

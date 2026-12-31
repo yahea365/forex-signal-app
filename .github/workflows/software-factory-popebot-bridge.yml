@@ -127,6 +127,8 @@ jobs:
                 sudo -n /usr/local/sbin/imi-admin 2>&1 || true
               fi
               if sudo -n /usr/local/sbin/imi-admin --help >/dev/null 2>&1; then sudo -n /usr/local/sbin/imi-admin --help 2>&1 | head -n 80; else echo "No passwordless access to imi-admin help"; fi
+              echo "=== RESTRICTED IMI ADMIN STATUS (READ ONLY) ==="
+              timeout 8 sudo -n /usr/local/sbin/imi-admin status 2>&1 || true
               id
               id -nG
               docker context show 2>&1 || true

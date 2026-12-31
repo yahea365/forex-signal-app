@@ -32,7 +32,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
-          test "$(hostname)" = "azar.win2612211"
+          test "$(hostname -s)" = "azar"
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"

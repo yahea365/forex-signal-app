@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="${FACTORY_ROOT:-/opt/imi/factory}"
+PROJECT_RE='^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$'
+
+usage() {
+  cat <<'EOF'
+IMI SOFTWARE FACTORY — CANONICAL CLI
+Usage:
+  factoryctl help
+  factoryctl create NAME [python]
+  factoryctl build NAME
+  factoryctl pipeline NAME
+  factoryctl list | projects
+  factoryctl status [NAME]
+  factoryctl logs NAME
+
+Task cancellation, retries and approvals belong to the durable Factory V2
+ledger/Bridge and are intentionally not emulated by this project-directory CLI.
+EOF
+}
+
+valid_project() {
+  [[ "${1:-}" =~ $PROJECT_RE ]] || {
+    echo "ERROR: Invalid project name" >&2
+    return 2
+  }
+}
+
+latest_log() {
+  local name="$1"
+  find "$ROOT/logs" -maxdepth 1 -type f -name "$name-*.log" -printf '%T@ %p\n' 2>/dev/null |
+    sort -nr | sed -n '1{s/^[^ ]* //;p;}'
+}
+
+case "${1:-help}" in
+  help|-h|--help)
+    usage
+    ;;
+  create)
+    [[ $# -ge 2 && $# -le 3 ]] || { echo "Usage: factoryctl create NAME [python]" >&2; exit 2; }
+    valid_project "$2"
+    "$ROOT/create-project.sh" "$2" "${3:-python}"
+    ;;
+  build)
+    [[ $# -eq 2 ]] || { echo "Usage: factoryctl build NAME" >&2; exit 2; }
+    valid_project "$2"
+    mkdir -p "$ROOT/logs"
+    LOG="$ROOT/logs/$2-$(date -u +%Y%m%dT%H%M%SZ).log"
+    "$ROOT/build-test.sh" "$2" 2>&1 | tee "$LOG"
+    echo "REPORT=$LOG"
+    ;;
+  pipeline)
+    [[ $# -eq 2 ]] || { echo "Usage: factoryctl pipeline NAME" >&2; exit 2; }
+    valid_project "$2"
+    mkdir -p "$ROOT/logs"
+    LOG="$ROOT/logs/$2-pipeline-$(date -u +%Y%m%dT%H%M%SZ).log"
+    {
+      if [[ -d "$ROOT/projects/$2" ]]; then
+        echo "PROJECT_EXISTS=$2"
+      else
+        "$ROOT/create-project.sh" "$2" python
+      fi
+      "$ROOT/build-test.sh" "$2"
+      echo "FACTORY_PIPELINE=SUCCESS"
+    } 2>&1 | tee "$LOG"
+    echo "REPORT=$LOG"
+    ;;
+  list|projects)
+    [[ $# -le 1 ]] || { echo "Usage: factoryctl list|projects" >&2; exit 2; }
+    if [[ -d "$ROOT/projects" ]]; then
+      find "$ROOT/projects" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort
+    fi
+    ;;
+  status)
+    [[ $# -le 2 ]] || { echo "Usage: factoryctl status [NAME]" >&2; exit 2; }
+    if [[ $# -eq 1 ]]; then
+      exec "$0" list
+    fi
+    valid_project "$2"
+    PROJECT_DIR="$ROOT/projects/$2"
+    [[ -d "$PROJECT_DIR" ]] || { echo "NOT_FOUND=$2"; exit 1; }
+    echo "PROJECT=$2"
+    echo "STATE=PRESENT"
+    echo "PATH=$PROJECT_DIR"
+    LOG="$(latest_log "$2" || true)"
+    if [[ -n "$LOG" ]]; then
+      echo "LATEST_LOG=$LOG"
+      grep -E 'RESULT=|BUILD_FAILED|TEST_FAILED|FACTORY_PIPELINE=' "$LOG" | tail -5 || true
+    else
+      echo "LATEST_LOG=NONE"
+    fi
+    ;;
+  logs)
+    [[ $# -eq 2 ]] || { echo "Usage: factoryctl logs NAME" >&2; exit 2; }
+    valid_project "$2"
+    LOG="$(latest_log "$2" || true)"
+    [[ -n "$LOG" && -r "$LOG" ]] || { echo "NO_LOGS=$2"; exit 1; }
+    echo "LOG=$LOG"
+    tail -n 100 "$LOG"
+    ;;
+  *)
+    echo "ERROR: Unknown command: $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,1 @@
+Run the canonical Factory unit and integration tests for the new independent audit/QA worker before any deployment.

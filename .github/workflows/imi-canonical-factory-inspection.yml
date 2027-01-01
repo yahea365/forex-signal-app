@@ -653,6 +653,7 @@ jobs:
           """
           s = s[:start] + health + s[end:]
           s = s.replace("name={{.Name}} image={{.Config.Image}} state={{.State.Status}} user={{.Config.User}}", "name={{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{.State.Health.Status}} user={{.Config.User}}")
+          s = s.replace('dc ps -q "$SERVICE" | head -1', 'docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1')
           if 'TEMP_TRAEFIK_ENV=0' not in s:
               if needle not in s: raise SystemExit('expected helper insertion point missing')
               pos = s.index(needle) + len(needle)

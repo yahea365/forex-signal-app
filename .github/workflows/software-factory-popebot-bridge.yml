@@ -213,6 +213,13 @@ jobs:
                 find "$BOTROOT" -maxdepth 2 -type f \( -name "compose.y*ml" -o -name "docker-compose.y*ml" -o -name ".env*" -o -name "package.json" -o -name "README*" \) -printf "%P\\n" | sort | sed -n "1,100p"
                 stat -c 'owner=%U group=%G mode=%a file=%n' "$BOTROOT/.env" "$BOTROOT/docker-compose.yml" 2>&1 || true
               echo "=== POPEBOT COMPOSE IMAGE / BUILD / MOUNT TOPOLOGY (NO ENV VALUES) ==="
+              for F in "$BOTROOT/docker-compose.yml" "$BOTROOT/docker-compose.custom.yml"; do
+                echo "--- COMPOSE FILE: $F"
+                if [ -r "$F" ]; then
+                  grep -nE 'env_file:|depends_on:|profiles:|container_name:|^[[:space:]]*-[[:space:]]*\.env' "$F" | head -n 100 || true
+                  sed -n '1,110p' "$F" | sed -E 's/((TOKEN|SECRET|PASSWORD|API_KEY|ACCESS_TOKEN)[^:]*:).*/\1 [REDACTED]/Ig' | sed -E 's/(ACCESS_TOKEN=).*/\1[REDACTED]/Ig'
+                else echo "UNREADABLE_OR_MISSING"; fi
+              done
               if [ -r "$BOTROOT/docker-compose.yml" ]; then grep -nE "^[[:space:]]*(services:|[A-Za-z0-9_-]+:|image:|build:|context:|dockerfile:|volumes:|-[[:space:]]*\.?/?[^#]*:)" "$BOTROOT/docker-compose.yml" | sed -E "s/(TOKEN|SECRET|PASSWORD|API_KEY)[^:]*:.*/\\1: [REDACTED]/Ig" | sed -n "1,160p"; fi
                 namei -l "$BOTROOT/.env" 2>&1 || true
                 (cd "$BOTROOT" && docker compose config --services 2>&1) || true

@@ -27,6 +27,7 @@ on:
           - popebot-apply-start-mounts
           - popebot-activate-start-mounts
           - popebot-patch-default-compose
+          - popebot-repair-compose-newlines
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -63,14 +64,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-repair-compose-newlines"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-repair-compose-newlines|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -199,6 +200,34 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-repair-compose-newlines" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/popebot-imi"
+            COMPOSE="$ROOT/docker-compose.yml"
+            BACKUP="$COMPOSE.before-compose-newline-repair.$(date -u +%Y%m%dT%H%M%SZ)"
+            cp -a "$COMPOSE" "$BACKUP"
+            python3 - "$COMPOSE" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          s=p.read_text(encoding="utf-8")
+          before=s.count(chr(92)+"n")
+          if before:
+              s=s.replace(chr(92)+"n","\\n")
+              p.write_text(s,encoding="utf-8")
+          print("LITERAL_BACKSLASH_N_REPLACED",before)
+          PY
+            echo "=== VERIFIED LIVE MOUNTS ==="
+            grep -n -E 'custom-event-handler/(telegram\.js|telegram-response\.js)' "$COMPOSE"
+            echo "=== DEPLOY THROUGH RESTRICTED HELPER ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-deploy
+            echo "=== TELEGRAM STATUS ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "POPEBOT_COMPOSE_REPAIRED_AND_DEPLOYED=YES"
+            echo "BACKUP=$BACKUP"
             exit 0
           fi
 

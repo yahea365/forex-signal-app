@@ -295,6 +295,17 @@ jobs:
                   esac
                 done < <(find "$CMDROOT" -maxdepth 2 -type f)
               else echo "CUSTOM_COMMAND_DIRECTORY_NOT_FOUND"; fi
+              echo "=== POPEBOT SOURCE CONTROL STATE ==="
+              if git -C "$BOTROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                echo "GIT_BRANCH=$(git -C "$BOTROOT" branch --show-current)"
+                echo "GIT_HEAD=$(git -C "$BOTROOT" rev-parse HEAD)"
+                git -C "$BOTROOT" status --short
+              else echo "POPEBOT_DIRECTORY_NOT_A_GIT_WORKTREE"; fi
+              echo "=== AGENT BACKEND / CONFIG SOURCE ==="
+              for F in "$BOTROOT/tools/docker.js" "$BOTROOT/tools/github.js" "$BOTROOT/config.js" "$BOTROOT/ai/helper-llm.js" "$BOTROOT/custom-event-handler/base.js"; do
+                echo "--- $F"
+                if [ -r "$F" ]; then sed -n "1,360p" "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
+              done
               echo "=== FACTORY COMPLETION / AGENT JOB TOOL SOURCE ==="
               for F in "$BOTROOT/custom-event-handler/tools/factory-completion.js" "$BOTROOT/custom-event-handler/tools/create-agent-job.js"; do
                 echo "--- $F"

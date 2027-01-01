@@ -301,6 +301,10 @@ jobs:
                 if [ -r "$F" ]; then
                   if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
                   sed -n "1,520p" "$F"
+                  if [ "$F" = "$BOTROOT/custom-event-handler/tools/create-agent-job.js" ]; then
+                    echo "--- CREATE_AGENT_JOB_LINES_521_TO_1040"
+                    sed -n "521,1040p" "$F"
+                  fi
                 else echo "NOT_FOUND_OR_UNREADABLE"; fi
               done
               echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="

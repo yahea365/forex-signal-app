@@ -21,6 +21,7 @@ on:
           - popebot-deploy
           - popebot-restart
           - bridge-api-readonly
+          - telegram-intent-fix
   push:
     branches: [main]
     paths:
@@ -53,14 +54,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory telegram-intent-fix") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly|telegram-intent-fix) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -78,6 +79,104 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+
+          if [ "$COMMAND" = "/factory telegram-intent-fix" ]; then
+            set -Eeuo pipefail
+            BOTROOT="/home/imi-runner/popebot-imi"
+            FILE="$BOTROOT/custom-event-handler/telegram-response.js"
+            TEST_FILE="$BOTROOT/custom-event-handler/telegram-response.test.js"
+            BACKUP="$FILE.pre-natural-intent-$(date -u +%Y%m%dT%H%M%SZ).bak"
+            TEST_BACKUP=""
+            cp -a "$FILE" "$BACKUP"
+            if [ -e "$TEST_FILE" ]; then
+              TEST_BACKUP="$TEST_FILE.pre-natural-intent-$(date -u +%Y%m%dT%H%M%SZ).bak"
+              cp -a "$TEST_FILE" "$TEST_BACKUP"
+            fi
+            rollback() {
+              cp -a "$BACKUP" "$FILE"
+              if [ -n "$TEST_BACKUP" ]; then cp -a "$TEST_BACKUP" "$TEST_FILE"; else rm -f "$TEST_FILE"; fi
+              echo "SOURCE_ROLLBACK=RESTORED"
+              sudo -n /usr/local/sbin/imi-admin popebot-deploy || echo "CONTAINER_ROLLBACK=FAILED"
+            }
+            python3 - "$FILE" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          start = source.index("export function normalizeFactoryIntent(")
+          end = source.index("\n}", start) + 2
+          replacement = r"""export function normalizeFactoryIntent(text, messageId) {
+            const value = String(text || '').trim();
+            if (!value || value.startsWith('/')) return value;
+            const lower = value.toLocaleLowerCase('fa');
+            const explicit = value.match(/^(?:کارخانه|factory)\s*(?:[:：]\s*)?(?:بساز|ساخت|ایجاد)\s*[:：-]?\s*(.+)$/i);
+            const persianProduct = /نرم[\s‌-]?افزار|اپلیکیشن|سامانه|سیستم|برنامه|پلتفرم|وب[\s‌-]?سایت/i.test(value);
+            const persianBuildVerb = /(?:بساز|بسازم|بسازید|ایجاد\s+کن(?:م|ید)?|تولید\s+کن(?:م|ید)?|پیاده[\s‌-]?سازی\s+کن(?:م|ید)?|طراحی\s+(?:و\s+)?بساز|راه[\s‌-]?اندازی\s+کن(?:م|ید)?)\s*[.!؟?]?$/i.test(value);
+            const englishProduct = /\b(?:software|application|app|system|platform|website|web\s+app)\b/i.test(value);
+            const englishBuildVerb = /\b(?:build|create|develop|implement|make)\b/i.test(value);
+            const naturalBuild = (persianProduct && persianBuildVerb) || (englishProduct && englishBuildVerb);
+            if ((explicit || naturalBuild) && messageId !== undefined && messageId !== null) {
+              const numericId = String(messageId).replace(/\D/g, '').slice(-12);
+              if (!numericId) return value;
+              const goal = explicit ? explicit[1].trim() : value;
+              return '/factory create tg-' + numericId + ' ' + goal;
+            }
+            if (/(وضعیت|گزارش|آخرین مرحله|مرحله بعدی)/.test(lower) && /(کارخانه|factory)/i.test(lower)) {
+              return '/factory status';
+            }
+            if (/(فهرست|لیست|نمایش)/.test(lower) && /(پروژه|پروژه‌ها|factory)/i.test(lower)) {
+              return '/factory projects';
+            }
+            return value;
+          }"""
+          path.write_text(source[:start] + replacement + source[end:], encoding="utf-8")
+          print("NATURAL_LANGUAGE_FACTORY_INTENT_PATCH=APPLIED")
+          PY
+            cat > "$TEST_FILE" <<'TEST'
+          import { test } from 'node:test';
+          import assert from 'node:assert/strict';
+          import { normalizeFactoryIntent } from './telegram-response.js';
+
+          test('Persian product-build request routes to Factory create', () => {
+            const input = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
+            assert.equal(normalizeFactoryIntent(input, 12345), '/factory create tg-12345 ' + input);
+          });
+
+          test('Existing explicit Factory build request remains compatible', () => {
+            assert.equal(normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345), '/factory create tg-12345 یک سامانه مدیریت فروش');
+          });
+
+          test('English product-build request routes to Factory create', () => {
+            const input = 'Build a professional sales management software with admin panel and reporting';
+            assert.equal(normalizeFactoryIntent(input, 98765), '/factory create tg-98765 ' + input);
+          });
+
+          test('Ordinary chat is not intercepted', () => {
+            const input = 'سلام، امروز بازار چه خبر؟';
+            assert.equal(normalizeFactoryIntent(input, 12345), input);
+          });
+
+          test('Native slash commands are preserved', () => {
+            assert.equal(normalizeFactoryIntent('/factory status', 12345), '/factory status');
+          });
+
+          test('Natural build without a message id is not rewritten', () => {
+            const input = 'یک نرم‌افزار مدیریت فروش بساز';
+            assert.equal(normalizeFactoryIntent(input, null), input);
+          });
+          TEST
+            node --check "$FILE"
+            (cd "$BOTROOT/custom-event-handler" && node --test telegram-response.test.js)
+            echo "Popebot Factory natural-language parser tests passed; backup=$BACKUP"
+            if sudo -n /usr/local/sbin/imi-admin popebot-deploy; then
+              echo "POPEBOT_INTENT_PATCH_DEPLOY=SUCCESS"
+              sudo -n /usr/local/sbin/imi-admin popebot-status
+            else
+              echo "POPEBOT_INTENT_PATCH_DEPLOY=FAILED; restoring source and previous container"
+              rollback
+              exit 1
+            fi
+            exit 0
+          fi
 
           if [ "$COMMAND" = "/factory bridge-api-readonly" ]; then
             set -Eeuo pipefail

@@ -6,12 +6,26 @@ import json
 import re
 import secrets
 import sqlite3
+import sys
 import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+V2_PACKAGE_ROOT = Path(__file__).resolve().parents[1] / "v2" / "current"
+if str(V2_PACKAGE_ROOT) not in sys.path:
+    sys.path.insert(0, str(V2_PACKAGE_ROOT))
+
+from software_factory_v2.engine import (
+    attach_worker_lease as engine_attach_worker_lease,
+    complete_worker_lease as engine_complete_worker_lease,
+    list_worker_leases as engine_list_worker_leases,
+    recover_expired_worker_leases as engine_recover_expired_worker_leases,
+    transition_task as engine_transition_task,
+)
+from software_factory_v2.task_manifest import dispatch_manifest_data
 
 BASE = Path("/home/imi-runner/imi-runtime/software-factory/bridge")
 PROJECTS = Path("/opt/imi/factory/projects")
@@ -63,6 +77,28 @@ def db_session(db_path: str | Path):
         db.close()
 
 
+def _ensure_worker_leases_schema(db: sqlite3.Connection) -> None:
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS worker_leases (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES tasks(id),
+      job_id TEXT NOT NULL UNIQUE,
+      job_role TEXT NOT NULL CHECK(job_role IN ('implementation','audit')),
+      branch TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('ACTIVE','COMPLETED','FAILED','CANCELLED','EXPIRED')),
+      lease_expires_at TEXT NOT NULL,
+      heartbeat_at TEXT NOT NULL,
+      attempt INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS worker_leases_active_role_unique
+      ON worker_leases(task_id,job_role) WHERE status='ACTIVE';
+    CREATE INDEX IF NOT EXISTS worker_leases_expiry_idx
+      ON worker_leases(status,lease_expires_at);
+    """)
+
+
 def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
     """Add project_id and a generic project scope without losing existing IMI rows."""
     db = sqlite3.connect(str(db_path), timeout=30)
@@ -81,10 +117,13 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
         }
         if required_cols.issubset(cols) and "FACTORY_PROJECT" in table_sql:
             db.execute("PRAGMA foreign_keys=ON")
+            _ensure_worker_leases_schema(db)
+            db.execute("PRAGMA user_version=1")
+            db.commit()
             violations = db.execute("PRAGMA foreign_key_check").fetchall()
             if violations:
                 raise FactoryAPIError("foreign_key_violation", "Factory database foreign-key check failed", 500)
-            return {"migrated": False, "reason": "already_current"}
+            return {"migrated": False, "reason": "already_current", "schema_version": 1}
 
         old_indexes = db.execute(
             "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='tasks' AND sql IS NOT NULL"
@@ -148,6 +187,9 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
             db.execute(sql)
         db.commit()
         db.execute("PRAGMA foreign_keys=ON")
+        _ensure_worker_leases_schema(db)
+        db.execute("PRAGMA user_version=1")
+        db.commit()
         violations = db.execute("PRAGMA foreign_key_check").fetchall()
         if violations:
             raise FactoryAPIError("foreign_key_violation", "Factory database foreign-key check failed", 500)
@@ -155,6 +197,7 @@ def migrate_multi_project_schema(db_path: str | Path) -> dict[str, Any]:
             "migrated": True, "project_id_default": "imi",
             "scope_values": ["IMI_ONLY", "FACTORY_PROJECT"],
             "added_columns": sorted(required_cols),
+            "schema_version": 1,
         }
     except Exception:
         if db.in_transaction:
@@ -188,55 +231,40 @@ def create_factory_task(
         raise FactoryAPIError("invalid_project_id", "project_id is invalid")
     if not isinstance(title, str) or not title.strip() or len(title) > 160:
         raise FactoryAPIError("invalid_title", "title is invalid")
-    if not isinstance(goal, str) or not goal.strip() or len(goal) > 4000:
+    if not isinstance(goal, str) or not goal.strip() or len(goal) > 2000:
         raise FactoryAPIError("invalid_goal", "goal is invalid")
-
     project_id = project_id.lower()
-    if repo_full_name is not None:
-        if not isinstance(repo_full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name):
-            raise FactoryAPIError("invalid_repo", "repo_full_name is invalid")
-    scope = "IMI_ONLY" if project_id == "imi" else "FACTORY_PROJECT"
-    now = utc_now()
-    task_id = str(uuid.uuid4())
-    details = {
-        "scope": scope, "project_id": project_id, "request_id": request_id,
-        "repo_full_name": repo_full_name,
+    if project_id == "imi":
+        scope = "IMI_ONLY"
+        repo_full_name = None
+    else:
+        scope = "FACTORY_PROJECT"
+        if not isinstance(repo_full_name, str) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name
+        ):
+            raise FactoryAPIError("invalid_repo", "repo_full_name is required for a product project")
+    manifest = {
+        "operation": "create_task",
+        "request_id": request_id,
+        "title": title.strip(),
+        "goal": goal.strip(),
+        "scope": scope,
     }
-    with db_session(db_path) as db:
-        inserted = db.execute(
-            """INSERT OR IGNORE INTO tasks
-               (id,request_id,title,goal,scope,project_id,repo_full_name,
-                created_by_user_id,created_by_channel,created_by_chat_id,
-                stage,owner_role,executor,implementation_sha,evidence_json,version,
-                created_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (task_id, request_id, title.strip(), goal.strip(), scope, project_id,
-             repo_full_name, user_id or None, channel or None, chat_id or None,
-             "INTAKE", "project_manager", None, None, json.dumps(details, sort_keys=True),
-             1, now, now),
+    if scope == "FACTORY_PROJECT":
+        manifest["project_id"] = project_id
+        manifest["repo_full_name"] = repo_full_name
+    try:
+        result = dispatch_manifest_data(
+            db_path, manifest, actor=actor,
+            user_id=user_id or None, channel=channel or None, chat_id=chat_id or None,
         )
-        if inserted.rowcount != 1:
-            existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
-            if existing is None:
-                raise FactoryAPIError("request_id_conflict", "request id could not be claimed", 409)
-            same_request = (
-                str(existing["project_id"]) == project_id
-                and str(existing["title"]) == title.strip()
-                and str(existing["goal"]) == goal.strip()
-                and str(existing["repo_full_name"] or "") == str(repo_full_name or "")
-            )
-            if not same_request:
-                raise FactoryAPIError("request_id_conflict", "request id was already used for a different request", 409)
-            return _task_dict(existing) or {}, False
-        db.execute(
-            """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)
-               VALUES(?,?,?,?,?,?)""",
-            (task_id, actor, "gateway", "TASK_CREATED",
-             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
-        )
-        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        return _task_dict(row) or {}, True
-
+    except (ValueError, RuntimeError) as exc:
+        code = "request_id_conflict" if "request_id" in str(exc).lower() else "invalid_manifest"
+        raise FactoryAPIError(code, str(exc), 409 if code == "request_id_conflict" else 400) from exc
+    task = result.get("task")
+    if not isinstance(task, dict):
+        raise FactoryAPIError("manifest_task_missing", "Factory V2 manifest did not return a task", 500)
+    return task, bool(result.get("created"))
 
 def list_tasks(
     db_path: str | Path, project_id: str | None = None, limit: int = 50, *,

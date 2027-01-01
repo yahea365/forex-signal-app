@@ -1,0 +1,1 @@
+Apply the tested Telegram adapter Compose mounts and module-import healthcheck, retaining backup and leaving services running.

@@ -148,7 +148,7 @@ test('create refuses non-Chief users before creating a GitHub repository', async
       },
     });
     assert.equal(repositoryCreated, false);
-    assert.match(result.reply, /Chief authorization is required/);
+    assert.match(result.reply, /Chief ثبت‌شده/);
   });
 });
 

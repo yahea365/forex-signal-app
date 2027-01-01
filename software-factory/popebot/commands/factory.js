@@ -57,18 +57,29 @@ async function bridgeRequest(path, ctx, options = {}) {
 }
 
 async function loadTools(dependencies = {}) {
-  const github = dependencies.github || await import('../../tools/github.js');
-  const docker = dependencies.docker || await import('../../tools/docker.js');
-  const createAgentJob = dependencies.createAgentJob
-    || (await import('../../tools/create-agent-job.js')).createAgentJob;
+  const githubCall = (name) => async (...args) => {
+    const github = dependencies.github || await import('../../tools/github.js');
+    const fn = dependencies[name] || github[name];
+    if (typeof fn !== 'function') throw new BridgeError('github_tool_unavailable', `GitHub tool ${name} is unavailable.`);
+    return fn(...args);
+  };
+  const createAgentJob = dependencies.createAgentJob || (async (...args) => {
+    const mod = await import('../../tools/create-agent-job.js');
+    return mod.createAgentJob(...args);
+  });
+  const stopContainer = dependencies.stopContainer || (async (...args) => {
+    const docker = dependencies.docker || await import('../../tools/docker.js');
+    if (typeof docker.stopContainer !== 'function') throw new BridgeError('docker_tool_unavailable');
+    return docker.stopContainer(...args);
+  });
   return {
     createAgentJob,
     startFactoryAuditWorker: dependencies.startFactoryAuditWorker || null,
-    createRepository: dependencies.createRepository || github.createRepository,
-    getDefaultBranch: dependencies.getDefaultBranch || github.getDefaultBranch,
-    getAgentJobStatus: dependencies.getAgentJobStatus || github.getAgentJobStatus,
-    githubApi: dependencies.githubApi || github.githubApi,
-    stopContainer: dependencies.stopContainer || docker.stopContainer,
+    createRepository: dependencies.createRepository || githubCall('createRepository'),
+    getDefaultBranch: dependencies.getDefaultBranch || githubCall('getDefaultBranch'),
+    getAgentJobStatus: dependencies.getAgentJobStatus || githubCall('getAgentJobStatus'),
+    githubApi: dependencies.githubApi || githubCall('githubApi'),
+    stopContainer,
   };
 }
 

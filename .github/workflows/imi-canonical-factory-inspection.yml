@@ -269,6 +269,8 @@ jobs:
           stat -c 'owner=%U group=%G mode=%a type=%F path=%n' /var/run/docker.sock 2>&1 || true
           echo "=== RESTRICTED SUDO POLICY ==="
           sudo -n -l 2>&1 || true
+          echo "=== RESTRICTED POPEBOT STATUS ==="
+          sudo -n /usr/local/sbin/imi-admin popebot-status
           echo "=== ADMIN WRAPPER METADATA ==="
           stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin /usr/local/sbin 2>&1 || true
           echo "=== END POPEBOT HEALTH PROBES ==="

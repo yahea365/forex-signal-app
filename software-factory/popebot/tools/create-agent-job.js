@@ -166,6 +166,5 @@ async function launchAgentJobContainer(params) {
     }
   }
 }
-}
 
 export { createAgentJob };

@@ -616,11 +616,32 @@ jobs:
           }
           trap cleanup_temp_env EXIT
           """
+          start = s.index('wait_health() {')
+          end = s.index('\\ndeploy_event_handler() {', start)
+          health = """wait_health() {
+            local cid status
+            for _ in $(seq 1 45); do
+              cid="$(dc ps -q "$SERVICE" | head -1)"
+              if [[ -n "$cid" ]]; then
+                status="$(docker inspect "$cid" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}')"
+                if [[ "$status" == "healthy" ]]; then
+                  curl -fsS --max-time 5 "$BRIDGE_HEALTH" >/dev/null
+                  return 0
+                fi
+              fi
+              sleep 1
+            done
+            echo "Popebot container health check did not recover" >&2
+            return 1
+          }
+          """
+          s = s[:start] + health + s[end+1:]
+          s = s.replace("name={{.Name}} image={{.Config.Image}} state={{.State.Status}} user={{.Config.User}}", "name={{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{.State.Health.Status}} user={{.Config.User}}")
           if 'TEMP_TRAEFIK_ENV=0' not in s:
               if needle not in s: raise SystemExit('expected helper insertion point missing')
               pos = s.index(needle) + len(needle)
               s = s[:pos] + block + s[pos:]
-              p.write_text(s)
+          p.write_text(s)
           PY
           bash -n "$HELPER"
           ENV_FILE="/home/imi-runner/popebot-imi/.env.traefik"
@@ -636,10 +657,9 @@ jobs:
           STATUS="$(mktemp)"
           trap 'rm -f "$STATUS"' EXIT
           sudo -n /usr/local/sbin/imi-admin popebot-status | tee "$STATUS"
-          grep -q 'name=.*state=running' "$STATUS"
+          grep -q 'name=.*state=running.*health=healthy' "$STATUS"
           grep -q '/app/node_modules/thepopebot/lib/channels/commands' "$STATUS"
           grep -q '/run/secrets/imi-factory-bridge-token' "$STATUS"
-          curl -fsS --max-time 5 http://127.0.0.1/api/ping >/dev/null
           curl -fsS --max-time 5 http://172.18.0.1:8091/health >/dev/null
           echo "POPEBOT_EVENT_HANDLER_DEPLOY=PASS"
           echo "NATIVE_FACTORY_COMMAND_MOUNT=PASS"

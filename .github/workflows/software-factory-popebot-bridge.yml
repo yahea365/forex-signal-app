@@ -79,6 +79,18 @@ jobs:
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
 
           if [ "$COMMAND" = "/factory popebot-deploy" ]; then
+            set -Eeuo pipefail
+            BOTROOT="/home/imi-runner/popebot-imi"
+            echo "POPEBOT DEPLOY — prepare only the missing optional Traefik env-file placeholder"
+            test -r "$BOTROOT/.env"
+            if [ ! -e "$BOTROOT/.env.traefik" ]; then
+              install -m 600 /dev/null "$BOTROOT/.env.traefik"
+              echo "CREATED_EMPTY_ENV_FILE=$BOTROOT/.env.traefik"
+              echo "No SSL/DNS credentials or values were added; event-handler is the only requested Compose service."
+            else
+              echo "EXISTING_ENV_FILE_PRESERVED=$BOTROOT/.env.traefik"
+            fi
+            stat -c 'owner=%U group=%G mode=%a file=%n' "$BOTROOT/.env" "$BOTROOT/.env.traefik"
             echo "POPEBOT DEPLOY — invoking existing restricted root helper"
             sudo -n /usr/local/sbin/imi-admin popebot-deploy
             exit $?

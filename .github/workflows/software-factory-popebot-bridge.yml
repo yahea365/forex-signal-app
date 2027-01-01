@@ -119,6 +119,11 @@ jobs:
                 echo "--- $f"
                 if [ -r "$f" ]; then grep -nE "^[[:space:]]*(\[|User=|Group=|WorkingDirectory=|ExecStart=|EnvironmentFile=|ProtectHome=|ProtectSystem=|ReadWritePaths=|ReadOnlyPaths=|StateDirectory=|RuntimeDirectory=)" "$f" || true; else echo "UNREADABLE_OR_MISSING"; fi
               done
+              echo "=== RESTRICTED POPEBOT INSTALLER / HELPER SOURCES ==="
+              for f in /home/imi-runner/imi-runtime/software-factory/bridge/install-imi-admin-popebot.sh /home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh /usr/local/lib/imi-admin/popebot.sh; do
+                echo "--- $f"
+                if [ -r "$f" ]; then sed -n "1,320p" "$f"; else echo "MISSING_OR_UNREADABLE"; fi
+              done
               echo "=== SANDBOX ANALYSIS ==="
               systemd-analyze security imi-factory-bridge.service 2>&1 | tail -n 25 || true
               echo "No files changed. No permissions changed. No service restarted."
@@ -500,19 +505,17 @@ jobs:
               command -v thepopebot || true
             fi
             echo
-            echo "Factory bridge TCP check (127.0.0.1:8091):"
-            python3 - <<'PY'
-          import socket
-          s=socket.socket()
-          s.settimeout(2)
-          try:
-              s.connect(("127.0.0.1",8091))
-              print("TCP_LISTENING")
-          except OSError as e:
-              print("TCP_NOT_REACHABLE:", type(e).__name__, str(e))
-          finally:
-              s.close()
-          PY
+            echo "Factory bridge endpoint checks:"
+            for URL in http://127.0.0.1:8091/health http://172.18.0.1:8091/health; do
+              echo "--- $URL"
+              curl -sS --connect-timeout 2 --max-time 5 -w "\\nHTTP_STATUS=%{http_code}\\n" "$URL" || true
+            done
+            echo "=== BRIDGE SYSTEMD PROCESS ==="
+            systemctl show imi-factory-bridge.service -p MainPID -p ActiveState -p SubState -p Restart -p RestartUSec -p NRestarts -p ExecMainStartTimestamp
+            PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || true)"
+            if [ -n "$PID" ] && [ "$PID" != "0" ]; then ps -o pid,ppid,uid,stat,lstart,args -p "$PID" || true; fi
+            echo "=== PREVIOUS BRIDGE PID 730408 ==="
+            ps -o pid,ppid,uid,stat,lstart,args -p 730408 || true
             echo
             echo "Known Factory paths:"
             for p in "$HOME/imi-runtime/software-factory/v2/current" "$HOME/popebot-imi"; do

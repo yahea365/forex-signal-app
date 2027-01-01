@@ -19,7 +19,7 @@ test('posts completion only after verifying source changes and a matching PR', a
     readFile: async () => 'bridge-secret',
     githubApi: async (path) => {
       if (path.includes('/git/ref/heads/')) return { object: { sha: 'a'.repeat(40) } };
-      if (path.includes('/compare/')) return { files: [{ filename: 'src/main.py' }] };
+      if (path.includes('/compare/')) return { files: [{ filename: 'src/main.py' }, { filename: 'docs/architecture.md' }, { filename: 'docs/implementation-plan.md' }] };
       if (path.includes('/pulls?')) return [{ html_url: 'https://github.com/yahea365/inventory-app/pull/7', head: { sha: 'a'.repeat(40) } }];
       throw new Error('unexpected GitHub path');
     },
@@ -29,6 +29,7 @@ test('posts completion only after verifying source changes and a matching PR', a
     },
   });
   assert.equal(posted.body.has_implementation_changes, true);
+  assert.equal(posted.body.design_evidence, true);
   assert.equal(posted.body.head_sha, 'a'.repeat(40));
   assert.equal(posted.body.pr_url, 'https://github.com/yahea365/inventory-app/pull/7');
   assert.equal(posted.options.headers.Authorization, 'Bearer bridge-secret');
@@ -80,6 +81,7 @@ test('posts an independent audit and QA report against the exact implementation 
   };
   const report = {
     schema_version: 1,
+    design_status: 'PASS',
     reviewed_sha: auditParams.implementationSha,
     tested_sha: auditParams.implementationSha,
     review_status: 'PASS',
@@ -151,4 +153,6 @@ test('builds a strict read-only audit prompt bound to the implementation SHA and
   assert.match(prompt, new RegExp('e'.repeat(40)));
   assert.ok(prompt.includes('logs/' + jobId + '/audit-report.json'));
   assert.match(prompt, /do not edit/i);
+  assert.match(prompt, /docs\/architecture\.md/);
+  assert.match(prompt, /design_status/);
 });

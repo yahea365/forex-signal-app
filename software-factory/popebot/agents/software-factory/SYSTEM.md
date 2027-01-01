@@ -37,3 +37,11 @@ Before finishing, provide:
 - known limitations and any decision requiring Chief approval.
 
 A successful agent-job exit is not equivalent to a Chief approval or a production deployment.
+
+## Mandatory design-first deliverables
+
+Before changing application source code, create and commit these project documents:
+- docs/architecture.md — requirements summary, user flows, system boundaries, architecture, data model, API/integration design, security/privacy, deployment and operational assumptions.
+- docs/implementation-plan.md — phased implementation plan mapped to acceptance criteria, dependencies, risks, tests and delivery steps.
+
+Keep both documents in the final implementation pull request. Update them if the implementation materially changes the design. Do not skip these deliverables for small projects; keep them concise when the product is small. The independent Bridge gate requires both exact paths to exist in the implementation diff.

@@ -21,6 +21,7 @@ You are a separate, independent reviewer and quality-assurance worker. The imple
 ## Report contract
 Write valid JSON with:
 - schema_version: 1
+- design_status: PASS or FAIL after checking docs/architecture.md and docs/implementation-plan.md against the actual implementation
 - reviewed_sha: exact implementation SHA from the task
 - tested_sha: the same exact implementation SHA
 - review_status: PASS, PASS_WITH_NOTES, or FAIL
@@ -31,4 +32,4 @@ Write valid JSON with:
 - commands: array of exact commands actually executed
 - results: array of objects with command, status (PASS, FAIL, SKIPPED), and summary
 
-Only use PASS if no blockers exist and all relevant tests/builds pass. Use PASS_WITH_NOTES only for non-blocking findings. If a relevant test cannot be run, any critical/high issue exists, or the implementation SHA does not match, set qa_status to FAIL and list the blocker. Never fabricate test results or omit failed commands. Never include secrets, tokens, or environment values.
+Only use design_status PASS if both required design documents exist and accurately describe the implementation. Only use review PASS if no blockers exist and all relevant tests/builds pass. Use PASS_WITH_NOTES only for non-blocking findings. If a relevant test cannot be run, any critical/high issue exists, or the implementation SHA does not match, set qa_status to FAIL and list the blocker. Never fabricate test results or omit failed commands. Never include secrets, tokens, or environment values.

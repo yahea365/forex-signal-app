@@ -76,6 +76,7 @@ export async function postFactoryCompletion(params, exitCode, errorMessage = '',
   let headSha = '';
   let prUrl = '';
   let hasImplementationChanges = false;
+  let designEvidence = false;
   let verificationError = '';
   let report = null;
   let testRunUrl = '';
@@ -89,8 +90,10 @@ export async function postFactoryCompletion(params, exitCode, errorMessage = '',
       if (jobRole === 'implementation') {
         const base = encodeURIComponent(params.baseBranch || 'main');
         const compare = await githubApi('/repos/' + owner + '/' + repo + '/compare/' + base + '...' + encodeURIComponent(headSha));
-        hasImplementationChanges = Array.isArray(compare?.files)
-          && compare.files.some((file) => typeof file.filename === 'string' && !file.filename.startsWith('logs/'));
+        const changedFiles = Array.isArray(compare?.files) ? compare.files : [];
+        hasImplementationChanges = changedFiles.some((file) => typeof file.filename === 'string' && !file.filename.startsWith('logs/'));
+        const filenames = new Set(changedFiles.map((file) => file.filename));
+        designEvidence = filenames.has('docs/architecture.md') && filenames.has('docs/implementation-plan.md');
         const head = encodeURIComponent(owner + ':' + params.branch);
         const pulls = await githubApi('/repos/' + owner + '/' + repo + '/pulls?state=open&head=' + head + '&per_page=5');
         const pr = Array.isArray(pulls)
@@ -131,6 +134,7 @@ export async function postFactoryCompletion(params, exitCode, errorMessage = '',
     exit_code: Number.isInteger(exitCode) ? exitCode : null,
     head_sha: headSha,
     has_implementation_changes: hasImplementationChanges,
+    design_evidence: designEvidence,
     pr_url: prUrl,
     summary: report?.summary || (exitCode === 0 ? 'Implementation agent finished.' : ''),
     error_message: exitCode === 0 ? verificationError : safeError,
@@ -194,6 +198,7 @@ export function buildFactoryAuditPrompt(task, params, auditJobId) {
     'The report must be valid JSON with this schema:',
     '{',
     '  "schema_version": 1,',
+    '  "design_status": "PASS | FAIL",',
     '  "reviewed_sha": "' + implementationSha + '",',
     '  "tested_sha": "' + implementationSha + '",',
     '  "review_status": "PASS | PASS_WITH_NOTES | FAIL",',
@@ -204,7 +209,7 @@ export function buildFactoryAuditPrompt(task, params, auditJobId) {
     '  "commands": ["exact command actually executed"],',
     '  "results": [{"command":"exact command","status":"PASS|FAIL|SKIPPED","summary":"actual outcome"}]',
     '}',
-    'PASS is allowed only if there are no blockers, all relevant tests/builds pass, and both SHA fields exactly match the target implementation SHA. Use PASS_WITH_NOTES only for non-blocking findings. If tests cannot be run or any critical/high blocker exists, use FAIL and list blockers.',
+    'PASS is allowed only if required design documents are present and accurate, there are no blockers, all relevant tests/builds pass, and both SHA fields exactly match the target implementation SHA. Use PASS_WITH_NOTES only for non-blocking findings. If tests cannot be run or any critical/high blocker exists, use FAIL and list blockers.',
     'Never fabricate test results, test URLs, commit hashes, or review findings. Do not include secrets or environment values in the report.',
   ].join('\n');
 }

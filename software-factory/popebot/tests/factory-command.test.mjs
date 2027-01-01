@@ -48,6 +48,7 @@ test('help is local and does not call Bridge', async () => {
 
 test('create provisions a private project repo and starts the native agent job', async () => {
   const agentJobId = '12345678-1234-1234-1234-123456789abc';
+  let attached = false;
   await withBridge((req, res, body) => {
     assert.equal(req.headers.authorization, 'Bearer test-bridge-token');
     assert.equal(req.headers['x-popebot-user-id'], 'owner-user');
@@ -86,7 +87,6 @@ test('create provisions a private project repo and starts the native agent job',
     json(res, 404, { error: 'unexpected_path' });
   }, async () => {
     let created = false;
-    let attached = false;
     let started = false;
     const dependencies = {
       repoOwner: 'yahea365',

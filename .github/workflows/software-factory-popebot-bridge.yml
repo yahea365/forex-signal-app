@@ -22,6 +22,7 @@ on:
           - popebot-restart
           - bridge-api-readonly
           - telegram-intent-fix
+          - factory-command-tests
   push:
     branches: [main]
     paths:
@@ -54,14 +55,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory telegram-intent-fix") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory telegram-intent-fix"|"/factory factory-command-tests") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly|telegram-intent-fix) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly|telegram-intent-fix|factory-command-tests) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -79,6 +80,128 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+
+          if [ "$COMMAND" = "/factory factory-command-tests" ]; then
+            set -Eeuo pipefail
+            BOTROOT="/home/imi-runner/popebot-imi"
+            TEST_FILE="$BOTROOT/custom-event-handler/commands/factory.test.js"
+            if [ -e "$TEST_FILE" ]; then
+              cp -a "$TEST_FILE" "$TEST_FILE.pre-factory-command-tests-$(date -u +%Y%m%dT%H%M%SZ).bak"
+            fi
+            cat > "$TEST_FILE" <<'TEST'
+          import { test } from 'node:test';
+          import assert from 'node:assert/strict';
+          import { factoryCommand } from './factory.js';
+
+          const ctx = { channel: 'telegram', userId: 'smoke-user', channelChatId: 'smoke-chat' };
+
+          test('create registers a project task, attaches an agent job, and starts it', async () => {
+            const calls = [];
+            let started = false;
+            const createdTask = {
+              id: 'task-smoke-1',
+              project_id: 'factory-smoke',
+              title: 'Build factory-smoke',
+              goal: 'Build a small test application',
+              repo_full_name: 'yahea365/factory-smoke',
+              stage: 'INTAKE',
+              version: 1,
+            };
+            const attachedTask = {
+              ...createdTask,
+              agent_job_id: 'agent-smoke-1',
+              agent_job_branch: 'agent-job/agent-smoke-1',
+            };
+            const bridgeRequest = async (path, _ctx, options = {}) => {
+              calls.push({ path, method: options.method || 'GET', body: options.body });
+              if (path === '/intake') return { task: createdTask };
+              if (path === '/tasks/task-smoke-1/agent-job') return { task: attachedTask };
+              throw new Error('Unexpected Bridge path: ' + path);
+            };
+            let jobOptions;
+            const createAgentJob = async (_prompt, options) => {
+              jobOptions = options;
+              return {
+                agent_job_id: 'agent-smoke-1',
+                branch: 'agent-job/agent-smoke-1',
+                start: () => { started = true; return Promise.resolve(); },
+              };
+            };
+            const result = await factoryCommand({
+              args: ['create', 'factory-smoke', 'Build a small test application'],
+              normalized: { metadata: { messageId: 77 } },
+              ctx,
+              dependencies: {
+                bridgeRequest,
+                createAgentJob,
+                getDefaultBranch: async () => 'main',
+                repoOwner: 'yahea365',
+                defaultRepo: 'forex-signal-app',
+                github: {},
+                docker: {},
+              },
+            });
+            assert.equal(result.handled, true);
+            assert.match(result.reply, /پروژه ثبت شد/);
+            assert.deepEqual(calls.map((call) => [call.path, call.method]), [
+              ['/intake', 'POST'],
+              ['/tasks/task-smoke-1/agent-job', 'POST'],
+            ]);
+            assert.equal(calls[0].body.scope, 'FACTORY_PROJECT');
+            assert.equal(calls[0].body.repo_full_name, 'yahea365/factory-smoke');
+            assert.equal(calls[0].body.request_id, 'telegram-smoke-chat-77');
+            assert.equal(jobOptions.repoFullName, 'yahea365/factory-smoke');
+            assert.equal(jobOptions.baseBranch, 'main');
+            assert.equal(started, true);
+          });
+
+          test('status returns task state and latest tracking event', async () => {
+            const bridgeRequest = async (path) => {
+              if (path === '/tasks/task-smoke-2') {
+                return { task: {
+                  id: 'task-smoke-2',
+                  project_id: 'factory-smoke',
+                  title: 'Build factory-smoke',
+                  goal: 'Build a test app',
+                  repo_full_name: 'yahea365/factory-smoke',
+                  stage: 'INTAKE',
+                  version: 1,
+                } };
+              }
+              if (path === '/tasks/task-smoke-2/events') {
+                return { events: [{ action: 'TASK_CREATED', created_at: '2027-01-01T00:00:00Z' }] };
+              }
+              throw new Error('Unexpected Bridge path: ' + path);
+            };
+            const result = await factoryCommand({
+              args: ['status', 'task-smoke-2'],
+              ctx,
+              dependencies: { bridgeRequest, github: {}, docker: {} },
+            });
+            assert.equal(result.handled, true);
+            assert.match(result.reply, /گزارش وضعیت کارخانه/);
+            assert.match(result.reply, /درخواست پروژه ثبت شد/);
+          });
+
+          test('projects lists the projects returned by Factory Bridge', async () => {
+            const result = await factoryCommand({
+              args: ['projects'],
+              ctx,
+              dependencies: {
+                bridgeRequest: async () => ({
+                  projects: [{ project_id: 'factory-smoke', repo_full_name: 'yahea365/factory-smoke' }],
+                }),
+              },
+            });
+            assert.equal(result.handled, true);
+            assert.match(result.reply, /factory-smoke/);
+          });
+          TEST
+            node --check "$BOTROOT/custom-event-handler/commands/factory.js"
+            node --test "$BOTROOT/custom-event-handler/commands/factory.test.js"
+            echo "FACTORY_COMMAND_TESTS=PASS"
+            exit 0
+          fi
 
           if [ "$COMMAND" = "/factory telegram-intent-fix" ]; then
             set -Eeuo pipefail

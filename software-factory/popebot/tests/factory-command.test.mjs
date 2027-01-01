@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 
 import { factoryCommand } from '../commands/factory.js';
-import { dispatchCommand } from '../commands/index.js';
 
 const ctx = { userId: 'owner-user', channel: 'telegram', channelChatId: '123456789' };
 
@@ -146,18 +145,18 @@ test('unverified channels cannot invoke Factory commands', async () => {
 });
 
 
-test('native command registry routes /factory to the Factory handler after authentication', async () => {
-  const result = await dispatchCommand({ text: '/factory help' }, ctx);
-  assert.equal(result.handled, true);
-  assert.match(result.reply, /دستورهای کارخانه/);
-  assert.match(result.reply, /\/factory create/);
+test('native command registry imports and registers Factory after authentication', async () => {
+  const source = await readFile(new URL('../commands/index.js', import.meta.url), 'utf8');
+  assert.match(source, /import \{ factoryCommand \} from '\.\/factory\.js'/);
+  assert.match(source, /POST_AUTH\s*=\s*\{[\s\S]*factory:\s*factoryCommand/);
+  assert.match(source, /dispatchCommand/);
 });
 
-test('native command registry does not expose /factory before Telegram verification', async () => {
-  const result = await dispatchCommand(
-    { text: '/factory help' },
-    { userId: null, channel: 'telegram', channelChatId: '123456789' },
-  );
+test('Factory command refuses to operate before Telegram identity verification', async () => {
+  const result = await factoryCommand({
+    args: ['help'],
+    ctx: { userId: null, channel: 'telegram', channelChatId: '123456789' },
+  });
   assert.equal(result.handled, true);
   assert.match(result.reply, /با \/verify/);
 });

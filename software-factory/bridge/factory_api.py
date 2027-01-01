@@ -351,6 +351,18 @@ def _engine_transition(
         raise FactoryAPIError(code, message, 409) from exc
 
 
+def _append_bridge_audit(
+    db_path: str | Path, task_id: str, actor: str, role: str,
+    action: str, details: dict[str, Any],
+) -> None:
+    """Append a compatibility event after the canonical V2 transition."""
+    with db_session(db_path) as db:
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, actor, role, action, json.dumps(details, ensure_ascii=False, sort_keys=True), utc_now()),
+        )
+
+
 def attach_agent_job(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
     user_id: str, channel: str, chat_id: str,
@@ -386,6 +398,10 @@ def attach_agent_job(
         )
     except EngineFactoryError as exc:
         raise FactoryAPIError("worker_lease_attach_failed", str(exc), 409) from exc
+    _append_bridge_audit(
+        db_path, task_id, "Popebot Telegram", "gateway", "AGENT_JOB_ATTACHED",
+        {"agent_job_id": agent_job_id, "branch": branch, "job_role": "implementation"},
+    )
     return get_task(db_path, task_id)
 
 def attach_worker_job(
@@ -536,6 +552,11 @@ def record_agent_completion(
         )
         _engine_transition(db_path, task_id, target, role, actor, evidence, row["version"], context)
         engine_complete_worker_lease(db_path, agent_job_id, "COMPLETED" if success else "FAILED")
+        if success:
+            _append_bridge_audit(
+                db_path, task_id, "Popebot Agent Runtime", "worker", "AGENT_IMPLEMENTATION_COMPLETED",
+                {"agent_job_id": agent_job_id, "head_sha": head_sha.lower(), "pr_url": pr_url},
+            )
         return get_task(db_path, task_id), False
 
     audit_job = evidence.get("audit_job")
@@ -830,6 +851,10 @@ def cancel_task(
     _engine_transition(
         db_path, task_id, "CANCELLED", "chief", "Chief",
         {**evidence, "reason": reason.strip()}, row["version"], context,
+    )
+    _append_bridge_audit(
+        db_path, task_id, "Chief", "chief", "TASK_CANCELLED",
+        {"reason": reason.strip(), "channel": channel},
     )
     return get_task(db_path, task_id)
 

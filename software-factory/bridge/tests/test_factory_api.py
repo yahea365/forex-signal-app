@@ -195,9 +195,9 @@ class FactoryAPITests(unittest.TestCase):
         with self._register_test_chief():
             retried = retry_task(
                 self.db, task["id"], user_id="owner-1", channel="telegram",
-                chat_id="chat-1", reason="Fix the blocker", target_stage="IMPLEMENTATION",
+                chat_id="chat-1", reason="Fix the blocker", target_stage="INTAKE",
             )
-        self.assertEqual(retried["stage"], "IMPLEMENTATION")
+        self.assertEqual(retried["stage"], "INTAKE")
 
     def test_approval_requires_matching_review_and_qa_evidence(self):
         task, _ = create_factory_task(

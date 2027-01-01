@@ -212,7 +212,7 @@ jobs:
           import sys
           path=Path(sys.argv[1])
           source=path.read_text(encoding="utf-8")
-          anchor="      - ./logs:/app/logs\\n"
+          anchor="      - ./data:/app/data\\n"
           mounts=(
               "      - ./custom-event-handler/telegram.js:/app/node_modules/thepopebot/lib/channels/telegram.js:ro\\n"
               "      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro\\n"

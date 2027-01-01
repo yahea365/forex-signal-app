@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postFactoryCompletion, attachFactoryWorkerJob, formatFactoryCompletionMessage, sanitizeFactoryError } from '../factory-completion.js';
+import { postFactoryCompletion, attachFactoryWorkerJob, buildFactoryAuditPrompt, formatFactoryCompletionMessage, sanitizeFactoryError } from '../factory-completion.js';
 
 const params = {
   factoryTaskId: 'task-12345678',
@@ -137,4 +137,18 @@ test('completion notification identifies Chief approval as the final gate', () =
   });
   assert.match(message, /در انتظار تصمیم Chief/);
   assert.match(message, /factory approve/);
+});
+
+
+test('builds a strict read-only audit prompt bound to the implementation SHA and report path', () => {
+  const jobId = '32345678-1234-1234-1234-123456789abc';
+  const prompt = buildFactoryAuditPrompt(
+    { implementation_sha: 'e'.repeat(40), evidence: { implementation: { branch: 'agent-job/impl-branch' } } },
+    { repoFullName: 'yahea365/inventory-app', baseBranch: 'main' },
+    jobId,
+  );
+  assert.match(prompt, /read-only/i);
+  assert.match(prompt, new RegExp('e'.repeat(40)));
+  assert.match(prompt, new RegExp('logs/' + jobId + '/audit-report\\\\.json'));
+  assert.match(prompt, /Do not edit/);
 });

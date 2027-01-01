@@ -18,6 +18,7 @@ on:
           - telegram-discovery
           - popebot-admin-status
           - popebot-telegram-status
+          - popebot-fix-start
           - popebot-deploy
           - popebot-restart
           - bridge-api-readonly
@@ -53,14 +54,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -189,6 +190,101 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-fix-start" ]; then
+            set -Eeuo pipefail
+            BOTROOT="/home/imi-runner/popebot-imi"
+            INDEX="$BOTROOT/custom-event-handler/commands/index.js"
+            TEST="$BOTROOT/custom-event-handler/commands/start.test.js"
+            test -r "$INDEX"
+            cp -a "$INDEX" "$RUNNER_TEMP/popebot-commands-index.before-start-fix.js"
+            python3 - "$INDEX" "$TEST" <<'PY'
+          from pathlib import Path
+          import sys
+          index_path, test_path = map(Path, sys.argv[1:])
+          source = index_path.read_text(encoding="utf-8")
+          old = """const PRE_AUTH = {
+            verify: verifyCommand,
+          };
+
+          const POST_AUTH = {
+            session: sessionCommand,
+            factory: factoryCommand,
+          };"""
+          new = """function startCommand({ ctx }) {
+            if (!ctx?.userId) {
+              return {
+                handled: true,
+                reply: 'سلام! به Popebot Factory خوش آمدی. برای اتصال امن حساب، کد پیوند را از پنل کارخانه دریافت کن و سپس بفرست:\\n/verify <code>',
+              };
+            }
+            return {
+              handled: true,
+              reply: [
+                'سلام! به کارخانه نرم‌افزارسازی خوش آمدی.',
+                '',
+                'فرمان‌های اصلی:',
+                '/factory status — وضعیت آخرین درخواست و مرحلهٔ اجرا',
+                '/factory projects — فهرست پروژه‌ها',
+                '/factory create <project-id> <شرح> — ثبت درخواست ساخت',
+                '/session — شروع نشست جدید',
+                '/session list — فهرست نشست‌ها',
+                '',
+                'همچنین می‌توانی خواستهٔ ساخت نرم‌افزار را مستقیم و به زبان طبیعی بنویسی.',
+              ].join('\\n'),
+            };
+          }
+
+          const PRE_AUTH = {
+            start: startCommand,
+            verify: verifyCommand,
+          };
+
+          const POST_AUTH = {
+            start: startCommand,
+            session: sessionCommand,
+            factory: factoryCommand,
+          };"""
+          if old not in source:
+              raise SystemExit("PATCH_ABORTED: command registry no longer matches the reviewed baseline")
+          index_path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          test = """import { test } from 'node:test';
+          import assert from 'node:assert/strict';
+          import { dispatchPreAuthCommand, dispatchCommand } from './index.js';
+
+          test('/start gives safe account-link instructions before verification', async () => {
+            const result = await dispatchPreAuthCommand(
+              { text: '/start', metadata: {} },
+              { channel: 'telegram', channelChatId: 'start-smoke-chat' },
+            );
+            assert.equal(result?.handled, true);
+            assert.match(result.reply, /Popebot Factory/);
+            assert.match(result.reply, /\/verify <code>/);
+          });
+
+          test('/start opens the actual Factory command menu after verification', async () => {
+            const result = await dispatchCommand(
+              { text: '/start', metadata: {} },
+              { channel: 'telegram', channelChatId: 'start-smoke-chat', userId: 'start-smoke-user' },
+            );
+            assert.equal(result?.handled, true);
+            assert.match(result.reply, /\/factory status/);
+            assert.match(result.reply, /\/factory projects/);
+            assert.match(result.reply, /\/factory create/);
+            assert.match(result.reply, /\/session list/);
+          });
+          """
+          Path(test_path).write_text(test, encoding="utf-8")
+          PY
+            node --check "$INDEX"
+            node --test "$TEST"
+            echo "Restarting only the existing Popebot service through the installed restricted helper."
+            sudo -n /usr/local/sbin/imi-admin popebot-restart
+            echo "Checking Telegram API/webhook after restart (token redacted by helper)."
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "POPEBOT_START_FIX=PASS"
             exit 0
           fi
 

@@ -1,0 +1,1 @@
+Deploy the tested native Popebot command and Telegram response adapter mounts to the existing event-handler only. Use the restricted imi-admin wrapper, preserve automatic rollback, then verify container health, mounts, and Bridge health.

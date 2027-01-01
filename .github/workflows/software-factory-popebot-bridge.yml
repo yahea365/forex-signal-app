@@ -279,7 +279,18 @@ jobs:
           Path(test_path).write_text(test, encoding="utf-8")
           PY
             node --check "$INDEX"
-            node --test "$TEST"
+            TMP_OVERLAY="$RUNNER_TEMP/popebot-start-test-overlay"
+            rm -rf "$TMP_OVERLAY"
+            mkdir -p "$TMP_OVERLAY/lib/channels/commands"
+            printf '%s' '{"type":"module","private":true}' > "$TMP_OVERLAY/package.json"
+            ln -s "$HOME/.local/lib/node_modules/thepopebot/lib/db" "$TMP_OVERLAY/lib/db"
+            ln -s "$HOME/.local/lib/node_modules/thepopebot/lib/tools" "$TMP_OVERLAY/lib/tools"
+            for F in index.js verify.js session.js factory.js start.test.js; do
+              cp "$BOTROOT/custom-event-handler/commands/$F" "$TMP_OVERLAY/lib/channels/commands/$F"
+            done
+            echo "Running /start tests in the installed Popebot package import context."
+            node --test "$TMP_OVERLAY/lib/channels/commands/start.test.js"
+            rm -rf "$TMP_OVERLAY"
             echo "Restarting only the existing Popebot service through the installed restricted helper."
             sudo -n /usr/local/sbin/imi-admin popebot-restart
             echo "Checking Telegram API/webhook after restart (token redacted by helper)."

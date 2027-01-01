@@ -185,6 +185,7 @@ class Handler(BaseHTTPRequestHandler):
                         exit_code=obj.get("exit_code"),
                         job_role=obj.get("job_role", "implementation"),
                         base_branch=obj.get("base_branch", ""),
+                        design_evidence=obj.get("design_evidence") is True,
                         head_sha=obj.get("head_sha", ""),
                         has_implementation_changes=obj.get("has_implementation_changes") is True,
                         pr_url=obj.get("pr_url", ""),

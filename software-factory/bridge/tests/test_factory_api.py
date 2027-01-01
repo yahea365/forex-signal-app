@@ -146,7 +146,7 @@ class FactoryAPITests(unittest.TestCase):
         sha = "a" * 40
         evidence = {
             "tested_sha": sha, "qa_status": "PASS",
-            "reviewed_sha": sha, "review_status": "PASS",
+            "design_status": "PASS", "reviewed_sha": sha, "review_status": "PASS",
             "reviewer": "Independent Reviewer", "test_run_url": "https://github.com/example/run/1",
         }
         db = sqlite3.connect(self.db)
@@ -199,7 +199,7 @@ class FactoryAPITests(unittest.TestCase):
         sha = "b" * 40
         kwargs = dict(
             agent_job_id=job_id, branch=branch, repo_full_name="yahea365/product-complete",
-            exit_code=0, head_sha=sha, has_implementation_changes=True,
+            exit_code=0, head_sha=sha, has_implementation_changes=True, design_evidence=True,
             pr_url="https://github.com/yahea365/product-complete/pull/7",
             summary="Implementation completed with tests.",
         )
@@ -277,7 +277,7 @@ class FactoryAPITests(unittest.TestCase):
             user_id="owner-1", channel="telegram", chat_id="chat-1",
         )
         report = {
-            "schema_version": 1, "reviewed_sha": impl_sha, "tested_sha": impl_sha,
+            "schema_version": 1, "design_status": "PASS", "reviewed_sha": impl_sha, "tested_sha": impl_sha,
             "review_status": "PASS", "qa_status": "PASS", "summary": "Review and tests passed.",
             "findings": [], "blockers": [], "commands": ["python -m unittest"],
             "results": [{"command": "python -m unittest", "status": "PASS"}],
@@ -342,6 +342,27 @@ class FactoryAPITests(unittest.TestCase):
             report=report, test_run_url=report_url,
         )
         self.assertEqual(blocked["stage"], "BLOCKED")
+
+    def test_implementation_without_required_design_documents_is_blocked(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-design-missing", project_id="product-design-missing",
+            title="Missing design", goal="Must include design docs",
+            repo_full_name="yahea365/product-design-missing", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        job_id = "b2345678-1234-1234-1234-123456789abc"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=job_id, branch=f"agent-job/{job_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        blocked, _ = record_agent_completion(
+            self.db, task["id"], agent_job_id=job_id, branch=f"agent-job/{job_id}",
+            repo_full_name="yahea365/product-design-missing", exit_code=0,
+            head_sha="c" * 40, has_implementation_changes=True, design_evidence=False,
+            pr_url="https://github.com/yahea365/product-design-missing/pull/12",
+        )
+        self.assertEqual(blocked["stage"], "BLOCKED")
+        self.assertIn("design documents", blocked["evidence"]["last_error"])
 
     def test_agent_completion_failure_blocks_task(self):
         task, _ = create_factory_task(

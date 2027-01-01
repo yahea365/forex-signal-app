@@ -347,7 +347,7 @@ def attach_worker_job(
 def record_agent_completion(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
     repo_full_name: str, exit_code: int | None, job_role: str = "implementation",
-    base_branch: str = "",
+    base_branch: str = "", design_evidence: bool = False,
     head_sha: str = "", has_implementation_changes: bool = False, pr_url: str = "",
     summary: str = "", error_message: str = "", report: dict[str, Any] | None = None,
     test_run_url: str = "",
@@ -405,12 +405,13 @@ def record_agent_completion(
                 or row["repo_full_name"] != repo_full_name
             ):
                 raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
-            success = exit_code == 0 and bool(has_implementation_changes) and sha_valid and pr_valid
+            success = exit_code == 0 and bool(has_implementation_changes) and bool(design_evidence) and sha_valid and pr_valid
             record = {
                 "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
-                "repo_full_name": repo_full_name, "base_branch": base_branch, "exit_code": exit_code,
+                "repo_full_name": repo_full_name, "base_branch": base_branch, "design_evidence": bool(design_evidence), "exit_code": exit_code,
                 "head_sha": head_sha if sha_valid else "",
                 "has_implementation_changes": bool(has_implementation_changes),
+            "design_evidence": bool(design_evidence),
                 "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
                 "error_message": error_message.strip(), "completed_at": now,
             }
@@ -430,7 +431,7 @@ def record_agent_completion(
             else:
                 failure = error_message.strip() or (
                     "Agent job exited unsuccessfully." if exit_code != 0
-                    else "Implementation changes, commit SHA, or pull request evidence is missing."
+                    else "Implementation changes, required design documents, commit SHA, or pull request evidence is missing."
                 )
                 evidence["last_error"] = failure[:2000]
                 evidence["last_failed_job"] = record
@@ -465,6 +466,7 @@ def record_agent_completion(
                 row["stage"] == "INDEPENDENT_REVIEW"
                 and exit_code == 0 and sha_valid and not has_implementation_changes
                 and bool(impl_sha) and reviewed_sha == impl_sha and tested_sha == impl_sha
+                and report.get("design_status") == "PASS"
                 and review_status in {"PASS", "PASS_WITH_NOTES"} and qa_status == "PASS"
                 and isinstance(findings, list) and len(findings) <= 30
                 and isinstance(commands, list) and 1 <= len(commands) <= 30
@@ -486,6 +488,7 @@ def record_agent_completion(
             audit_job["completed_at"] = now
             audit_job["head_sha"] = head_sha if sha_valid else ""
             if success:
+                evidence["design_status"] = "PASS"
                 evidence["review_status"] = review_status
                 evidence["reviewer"] = agent_job_id
                 evidence["reviewed_sha"] = impl_sha
@@ -791,6 +794,7 @@ def approve_task(
         impl_sha = row["implementation_sha"] or ""
         if (
             not impl_sha
+            or evidence.get("design_status") != "PASS"
             or evidence.get("tested_sha") != impl_sha
             or evidence.get("qa_status") != "PASS"
             or evidence.get("reviewed_sha") != impl_sha

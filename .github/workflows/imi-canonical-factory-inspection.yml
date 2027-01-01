@@ -39,8 +39,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           bash software-factory/canonical/tests/test_factoryctl.sh
-          python3 -m py_compile software-factory/bridge/server.py software-factory/bridge/factory_api.py
-          PYTHONPATH=software-factory/bridge python3 -m unittest discover -s software-factory/bridge/tests -p 'test_*.py' -v
+          python3 -m py_compile software-factory/bridge/server.py software-factory/bridge/factory_api.py software-factory/v2/current/software_factory_v2/engine.py software-factory/v2/current/software_factory_v2/task_manifest.py
+          PYTHONPATH=software-factory/v2/current:software-factory/bridge python3 -m unittest discover -s software-factory/bridge/tests -p 'test_*.py' -v
+          PYTHONPATH=software-factory/v2/current python3 -m unittest discover -s software-factory/v2/current/software_factory_v2 -p 'test_factory_project_engine.py' -v
           node --check software-factory/popebot/tools/create-agent-job.js
           node --check software-factory/popebot/commands/factory.js
           node --check software-factory/popebot/telegram.js

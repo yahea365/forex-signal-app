@@ -100,6 +100,10 @@ jobs:
                   echo "--- FACTORY_API_SOURCE=$API_SOURCE"
                   wc -l "$API_SOURCE"
                   sed -n "1,160p" "$API_SOURCE"
+                  echo "--- FACTORY_API_LINES_161_TO_500"
+                  sed -n "161,500p" "$API_SOURCE"
+                  echo "--- FACTORY_API_LINES_501_TO_850"
+                  sed -n "501,850p" "$API_SOURCE"
                   echo "--- FACTORY_API_TAIL_FROM_LINE_850"
                   sed -n "850,1400p" "$API_SOURCE"
                 fi

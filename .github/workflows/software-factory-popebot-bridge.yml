@@ -19,6 +19,7 @@ on:
           - popebot-admin-status
           - popebot-telegram-status
           - popebot-fix-start
+          - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
           - bridge-api-readonly
@@ -54,14 +55,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -301,6 +302,71 @@ jobs:
             echo "Checking Telegram API/webhook after restart (token redacted by helper)."
             sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
             echo "POPEBOT_START_FIX=PASS"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-deep-diagnose" ]; then
+            set +e
+            REPORT="$RUNNER_TEMP/POPEBOT_DEEP_DIAGNOSIS.txt"
+            {
+              echo "POPEBOT DEEP DIAGNOSIS — READ ONLY / SECRETS REDACTED"
+              echo "UTC: $(date -u +%FT%TZ)"
+              echo "HOST: $(hostname -s)"
+              echo "USER: $(id -un)"
+              echo
+              echo "=== PROCESSES ==="
+              ps -eo pid,ppid,user,stat,comm,args --sort=pid | grep -iE 'popebot|bridge|gateway|worker|telegram|bot|factory|node|python|uvicorn|gunicorn|pm2' | grep -v grep | sed -E 's/((TOKEN|SECRET|PASSWORD|API_KEY|BOT_TOKEN)=)[^ ]+/\1***REDACTED***/Ig' | head -n 100
+              echo
+              echo "=== DOCKER CONTAINERS ==="
+              docker ps -a --format 'table {{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>&1
+              echo
+              echo "=== SYSTEMD SERVICES ==="
+              systemctl list-units --type=service --all --no-pager 2>/dev/null | grep -iE 'popebot|bridge|gateway|worker|telegram|factory|bot|yah' | head -n 80
+              echo
+              echo "=== PM2 / SUPERVISOR ==="
+              command -v pm2 >/dev/null && pm2 list 2>&1 || echo "pm2 unavailable"
+              command -v supervisorctl >/dev/null && supervisorctl status 2>&1 || echo "supervisorctl unavailable"
+              echo
+              echo "=== LISTENING PORTS ==="
+              ss -tulpn 2>&1 | head -n 100
+              echo
+              echo "=== PROJECT ROOTS ==="
+              for d in /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory/v2/current /opt/imi/repo/independent_market_intelligence; do
+                test -d "$d" && echo "PRESENT $d" || echo "MISSING $d"
+              done
+              echo
+              echo "=== EXACT RESPONSE STRING SOURCE ==="
+              grep -rn --binary-files=without-match --exclude-dir={node_modules,.git,venv,__pycache__,dist,build,.next} -F '⚙️ workspace' /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo 2>/dev/null | head -n 120
+              echo
+              echo "=== START HANDLERS / REGISTRY ==="
+              grep -rn --binary-files=without-match --exclude-dir={node_modules,.git,venv,__pycache__,dist,build,.next} -E "('/start'|\"/start\"|command.{0,30}start|start.{0,30}command|_SLASH_TABLE|CommandRegistry)" /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo 2>/dev/null | head -n 160
+              echo
+              echo "=== ENV FILE INVENTORY — NAMES AND SET/EMPTY ONLY ==="
+              while IFS= read -r f; do
+                echo "--- $f"
+                grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$f" 2>/dev/null | sed -E 's/=.*$/=<value-redacted>/'
+              done < <(find /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo -maxdepth 5 -type f -name '.env*' 2>/dev/null)
+              echo
+              echo "=== TELEGRAM API / WEBHOOK STATUS — TOKEN REDACTED ==="
+              sudo -n /usr/local/sbin/imi-admin popebot-telegram-status 2>&1
+              echo
+              echo "=== RECENT MATCHED SYSTEM LOGS — REDACTED ==="
+              journalctl --since '2 hours ago' --no-pager 2>/dev/null | grep -iE 'popebot|bridge|gateway|worker|telegram|workspace|start' | tail -n 100 | sed -E 's/([0-9]+:[A-Za-z0-9_-]{25,})/***TOKEN-REDACTED***/g; s/((TOKEN|SECRET|PASSWORD|API_KEY|BOT_TOKEN)=)[^ ]+/\1***REDACTED***/Ig'
+              echo
+              echo "=== RECENT MATCHED DOCKER LOGS — REDACTED ==="
+              for n in $(docker ps --format '{{.Names}}' | grep -iE 'popebot|bridge|gateway|worker|telegram|bot|factory'); do
+                echo "--- $n"
+                docker logs --tail 60 "$n" 2>&1 | sed -E 's/([0-9]+:[A-Za-z0-9_-]{25,})/***TOKEN-REDACTED***/g; s/((TOKEN|SECRET|PASSWORD|API_KEY|BOT_TOKEN)=)[^ ]+/\1***REDACTED***/Ig'
+              done
+              echo
+              echo "=== GIT STATUS / RECENT COMMITS ==="
+              find /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo -maxdepth 5 -type d -name .git 2>/dev/null | while IFS= read -r g; do
+                r="$(dirname "$g")"; echo "--- $r"; git -C "$r" status -sb 2>&1; git -C "$r" log --oneline -n 5 2>&1
+              done
+              echo
+              echo "READ ONLY: no files changed, no service restarted, no webhook changed."
+            } > "$REPORT"
+            cat "$REPORT"
             exit 0
           fi
 

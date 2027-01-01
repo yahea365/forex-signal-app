@@ -26,6 +26,9 @@ jobs:
           echo "=== SERVICES ==="
           systemctl is-active popebot 2>/dev/null
           systemctl is-active imi-factory-bridge 2>/dev/null
+          systemctl show imi-factory-bridge.service -p LoadState -p ActiveState -p SubState -p MainPID -p Restart -p RestartUSec -p FragmentPath 2>&1
+          echo "=== BRIDGE UNIT RESTART POLICY ==="
+          systemctl cat imi-factory-bridge.service 2>&1 | sed -n '1,160p'
           systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -iE 'pope|telegram|factory' | head -30
           echo "=== DOCKER CONTAINERS ==="
           docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}}' 2>/dev/null | head -40

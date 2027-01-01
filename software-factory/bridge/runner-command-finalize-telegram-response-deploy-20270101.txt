@@ -1,0 +1,1 @@
+Deploy the prepared text-only Telegram adapter through the existing event-handler. The container healthcheck now validates both the internal Popebot ping and successful import of the patched adapter. Preserve automatic rollback and verify Bridge health.

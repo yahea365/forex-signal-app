@@ -6,7 +6,7 @@ import {
 } from '../tools/telegram.js';
 import { isAssemblyAIEnabled, transcribeAudio } from '../tools/assemblyai.js';
 import { getConfig } from '../config.js';
-import { collectTelegramResponse } from './telegram-response.js';
+import { collectTelegramResponse, normalizeFactoryIntent } from './telegram-response.js';
 
 class TelegramAdapter extends ChannelAdapter {
   constructor(botToken) {
@@ -85,6 +85,7 @@ class TelegramAdapter extends ChannelAdapter {
       }
     }
 
+    if (text) text = normalizeFactoryIntent(text, message.message_id);
     if (!text && attachments.length === 0) return null;
     return {
       channel: 'telegram',

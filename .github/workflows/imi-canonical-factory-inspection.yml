@@ -385,7 +385,7 @@ jobs:
           if not any(line.strip() == "healthcheck:" for line in section):
               section.extend([
                   "    healthcheck:",
-                  """      test: ["CMD", "node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); await import('file:///app/node_modules/thepopebot/lib/tools/factory-completion.js')"]""",
+                  """      test: ["CMD", "node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); await import('file:///app/node_modules/thepopebot/lib/tools/factory-completion.js'); await import('file:///app/node_modules/thepopebot/lib/tools/create-agent-job.js')"]""",
                   "      interval: 15s",
                   "      timeout: 8s",
                   "      retries: 5",

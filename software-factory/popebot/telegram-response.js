@@ -37,3 +37,30 @@ export async function collectTelegramResponse(chunks) {
     sawToolCall,
   };
 }
+
+
+/**
+ * Convert explicit natural-language Factory requests to the existing native
+ * command registry. Ordinary chat remains untouched.
+ */
+export function normalizeFactoryIntent(text, messageId) {
+  const value = String(text || '').trim();
+  if (!value || value.startsWith('/')) return value;
+  const lower = value.toLocaleLowerCase('fa');
+  if (
+    /(وضعیت|گزارش|آخرین مرحله|مرحله بعدی)/.test(lower)
+    && /(کارخانه|factory)/i.test(lower)
+  ) return '/factory status';
+  if (
+    /(فهرست|لیست|نمایش)/.test(lower)
+    && /(پروژه|پروژه‌ها|factory)/i.test(lower)
+  ) return '/factory projects';
+
+  const build = value.match(/^(?:کارخانه|factory)\s*(?:[:：]\s*)?(?:بساز|ساخت|ایجاد)\s*[:：-]?\s*(.+)$/i);
+  if (build && messageId !== undefined && messageId !== null) {
+    const numericId = String(messageId).replace(/\D/g, '').slice(-12);
+    if (!numericId) return value;
+    return '/factory create tg-' + numericId + ' ' + build[1].trim();
+  }
+  return value;
+}

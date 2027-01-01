@@ -41,3 +41,25 @@ test('does not fabricate output for an empty stream', async () => {
   const result = await collectTelegramResponse(chunks([]));
   assert.deepEqual(result, { text: '', error: '', sawToolCall: false });
 });
+
+
+test('routes natural-language factory status requests to the native command', async () => {
+  const { normalizeFactoryIntent } = await import('../telegram-response.js');
+  const request = 'سلام، لطفاً وضعیت کارخانه را بررسی کن و آخرین مرحله را گزارش بده.';
+  assert.equal(normalizeFactoryIntent(request, 901), '/factory status');
+});
+
+test('routes explicit one-line factory build requests to native create with stable project id', async () => {
+  const { normalizeFactoryIntent } = await import('../telegram-response.js');
+  const request = 'کارخانه: بساز یک نرم افزار مدیریت انبار با ورود کاربران و گزارش موجودی';
+  assert.equal(
+    normalizeFactoryIntent(request, 902),
+    '/factory create tg-902 یک نرم افزار مدیریت انبار با ورود کاربران و گزارش موجودی',
+  );
+});
+
+test('leaves normal conversation and existing slash commands unchanged', async () => {
+  const { normalizeFactoryIntent } = await import('../telegram-response.js');
+  assert.equal(normalizeFactoryIntent('سلام، حالت چطوره؟', 903), 'سلام، حالت چطوره؟');
+  assert.equal(normalizeFactoryIntent('/factory status', 904), '/factory status');
+});

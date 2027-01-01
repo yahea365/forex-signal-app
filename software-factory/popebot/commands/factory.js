@@ -142,17 +142,53 @@ function shortId(id) {
   return String(id || '').slice(0, 8);
 }
 
+function nextStepForStage(stage) {
+  return ({
+    INTAKE: 'تکمیل مشخصات و تعیین دامنه',
+    SPECIFICATION: 'تکمیل مشخصات فنی و آماده‌سازی پیاده‌سازی',
+    ARCHITECTURE: 'تکمیل معماری و شروع پیاده‌سازی',
+    IMPLEMENTATION: 'اجرای عامل پیاده‌سازی و ساخت PR',
+    INDEPENDENT_REVIEW: 'ممیزی مستقل کد و اجرای آزمون‌های نهایی',
+    TESTING: 'تکمیل QA و ثبت شواهد آزمون',
+    CHIEF_APPROVAL: 'تصمیم Chief درباره PR و مدارک QA',
+    READY_FOR_MERGE: 'تحویل PR؛ ادغام فقط با مجوز صریح',
+    BLOCKED: 'بررسی لاگ‌ها و تلاش مجدد توسط Chief',
+    CANCELLED: 'وظیفه متوقف شده است',
+  })[stage] || 'بررسی مرحله و تعیین اقدام بعدی';
+}
+
+function lastStepForAction(action) {
+  return ({
+    TASK_CREATED: 'درخواست پروژه ثبت شد',
+    AGENT_JOB_ATTACHED: 'عامل پیاده‌سازی به وظیفه متصل شد',
+    AGENT_IMPLEMENTATION_COMPLETED: 'پیاده‌سازی تکمیل و PR ثبت شد',
+    AGENT_IMPLEMENTATION_FAILED: 'اجرای پیاده‌سازی ناموفق بود',
+    AUDIT_JOB_ATTACHED: 'عامل مستقل ممیزی و QA آغاز شد',
+    INDEPENDENT_AUDIT_AND_QA_COMPLETED: 'بازبینی مستقل و آزمون‌ها PASS شدند',
+    INDEPENDENT_AUDIT_AND_QA_FAILED: 'بازبینی مستقل یا QA ناموفق بود',
+    CHIEF_APPROVED: 'Chief مدارک را تأیید کرد',
+    TASK_RETRIED: 'تلاش مجدد ثبت شد',
+  })[action] || String(action || 'اقدام ثبت‌شده');
+}
+
 function formatTask(task) {
-  return [
-    `ID: ${shortId(task.id)}`,
-    `Project: ${task.project_id || 'imi'}`,
-    `Stage: ${task.stage}`,
-    `Title: ${task.title}`,
-    task.repo_full_name ? `Repo: ${task.repo_full_name}` : null,
-    task.agent_job_id ? `Agent job: ${shortId(task.agent_job_id)}` : 'Agent job: not started',
-    task.agent_job_branch ? `Branch: ${task.agent_job_branch}` : null,
-    `Version: ${task.version}`,
-  ].filter(Boolean).join('\n');
+  const evidence = task.evidence || {};
+  const pr = evidence.implementation_pr_url || '';
+  const auditJob = evidence.audit_job;
+  const lines = [
+    'شناسه: ' + shortId(task.id),
+    'پروژه: ' + (task.project_id || 'نامشخص'),
+    'مرحله: ' + task.stage,
+    'عنوان: ' + task.title,
+    task.repo_full_name ? 'مخزن: ' + task.repo_full_name : '',
+    task.agent_job_id ? 'عامل پیاده‌سازی: ' + shortId(task.agent_job_id) : 'عامل پیاده‌سازی: هنوز شروع نشده',
+    task.agent_job_branch ? 'شاخه پیاده‌سازی: ' + task.agent_job_branch : '',
+    auditJob?.agent_job_id ? 'عامل ممیزی: ' + shortId(auditJob.agent_job_id) + ' (' + (auditJob.status || 'queued') + ')' : '',
+    pr ? 'PR: ' + pr : '',
+    'گام بعدی: ' + nextStepForStage(task.stage),
+    'نسخه: ' + task.version,
+  ];
+  return lines.filter(Boolean).join('\n');
 }
 
 function errorReply(error) {
@@ -349,49 +385,80 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
     }
 
     if (sub === 'status') {
-      if (rest[0]) {
-        const data = await request(`/tasks/${encodeURIComponent(rest[0])}`, ctx);
+      const taskId = rest[0];
+      if (taskId) {
+        const [data, events] = await Promise.all([
+          request('/tasks/' + encodeURIComponent(taskId), ctx),
+          request('/tasks/' + encodeURIComponent(taskId) + '/events', ctx),
+        ]);
         const task = data.task;
-        let jobLine = 'Agent status: not started';
-        let prLine = '';
-        if (task.agent_job_id) {
-          const tools = await loadTools(dependencies);
-          const status = await tools.getAgentJobStatus(task.agent_job_id);
-          const job = (status.agent_jobs || [])[0];
-          jobLine = `Agent status: ${job?.status || 'not running (may have completed)'}`;
-          const pr = await getTaskPullRequest(task, tools);
-          if (pr?.html_url) prLine = `PR: ${pr.html_url}`;
+        const tools = await loadTools(dependencies);
+        let jobLine = 'عامل: هنوز شروع نشده';
+        const auditJob = task.evidence?.audit_job;
+        const activeJobId = auditJob?.agent_job_id || task.agent_job_id;
+        if (activeJobId) {
+          try {
+            const status = await tools.getAgentJobStatus(activeJobId);
+            const job = (status.agent_jobs || [])[0];
+            jobLine = 'وضعیت عامل: ' + (job?.status || auditJob?.status || 'پایان‌یافته یا خارج از صف');
+          } catch {
+            jobLine = 'وضعیت عامل: اطلاعات زنده در دسترس نیست';
+          }
         }
-        return { handled: true, reply: [formatTask(task), jobLine, prLine].filter(Boolean).join('\n') };
+        const latest = (events.events || [])[0];
+        const pr = task.evidence?.implementation_pr_url;
+        return {
+          handled: true,
+          reply: [
+            'گزارش وضعیت کارخانه',
+            formatTask(task),
+            'آخرین مرحله تکمیل‌شده: ' + (latest ? lastStepForAction(latest.action) : 'هنوز رویدادی ثبت نشده'),
+            jobLine,
+            pr ? 'لینک تحویل فعلی: ' + pr : '',
+          ].filter(Boolean).join('\n'),
+        };
       }
       const data = await request('/tasks?limit=20', ctx);
       const tasks = data.tasks || [];
-      const lines = tasks.map((t) =>
-        `${shortId(t.id)} | ${t.project_id} | ${t.stage} | ${t.agent_job_id ? 'agent started' : 'queued'} | ${t.title}`
-      );
-      return { handled: true, reply: lines.length ? `وظایف اخیر:\n${lines.join('\n')}` : 'وظیفه‌ای ثبت نشده است.' };
+      if (!tasks.length) return { handled: true, reply: 'هنوز هیچ پروژه‌ای در دفتر کارخانه ثبت نشده است.' };
+      const task = tasks[0];
+      const events = await request('/tasks/' + encodeURIComponent(task.id) + '/events', ctx);
+      const latest = (events.events || [])[0];
+      const lines = [
+        'گزارش وضعیت کارخانه',
+        formatTask(task),
+        'آخرین مرحله تکمیل‌شده: ' + (latest ? lastStepForAction(latest.action) : 'هنوز رویدادی ثبت نشده'),
+        'پروژه‌های اخیر:',
+        ...tasks.slice(0, 5).map((item) => shortId(item.id) + ' | ' + item.stage + ' | ' + item.title),
+      ];
+      return { handled: true, reply: lines.join('\n') };
     }
 
     if (sub === 'logs') {
       const taskId = rest[0];
       if (!taskId) return { handled: true, reply: 'Usage: /factory logs <task_id>' };
       const [data, events] = await Promise.all([
-        request(`/tasks/${encodeURIComponent(taskId)}`, ctx),
-        request(`/tasks/${encodeURIComponent(taskId)}/events`, ctx),
+        request('/tasks/' + encodeURIComponent(taskId), ctx),
+        request('/tasks/' + encodeURIComponent(taskId) + '/events', ctx),
       ]);
       const task = data.task;
-      const eventLines = (events.events || []).slice(0, 12).map((e) => `${e.action} — ${e.created_at}`);
+      const eventLines = (events.events || []).slice(0, 12).map((e) => e.action + ' — ' + e.created_at);
       const tools = await loadTools(dependencies);
-      const agentLog = await getAgentLog(task, tools);
-      const logLines = agentLog ? agentLog.split('\n').slice(-30) : [];
+      const implementationLog = await getAgentLog(task, tools);
+      const audit = task.evidence?.audit_job;
+      const auditLog = audit?.agent_job_id
+        ? await getAgentLog({ ...task, agent_job_id: audit.agent_job_id, agent_job_branch: audit.branch }, tools)
+        : '';
       return {
         handled: true,
         reply: [
-          `Task ${shortId(taskId)} — ${task.stage}`,
-          'Events:',
-          eventLines.length ? eventLines.join('\n') : 'No events.',
-          'Agent log:',
-          logLines.length ? logLines.join('\n') : 'No agent log available yet.',
+          'وظیفه ' + shortId(taskId) + ' — ' + task.stage,
+          'رویدادها:',
+          eventLines.length ? eventLines.join('\n') : 'رویدادی ثبت نشده است.',
+          'گزارش عامل پیاده‌سازی:',
+          implementationLog ? implementationLog.split('\n').slice(-20).join('\n') : 'گزارشی موجود نیست.',
+          'گزارش ممیزی مستقل و QA:',
+          auditLog ? auditLog.split('\n').slice(-20).join('\n') : 'گزارش ممیزی موجود نیست.',
         ].join('\n'),
       };
     }

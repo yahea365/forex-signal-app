@@ -20,6 +20,7 @@ on:
           - popebot-telegram-status
           - popebot-deploy
           - popebot-restart
+          - bridge-api-readonly
   push:
     branches: [main]
     paths:
@@ -52,14 +53,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -77,6 +78,39 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+
+          if [ "$COMMAND" = "/factory bridge-api-readonly" ]; then
+            set -Eeuo pipefail
+            python3 - <<'PY'
+import json, os, pathlib, urllib.request, urllib.error
+token_path=pathlib.Path("/home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token")
+token=token_path.read_text(encoding="utf-8").strip()
+if not token: raise SystemExit("BRIDGE_TOKEN_EMPTY")
+base="http://172.18.0.1:8091"
+def get(path):
+    req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=8) as r:
+        return r.status,json.load(r)
+for path in ("/projects","/tasks?limit=10"):
+    status,data=get(path)
+    print("GET",path,"HTTP",status)
+    if path=="/projects":
+        print("PROJECTS",json.dumps(data.get("projects",[]),ensure_ascii=False))
+    else:
+        rows=data.get("tasks",[])
+        print("TASK_COUNT_RETURNED",len(rows))
+        for row in rows:
+            print("TASK",json.dumps({k:row.get(k) for k in ("id","title","stage","owner_role","project_id","request_id")},ensure_ascii=False))
+        if rows:
+            task_id=rows[0].get("id")
+            status,events=get("/tasks/"+str(task_id)+"/events")
+            print("EVENTS_HTTP",status,"TASK_ID",task_id,"COUNT",len(events.get("events",[])))
+            for event in events.get("events",[])[:5]:
+                print("EVENT",json.dumps({k:event.get(k) for k in ("action","role","created_at")},ensure_ascii=False))
+print("BRIDGE_API_READONLY=PASS")
+PY
+            exit 0
+          fi
 
           if [ "$COMMAND" = "/factory popebot-deploy" ]; then
             set -Eeuo pipefail
@@ -247,9 +281,14 @@ jobs:
               echo "=== CUSTOM FACTORY COMMAND MODULES ==="
               CMDROOT="$BOTROOT/custom-event-handler/commands"
               if [ -d "$CMDROOT" ]; then
-                find "$CMDROOT" -maxdepth 2 -type f -printf '%P\\n' | sort | head -n 120
+                find "$CMDROOT" -maxdepth 2 -type f -print | sort | head -n 120
                 while IFS= read -r F; do
-                  case "$F" in *.js|*.mjs|*.cjs) echo "--- NODE_CHECK=$F"; node --check "$F" 2>&1 || true ;; esac
+                  case "$F" in *.js|*.mjs|*.cjs)
+                    echo "--- NODE_CHECK=$F"
+                    if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
+                    sed -n "1,320p" "$F"
+                    ;;
+                  esac
                 done < <(find "$CMDROOT" -maxdepth 2 -type f)
               else echo "CUSTOM_COMMAND_DIRECTORY_NOT_FOUND"; fi
               echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="

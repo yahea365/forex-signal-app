@@ -47,6 +47,12 @@ export function normalizeFactoryIntent(text, messageId) {
   const value = String(text || '').trim();
   if (!value || value.startsWith('/')) return value;
   const lower = value.toLocaleLowerCase('fa');
+  const build = value.match(/^(?:کارخانه|factory)\s*(?:[:：]\s*)?(?:بساز|ساخت|ایجاد)\s*[:：-]?\s*(.+)$/i);
+  if (build && messageId !== undefined && messageId !== null) {
+    const numericId = String(messageId).replace(/\D/g, '').slice(-12);
+    if (!numericId) return value;
+    return '/factory create tg-' + numericId + ' ' + build[1].trim();
+  }
   if (
     /(وضعیت|گزارش|آخرین مرحله|مرحله بعدی)/.test(lower)
     && /(کارخانه|factory)/i.test(lower)
@@ -55,12 +61,5 @@ export function normalizeFactoryIntent(text, messageId) {
     /(فهرست|لیست|نمایش)/.test(lower)
     && /(پروژه|پروژه‌ها|factory)/i.test(lower)
   ) return '/factory projects';
-
-  const build = value.match(/^(?:کارخانه|factory)\s*(?:[:：]\s*)?(?:بساز|ساخت|ایجاد)\s*[:：-]?\s*(.+)$/i);
-  if (build && messageId !== undefined && messageId !== null) {
-    const numericId = String(messageId).replace(/\D/g, '').slice(-12);
-    if (!numericId) return value;
-    return '/factory create tg-' + numericId + ' ' + build[1].trim();
-  }
   return value;
 }

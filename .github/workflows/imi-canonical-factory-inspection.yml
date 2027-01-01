@@ -202,6 +202,22 @@ jobs:
             -p FragmentPath -p ExecStart -p ReadWritePaths -p ProtectHome -p ProtectSystem 2>&1 || true
           echo "=== BRIDGE SERVICE UNIT ==="
           systemctl cat imi-factory-bridge.service 2>&1 || true
+          echo "=== LIVE BRIDGE ROUTE PROBES (NO AUTH OR SECRETS) ==="
+          for url in http://172.18.0.1:8091/health http://127.0.0.1:8091/health http://172.18.0.1:8091/; do
+            printf '%s ' "$url"
+            curl -sS -D - --max-time 4 "$url" -o /tmp/imi-bridge-probe-body 2>&1 | sed -n '1,8p' || true
+            if [ -f /tmp/imi-bridge-probe-body ]; then head -c 500 /tmp/imi-bridge-probe-body; echo; rm -f /tmp/imi-bridge-probe-body; fi
+          done
+          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || true)"
+          if [[ "$PID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "BRIDGE_PID=$PID"
+            printf 'CMDLINE='; tr '\\0' ' ' < "/proc/$PID/cmdline"; echo
+            printf 'CWD='; readlink "/proc/$PID/cwd" || true
+            echo "BRIDGE_SOURCE_ROUTE:"
+            grep -n -A5 -B2 'def do_GET' /home/imi-runner/imi-runtime/software-factory/bridge/server.py 2>/dev/null | head -20 || true
+          fi
+          echo "=== BRIDGE RECENT JOURNAL (LAST 40, REDACTED STRUCTURE ONLY) ==="
+          journalctl -u imi-factory-bridge.service -n 40 --no-pager 2>&1 | sed -E 's/(Bearer )[A-Za-z0-9._-]+/\\1[REDACTED]/g' | tail -40 || true
           echo "=== POPEBOT COMPOSE TOPOLOGY (NO ENV VALUES) ==="
           for f in /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml; do
             if [ -r "$f" ]; then

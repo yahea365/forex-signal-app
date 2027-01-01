@@ -55,6 +55,11 @@ test('create provisions a private project repo and starts the native agent job',
     assert.equal(req.headers['x-popebot-user-id'], 'owner-user');
     assert.equal(req.headers['x-popebot-channel'], 'telegram');
     assert.equal(req.headers['x-popebot-chat-id'], '123456789');
+    if (req.url === '/chief/status') {
+      assert.equal(req.method, 'GET');
+      json(res, 200, { is_chief: true });
+      return;
+    }
     if (req.url === '/intake') {
       assert.equal(req.method, 'POST');
       assert.equal(body.scope, 'FACTORY_PROJECT');
@@ -123,6 +128,137 @@ test('create provisions a private project repo and starts the native agent job',
     assert.equal(started, true);
     assert.match(result.reply, /عامل اجرایی شروع به کار کرد/);
     assert.match(result.reply, /inventory-app/);
+  });
+});
+
+test('create refuses non-Chief users before creating a GitHub repository', async () => {
+  let repositoryCreated = false;
+  await withBridge((req, res) => {
+    assert.equal(req.url, '/chief/status');
+    json(res, 200, { is_chief: false });
+  }, async () => {
+    const result = await factoryCommand({
+      args: ['create', 'unauthorized-app', 'Build a private application'],
+      ctx,
+      dependencies: {
+        repoOwner: 'yahea365',
+        defaultRepo: 'forex-signal-app',
+        createRepository: async () => { repositoryCreated = true; throw new Error('must not run'); },
+        getDefaultBranch: async () => null,
+      },
+    });
+    assert.equal(repositoryCreated, false);
+    assert.match(result.reply, /Chief authorization is required/);
+  });
+});
+
+test('duplicate Telegram intake never launches a second agent job', async () => {
+  let launched = false;
+  await withBridge((req, res) => {
+    if (req.url === '/chief/status') {
+      json(res, 200, { is_chief: true });
+      return;
+    }
+    if (req.url === '/intake') {
+      json(res, 200, {
+        status: 'duplicate',
+        task: { id: 'task-duplicate', project_id: 'inventory-app', repo_full_name: 'yahea365/inventory-app', stage: 'INTAKE', title: 'Inventory app', version: 1 },
+      });
+      return;
+    }
+    json(res, 404, { error: 'unexpected_path' });
+  }, async () => {
+    const result = await factoryCommand({
+      args: ['create', 'inventory-app', 'Build a stock management system'],
+      normalized: { metadata: { messageId: 77 } },
+      ctx,
+      dependencies: {
+        repoOwner: 'yahea365',
+        defaultRepo: 'forex-signal-app',
+        getDefaultBranch: async () => 'main',
+        createAgentJob: async () => { launched = true; throw new Error('duplicate job launched'); },
+      },
+    });
+    assert.equal(launched, false);
+    assert.match(result.reply, /قبلاً ثبت شده است/);
+  });
+});
+
+test('Chief cancel stops both implementation and independent audit containers', async () => {
+  const stopped = [];
+  const task = {
+    id: 'task-12345678',
+    stage: 'INDEPENDENT_REVIEW',
+    version: 3,
+    agent_job_id: '12345678-1234-1234-1234-123456789abc',
+    evidence: { audit_job: { agent_job_id: '22345678-1234-1234-1234-123456789abc' } },
+  };
+  await withBridge((req, res) => {
+    if (req.method === 'GET') {
+      json(res, 200, { task });
+      return;
+    }
+    json(res, 200, { task: { ...task, stage: 'CANCELLED', version: 4 } });
+  }, async () => {
+    const result = await factoryCommand({
+      args: ['cancel', 'task-12345678', 'owner stop'],
+      ctx,
+      dependencies: {
+        github: {
+          getAgentJobStatus: async (id) => ({
+            agent_jobs: [{ agent_job_id: id, container_name: id + '-container' }],
+          }),
+        },
+        docker: { stopContainer: async (name) => { stopped.push(name); } },
+      },
+    });
+    assert.equal(stopped.length, 2);
+    assert.match(result.reply, /توقف عامل‌های مرتبط درخواست شد/);
+  });
+});
+
+test('factory logs fetches the JSONL file after listing its directory', async () => {
+  const task = {
+    id: 'task-12345678',
+    stage: 'IMPLEMENTATION',
+    version: 2,
+    repo_full_name: 'yahea365/inventory-app',
+    agent_job_id: '32345678-1234-1234-1234-123456789abc',
+    agent_job_branch: 'agent-job/32345678-1234-1234-1234-123456789abc',
+    evidence: {},
+  };
+  const logText = '{"type":"text","text":"build completed"}';
+  const logRequests = [];
+  await withBridge((req, res) => {
+    if (req.url === '/tasks/task-12345678') {
+      json(res, 200, { task });
+      return;
+    }
+    if (req.url === '/tasks/task-12345678/events') {
+      json(res, 200, { events: [] });
+      return;
+    }
+    json(res, 404, { error: 'unexpected_path' });
+  }, async () => {
+    const result = await factoryCommand({
+      args: ['logs', 'task-12345678'],
+      ctx,
+      dependencies: {
+        githubApi: async (path) => {
+          logRequests.push(path);
+          if (path.includes('/git/ref/heads/')) return { object: { sha: 'a'.repeat(40) } };
+          if (path.includes('/contents/logs/32345678-1234-1234-1234-123456789abc?')) {
+            return [{ path: 'logs/32345678-1234-1234-1234-123456789abc/agent.jsonl', name: 'agent.jsonl' }];
+          }
+          if (path.includes('/contents/logs/32345678-1234-1234-1234-123456789abc/agent.jsonl?')) {
+            return { content: Buffer.from(logText).toString('base64') };
+          }
+          throw new Error('unexpected GitHub API path: ' + path);
+        },
+      },
+    });
+    assert.equal(logRequests.length, 3);
+    assert.match(result.reply, /build completed/);
   });
 });
 

@@ -231,7 +231,7 @@ class FactoryAPITests(unittest.TestCase):
         implementation, _ = record_agent_completion(
             self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
             repo_full_name="yahea365/product-audit", exit_code=0,
-            head_sha=implementation_sha, has_implementation_changes=True,
+            head_sha=implementation_sha, has_implementation_changes=True, design_evidence=True,
             pr_url="https://github.com/yahea365/product-audit/pull/9",
         )
         audit_id = "62345678-1234-1234-1234-123456789abc"
@@ -266,7 +266,7 @@ class FactoryAPITests(unittest.TestCase):
         task, _ = record_agent_completion(
             self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
             repo_full_name="yahea365/product-audit-pass", exit_code=0,
-            head_sha=impl_sha, has_implementation_changes=True,
+            head_sha=impl_sha, has_implementation_changes=True, design_evidence=True,
             pr_url="https://github.com/yahea365/product-audit-pass/pull/10",
         )
         audit_id = "82345678-1234-1234-1234-123456789abc"
@@ -318,7 +318,7 @@ class FactoryAPITests(unittest.TestCase):
         task, _ = record_agent_completion(
             self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
             repo_full_name="yahea365/product-audit-fail", exit_code=0,
-            head_sha=impl_sha, has_implementation_changes=True,
+            head_sha=impl_sha, has_implementation_changes=True, design_evidence=True,
             pr_url="https://github.com/yahea365/product-audit-fail/pull/11",
         )
         audit_id = "a2345678-1234-1234-1234-123456789abc"

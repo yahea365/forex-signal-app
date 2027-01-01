@@ -295,6 +295,14 @@ jobs:
                   esac
                 done < <(find "$CMDROOT" -maxdepth 2 -type f)
               else echo "CUSTOM_COMMAND_DIRECTORY_NOT_FOUND"; fi
+              echo "=== FACTORY COMPLETION / AGENT JOB TOOL SOURCE ==="
+              for F in "$BOTROOT/custom-event-handler/tools/factory-completion.js" "$BOTROOT/custom-event-handler/tools/create-agent-job.js"; do
+                echo "--- $F"
+                if [ -r "$F" ]; then
+                  if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
+                  sed -n "1,520p" "$F"
+                else echo "NOT_FOUND_OR_UNREADABLE"; fi
+              done
               echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="
               for F in "$BOTROOT/custom-event-handler/telegram.js" "$BOTROOT/custom-event-handler/telegram-response.js"; do
                 echo "--- $F"

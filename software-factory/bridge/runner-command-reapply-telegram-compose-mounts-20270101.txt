@@ -1,0 +1,1 @@
+Reapply the already-tested Telegram adapter mounts additively to the existing Popebot event-handler Compose override, with a timestamped backup; do not restart services.

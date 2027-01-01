@@ -595,6 +595,12 @@ jobs:
           H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
           sudo -n /usr/local/sbin/imi-admin popebot-status
           stat -c 'owner=%U group=%G mode=%a path=%n' "$H"
+          echo "=== CUSTOM COMPOSE OVERRIDE (NO SECRETS) ==="
+          sed -n '1,150p' /home/imi-runner/popebot-imi/docker-compose.custom.yml
+          echo "=== MOUNT SOURCE METADATA ==="
+          for p in /home/imi-runner/popebot-imi/custom-event-handler/commands /home/imi-runner/popebot-imi/custom-event-handler/tools/create-agent-job.js /home/imi-runner/popebot-imi/agents/software-factory/SYSTEM.md /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token; do
+            if [ -e "$p" ]; then stat -c 'type=%F owner=%U group=%G mode=%a path=%n' "$p"; else echo "MISSING $p"; fi
+          done
           grep -nE 'wait_health|Popebot HTTP ping|container health|TEMP_TRAEFIK_ENV|docker inspect' "$H"
           sed -n '1,115p' "$H"
       - name: Deploy native Popebot Factory commands through the restricted root wrapper

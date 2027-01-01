@@ -22,6 +22,7 @@ on:
           - popebot-fix-start-live
           - popebot-start-runtime-trace
           - popebot-start-runtime-trace-v2
+          - popebot-start-runtime-trace-v3
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -58,14 +59,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -194,6 +195,22 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-start-runtime-trace-v3" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/popebot-imi"
+            for f in "$ROOT/docker-compose.yml" "$ROOT/docker-compose.custom.yml"; do
+              echo "=== $f ==="
+              if [ -r "$f" ]; then sed -n '1,260p' "$f"; else echo "NOT_READABLE"; fi
+            done
+            echo "=== CONTAINER COMMAND / PROCESS FROM EXISTING HELPER ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-admin-status
+            echo "=== TELEGRAM STATUS ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "=== COMPOSE FILE HASHES ==="
+            sha256sum "$ROOT/docker-compose.yml" "$ROOT/docker-compose.custom.yml"
             exit 0
           fi
 

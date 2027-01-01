@@ -594,6 +594,10 @@ jobs:
           set -Eeuo pipefail
           H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
           sudo -n /usr/local/sbin/imi-admin popebot-status
+          echo "=== ROOT WRAPPER DISPATCH REFERENCES (READABLE FILES ONLY) ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin
+          grep -nE 'popebot|imi-admin-popebot' /usr/local/sbin/imi-admin 2>/dev/null || true
+          grep -R -n 'Popebot HTTP ping did not recover' /home/imi-runner/imi-runtime/software-factory/bridge /usr/local/sbin 2>/dev/null || true
           stat -c 'owner=%U group=%G mode=%a path=%n' "$H"
           echo "=== CUSTOM COMPOSE OVERRIDE (NO SECRETS) ==="
           sed -n '1,150p' /home/imi-runner/popebot-imi/docker-compose.custom.yml

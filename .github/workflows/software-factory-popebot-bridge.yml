@@ -320,6 +320,17 @@ jobs:
               for ROOT in "$BOTROOT" "$POPEBOT_SOURCE"; do
                 grep -RInE --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.ts' --exclude-dir=node_modules --exclude='*.map' 'TelegramAdapter|custom-event-handler|new .*Adapter|setMessageReaction|sendMessageReaction|acknowledge' "$ROOT" 2>/dev/null | head -n 220 || true
               done
+              echo "=== BUILT-IN TOOL FORMATTER / REACTION IMPLEMENTATION ==="
+              if [ -r "$HOME/.local/lib/node_modules/thepopebot/lib/tools/telegram.js" ]; then
+                sed -n '270,325p' "$HOME/.local/lib/node_modules/thepopebot/lib/tools/telegram.js"
+              fi
+              echo "=== CUSTOM TELEGRAM FACTORY ADAPTER TESTS ==="
+              for TEST in "$BOTROOT/custom-event-handler/telegram-response.test.js" "$BOTROOT/custom-event-handler/commands/factory.test.js"; do
+                if [ -r "$TEST" ]; then
+                  echo "--- NODE_TEST=$TEST"
+                  node --test "$TEST"
+                else echo "TEST_NOT_FOUND=$TEST"; fi
+              done
               echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
               for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
                 if [ -r "$F" ]; then

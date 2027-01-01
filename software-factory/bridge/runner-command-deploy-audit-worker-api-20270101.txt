@@ -1,0 +1,1 @@
+Deploy the tested owner-scoped audit-worker attachment endpoint and independent audit/QA completion validation to the existing Factory Bridge. Preserve the pre-deploy database backup and rollback behavior.

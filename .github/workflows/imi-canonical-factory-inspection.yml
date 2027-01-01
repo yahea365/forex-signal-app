@@ -617,7 +617,7 @@ jobs:
           trap cleanup_temp_env EXIT
           """
           start = s.index('wait_health() {')
-          end = s.index('\\ndeploy_event_handler() {', start)
+          end = s.index('deploy_event_handler() {', start)
           health = """wait_health() {
             local cid status
             for _ in $(seq 1 45); do
@@ -635,7 +635,7 @@ jobs:
             return 1
           }
           """
-          s = s[:start] + health + s[end+1:]
+          s = s[:start] + health + s[end:]
           s = s.replace("name={{.Name}} image={{.Config.Image}} state={{.State.Status}} user={{.Config.User}}", "name={{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{.State.Health.Status}} user={{.Config.User}}")
           if 'TEMP_TRAEFIK_ENV=0' not in s:
               if needle not in s: raise SystemExit('expected helper insertion point missing')

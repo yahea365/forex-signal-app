@@ -623,6 +623,14 @@ jobs:
               p.write_text(s)
           PY
           bash -n "$HELPER"
+          ENV_FILE="/home/imi-runner/popebot-imi/.env.traefik"
+          TEMP_ENV=0
+          if [[ ! -e "$ENV_FILE" ]]; then
+            (umask 077; : > "$ENV_FILE")
+            TEMP_ENV=1
+          fi
+          cleanup_outer_env() { if [[ "$TEMP_ENV" -eq 1 ]]; then rm -f "$ENV_FILE"; fi; }
+          trap cleanup_outer_env EXIT
           sudo -n /usr/local/sbin/imi-admin popebot-status
           sudo -n /usr/local/sbin/imi-admin popebot-deploy
           STATUS="$(mktemp)"

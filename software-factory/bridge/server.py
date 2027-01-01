@@ -20,7 +20,7 @@ from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task,
     bootstrap_chief, cancel_task, create_factory_task, get_project_logs,
     get_task, list_projects, list_task_events, list_tasks,
-    migrate_multi_project_schema, register_chief, retry_task,
+    migrate_multi_project_schema, record_agent_completion, register_chief, retry_task,
 )
 
 
@@ -166,6 +166,20 @@ class Handler(BaseHTTPRequestHandler):
                         channel=ident["channel"], chat_id=ident["chat_id"],
                     )
                     return self.reply(200, {"task": task})
+                if action == "agent-completion":
+                    task, duplicate = record_agent_completion(
+                        DB, task_id,
+                        agent_job_id=obj.get("agent_job_id", ""),
+                        branch=obj.get("branch", ""),
+                        repo_full_name=obj.get("repo_full_name", ""),
+                        exit_code=obj.get("exit_code"),
+                        head_sha=obj.get("head_sha", ""),
+                        has_implementation_changes=obj.get("has_implementation_changes") is True,
+                        pr_url=obj.get("pr_url", ""),
+                        summary=obj.get("summary", ""),
+                        error_message=obj.get("error_message", ""),
+                    )
+                    return self.reply(200 if duplicate else 202, {"task": task, "duplicate": duplicate})
                 if action == "block":
                     task = block_task(
                         DB, task_id, user_id=ident["user_id"], channel=ident["channel"],

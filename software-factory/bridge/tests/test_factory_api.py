@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import factory_api
 from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task, cancel_task,
-    create_factory_task, list_task_events, list_tasks,
+    create_factory_task, list_task_events, list_tasks, record_agent_completion,
     migrate_multi_project_schema, retry_task,
 )
 
@@ -182,6 +182,82 @@ class FactoryAPITests(unittest.TestCase):
         self.assertEqual(attached["stage"], "SPECIFICATION")
         self.assertEqual(attached["owner_role"], "architect")
         self.assertEqual(list_task_events(self.db, task["id"])[0]["action"], "AGENT_JOB_ATTACHED")
+
+    def test_agent_completion_moves_success_to_independent_review_and_is_idempotent(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-complete1", project_id="product-complete",
+            title="Product completion", goal="Complete the implementation",
+            repo_full_name="yahea365/product-complete", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        job_id = "12345678-1234-1234-1234-123456789abc"
+        branch = f"agent-job/{job_id}"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=job_id, branch=branch,
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        sha = "b" * 40
+        kwargs = dict(
+            agent_job_id=job_id, branch=branch, repo_full_name="yahea365/product-complete",
+            exit_code=0, head_sha=sha, has_implementation_changes=True,
+            pr_url="https://github.com/yahea365/product-complete/pull/7",
+            summary="Implementation completed with tests.",
+        )
+        completed, duplicate = record_agent_completion(self.db, task["id"], **kwargs)
+        self.assertFalse(duplicate)
+        self.assertEqual(completed["stage"], "INDEPENDENT_REVIEW")
+        self.assertEqual(completed["owner_role"], "reviewer")
+        self.assertEqual(completed["implementation_sha"], sha)
+        self.assertEqual(completed["evidence"]["implementation_pr_url"], kwargs["pr_url"])
+        same, duplicate = record_agent_completion(self.db, task["id"], **kwargs)
+        self.assertTrue(duplicate)
+        self.assertEqual(same["version"], completed["version"])
+        events = list_task_events(self.db, task["id"])
+        self.assertEqual(sum(e["action"] == "AGENT_IMPLEMENTATION_COMPLETED" for e in events), 1)
+
+    def test_agent_completion_failure_blocks_task(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-complete2", project_id="product-failed",
+            title="Failed product", goal="Fail the implementation",
+            repo_full_name="yahea365/product-failed", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        job_id = "22345678-1234-1234-1234-123456789abc"
+        branch = f"agent-job/{job_id}"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=job_id, branch=branch,
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        failed, duplicate = record_agent_completion(
+            self.db, task["id"], agent_job_id=job_id, branch=branch,
+            repo_full_name="yahea365/product-failed", exit_code=1,
+            error_message="unit tests failed",
+        )
+        self.assertFalse(duplicate)
+        self.assertEqual(failed["stage"], "BLOCKED")
+        self.assertIn("unit tests failed", failed["evidence"]["last_error"])
+
+    def test_agent_completion_rejects_stale_or_mismatched_job(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-complete3", project_id="product-stale",
+            title="Stale product", goal="Reject stale completion",
+            repo_full_name="yahea365/product-stale", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        job_id = "32345678-1234-1234-1234-123456789abc"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=job_id, branch=f"agent-job/{job_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        with self.assertRaises(FactoryAPIError) as ctx:
+            record_agent_completion(
+                self.db, task["id"], agent_job_id="42345678-1234-1234-1234-123456789abc",
+                branch="agent-job/42345678-1234-1234-1234-123456789abc",
+                repo_full_name="yahea365/product-stale", exit_code=0,
+                head_sha="c" * 40, has_implementation_changes=True,
+                pr_url="https://github.com/yahea365/product-stale/pull/8",
+            )
+        self.assertEqual(ctx.exception.code, "agent_job_mismatch")
 
     def test_agent_job_attach_rejects_another_telegram_user(self):
         task, _ = create_factory_task(

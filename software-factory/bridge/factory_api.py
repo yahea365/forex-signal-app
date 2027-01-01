@@ -297,6 +297,115 @@ def attach_agent_job(
         return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
 
 
+
+def record_agent_completion(
+    db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
+    repo_full_name: str, exit_code: int | None, head_sha: str = "",
+    has_implementation_changes: bool = False, pr_url: str = "",
+    summary: str = "", error_message: str = "",
+) -> tuple[dict[str, Any], bool]:
+    """Idempotently record the terminal result of the existing Popebot agent job."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(agent_job_id)):
+        raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
+    if branch != f"agent-job/{agent_job_id}":
+        raise FactoryAPIError("invalid_agent_job_branch", "agent job branch does not match its id")
+    if not isinstance(repo_full_name, str) or not re.fullmatch(
+        r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name
+    ):
+        raise FactoryAPIError("invalid_repo", "repo_full_name is invalid")
+    if exit_code is not None and (
+        isinstance(exit_code, bool) or not isinstance(exit_code, int) or exit_code < 0 or exit_code > 255
+    ):
+        raise FactoryAPIError("invalid_exit_code", "exit_code is invalid")
+    if not isinstance(summary, str) or len(summary) > 2000:
+        raise FactoryAPIError("invalid_summary", "summary is invalid")
+    if not isinstance(error_message, str) or len(error_message) > 2000:
+        raise FactoryAPIError("invalid_error_message", "error_message is invalid")
+
+    sha_valid = bool(re.fullmatch(r"[0-9a-fA-F]{40,64}", str(head_sha or "")))
+    pr_valid = bool(re.fullmatch(
+        rf"https://github\.com/{re.escape(repo_full_name)}/pull/[1-9][0-9]*",
+        str(pr_url or ""),
+    ))
+    success = exit_code == 0 and bool(has_implementation_changes) and sha_valid and pr_valid
+    now = utc_now()
+
+    with db_session(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if (
+            row["agent_job_id"] != agent_job_id
+            or row["agent_job_branch"] != branch
+            or row["repo_full_name"] != repo_full_name
+        ):
+            raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
+
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            evidence = {}
+        history = evidence.get("agent_jobs")
+        if not isinstance(history, list):
+            history = []
+        if any(isinstance(item, dict) and item.get("agent_job_id") == agent_job_id for item in history):
+            return _task_dict(row) or {}, True
+
+        record = {
+            "agent_job_id": agent_job_id, "job_role": "implementation",
+            "branch": branch, "repo_full_name": repo_full_name,
+            "exit_code": exit_code, "head_sha": head_sha if sha_valid else "",
+            "has_implementation_changes": bool(has_implementation_changes),
+            "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
+            "error_message": error_message.strip(), "completed_at": now,
+        }
+        history.append(record)
+        evidence["agent_jobs"] = history[-20:]
+
+        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+            action = "AGENT_JOB_COMPLETED_AFTER_TERMINAL_STATE"
+            stage, owner_role = row["stage"], row["owner_role"]
+            implementation_sha, executor = row["implementation_sha"], row["executor"]
+        elif success:
+            evidence["implementation"] = record
+            evidence["implementation_sha"] = head_sha.lower()
+            evidence["implementation_pr_url"] = pr_url
+            stage, owner_role = "INDEPENDENT_REVIEW", "reviewer"
+            implementation_sha, executor = head_sha.lower(), agent_job_id
+            action = "AGENT_IMPLEMENTATION_COMPLETED"
+        else:
+            failure = error_message.strip() or (
+                "Agent job exited unsuccessfully." if exit_code != 0
+                else "Implementation changes, commit SHA, or pull request evidence is missing."
+            )
+            evidence["last_error"] = failure[:2000]
+            evidence["last_failed_job"] = record
+            stage, owner_role = "BLOCKED", "project_manager"
+            implementation_sha, executor = row["implementation_sha"], row["executor"]
+            action = "AGENT_IMPLEMENTATION_FAILED"
+
+        db.execute(
+            """UPDATE tasks SET stage=?,owner_role=?,implementation_sha=?,executor=?,
+               evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?""",
+            (stage, owner_role, implementation_sha, executor,
+             json.dumps(evidence, ensure_ascii=False, sort_keys=True), now,
+             task_id, row["version"]),
+        )
+        details = {
+            "agent_job_id": agent_job_id, "exit_code": exit_code,
+            "head_sha": head_sha if sha_valid else None,
+            "has_implementation_changes": bool(has_implementation_changes),
+            "pr_url": pr_url if pr_valid else None, "to_stage": stage,
+        }
+        db.execute(
+            """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)
+               VALUES(?,?,?,?,?,?)""",
+            (task_id, "Popebot Agent Runtime", "worker", action,
+             json.dumps(details, sort_keys=True), now),
+        )
+        updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        return _task_dict(updated) or {}, False
+
 def block_task(
     db_path: str | Path, task_id: str, *, user_id: str, channel: str,
     chat_id: str, reason: str,

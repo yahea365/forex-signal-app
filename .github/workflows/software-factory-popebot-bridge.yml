@@ -278,6 +278,16 @@ jobs:
                   grep -RInE --include='*.js' --include='*.ts' --include='*.mjs' --include='*.cjs' --include='*.json' --include='*.md' --exclude-dir=node_modules --exclude='*.map' 'workspace|telegram|sendMessage|callback_query|message\.text|update_id|webhook|bot command|chat\.id' "$SRC" 2>/dev/null | head -n 180 || true
                 else echo "NOT_FOUND"; fi
               done
+              echo "=== TELEGRAM NATURAL-LANGUAGE FACTORY INTENT TEST ==="
+              (
+                cd "$BOTROOT"
+                node --input-type=module <<'NODE'
+              import { normalizeFactoryIntent } from './custom-event-handler/telegram-response.js';
+              const sample = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
+              console.log('PERSIAN_PRODUCT_BUILD=', normalizeFactoryIntent(sample, 12345));
+              console.log('EXPLICIT_FACTORY_BUILD=', normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345));
+              NODE
+              )
               echo "=== CUSTOM FACTORY COMMAND MODULES ==="
               CMDROOT="$BOTROOT/custom-event-handler/commands"
               if [ -d "$CMDROOT" ]; then

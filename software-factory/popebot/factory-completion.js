@@ -145,12 +145,14 @@ export function formatFactoryCompletionMessage(result) {
   const task = result.task || {};
   const taskId = String(task.id || '').slice(0, 8);
   if (task.stage === 'INDEPENDENT_REVIEW') {
+    const pr = task.evidence?.implementation_pr_url;
     return [
       'پیاده‌سازی پروژه به پایان رسید.',
       'وظیفه: ' + taskId,
+      pr ? 'درخواست تغییرات: ' + pr : '',
       'بازبینی مستقل و آزمون‌های نهایی آغاز می‌شوند.',
       'هیچ ادغامی انجام نشده است.',
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
   if (task.stage === 'CHIEF_APPROVAL') {
     const pr = task.evidence?.implementation_pr_url;

@@ -1,0 +1,28 @@
+name: Factory Bridge CI
+
+on:
+  push:
+    branches: ["factory/**"]
+    paths:
+      - "software_factory/bridge/**"
+      - ".github/workflows/factory-bridge-ci.yml"
+  pull_request:
+    paths:
+      - "software_factory/bridge/**"
+      - ".github/workflows/factory-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Bridge modules
+        run: python -m py_compile software_factory/bridge/server.py software_factory/bridge/factory_api.py
+      - name: Run Bridge API regression tests
+        run: python -m unittest discover -s software_factory/bridge/tests -v

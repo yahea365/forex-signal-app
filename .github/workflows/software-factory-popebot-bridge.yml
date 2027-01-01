@@ -335,11 +335,28 @@ jobs:
                 test -d "$d" && echo "PRESENT $d" || echo "MISSING $d"
               done
               echo
-              echo "=== EXACT RESPONSE STRING SOURCE ==="
-              grep -rn --binary-files=without-match --exclude-dir={node_modules,.git,venv,__pycache__,dist,build,.next} -F '⚙️ workspace' /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo 2>/dev/null | head -n 120
+              echo "=== EXACT RESPONSE STRING SOURCE — INCLUDING POPEBOT PACKAGE ==="
+              grep -rn --binary-files=without-match --exclude-dir={.git,venv,__pycache__,dist,build,.next} -F '⚙️ workspace' /home/imi-runner/popebot-imi/custom-event-handler /home/imi-runner/popebot-imi/node_modules/thepopebot /home/imi-runner/popebot-imi 2>/dev/null | head -n 160
               echo
-              echo "=== START HANDLERS / REGISTRY ==="
-              grep -rn --binary-files=without-match --exclude-dir={node_modules,.git,venv,__pycache__,dist,build,.next} -E "('/start'|\"/start\"|command.{0,30}start|start.{0,30}command|_SLASH_TABLE|CommandRegistry)" /home/imi-runner/popebot-imi /home/imi-runner/imi-runtime/software-factory /opt/imi/repo 2>/dev/null | head -n 160
+              echo "=== CUSTOM EVENT HANDLER FILE INVENTORY ==="
+              find /home/imi-runner/popebot-imi/custom-event-handler -maxdepth 4 -type f -printf '%p\\n' 2>/dev/null | head -n 160
+              echo
+              echo "=== CUSTOM TELEGRAM ROUTER SOURCES ==="
+              for f in /home/imi-runner/popebot-imi/custom-event-handler/telegram.js /home/imi-runner/popebot-imi/custom-event-handler/telegram-response.js /home/imi-runner/popebot-imi/custom-event-handler/commands/index.js /home/imi-runner/popebot-imi/custom-event-handler/base.js; do
+                if test -r "$f"; then echo "--- $f"; sed -n '1,260p' "$f"; fi
+              done
+              echo
+              echo "=== INSTALLED POPEBOT PACKAGE MATCHES ==="
+              grep -rn --binary-files=without-match -F 'workspace' /home/imi-runner/popebot-imi/node_modules/thepopebot/lib/channels /home/imi-runner/popebot-imi/node_modules/thepopebot/lib 2>/dev/null | head -n 160
+              echo
+              echo "=== ACTIVE EVENT HANDLER CONTAINER MOUNTS ==="
+              docker inspect thepopebot-event-handler --format '{{json .Mounts}}' 2>&1
+              echo
+              echo "=== ACTIVE EVENT HANDLER PROCESS / ENTRYPOINT ==="
+              docker inspect thepopebot-event-handler --format 'image={{.Config.Image}} path={{.Path}} args={{json .Args}}' 2>&1
+              echo
+              echo "=== START HANDLERS / REGISTRY IN CUSTOM CODE ==="
+              grep -rn --binary-files=without-match --exclude-dir={node_modules,.git,venv,__pycache__,dist,build,.next} -E "('/start'|\"/start\"|command.{0,30}start|start.{0,30}command|_SLASH_TABLE|CommandRegistry)" /home/imi-runner/popebot-imi/custom-event-handler /home/imi-runner/popebot-imi 2>/dev/null | head -n 180
               echo
               echo "=== ENV FILE INVENTORY — NAMES AND SET/EMPTY ONLY ==="
               while IFS= read -r f; do

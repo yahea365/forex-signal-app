@@ -302,7 +302,7 @@ jobs:
                 git -C "$BOTROOT" status --short
               else echo "POPEBOT_GIT=NO"; fi
               echo "=== AGENT BACKEND / CONFIG SOURCE ==="
-              for F in "$BOTROOT/tools/docker.js" "$BOTROOT/tools/github.js" "$BOTROOT/config.js" "$BOTROOT/ai/helper-llm.js"; do
+              for F in "$BOTROOT/custom-event-handler/tools/docker.js" "$BOTROOT/custom-event-handler/tools/github.js" "$BOTROOT/custom-event-handler/config.js" "$BOTROOT/custom-event-handler/ai/helper-llm.js" "$BOTROOT/custom-event-handler/ai/scope.js" "$BOTROOT/custom-event-handler/ai/system-prompt.js"; do
                 echo "--- $F"
                 if [ -r "$F" ]; then sed -n "1,300p" "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
               done

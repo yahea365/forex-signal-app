@@ -247,9 +247,14 @@ jobs:
             session: sessionCommand,
             factory: factoryCommand,
           };"""
-          if old not in source:
-              raise SystemExit("PATCH_ABORTED: command registry no longer matches the reviewed baseline")
-          index_path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          if "start: startCommand" not in source:
+              if old not in source:
+                  raise SystemExit("PATCH_ABORTED: command registry no longer matches the reviewed baseline")
+              source = source.replace(old, new, 1)
+              index_path.write_text(source, encoding="utf-8")
+              print("START_HANDLER_PATCH=APPLIED")
+          else:
+              print("START_HANDLER_PATCH=ALREADY_PRESENT")
           test = """import { test } from 'node:test';
           import assert from 'node:assert/strict';
           import { dispatchPreAuthCommand, dispatchCommand } from './index.js';

@@ -1,0 +1,1 @@
+Run the canonical Factory's existing python-smoke build/test path and retain its report; no production deployment or merge.

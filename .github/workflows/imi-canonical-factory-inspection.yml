@@ -727,16 +727,18 @@ jobs:
           fi
           cleanup_outer_env() { if [[ "$TEMP_ENV" -eq 1 ]]; then rm -f "$ENV_FILE"; fi; }
           trap cleanup_outer_env EXIT
-          sudo -n /usr/local/sbin/imi-admin popebot-status
-          sudo -n /usr/local/sbin/imi-admin popebot-deploy
           STATUS="$(mktemp)"
-          trap 'rm -f "$STATUS"' EXIT
-          sudo -n /usr/local/sbin/imi-admin popebot-status | tee "$STATUS"
+          cleanup_status() { rm -f "$STATUS"; cleanup_outer_env; }
+          trap cleanup_status EXIT
+          sudo -n /usr/local/sbin/imi-admin popebot-deploy | tee "$STATUS"
           grep -q 'name=.*state=running.*health=healthy' "$STATUS"
           grep -q '/app/node_modules/thepopebot/lib/channels/commands' "$STATUS"
+          grep -q '/app/node_modules/thepopebot/lib/channels/telegram.js' "$STATUS"
+          grep -q '/app/node_modules/thepopebot/lib/channels/telegram-response.js' "$STATUS"
           grep -q '/run/secrets/imi-factory-bridge-token' "$STATUS"
           curl -fsS --max-time 5 http://172.18.0.1:8091/health >/dev/null
           echo "POPEBOT_EVENT_HANDLER_DEPLOY=PASS"
           echo "NATIVE_FACTORY_COMMAND_MOUNT=PASS"
+          echo "TELEGRAM_RESPONSE_ADAPTER=PASS"
           echo "BRIDGE_TOKEN_MOUNT=PASS"
           echo "POPEBOT_AND_BRIDGE_HEALTH=PASS"

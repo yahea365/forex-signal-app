@@ -20,7 +20,7 @@ from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task,
     bootstrap_chief, cancel_task, create_factory_task, get_project_logs,
     get_task, list_projects, list_task_events, list_tasks,
-    attach_worker_job, migrate_multi_project_schema, record_agent_completion, register_chief, retry_task,
+    attach_worker_job, is_chief, migrate_multi_project_schema, record_agent_completion, register_chief, retry_task,
 )
 
 
@@ -87,21 +87,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"status": "ok", "service": "imi-factory-bridge", "api_version": 2})
         if not self.authenticate():
             return
+        ident = self.request_identity()
+        access = {"user_id": ident["user_id"], "channel": ident["channel"], "chat_id": ident["chat_id"]}
         try:
+            if path == "/chief/status":
+                return self.reply(200, {"is_chief": is_chief(**access)})
             if path == "/projects":
-                return self.reply(200, {"projects": list_projects(DB)})
+                return self.reply(200, {"projects": list_projects(DB, **access)})
             if path == "/tasks":
                 query = parse_qs(parsed.query)
                 project_id = query.get("project_id", [None])[0]
                 limit = query.get("limit", ["50"])[0]
-                return self.reply(200, {"tasks": list_tasks(DB, project_id, int(limit))})
+                return self.reply(200, {"tasks": list_tasks(DB, project_id, int(limit), **access)})
             parts = [unquote(x) for x in path.split("/") if x]
             if len(parts) == 2 and parts[0] == "tasks":
-                return self.reply(200, {"task": get_task(DB, parts[1])})
+                return self.reply(200, {"task": get_task(DB, parts[1], **access)})
             if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "events":
-                return self.reply(200, {"events": list_task_events(DB, parts[1])})
+                return self.reply(200, {"events": list_task_events(DB, parts[1], **access)})
             if len(parts) == 3 and parts[0] == "tasks" and parts[2] == "logs":
-                return self.reply(200, get_project_logs(DB, parts[1]))
+                return self.reply(200, get_project_logs(DB, parts[1], **access))
             return self.reply(404, {"error": "not_found"})
         except FactoryAPIError as exc:
             return self.reply(exc.status, {"error": exc.code, "message": str(exc)})
@@ -134,6 +138,8 @@ class Handler(BaseHTTPRequestHandler):
                 if obj.get("scope") != expected_scope:
                     return self.reply(400, {"error": "scope_project_mismatch"})
                 ident = self.request_identity()
+                if not is_chief(**ident):
+                    return self.reply(403, {"error": "chief_authorization_required", "message": "Chief authorization is required"})
                 task, created = create_factory_task(
                     DB, request_id=obj.get("request_id"), project_id=project_id,
                     title=obj.get("title"), goal=obj.get("goal"),

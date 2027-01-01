@@ -279,6 +279,30 @@ async function getTaskPullRequest(task, tools) {
   }
 }
 
+async function stopTaskAgentContainers(task, tools) {
+  const ids = [...new Set([
+    task?.agent_job_id,
+    task?.evidence?.audit_job?.agent_job_id,
+  ].filter(Boolean).map(String))];
+  let stopped = 0;
+  let failed = 0;
+  for (const id of ids) {
+    try {
+      const status = await tools.getAgentJobStatus(id);
+      const jobs = Array.isArray(status?.agent_jobs) ? status.agent_jobs : [];
+      const job = jobs.find((item) => String(item.agent_job_id || item.id || '') === id)
+        || (jobs.length === 1 ? jobs[0] : null);
+      if (job?.container_name) {
+        await tools.stopContainer(job.container_name);
+        stopped += 1;
+      }
+    } catch {
+      failed += 1;
+    }
+  }
+  return { stopped, failed };
+}
+
 export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dependencies = {} }) {
   if (ctx.channel !== 'telegram') {
     return { handled: true, reply: 'این دستور فقط از کانال Telegram فعال است.' };
@@ -331,6 +355,10 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
       if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(projectId)) {
         return { handled: true, reply: 'project_id باید با حروف کوچک، عدد، خط تیره یا زیرخط باشد.' };
       }
+      const authorization = await request('/chief/status', ctx);
+      if (authorization.is_chief !== true) {
+        throw new BridgeError('chief_authorization_required', 'Chief authorization is required.', 403);
+      }
       const tools = await loadTools(dependencies);
       const { repoFullName, baseBranch } = await resolveRepo(projectId, tools, dependencies);
       const messageId = normalized.metadata?.messageId || normalized.messageId || randomUUID();
@@ -348,8 +376,8 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         },
       });
       const task = data.task;
-      if (task.agent_job_id) {
-        return { handled: true, reply: `این درخواست قبلاً اجرا شده است.\n${formatTask(task)}` };
+      if (data.status === 'duplicate' || task.agent_job_id) {
+        return { handled: true, reply: `این درخواست قبلاً ثبت شده است؛ برای جلوگیری از اجرای تکراری عامل دوباره راه‌اندازی نشد.\n${formatTask(task)}` };
       }
       try {
         const job = await tools.createAgentJob(buildAgentPrompt(task, baseBranch), {
@@ -472,18 +500,11 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         method: 'POST', body: { reason, expected_version: current.task.version },
       });
       let stopped = '';
-      if (current.task.agent_job_id) {
+      if (current.task.agent_job_id || current.task.evidence?.audit_job?.agent_job_id) {
         const tools = await loadTools(dependencies);
-        const status = await tools.getAgentJobStatus(current.task.agent_job_id);
-        const job = (status.agent_jobs || [])[0];
-        if (job?.container_name) {
-          try {
-            await tools.stopContainer(job.container_name);
-            stopped = '\nAgent container stop requested.';
-          } catch {
-            stopped = '\nTask cancelled; agent container stop could not be confirmed.';
-          }
-        }
+        const result = await stopTaskAgentContainers(current.task, tools);
+        if (result.stopped) stopped = '\nتوقف عامل‌های مرتبط درخواست شد.';
+        if (result.failed) stopped += '\nتوقف یک یا چند عامل قابل تأیید نبود.';
       }
       return { handled: true, reply: `وظیفه لغو شد.\n${formatTask(data.task)}${stopped}` };
     }
@@ -496,12 +517,10 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
       const reason = (hasStage ? rest.slice(2) : rest.slice(1)).join(' ').trim();
       if (!reason) return { handled: true, reply: 'علت تلاش مجدد را وارد کن.' };
       const current = await request(`/tasks/${encodeURIComponent(taskId)}`, ctx);
-      if (current.task.agent_job_id) {
+      if (current.task.agent_job_id || current.task.evidence?.audit_job?.agent_job_id) {
         try {
           const tools = await loadTools(dependencies);
-          const status = await tools.getAgentJobStatus(current.task.agent_job_id);
-          const job = (status.agent_jobs || [])[0];
-          if (job?.container_name) await tools.stopContainer(job.container_name).catch(() => {});
+          await stopTaskAgentContainers(current.task, tools);
         } catch {
           // A stopped or already-finished job must not prevent a Chief retry.
         }

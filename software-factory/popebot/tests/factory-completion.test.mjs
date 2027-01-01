@@ -62,7 +62,7 @@ test('formats a plain Persian completion message and redacts credential-shaped e
     duplicate: false,
     task: { id: params.factoryTaskId, stage: 'INDEPENDENT_REVIEW', evidence: { implementation_pr_url: 'https://github.com/yahea365/inventory-app/pull/7' } },
   });
-  assert.match(message, /در انتظار بازبینی مستقل/);
+  assert.match(message, /بازبینی مستقل و آزمون‌های نهایی آغاز می‌شوند/);
   assert.match(message, /https:\/\/github\.com/);
   assert.doesNotMatch(sanitizeFactoryError('bad token ghp_abcdefghijklmnopqrstuvwxyz1234567890'), /ghp_/);
 });
@@ -109,7 +109,7 @@ test('posts an independent audit and QA report against the exact implementation 
   assert.equal(posted.job_role, 'audit');
   assert.equal(posted.has_implementation_changes, false);
   assert.equal(posted.report.reviewed_sha, auditParams.implementationSha);
-  assert.match(posted.test_run_url, /audit-report\\.json$/);
+  assert.match(posted.test_run_url, /audit-report\.json$/);
   assert.equal(result.task.stage, 'CHIEF_APPROVAL');
 });
 

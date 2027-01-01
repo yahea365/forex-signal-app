@@ -149,6 +149,6 @@ test('builds a strict read-only audit prompt bound to the implementation SHA and
   );
   assert.match(prompt, /read-only/i);
   assert.match(prompt, new RegExp('e'.repeat(40)));
-  assert.match(prompt, new RegExp('logs/' + jobId + '/audit-report\\\\.json'));
-  assert.match(prompt, /Do not edit/);
+  assert.ok(prompt.includes('logs/' + jobId + '/audit-report.json'));
+  assert.match(prompt, /do not edit/i);
 });

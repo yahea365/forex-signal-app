@@ -1,0 +1,1 @@
+Deploy the prepared native Telegram Factory intent router and agent-completion callback into the existing Popebot event-handler. Require container healthcheck import of the patched adapter and completion module; preserve rollback.

@@ -94,7 +94,7 @@ jobs:
               if [ -r "$ENGINE_SOURCE" ]; then sed -n "1,420p" "$ENGINE_SOURCE"; else echo "engine source missing"; fi
               echo "=== FACTORY API SOURCE AND TEST INVENTORY (READ ONLY) ==="
               CURRENT="/home/imi-runner/imi-runtime/software-factory/v2/current"
-              find "$CURRENT" -maxdepth 4 -type f \\( -name 'factory_api.py' -o -name 'test_*.py' -o -name '*_test.py' \\) -printf '%p\\n' 2>/dev/null | sort | head -n 160
+              find "$CURRENT" -maxdepth 4 -type f \( -name 'factory_api.py' -o -name 'test_*.py' -o -name '*_test.py' \) -printf '%p\n' 2>/dev/null | sort | head -n 160
               for API_SOURCE in "$CURRENT/factory_api.py" "$CURRENT/software_factory_v2/factory_api.py" "/home/imi-runner/imi-runtime/software-factory/bridge/factory_api.py"; do
                 if [ -r "$API_SOURCE" ]; then
                   echo "--- FACTORY_API_SOURCE=$API_SOURCE"
@@ -161,7 +161,7 @@ jobs:
               stat -c 'owner=%U group=%G mode=%a file=%n' /usr/local/sbin/imi-admin 2>&1 || true
               if [ -r /usr/local/sbin/imi-admin ]; then
                 echo "Wrapper is readable; listing dispatch branches only:"
-                grep -nE '^[[:space:]]*(case |[a-zA-Z0-9_-]+\\)|esac|usage|Usage:)' /usr/local/sbin/imi-admin | head -n 100 || true
+                grep -nE '^[[:space:]]*(case |[a-zA-Z0-9_-]+\)|esac|usage|Usage:)' /usr/local/sbin/imi-admin | head -n 100 || true
               else
                 echo "Wrapper is not readable; invoking with no arguments to request usage only:"
                 sudo -n /usr/local/sbin/imi-admin 2>&1 || true

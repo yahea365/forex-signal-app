@@ -296,6 +296,18 @@ jobs:
                 echo "--- $F"
                 if [ -r "$F" ]; then sed -n "1,360p" "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
               done
+              echo "=== TELEGRAM ROUTER / REACTION SOURCE TRACE (READ ONLY) ==="
+              for ROOT in "$BOTROOT/custom-event-handler" "$BOTROOT/event-handler" "$BOTROOT/coding-workspace" "$HOME/.local/lib/node_modules/thepopebot" "$HOME/.local/share/pnpm/global/5/node_modules/thepopebot"; do
+                echo "--- SEARCH_ROOT=$ROOT"
+                if [ -d "$ROOT" ]; then
+                  grep -RInE --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.ts' --include='*.tsx' --include='*.json' --exclude-dir=node_modules --exclude='*.map' '⚙️[[:space:]]*workspace|workspace|setMessageReaction|sendMessageReaction|sendChatAction|acknowledge\(|reaction|reactToMessage|addReaction' "$ROOT" 2>/dev/null | head -n 240 || true
+                else echo "NOT_FOUND"; fi
+              done
+              echo "=== TELEGRAM ADAPTER DEPENDENCIES (READ ONLY) ==="
+              for F in "$BOTROOT/custom-event-handler/base.js" "$BOTROOT/tools/telegram.js" "$BOTROOT/event-handler/code-chat/SYSTEM.md" "$BOTROOT/event-handler/SYSTEM.md" "$BOTROOT/event-handler/SUMMARY.md" "$BOTROOT/coding-workspace/SYSTEM.md"; do
+                echo "--- SOURCE=$F"
+                if [ -r "$F" ]; then sed -n '1,260p' "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
+              done
               echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
               for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
                 if [ -r "$F" ]; then

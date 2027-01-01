@@ -18,3 +18,5 @@ jobs:
       - name: Run standard-library unit tests
         working-directory: software-factory
         run: python -m unittest discover -s tests -v
+      - name: Validate canonical VPS workflow YAML
+        run: ruby -e "require 'yaml'; YAML.parse_file('.github/workflows/imi-canonical-factory-inspection.yml'); puts 'WORKFLOW_YAML=PASS'"

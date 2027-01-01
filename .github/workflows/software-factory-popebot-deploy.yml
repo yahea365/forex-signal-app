@@ -33,13 +33,12 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          cd /home/imi-runner/popebot-imi
-          CID="$(sudo docker compose -f docker-compose.yml -f docker-compose.custom.yml ps -q event-handler | head -1)"
-          test -n "$CID"
-          sudo docker inspect "$CID" --format '{{.State.Status}}' | grep -qx running
-          sudo docker inspect "$CID" --format '{{range .Mounts}}{{println .Destination}}{{end}}' | grep -q '/app/node_modules/thepopebot/lib/channels/commands'
-          sudo docker inspect "$CID" --format '{{range .Mounts}}{{println .Destination}}{{end}}' | grep -q '/run/secrets/imi-factory-bridge-token'
-          echo "EVENT_HANDLER_MOUNTS=PASS"
+          STATUS="$RUNNER_TEMP/popebot-status.txt"
+          sudo -n /usr/local/sbin/imi-admin popebot-status | tee "$STATUS"
+          grep -q 'name=.*state=running' "$STATUS"
+          grep -q '/app/node_modules/thepopebot/lib/channels/commands' "$STATUS"
+          grep -q '/run/secrets/imi-factory-bridge-token' "$STATUS"
+          echo "EVENT_HANDLER_AND_REQUIRED_MOUNTS=PASS"
           curl -fsS --max-time 5 http://127.0.0.1/api/ping >/dev/null
           curl -fsS --max-time 5 http://172.18.0.1:8091/health >/dev/null
           echo "POPEBOT_AND_BRIDGE_HEALTH=PASS"

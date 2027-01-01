@@ -19,6 +19,7 @@ if str(V2_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(V2_PACKAGE_ROOT))
 
 from software_factory_v2.engine import (
+    FactoryError as EngineFactoryError,
     attach_worker_lease as engine_attach_worker_lease,
     complete_worker_lease as engine_complete_worker_lease,
     list_worker_leases as engine_list_worker_leases,
@@ -317,6 +318,39 @@ def _creator_or_chief(row: sqlite3.Row, user_id: str, channel: str, chat_id: str
     )
 
 
+def _factory_bridge_context(
+    row: sqlite3.Row, user_id: str, channel: str, chat_id: str, *, job_id: str = "",
+) -> dict[str, Any]:
+    if row["scope"] != "FACTORY_PROJECT":
+        raise FactoryAPIError("factory_project_scope_required", "Telegram Factory operations cannot mutate IMI_ONLY tasks", 403)
+    return {
+        "source": "factory_bridge",
+        "authorized": True,
+        "chief_authorized": bool(user_id and is_chief(user_id, channel, chat_id)),
+        "user_id": user_id,
+        "channel": channel,
+        "chat_id": chat_id,
+        "job_id": job_id,
+    }
+
+
+def _engine_transition(
+    db_path: str | Path, task_id: str, target: str, role: str, actor: str,
+    evidence: dict[str, Any], expected_version: int, trusted_context: dict[str, Any],
+    extra_updates: dict[str, Any] | None = None,
+) -> int:
+    try:
+        return engine_transition_task(
+            db_path, task_id, target, role, actor, evidence,
+            expected_version=expected_version, trusted_context=trusted_context,
+            extra_updates=extra_updates,
+        )
+    except EngineFactoryError as exc:
+        message = str(exc)
+        code = "stale_task_version" if "stale task version" in message or "concurrent task update" in message else "invalid_transition"
+        raise FactoryAPIError(code, message, 409) from exc
+
+
 def attach_agent_job(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
     user_id: str, channel: str, chat_id: str,
@@ -325,34 +359,34 @@ def attach_agent_job(
         raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
     if branch != f"agent-job/{agent_job_id}":
         raise FactoryAPIError("invalid_agent_job_branch", "agent job branch does not match its id")
-    now = utc_now()
-    with db_session(db_path) as db:
+    with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if not _creator_or_chief(row, user_id, channel, chat_id):
-            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach an agent job", 403)
-        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
-            raise FactoryAPIError("task_not_runnable", "task is not eligible for an agent job", 409)
-        next_stage = "SPECIFICATION" if row["stage"] == "INTAKE" else row["stage"]
-        next_owner = "architect" if next_stage == "SPECIFICATION" else row["owner_role"]
-        db.execute(
-            "UPDATE tasks SET agent_job_id=?,agent_job_branch=?,stage=?,owner_role=?,version=version+1,updated_at=? WHERE id=? AND version=?",
-            (agent_job_id, branch, next_stage, next_owner, now, task_id, row["version"]),
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if not _creator_or_chief(row, user_id, channel, chat_id):
+        raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach an agent job", 403)
+    context = _factory_bridge_context(row, user_id, channel, chat_id, job_id=agent_job_id)
+    if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+        raise FactoryAPIError("task_not_runnable", "task is not eligible for an agent job", 409)
+    if row["stage"] == "INTAKE":
+        evidence = json.loads(row["evidence_json"] or "{}")
+        _engine_transition(
+            db_path, task_id, "SPECIFICATION", "project_manager",
+            "Bounded Factory Orchestrator", evidence, row["version"], context,
         )
-        details = {
-            "agent_job_id": agent_job_id, "branch": branch,
-            "repo_full_name": row["repo_full_name"], "project_id": row["project_id"],
-            "from_stage": row["stage"], "to_stage": next_stage,
-        }
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Popebot", "gateway", "AGENT_JOB_ATTACHED",
-             json.dumps(details, sort_keys=True), now),
+        with db_connect(db_path) as db:
+            row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+    elif row["stage"] != "SPECIFICATION":
+        raise FactoryAPIError("task_not_runnable", "implementation worker can only attach at INTAKE or SPECIFICATION", 409)
+    try:
+        engine_attach_worker_lease(
+            db_path, task_id, job_id=agent_job_id, job_role="implementation",
+            branch=branch, repo_full_name=str(row["repo_full_name"] or ""),
+            expected_version=row["version"], trusted_context=context,
         )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
-
-
+    except EngineFactoryError as exc:
+        raise FactoryAPIError("worker_lease_attach_failed", str(exc), 409) from exc
+    return get_task(db_path, task_id)
 
 def attach_worker_job(
     db_path: str | Path, task_id: str, *, job_role: str, agent_job_id: str,
@@ -364,41 +398,35 @@ def attach_worker_job(
         raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
     if branch != f"agent-job/{agent_job_id}":
         raise FactoryAPIError("invalid_agent_job_branch", "agent job branch does not match its id")
-    now = utc_now()
-    with db_session(db_path) as db:
+    with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if not _creator_or_chief(row, user_id, channel, chat_id):
-            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach a worker", 403)
-        if row["stage"] != "INDEPENDENT_REVIEW":
-            raise FactoryAPIError("task_not_ready_for_audit", "task is not waiting for independent audit", 409)
-        if repo_full_name != row["repo_full_name"]:
-            raise FactoryAPIError("worker_repo_mismatch", "worker repository does not match the task", 409)
-        try:
-            evidence = json.loads(row["evidence_json"] or "{}")
-        except (TypeError, json.JSONDecodeError):
-            evidence = {}
-        current = evidence.get("audit_job")
-        if isinstance(current, dict):
-            if current.get("agent_job_id") == agent_job_id and current.get("branch") == branch:
-                return _task_dict(row) or {}, True
-            raise FactoryAPIError("audit_worker_already_attached", "an audit worker is already attached", 409)
-        evidence["audit_job"] = {
-            "agent_job_id": agent_job_id, "branch": branch,
-            "repo_full_name": repo_full_name, "status": "queued", "attached_at": now,
-        }
-        db.execute(
-            "UPDATE tasks SET evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?",
-            (json.dumps(evidence, ensure_ascii=False, sort_keys=True), now, task_id, row["version"]),
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if not _creator_or_chief(row, user_id, channel, chat_id):
+        raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach a worker", 403)
+    if row["stage"] != "INDEPENDENT_REVIEW":
+        raise FactoryAPIError("task_not_ready_for_audit", "task is not waiting for independent audit", 409)
+    if repo_full_name != row["repo_full_name"]:
+        raise FactoryAPIError("worker_repo_mismatch", "worker repository does not match the task", 409)
+    try:
+        evidence = json.loads(row["evidence_json"] or "{}")
+    except (TypeError, json.JSONDecodeError):
+        evidence = {}
+    current = evidence.get("audit_job")
+    if isinstance(current, dict):
+        if current.get("agent_job_id") == agent_job_id and current.get("branch") == branch:
+            return get_task(db_path, task_id), True
+        raise FactoryAPIError("audit_worker_already_attached", "an audit worker is already attached", 409)
+    context = _factory_bridge_context(row, user_id, channel, chat_id, job_id=agent_job_id)
+    try:
+        _, duplicate = engine_attach_worker_lease(
+            db_path, task_id, job_id=agent_job_id, job_role="audit",
+            branch=branch, repo_full_name=repo_full_name,
+            expected_version=row["version"], trusted_context=context,
         )
-        details = {"job_role": job_role, "agent_job_id": agent_job_id, "branch": branch, "repo_full_name": repo_full_name}
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Popebot", "gateway", "AUDIT_JOB_ATTACHED", json.dumps(details, sort_keys=True), now),
-        )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}, False
-
+    except EngineFactoryError as exc:
+        raise FactoryAPIError("worker_lease_attach_failed", str(exc), 409) from exc
+    return get_task(db_path, task_id), duplicate
 
 def record_agent_completion(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
@@ -408,7 +436,7 @@ def record_agent_completion(
     summary: str = "", error_message: str = "", report: dict[str, Any] | None = None,
     test_run_url: str = "",
 ) -> tuple[dict[str, Any], bool]:
-    """Idempotently record implementation or independent audit/QA completion."""
+    """Validate worker evidence and delegate all Factory task transitions to V2."""
     if job_role not in {"implementation", "audit"}:
         raise FactoryAPIError("invalid_job_role", "job_role is invalid")
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(agent_job_id)):
@@ -435,159 +463,175 @@ def record_agent_completion(
         rf"https://github\.com/{re.escape(repo_full_name)}/pull/[1-9][0-9]*",
         str(pr_url or ""),
     ))
-    now = utc_now()
-
-    with db_session(db_path) as db:
+    with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        try:
-            evidence = json.loads(row["evidence_json"] or "{}")
-        except (TypeError, json.JSONDecodeError):
-            evidence = {}
-        history = evidence.get("agent_jobs")
-        if not isinstance(history, list):
-            history = []
-        if any(
-            isinstance(item, dict) and item.get("agent_job_id") == agent_job_id
-            and item.get("job_role") == job_role for item in history
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if row["scope"] != "FACTORY_PROJECT":
+        raise FactoryAPIError("factory_project_scope_required", "Telegram worker callbacks cannot mutate IMI_ONLY tasks", 403)
+    if row["repo_full_name"] != repo_full_name:
+        raise FactoryAPIError("worker_repo_mismatch", "worker repository does not match the task", 409)
+    try:
+        evidence = json.loads(row["evidence_json"] or "{}")
+    except (TypeError, json.JSONDecodeError):
+        evidence = {}
+    history = evidence.get("agent_jobs")
+    if not isinstance(history, list):
+        history = []
+    if any(
+        isinstance(item, dict) and item.get("agent_job_id") == agent_job_id
+        and item.get("job_role") == job_role for item in history
+    ):
+        return get_task(db_path, task_id), True
+
+    now = utc_now()
+    if job_role == "implementation":
+        if (
+            row["agent_job_id"] != agent_job_id
+            or row["agent_job_branch"] != branch
+            or row["repo_full_name"] != repo_full_name
         ):
-            return _task_dict(row) or {}, True
-
-        if job_role == "implementation":
-            if (
-                row["agent_job_id"] != agent_job_id
-                or row["agent_job_branch"] != branch
-                or row["repo_full_name"] != repo_full_name
-            ):
-                raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
-            success = exit_code == 0 and bool(has_implementation_changes) and bool(design_evidence) and sha_valid and pr_valid
-            record = {
-                "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
-                "repo_full_name": repo_full_name, "base_branch": base_branch, "design_evidence": bool(design_evidence), "exit_code": exit_code,
-                "head_sha": head_sha if sha_valid else "",
-                "has_implementation_changes": bool(has_implementation_changes),
-            "design_evidence": bool(design_evidence),
-                "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
-                "error_message": error_message.strip(), "completed_at": now,
-            }
-            history.append(record)
-            evidence["agent_jobs"] = history[-30:]
-            if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
-                action = "AGENT_JOB_COMPLETED_AFTER_TERMINAL_STATE"
-                stage, owner_role = row["stage"], row["owner_role"]
-                implementation_sha, executor = row["implementation_sha"], row["executor"]
-            elif success:
-                evidence["implementation"] = record
-                evidence["implementation_sha"] = head_sha.lower()
-                evidence["implementation_pr_url"] = pr_url
-                stage, owner_role = "INDEPENDENT_REVIEW", "reviewer"
-                implementation_sha, executor = head_sha.lower(), agent_job_id
-                action = "AGENT_IMPLEMENTATION_COMPLETED"
-            else:
-                failure = error_message.strip() or (
-                    "Agent job exited unsuccessfully." if exit_code != 0
-                    else "Implementation changes, required design documents, commit SHA, or pull request evidence is missing."
-                )
-                evidence["last_error"] = failure[:2000]
-                evidence["last_failed_job"] = record
-                stage, owner_role = "BLOCKED", "project_manager"
-                implementation_sha, executor = row["implementation_sha"], row["executor"]
-                action = "AGENT_IMPLEMENTATION_FAILED"
-        else:
-            audit_job = evidence.get("audit_job")
-            if (
-                not isinstance(audit_job, dict)
-                or audit_job.get("agent_job_id") != agent_job_id
-                or audit_job.get("branch") != branch
-                or audit_job.get("repo_full_name") != repo_full_name
-                or row["repo_full_name"] != repo_full_name
-            ):
-                raise FactoryAPIError("audit_job_mismatch", "completion does not match the attached audit worker", 409)
-            impl_sha = str(row["implementation_sha"] or "")
-            report = report if isinstance(report, dict) else {}
-            review_status = report.get("review_status")
-            qa_status = report.get("qa_status")
-            reviewed_sha = str(report.get("reviewed_sha") or "")
-            tested_sha = str(report.get("tested_sha") or "")
-            findings = report.get("findings")
-            commands = report.get("commands")
-            results = report.get("results")
-            blockers = report.get("blockers")
-            expected_url = bool(re.fullmatch(
-                rf"https://github\.com/{re.escape(repo_full_name)}/blob/{re.escape(branch)}/logs/{re.escape(agent_job_id)}/audit-report\.json",
-                str(test_run_url or ""),
-            ))
-            success = (
-                row["stage"] == "INDEPENDENT_REVIEW"
-                and exit_code == 0 and sha_valid and not has_implementation_changes
-                and bool(impl_sha) and reviewed_sha == impl_sha and tested_sha == impl_sha
-                and report.get("design_status") == "PASS"
-                and review_status in {"PASS", "PASS_WITH_NOTES"} and qa_status == "PASS"
-                and isinstance(findings, list) and len(findings) <= 30
-                and isinstance(commands, list) and 1 <= len(commands) <= 30
-                and isinstance(results, list) and 1 <= len(results) <= 30
-                and isinstance(blockers, list) and len(blockers) == 0
-                and expected_url
-            )
-            record = {
-                "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
-                "repo_full_name": repo_full_name, "exit_code": exit_code,
-                "head_sha": head_sha if sha_valid else "",
-                "has_implementation_changes": bool(has_implementation_changes),
-                "report": report, "test_run_url": test_run_url if expected_url else "",
-                "error_message": error_message.strip(), "completed_at": now,
-            }
-            history.append(record)
-            evidence["agent_jobs"] = history[-30:]
-            audit_job["status"] = "completed" if success else "failed"
-            audit_job["completed_at"] = now
-            audit_job["head_sha"] = head_sha if sha_valid else ""
-            if success:
-                evidence["design_status"] = "PASS"
-                evidence["review_status"] = review_status
-                evidence["reviewer"] = agent_job_id
-                evidence["reviewed_sha"] = impl_sha
-                evidence["qa_status"] = qa_status
-                evidence["tested_sha"] = impl_sha
-                evidence["test_run_url"] = test_run_url
-                evidence["audit_report"] = report
-                evidence["audit_report_sha"] = head_sha.lower()
-                stage, owner_role = "CHIEF_APPROVAL", "chief"
-                implementation_sha, executor = impl_sha, row["executor"]
-                action = "INDEPENDENT_AUDIT_AND_QA_COMPLETED"
-            else:
-                failure = error_message.strip() or "Independent review or QA evidence did not pass validation."
-                evidence["last_error"] = failure[:2000]
-                evidence["last_failed_job"] = record
-                stage, owner_role = "BLOCKED", "project_manager"
-                implementation_sha, executor = impl_sha, row["executor"]
-                action = "INDEPENDENT_AUDIT_AND_QA_FAILED"
-
-        db.execute(
-            """UPDATE tasks SET stage=?,owner_role=?,implementation_sha=?,executor=?,
-               evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?""",
-            (stage, owner_role, implementation_sha, executor,
-             json.dumps(evidence, ensure_ascii=False, sort_keys=True), now,
-             task_id, row["version"]),
-        )
-        details = {
-            "job_role": job_role, "agent_job_id": agent_job_id, "exit_code": exit_code,
-            "head_sha": head_sha if sha_valid else None,
+            raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
+        success = exit_code == 0 and bool(has_implementation_changes) and bool(design_evidence) and sha_valid and pr_valid
+        record = {
+            "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
+            "repo_full_name": repo_full_name, "base_branch": base_branch,
+            "design_evidence": bool(design_evidence), "exit_code": exit_code,
+            "head_sha": head_sha if sha_valid else "",
             "has_implementation_changes": bool(has_implementation_changes),
-            "pr_url": pr_url if pr_valid else None,
-            "report_status": report.get("review_status") if job_role == "audit" else None,
-            "qa_status": report.get("qa_status") if job_role == "audit" else None,
-            "to_stage": stage,
+            "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
+            "error_message": error_message.strip(), "completed_at": now,
         }
-        db.execute(
-            """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)
-               VALUES(?,?,?,?,?,?)""",
-            (task_id, "Popebot Agent Runtime", "worker", action,
-             json.dumps(details, sort_keys=True), now),
+        history.append(record)
+        evidence["agent_jobs"] = history[-30:]
+        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+            evidence["late_completion"] = record
+            with db_session(db_path) as db:
+                db.execute(
+                    "UPDATE tasks SET evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+                    (json.dumps(evidence, ensure_ascii=False, sort_keys=True), now, task_id, row["version"]),
+                )
+                db.execute(
+                    "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+                    (task_id, "Popebot Agent Runtime", "worker", "AGENT_JOB_COMPLETED_AFTER_TERMINAL_STATE",
+                     json.dumps({"job_role": job_role, "agent_job_id": agent_job_id}, sort_keys=True), now),
+                )
+            return get_task(db_path, task_id), False
+        if success:
+            evidence["implementation"] = record
+            evidence["implementation_sha"] = head_sha.lower()
+            evidence["implementation_pr_url"] = pr_url
+            target, role, actor = "INDEPENDENT_REVIEW", "executor", "Bounded Factory Executor"
+        else:
+            failure = error_message.strip() or (
+                "Agent job exited unsuccessfully." if exit_code != 0
+                else "Implementation changes, required design documents, commit SHA, or pull request evidence is missing."
+            )
+            evidence["last_error"] = failure[:2000]
+            evidence["last_failed_job"] = record
+            target, role, actor = "BLOCKED", "project_manager", "Bounded Factory Orchestrator"
+        context = _factory_bridge_context(
+            row, str(row["created_by_user_id"] or ""), str(row["created_by_channel"] or ""),
+            str(row["created_by_chat_id"] or ""), job_id=agent_job_id,
         )
-        updated = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        return _task_dict(updated) or {}, False
+        _engine_transition(db_path, task_id, target, role, actor, evidence, row["version"], context)
+        engine_complete_worker_lease(db_path, agent_job_id, "COMPLETED" if success else "FAILED")
+        return get_task(db_path, task_id), False
+
+    audit_job = evidence.get("audit_job")
+    if (
+        not isinstance(audit_job, dict)
+        or audit_job.get("agent_job_id") != agent_job_id
+        or audit_job.get("branch") != branch
+        or audit_job.get("repo_full_name") != repo_full_name
+    ):
+        raise FactoryAPIError("audit_job_mismatch", "completion does not match the attached audit worker", 409)
+    impl_sha = str(row["implementation_sha"] or "")
+    report = report if isinstance(report, dict) else {}
+    review_status = report.get("review_status")
+    qa_status = report.get("qa_status")
+    reviewed_sha = str(report.get("reviewed_sha") or "")
+    tested_sha = str(report.get("tested_sha") or "")
+    findings = report.get("findings")
+    commands = report.get("commands")
+    results = report.get("results")
+    blockers = report.get("blockers")
+    expected_url = bool(re.fullmatch(
+        rf"https://github\.com/{re.escape(repo_full_name)}/blob/{re.escape(branch)}/logs/{re.escape(agent_job_id)}/audit-report\.json",
+        str(test_run_url or ""),
+    ))
+    success = (
+        row["stage"] == "INDEPENDENT_REVIEW"
+        and exit_code == 0 and sha_valid and not has_implementation_changes
+        and bool(impl_sha) and reviewed_sha == impl_sha and tested_sha == impl_sha
+        and report.get("design_status") == "PASS"
+        and review_status in {"PASS", "PASS_WITH_NOTES"} and qa_status == "PASS"
+        and isinstance(findings, list) and len(findings) <= 30
+        and isinstance(commands, list) and 1 <= len(commands) <= 30
+        and isinstance(results, list) and 1 <= len(results) <= 30
+        and isinstance(blockers, list) and len(blockers) == 0
+        and expected_url
+    )
+    record = {
+        "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
+        "repo_full_name": repo_full_name, "exit_code": exit_code,
+        "head_sha": head_sha if sha_valid else "",
+        "has_implementation_changes": bool(has_implementation_changes),
+        "report": report, "test_run_url": test_run_url if expected_url else "",
+        "error_message": error_message.strip(), "completed_at": now,
+    }
+    history.append(record)
+    evidence["agent_jobs"] = history[-30:]
+    audit_job["status"] = "completed" if success else "failed"
+    audit_job["completed_at"] = now
+    audit_job["head_sha"] = head_sha if sha_valid else ""
+    if success:
+        evidence["design_status"] = "PASS"
+        evidence["review_status"] = review_status
+        evidence["reviewer"] = agent_job_id
+        evidence["reviewed_sha"] = impl_sha
+        evidence["qa_status"] = qa_status
+        evidence["tested_sha"] = impl_sha
+        evidence["test_run_url"] = test_run_url
+        evidence["audit_report"] = report
+        evidence["audit_report_sha"] = head_sha.lower()
+        context = _factory_bridge_context(
+            row, str(row["created_by_user_id"] or ""), str(row["created_by_channel"] or ""),
+            str(row["created_by_chat_id"] or ""), job_id=agent_job_id,
+        )
+        version = _engine_transition(
+            db_path, task_id, "TESTING", "engineering_reviewer",
+            "Independent Engineering Reviewer", evidence, row["version"], context,
+        )
+        try:
+            _engine_transition(
+                db_path, task_id, "CHIEF_APPROVAL", "quality_assurance",
+                "Independent QA", evidence, version, context,
+            )
+        except FactoryAPIError as exc:
+            evidence["last_error"] = str(exc)[:2000]
+            _engine_transition(
+                db_path, task_id, "BLOCKED", "project_manager",
+                "Bounded Factory Orchestrator", evidence, version, context,
+            )
+            engine_complete_worker_lease(db_path, agent_job_id, "FAILED")
+            return get_task(db_path, task_id), False
+        engine_complete_worker_lease(db_path, agent_job_id, "COMPLETED")
+        return get_task(db_path, task_id), False
+
+    failure = error_message.strip() or "Independent review or QA evidence did not pass validation."
+    evidence["last_error"] = failure[:2000]
+    evidence["last_failed_job"] = record
+    context = _factory_bridge_context(
+        row, str(row["created_by_user_id"] or ""), str(row["created_by_channel"] or ""),
+        str(row["created_by_chat_id"] or ""), job_id=agent_job_id,
+    )
+    _engine_transition(
+        db_path, task_id, "BLOCKED", "project_manager",
+        "Bounded Factory Orchestrator", evidence, row["version"], context,
+    )
+    engine_complete_worker_lease(db_path, agent_job_id, "FAILED")
+    return get_task(db_path, task_id), False
 
 def block_task(
     db_path: str | Path, task_id: str, *, user_id: str, channel: str,
@@ -595,27 +639,25 @@ def block_task(
 ) -> dict[str, Any]:
     if not reason.strip() or len(reason) > 1000:
         raise FactoryAPIError("reason_required", "a block reason is required")
-    now = utc_now()
-    with db_session(db_path) as db:
+    with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if not _creator_or_chief(row, user_id, channel, chat_id):
-            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can block this task", 403)
-        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
-            raise FactoryAPIError("task_not_blockable", "task cannot be blocked from its current stage", 409)
-        db.execute(
-            "UPDATE tasks SET stage='BLOCKED',version=version+1,updated_at=? WHERE id=? AND version=?",
-            (now, task_id, row["version"]),
-        )
-        details = {"reason": reason.strip(), "from": row["stage"], "to": "BLOCKED"}
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Popebot", "gateway", "TASK_BLOCKED",
-             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
-        )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
-
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if not _creator_or_chief(row, user_id, channel, chat_id):
+        raise FactoryAPIError("task_owner_required", "only the task creator or Chief can block this task", 403)
+    if row["stage"] in {"CANCELLED", "READY_FOR_MERGE", "BLOCKED"}:
+        if row["stage"] == "BLOCKED":
+            return get_task(db_path, task_id)
+        raise FactoryAPIError("task_not_blockable", "task cannot be blocked from its current stage", 409)
+    context = _factory_bridge_context(row, user_id, channel, chat_id)
+    evidence = json.loads(row["evidence_json"] or "{}")
+    evidence["last_error"] = reason.strip()
+    evidence["block_reason"] = reason.strip()
+    _engine_transition(
+        db_path, task_id, "BLOCKED", "project_manager",
+        "Bounded Factory Orchestrator", evidence, row["version"], context,
+    )
+    return get_task(db_path, task_id)
 
 def list_task_events(
     db_path: str | Path, task_id: str, limit: int = 100, *,
@@ -772,27 +814,24 @@ def cancel_task(
     _require_chief(user_id, channel, chat_id)
     if not reason.strip() or len(reason) > 1000:
         raise FactoryAPIError("reason_required", "a cancellation reason is required")
-    now = utc_now()
     with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if row["stage"] == "CANCELLED":
-            return _task_dict(row) or {}
-        if expected_version is not None and row["version"] != expected_version:
-            raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
-        db.execute(
-            "UPDATE tasks SET stage='CANCELLED',version=version+1,updated_at=? WHERE id=? AND version=?",
-            (now, task_id, row["version"]),
-        )
-        details = {"reason": reason.strip(), "from": row["stage"], "to": "CANCELLED", "channel": channel}
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Chief", "chief", "TASK_CANCELLED",
-             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
-        )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
-
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if row["stage"] == "CANCELLED":
+        return get_task(db_path, task_id)
+    if row["stage"] == "READY_FOR_MERGE":
+        raise FactoryAPIError("task_not_cancellable", "a released task cannot be cancelled", 409)
+    if expected_version is not None and row["version"] != expected_version:
+        raise FactoryAPIError("stale_task_version", "task changed; reload before cancellation", 409)
+    context = _factory_bridge_context(row, user_id, channel, chat_id)
+    evidence = json.loads(row["evidence_json"] or "{}")
+    evidence["cancellation"] = {"reason": reason.strip(), "channel": channel, "at": utc_now()}
+    _engine_transition(
+        db_path, task_id, "CANCELLED", "chief", "Chief",
+        {**evidence, "reason": reason.strip()}, row["version"], context,
+    )
+    return get_task(db_path, task_id)
 
 def retry_task(
     db_path: str | Path, task_id: str, *, user_id: str, channel: str,
@@ -804,46 +843,34 @@ def retry_task(
         raise FactoryAPIError("invalid_retry_target", "retry target is not allowed")
     if not reason.strip() or len(reason) > 1000:
         raise FactoryAPIError("reason_required", "a retry reason is required")
-    now = utc_now()
     with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if row["stage"] != "BLOCKED":
-            raise FactoryAPIError("task_not_blocked", "only BLOCKED tasks can be retried", 409)
-        if expected_version is not None and row["version"] != expected_version:
-            raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
-        try:
-            evidence = json.loads(row["evidence_json"] or "{}")
-        except (TypeError, json.JSONDecodeError):
-            evidence = {}
-        if target_stage == "INDEPENDENT_REVIEW":
-            previous = evidence.pop("audit_job", None)
-            if isinstance(previous, dict):
-                history = evidence.get("previous_audit_jobs")
-                if not isinstance(history, list):
-                    history = []
-                history.append(previous)
-                evidence["previous_audit_jobs"] = history[-10:]
-        owner_role = {
-            "INTAKE": "project_manager", "SPECIFICATION": "architect",
-            "ARCHITECTURE": "architect", "IMPLEMENTATION": "developer",
-            "INDEPENDENT_REVIEW": "reviewer", "TESTING": "tester",
-            "CHIEF_APPROVAL": "chief",
-        }.get(target_stage, "project_manager")
-        db.execute(
-            """UPDATE tasks SET stage=?,owner_role=?,agent_job_id=NULL,agent_job_branch=NULL,
-               evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?""",
-            (target_stage, owner_role, json.dumps(evidence, ensure_ascii=False, sort_keys=True),
-             now, task_id, row["version"]),
-        )
-        details = {"reason": reason.strip(), "from": "BLOCKED", "to": target_stage, "channel": channel}
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Chief", "chief", "TASK_RETRIED",
-             json.dumps(details, ensure_ascii=False, sort_keys=True), now),
-        )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if row["stage"] != "BLOCKED":
+        raise FactoryAPIError("task_not_blocked", "only BLOCKED tasks can be retried", 409)
+    if expected_version is not None and row["version"] != expected_version:
+        raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
+    context = _factory_bridge_context(row, user_id, channel, chat_id)
+    evidence = json.loads(row["evidence_json"] or "{}")
+    if target_stage == "INDEPENDENT_REVIEW":
+        previous = evidence.pop("audit_job", None)
+        if isinstance(previous, dict):
+            history = evidence.get("previous_audit_jobs")
+            if not isinstance(history, list):
+                history = []
+            history.append(previous)
+            evidence["previous_audit_jobs"] = history[-10:]
+    evidence["last_retry"] = {
+        "reason": reason.strip(), "from": "BLOCKED", "to": target_stage,
+        "channel": channel, "at": utc_now(),
+    }
+    _engine_transition(
+        db_path, task_id, target_stage, "chief", "Chief",
+        {**evidence, "reason": reason.strip()}, row["version"], context,
+        extra_updates={"agent_job_id": None, "agent_job_branch": None},
+    )
+    return get_task(db_path, task_id)
 
 def approve_task(
     db_path: str | Path, task_id: str, *, user_id: str, channel: str,
@@ -852,51 +879,39 @@ def approve_task(
     _require_chief(user_id, channel, chat_id)
     if not approval_ref.strip() or len(approval_ref) > 200:
         raise FactoryAPIError("approval_reference_required", "approval reference is required")
-    now = utc_now()
     with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
-            raise FactoryAPIError("task_not_found", "task not found", 404)
-        if row["stage"] == "READY_FOR_MERGE":
-            return _task_dict(row) or {}
-        if row["stage"] != "CHIEF_APPROVAL":
-            raise FactoryAPIError("task_not_ready_for_approval", "task is not at CHIEF_APPROVAL", 409)
-        if expected_version is not None and row["version"] != expected_version:
-            raise FactoryAPIError("stale_task_version", "task changed; reload before approval", 409)
-        try:
-            evidence = json.loads(row["evidence_json"] or "{}")
-        except json.JSONDecodeError:
-            evidence = {}
-        impl_sha = row["implementation_sha"] or ""
-        if (
-            not impl_sha
-            or evidence.get("design_status") != "PASS"
-            or evidence.get("tested_sha") != impl_sha
-            or evidence.get("qa_status") != "PASS"
-            or evidence.get("reviewed_sha") != impl_sha
-            or evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}
-            or not evidence.get("reviewer")
-            or evidence.get("reviewer") == row["executor"]
-            or not evidence.get("test_run_url")
-        ):
-            raise FactoryAPIError("approval_evidence_incomplete", "independent review and QA evidence must pass on the exact implementation SHA", 409)
-        duplicate = db.execute(
-            "SELECT 1 FROM approvals WHERE task_id=? AND approval_ref=?",
-            (task_id, approval_ref.strip()),
-        ).fetchone()
-        if not duplicate:
-            db.execute(
-                "INSERT INTO approvals(task_id,approver,decision,evidence_sha,approval_ref,created_at) VALUES(?,?,?,?,?,?)",
-                (task_id, "Chief", "APPROVE", impl_sha, approval_ref.strip(), now),
-            )
-        db.execute(
-            "UPDATE tasks SET stage='READY_FOR_MERGE',version=version+1,updated_at=? WHERE id=? AND version=?",
-            (now, task_id, row["version"]),
-        )
-        details = {"approval_ref": approval_ref.strip(), "evidence_sha": impl_sha, "channel": channel}
-        db.execute(
-            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
-            (task_id, "Chief", "chief", "CHIEF_APPROVED",
-             json.dumps(details, sort_keys=True), now),
-        )
-        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
+    if row is None:
+        raise FactoryAPIError("task_not_found", "task not found", 404)
+    if row["stage"] == "READY_FOR_MERGE":
+        return get_task(db_path, task_id)
+    if row["stage"] != "CHIEF_APPROVAL":
+        raise FactoryAPIError("task_not_ready_for_approval", "task is not at CHIEF_APPROVAL", 409)
+    if expected_version is not None and row["version"] != expected_version:
+        raise FactoryAPIError("stale_task_version", "task changed; reload before approval", 409)
+    evidence = json.loads(row["evidence_json"] or "{}")
+    impl_sha = row["implementation_sha"] or ""
+    if (
+        not impl_sha
+        or evidence.get("design_status") != "PASS"
+        or evidence.get("tested_sha") != impl_sha
+        or evidence.get("qa_status") != "PASS"
+        or evidence.get("reviewed_sha") != impl_sha
+        or evidence.get("review_status") not in {"PASS", "PASS_WITH_NOTES"}
+        or not evidence.get("reviewer")
+        or evidence.get("reviewer") == row["executor"]
+        or not evidence.get("test_run_url")
+    ):
+        raise FactoryAPIError("approval_evidence_incomplete", "independent review and QA evidence must pass on the exact implementation SHA", 409)
+    context = _factory_bridge_context(row, user_id, channel, chat_id)
+    evidence.update({
+        "chief_decision": "APPROVE",
+        "approval_ref": approval_ref.strip(),
+        "approved_by": "Chief",
+        "approved_at": utc_now(),
+    })
+    _engine_transition(
+        db_path, task_id, "READY_FOR_MERGE", "chief", "Chief",
+        evidence, row["version"], context,
+    )
+    return get_task(db_path, task_id)

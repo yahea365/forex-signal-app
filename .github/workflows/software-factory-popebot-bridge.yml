@@ -21,6 +21,7 @@ on:
           - popebot-fix-start
           - popebot-fix-start-live
           - popebot-start-runtime-trace
+          - popebot-start-runtime-trace-v2
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -57,14 +58,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -193,6 +194,30 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-start-runtime-trace-v2" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/popebot-imi"
+            echo "=== POPEBOT COMPOSE AND ENTRYPOINT FILES ==="
+            find "$ROOT" -maxdepth 3 -type f \( -iname '*compose*.yml' -o -iname '*compose*.yaml' -o -name 'Dockerfile*' -o -name 'ecosystem.config.*' \) -print
+            while IFS= read -r f; do
+              echo "--- $f"
+              grep -n -C 3 -E 'volumes:|custom-event-handler|event-handler|build:|image:|entrypoint:|command:' "$f" | head -n 180 || true
+            done < <(find "$ROOT" -maxdepth 3 -type f \( -iname '*compose*.yml' -o -iname '*compose*.yaml' \) -print)
+            echo "=== HOST ROUTER MODULE IMPORTS ==="
+            sed -n '1,190p' "$ROOT/custom-event-handler/telegram.js"
+            echo "=== HOST SERVER / ROUTER REGISTRATION ==="
+            grep -R -n -E 'new TelegramAdapter|TelegramAdapter|custom-event-handler|telegram\.js|webhook' "$ROOT/custom-event-handler" --include='*.js' | head -n 180 || true
+            echo "=== RESTRICTED ROOT STATUS ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-admin-status
+            echo "=== RESTRICTED TELEGRAM STATUS ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "=== NON-PRIVILEGED DOCKER ACCESS ==="
+            id
+            docker ps --no-trunc 2>&1 || true
+            echo "=== TRACE V2 COMPLETE ==="
             exit 0
           fi
 

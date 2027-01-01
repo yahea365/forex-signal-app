@@ -20,6 +20,7 @@ on:
           - popebot-telegram-status
           - popebot-fix-start
           - popebot-fix-start-live
+          - popebot-start-runtime-trace
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -56,14 +57,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -192,6 +193,26 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-start-runtime-trace" ]; then
+            set -Eeuo pipefail
+            echo "=== HOST LIVE SOURCE ==="
+            for f in /home/imi-runner/popebot-imi/custom-event-handler/telegram.js /home/imi-runner/popebot-imi/custom-event-handler/telegram-response.js; do
+              echo "--- $f"; sha256sum "$f"; grep -n -C 8 -E 'getTelegramStartReply|async receive|sendMessage\(' "$f" | head -n 180 || true
+            done
+            echo "=== ROOT DOCKER INSPECT ==="
+            sudo -n docker inspect thepopebot-event-handler --format 'Image={{.Config.Image}} Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}} Mounts={{json .Mounts}}'
+            echo "=== CONTAINER FILESYSTEM ==="
+            sudo -n docker exec thepopebot-event-handler sh -lc 'pwd; ps -ef; find / -path /proc -prune -o -path /sys -prune -o -path /dev -prune -o -type f -name "telegram.js" -print 2>/dev/null | head -n 40'
+            echo "=== CONTAINER ROUTER SOURCE MATCHES ==="
+            sudo -n docker exec thepopebot-event-handler sh -lc 'for f in $(find /app /usr/src /home -type f -name "telegram.js" 2>/dev/null | head -n 20); do echo ---$f; grep -n -C 8 -E "getTelegramStartReply|async receive|sendMessage\(" "$f" | head -n 180; done' || true
+            echo "=== CONTAINER RESPONSE SOURCE MATCHES ==="
+            sudo -n docker exec thepopebot-event-handler sh -lc 'for f in $(find /app /usr/src /home -type f -name "telegram-response.js" 2>/dev/null | head -n 20); do echo ---$f; grep -n -C 3 "getTelegramStartReply" "$f"; done' || true
+            echo "=== CONTAINER RECENT LOGS ==="
+            sudo -n docker logs --tail 100 thepopebot-event-handler 2>&1 | sed -E 's/(\b[0-9]{6,}:[A-Za-z0-9_-]{20,})/[REDACTED_TOKEN]/g' | tail -n 100
+            echo "=== RUNTIME TRACE COMPLETE ==="
             exit 0
           fi
 

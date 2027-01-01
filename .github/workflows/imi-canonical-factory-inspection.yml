@@ -587,6 +587,15 @@ jobs:
           for f in /home/imi-runner/popebot-imi/.env.traefik /home/imi-runner/popebot-imi/.env; do
             if [ -e "$f" ]; then stat -c 'present owner=%U mode=%a size=%s path=%n' "$f"; else echo "MISSING $f"; fi
           done
+      - name: Inspect deployed Popebot helper state (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_HELPER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
+          stat -c 'owner=%U group=%G mode=%a path=%n' "$H"
+          grep -nE 'wait_health|Popebot HTTP ping|container health|TEMP_TRAEFIK_ENV|docker inspect' "$H"
+          sed -n '1,115p' "$H"
       - name: Deploy native Popebot Factory commands through the restricted root wrapper
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_POPEBOT_EVENT_HANDLER' }}"
         shell: bash

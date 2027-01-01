@@ -21,8 +21,6 @@ on:
           - popebot-deploy
           - popebot-restart
           - bridge-api-readonly
-          - telegram-intent-fix
-          - factory-command-tests
   push:
     branches: [main]
     paths:
@@ -55,14 +53,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory telegram-intent-fix"|"/factory factory-command-tests") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly|telegram-intent-fix|factory-command-tests) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -80,226 +78,6 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
-
-          if [ "$COMMAND" = "/factory factory-command-tests" ]; then
-            set -Eeuo pipefail
-            BOTROOT="/home/imi-runner/popebot-imi"
-            TEST_FILE="$BOTROOT/custom-event-handler/commands/factory.test.js"
-            if [ -e "$TEST_FILE" ]; then
-              cp -a "$TEST_FILE" "$TEST_FILE.pre-factory-command-tests-$(date -u +%Y%m%dT%H%M%SZ).bak"
-            fi
-            cat > "$TEST_FILE" <<'TEST'
-          import { test } from 'node:test';
-          import assert from 'node:assert/strict';
-          import { factoryCommand } from './factory.js';
-
-          const ctx = { channel: 'telegram', userId: 'smoke-user', channelChatId: 'smoke-chat' };
-
-          test('create registers a project task, attaches an agent job, and starts it', async () => {
-            const calls = [];
-            let started = false;
-            const createdTask = {
-              id: 'task-smoke-1',
-              project_id: 'factory-smoke',
-              title: 'Build factory-smoke',
-              goal: 'Build a small test application',
-              repo_full_name: 'yahea365/factory-smoke',
-              stage: 'INTAKE',
-              version: 1,
-            };
-            const attachedTask = {
-              ...createdTask,
-              agent_job_id: 'agent-smoke-1',
-              agent_job_branch: 'agent-job/agent-smoke-1',
-            };
-            const bridgeRequest = async (path, _ctx, options = {}) => {
-              calls.push({ path, method: options.method || 'GET', body: options.body });
-              if (path === '/intake') return { task: createdTask };
-              if (path === '/tasks/task-smoke-1/agent-job') return { task: attachedTask };
-              throw new Error('Unexpected Bridge path: ' + path);
-            };
-            let jobOptions;
-            const createAgentJob = async (_prompt, options) => {
-              jobOptions = options;
-              return {
-                agent_job_id: 'agent-smoke-1',
-                branch: 'agent-job/agent-smoke-1',
-                start: () => { started = true; return Promise.resolve(); },
-              };
-            };
-            const result = await factoryCommand({
-              args: ['create', 'factory-smoke', 'Build a small test application'],
-              normalized: { metadata: { messageId: 77 } },
-              ctx,
-              dependencies: {
-                bridgeRequest,
-                createAgentJob,
-                getDefaultBranch: async () => 'main',
-                repoOwner: 'yahea365',
-                defaultRepo: 'forex-signal-app',
-                github: {},
-                docker: {},
-              },
-            });
-            assert.equal(result.handled, true);
-            assert.match(result.reply, /پروژه ثبت شد/);
-            assert.deepEqual(calls.map((call) => [call.path, call.method]), [
-              ['/intake', 'POST'],
-              ['/tasks/task-smoke-1/agent-job', 'POST'],
-            ]);
-            assert.equal(calls[0].body.scope, 'FACTORY_PROJECT');
-            assert.equal(calls[0].body.repo_full_name, 'yahea365/factory-smoke');
-            assert.equal(calls[0].body.request_id, 'telegram-smoke-chat-77');
-            assert.equal(jobOptions.repoFullName, 'yahea365/factory-smoke');
-            assert.equal(jobOptions.baseBranch, 'main');
-            assert.equal(started, true);
-          });
-
-          test('status returns task state and latest tracking event', async () => {
-            const bridgeRequest = async (path) => {
-              if (path === '/tasks/task-smoke-2') {
-                return { task: {
-                  id: 'task-smoke-2',
-                  project_id: 'factory-smoke',
-                  title: 'Build factory-smoke',
-                  goal: 'Build a test app',
-                  repo_full_name: 'yahea365/factory-smoke',
-                  stage: 'INTAKE',
-                  version: 1,
-                } };
-              }
-              if (path === '/tasks/task-smoke-2/events') {
-                return { events: [{ action: 'TASK_CREATED', created_at: '2027-01-01T00:00:00Z' }] };
-              }
-              throw new Error('Unexpected Bridge path: ' + path);
-            };
-            const result = await factoryCommand({
-              args: ['status', 'task-smoke-2'],
-              ctx,
-              dependencies: { bridgeRequest, github: {}, docker: {} },
-            });
-            assert.equal(result.handled, true);
-            assert.match(result.reply, /گزارش وضعیت کارخانه/);
-            assert.match(result.reply, /درخواست پروژه ثبت شد/);
-          });
-
-          test('projects lists the projects returned by Factory Bridge', async () => {
-            const result = await factoryCommand({
-              args: ['projects'],
-              ctx,
-              dependencies: {
-                bridgeRequest: async () => ({
-                  projects: [{ project_id: 'factory-smoke', repo_full_name: 'yahea365/factory-smoke' }],
-                }),
-              },
-            });
-            assert.equal(result.handled, true);
-            assert.match(result.reply, /factory-smoke/);
-          });
-          TEST
-            node --check "$BOTROOT/custom-event-handler/commands/factory.js"
-            node --test "$BOTROOT/custom-event-handler/commands/factory.test.js"
-            echo "FACTORY_COMMAND_TESTS=PASS"
-            exit 0
-          fi
-
-          if [ "$COMMAND" = "/factory telegram-intent-fix" ]; then
-            set -Eeuo pipefail
-            BOTROOT="/home/imi-runner/popebot-imi"
-            FILE="$BOTROOT/custom-event-handler/telegram-response.js"
-            TEST_FILE="$BOTROOT/custom-event-handler/telegram-response.test.js"
-            BACKUP="$FILE.pre-natural-intent-$(date -u +%Y%m%dT%H%M%SZ).bak"
-            TEST_BACKUP=""
-            cp -a "$FILE" "$BACKUP"
-            if [ -e "$TEST_FILE" ]; then
-              TEST_BACKUP="$TEST_FILE.pre-natural-intent-$(date -u +%Y%m%dT%H%M%SZ).bak"
-              cp -a "$TEST_FILE" "$TEST_BACKUP"
-            fi
-            rollback() {
-              cp -a "$BACKUP" "$FILE"
-              if [ -n "$TEST_BACKUP" ]; then cp -a "$TEST_BACKUP" "$TEST_FILE"; else rm -f "$TEST_FILE"; fi
-              echo "SOURCE_ROLLBACK=RESTORED"
-              sudo -n /usr/local/sbin/imi-admin popebot-deploy || echo "CONTAINER_ROLLBACK=FAILED"
-            }
-            python3 - "$FILE" <<'PY'
-          import pathlib, sys
-          path = pathlib.Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-          start = source.index("export function normalizeFactoryIntent(")
-          end = source.index("\n}", start) + 2
-          replacement = r"""export function normalizeFactoryIntent(text, messageId) {
-            const value = String(text || '').trim();
-            if (!value || value.startsWith('/')) return value;
-            const lower = value.toLocaleLowerCase('fa');
-            const explicit = value.match(/^(?:کارخانه|factory)\s*(?:[:：]\s*)?(?:بساز|ساخت|ایجاد)\s*[:：-]?\s*(.+)$/i);
-            const persianProduct = /نرم[\s‌-]?افزار|اپلیکیشن|سامانه|سیستم|برنامه|پلتفرم|وب[\s‌-]?سایت/i.test(value);
-            const persianBuildVerb = /(?:بساز|بسازم|بسازید|ایجاد\s+کن(?:م|ید)?|تولید\s+کن(?:م|ید)?|پیاده[\s‌-]?سازی\s+کن(?:م|ید)?|طراحی\s+(?:و\s+)?بساز|راه[\s‌-]?اندازی\s+کن(?:م|ید)?)\s*[.!؟?]?$/i.test(value);
-            const englishProduct = /\b(?:software|application|app|system|platform|website|web\s+app)\b/i.test(value);
-            const englishBuildVerb = /\b(?:build|create|develop|implement|make)\b/i.test(value);
-            const naturalBuild = (persianProduct && persianBuildVerb) || (englishProduct && englishBuildVerb);
-            if ((explicit || naturalBuild) && messageId !== undefined && messageId !== null) {
-              const numericId = String(messageId).replace(/\D/g, '').slice(-12);
-              if (!numericId) return value;
-              const goal = explicit ? explicit[1].trim() : value;
-              return '/factory create tg-' + numericId + ' ' + goal;
-            }
-            if (/(وضعیت|گزارش|آخرین مرحله|مرحله بعدی)/.test(lower) && /(کارخانه|factory)/i.test(lower)) {
-              return '/factory status';
-            }
-            if (/(فهرست|لیست|نمایش)/.test(lower) && /(پروژه|پروژه‌ها|factory)/i.test(lower)) {
-              return '/factory projects';
-            }
-            return value;
-          }"""
-          path.write_text(source[:start] + replacement + source[end:], encoding="utf-8")
-          print("NATURAL_LANGUAGE_FACTORY_INTENT_PATCH=APPLIED")
-          PY
-            cat > "$TEST_FILE" <<'TEST'
-          import { test } from 'node:test';
-          import assert from 'node:assert/strict';
-          import { normalizeFactoryIntent } from './telegram-response.js';
-
-          test('Persian product-build request routes to Factory create', () => {
-            const input = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
-            assert.equal(normalizeFactoryIntent(input, 12345), '/factory create tg-12345 ' + input);
-          });
-
-          test('Existing explicit Factory build request remains compatible', () => {
-            assert.equal(normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345), '/factory create tg-12345 یک سامانه مدیریت فروش');
-          });
-
-          test('English product-build request routes to Factory create', () => {
-            const input = 'Build a professional sales management software with admin panel and reporting';
-            assert.equal(normalizeFactoryIntent(input, 98765), '/factory create tg-98765 ' + input);
-          });
-
-          test('Ordinary chat is not intercepted', () => {
-            const input = 'سلام، امروز بازار چه خبر؟';
-            assert.equal(normalizeFactoryIntent(input, 12345), input);
-          });
-
-          test('Native slash commands are preserved', () => {
-            assert.equal(normalizeFactoryIntent('/factory status', 12345), '/factory status');
-          });
-
-          test('Natural build without a message id is not rewritten', () => {
-            const input = 'یک نرم‌افزار مدیریت فروش بساز';
-            assert.equal(normalizeFactoryIntent(input, null), input);
-          });
-          TEST
-            node --check "$FILE"
-            (cd "$BOTROOT/custom-event-handler" && node --test telegram-response.test.js)
-            echo "Popebot Factory natural-language parser tests passed; backup=$BACKUP"
-            if sudo -n /usr/local/sbin/imi-admin popebot-deploy; then
-              echo "POPEBOT_INTENT_PATCH_DEPLOY=SUCCESS"
-              sudo -n /usr/local/sbin/imi-admin popebot-status
-            else
-              echo "POPEBOT_INTENT_PATCH_DEPLOY=FAILED; restoring source and previous container"
-              rollback
-              exit 1
-            fi
-            exit 0
-          fi
 
           if [ "$COMMAND" = "/factory bridge-api-readonly" ]; then
             set -Eeuo pipefail
@@ -364,65 +142,8 @@ jobs:
               SERVER="/home/imi-runner/imi-runtime/software-factory/bridge/server.py"
               echo "=== SERVER.PY DB REFERENCES ==="
               if [ -r "$SERVER" ]; then grep -nE "DB|DATABASE|sqlite|factory.db|Path\(|create_task|dispatch_manifest" "$SERVER" | head -n 120 || true; else echo "server.py missing or unreadable"; fi
-              echo "=== RUNNER IDENTITY ==="
-              id
               echo "=== SERVER.PY SOURCE (NO SECRETS EXPECTED) ==="
-              if [ -r "$SERVER" ]; then sed -n "1,280p" "$SERVER"; fi
-              echo "=== FACTORY API SOURCE FILE ==="
-              API_SOURCE="$(find "$(dirname "$SERVER")" -maxdepth 2 -type f -name "factory_api.py" -print -quit 2>/dev/null || true)"
-              if [ -n "$API_SOURCE" ] && [ -r "$API_SOURCE" ]; then
-                echo "FACTORY_API_PATH=$API_SOURCE"
-                sed -n "1,900p" "$API_SOURCE"
-              else
-                echo "FACTORY_API_SOURCE_NOT_FOUND_OR_UNREADABLE"
-              fi
-              echo "=== BRIDGE RUNTIME PYTHON FILE HASHES ==="
-              find "$(dirname "$SERVER")" -maxdepth 2 -type f -name "*.py" -print 2>/dev/null | while IFS= read -r F; do sha256sum "$F"; done
-              echo "=== BRIDGE DEPLOY SCRIPT HAZARD SEARCH ==="
-              grep -RInE --include="*.sh" --include="*.py" --include="*.yml" --include="*.yaml" "kill[[:space:]]+(-KILL|-9)|127\\.0\\.0\\.1:8091|172\\.18\\.0\\.1:8091|systemctl[[:space:]]+restart" "$HOME/imi-runtime/software-factory" "$HOME/popebot-imi" 2>/dev/null | head -n 160 || true
-              echo "=== SYSTEMD UNIT CONTENT (NO ENV VALUES) ==="
-              systemctl cat imi-factory-bridge.service 2>&1 || true
-              echo "=== SYSTEMD STATUS WITH RECENT LOG VIEW ==="
-              systemctl status imi-factory-bridge.service --no-pager -n 40 2>&1 || true
-              echo "=== GIT CHECKOUT DISCOVERY ==="
-              for ROOT in /opt/imi/repo /opt/imi/repo/independent_market_intelligence /home/imi-runner/actions-runner/_work/forex-signal-app/forex-signal-app; do
-                if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-                  echo "--- GIT_ROOT=$ROOT"
-                  echo "BRANCH=$(git -C "$ROOT" branch --show-current)"
-                  echo "HEAD=$(git -C "$ROOT" rev-parse HEAD)"
-                  git -C "$ROOT" status --short
-                  if git -C "$ROOT" cat-file -e 3b8f5b0a62fba0428476d298d798a395459ba719^{commit} 2>/dev/null; then echo "FACTORY_BRIDGE_MERGE_COMMIT=PRESENT"; else echo "FACTORY_BRIDGE_MERGE_COMMIT=ABSENT"; fi
-                fi
-              done
-              echo "=== ADDITIONAL GIT CHECKOUTS ==="
-              find /opt/imi/repo /home/imi-runner/actions-runner/_work -maxdepth 5 -name .git -print 2>/dev/null | head -n 80 || true
-              echo "=== POPEBOT ENV METADATA AND RUNNER ACCESS (NO VALUES) ==="
-              for P in "$HOME/popebot-imi/.env" "$HOME/popebot-imi/.env.traefik"; do
-                echo "--- $P"
-                if [ -e "$P" ]; then
-                  stat -c 'uid=%u gid=%g mode=%a size=%s path=%n' "$P" 2>&1 || true
-                  if [ -r "$P" ]; then echo "RUNNER_READ=YES"; else echo "RUNNER_READ=NO"; fi
-                  getfacl -cp "$P" 2>&1 || true
-                else echo "FILE_NOT_FOUND"; fi
-              done
-              echo "=== RESTRICTED SUDO POLICY ==="
-              sudo -n -l 2>&1 || true
-              echo "=== IMI-ADMIN WRAPPER USAGE (NO ARGUMENTS) ==="
-              sudo -n /usr/local/sbin/imi-admin 2>&1 || true
-              echo "=== RESTRICTED HELPER BRIDGE STATUS PROBE ==="
-              sudo -n /usr/local/sbin/imi-admin bridge-status 2>&1 || true
-              echo "=== RESTRICTED HELPER BRIDGE JOURNAL PROBE ==="
-              sudo -n /usr/local/sbin/imi-admin bridge-journal 2>&1 || true
-              echo "=== GIT METADATA PATHS ==="
-              for P in /opt/imi/repo/.git /opt/imi/repo/independent_market_intelligence/.git; do
-                echo "--- $P"
-                if [ -e "$P" ]; then
-                  stat -c 'type=%F uid=%u gid=%g mode=%a path=%n' "$P" 2>&1 || true
-                  if [ -f "$P" ]; then sed -n "1,3p" "$P"; else ls -ld "$P" 2>&1 || true; fi
-                else echo "NOT_FOUND"; fi
-              done
-              echo "=== ROLLBACK SCRIPT REFERENCES ==="
-              grep -RIn --include="*.sh" "restore-bridge-" "$HOME/imi-runtime/software-factory" 2>/dev/null | head -n 80 || true
+              if [ -r "$SERVER" ]; then sed -n "1,240p" "$SERVER"; fi
               echo "=== BRIDGE FILE METADATA ==="
               stat -c 'owner=%U group=%G mode=%a size=%s path=%n' "$SERVER" 2>&1 || true
               echo "=== FACTORY V2 MANIFEST CONTRACT ==="
@@ -557,16 +278,6 @@ jobs:
                   grep -RInE --include='*.js' --include='*.ts' --include='*.mjs' --include='*.cjs' --include='*.json' --include='*.md' --exclude-dir=node_modules --exclude='*.map' 'workspace|telegram|sendMessage|callback_query|message\.text|update_id|webhook|bot command|chat\.id' "$SRC" 2>/dev/null | head -n 180 || true
                 else echo "NOT_FOUND"; fi
               done
-              echo "=== TELEGRAM NATURAL-LANGUAGE FACTORY INTENT TEST ==="
-              (
-                cd "$BOTROOT"
-                node --input-type=module <<'NODE'
-          import { normalizeFactoryIntent } from './custom-event-handler/telegram-response.js';
-          const sample = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
-          console.log('PERSIAN_PRODUCT_BUILD=', normalizeFactoryIntent(sample, 12345));
-          console.log('EXPLICIT_FACTORY_BUILD=', normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345));
-          NODE
-              )
               echo "=== CUSTOM FACTORY COMMAND MODULES ==="
               CMDROOT="$BOTROOT/custom-event-handler/commands"
               if [ -d "$CMDROOT" ]; then
@@ -576,37 +287,10 @@ jobs:
                     echo "--- NODE_CHECK=$F"
                     if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
                     sed -n "1,320p" "$F"
-                    if [ "$F" = "$CMDROOT/factory.js" ]; then
-                      echo "--- FACTORY_COMMAND_LINES_321_TO_640"
-                      sed -n "321,640p" "$F"
-                    fi
                     ;;
                   esac
                 done < <(find "$CMDROOT" -maxdepth 2 -type f)
               else echo "CUSTOM_COMMAND_DIRECTORY_NOT_FOUND"; fi
-              echo "=== POPEBOT REPOSITORY STATE ==="
-              if git -C "$BOTROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-                echo "POPEBOT_GIT=YES"
-                git -C "$BOTROOT" branch --show-current
-                git -C "$BOTROOT" status --short
-              else echo "POPEBOT_GIT=NO"; fi
-              echo "=== AGENT BACKEND / CONFIG SOURCE ==="
-              for F in "$BOTROOT/node_modules/thepopebot/lib/tools/docker.js" "$BOTROOT/node_modules/thepopebot/lib/tools/github.js" "$BOTROOT/node_modules/thepopebot/lib/config.js" "$BOTROOT/node_modules/thepopebot/lib/ai/helper-llm.js" "$BOTROOT/node_modules/thepopebot/lib/ai/scope.js" "$BOTROOT/node_modules/thepopebot/lib/ai/system-prompt.js"; do
-                echo "--- $F"
-                if [ -r "$F" ]; then sed -n "1,300p" "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
-              done
-              echo "=== FACTORY COMPLETION / AGENT JOB TOOL SOURCE ==="
-              for F in "$BOTROOT/custom-event-handler/tools/factory-completion.js" "$BOTROOT/custom-event-handler/tools/create-agent-job.js"; do
-                echo "--- $F"
-                if [ -r "$F" ]; then
-                  if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
-                  sed -n "1,520p" "$F"
-                  if [ "$F" = "$BOTROOT/custom-event-handler/tools/create-agent-job.js" ]; then
-                    echo "--- CREATE_AGENT_JOB_LINES_521_TO_1040"
-                    sed -n "521,1040p" "$F"
-                  fi
-                else echo "NOT_FOUND_OR_UNREADABLE"; fi
-              done
               echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="
               for F in "$BOTROOT/custom-event-handler/telegram.js" "$BOTROOT/custom-event-handler/telegram-response.js"; do
                 echo "--- $F"

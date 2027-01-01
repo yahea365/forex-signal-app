@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 
 import { factoryCommand } from '../commands/factory.js';
+import { dispatchCommand } from '../commands/index.js';
 
 const ctx = { userId: 'owner-user', channel: 'telegram', channelChatId: '123456789' };
 
@@ -142,4 +143,20 @@ test('unverified channels cannot invoke Factory commands', async () => {
     ctx: { userId: 'u', channel: 'web', channelChatId: '1' },
   });
   assert.match(result.reply, /فقط از کانال Telegram/);
+});
+
+
+test('native command registry routes /factory to the Factory handler after authentication', async () => {
+  const result = await dispatchCommand({ text: '/factory help' }, ctx);
+  assert.equal(result.handled, true);
+  assert.match(result.reply, /دستورهای کارخانه/);
+  assert.match(result.reply, /\/factory create/);
+});
+
+test('native command registry does not expose /factory before Telegram verification', async () => {
+  const result = await dispatchCommand(
+    { text: '/factory help' },
+    { userId: null, channel: 'telegram', channelChatId: '123456789' },
+  );
+  assert.equal(result, null);
 });

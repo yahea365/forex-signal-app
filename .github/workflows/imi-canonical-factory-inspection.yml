@@ -44,6 +44,7 @@ jobs:
           node --check software-factory/popebot/tools/create-agent-job.js
           node --check software-factory/popebot/commands/factory.js
           node --test software-factory/popebot/tests/factory-command.test.mjs
+          node --test software-factory/popebot/tests/telegram-response.test.mjs
       - name: Inspect canonical Factory and Popebot runtime (read-only)
         shell: bash
         run: |

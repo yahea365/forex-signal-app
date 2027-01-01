@@ -282,11 +282,11 @@ jobs:
               (
                 cd "$BOTROOT"
                 node --input-type=module <<'NODE'
-              import { normalizeFactoryIntent } from './custom-event-handler/telegram-response.js';
-              const sample = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
-              console.log('PERSIAN_PRODUCT_BUILD=', normalizeFactoryIntent(sample, 12345));
-              console.log('EXPLICIT_FACTORY_BUILD=', normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345));
-              NODE
+          import { normalizeFactoryIntent } from './custom-event-handler/telegram-response.js';
+          const sample = 'یک نرم‌افزار مدیریت فروش حرفه‌ای با پنل مدیریت، پایگاه داده و گزارش‌گیری بساز';
+          console.log('PERSIAN_PRODUCT_BUILD=', normalizeFactoryIntent(sample, 12345));
+          console.log('EXPLICIT_FACTORY_BUILD=', normalizeFactoryIntent('کارخانه بساز یک سامانه مدیریت فروش', 12345));
+          NODE
               )
               echo "=== CUSTOM FACTORY COMMAND MODULES ==="
               CMDROOT="$BOTROOT/custom-event-handler/commands"

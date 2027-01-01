@@ -601,12 +601,11 @@ jobs:
           import pathlib, sys
           p = pathlib.Path(sys.argv[1])
           s = p.read_text()
-          needle = 'cd "$PROJECT_DIR"\\n'
-          block = '''cd "$PROJECT_DIR"
+          needle = 'cd "$PROJECT_DIR"'
+          block = """
 
-          # The Traefik profile's optional env file is absent on this host.
-          # Compose validates all referenced env files even when only event-handler is targeted.
-          # Supply a temporary empty placeholder only for this event-handler deployment.
+          # Temporary empty placeholder for the optional Traefik env file.
+          # Compose validates all env_file references even when only event-handler is targeted.
           TEMP_TRAEFIK_ENV=0
           if [[ ! -e "$PROJECT_DIR/.env.traefik" ]]; then
             (umask 077; : > "$PROJECT_DIR/.env.traefik")
@@ -616,10 +615,11 @@ jobs:
             if [[ "$TEMP_TRAEFIK_ENV" -eq 1 ]]; then rm -f "$PROJECT_DIR/.env.traefik"; fi
           }
           trap cleanup_temp_env EXIT
-          '''
+          """
           if 'TEMP_TRAEFIK_ENV=0' not in s:
               if needle not in s: raise SystemExit('expected helper insertion point missing')
-              s = s.replace(needle, block, 1)
+              pos = s.index(needle) + len(needle)
+              s = s[:pos] + block + s[pos:]
               p.write_text(s)
           PY
           bash -n "$HELPER"

@@ -45,7 +45,11 @@ def db_connect(db_path: str | Path) -> sqlite3.Connection:
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     db.execute("PRAGMA busy_timeout=15000")
-    db.execute("PRAGMA journal_mode=WAL")
+    # Changing journal mode requires an exclusive lock. Check first so concurrent
+    # request connections do not repeatedly attempt the WAL transition.
+    mode = db.execute("PRAGMA journal_mode").fetchone()
+    if not mode or str(mode[0]).lower() != "wal":
+        db.execute("PRAGMA journal_mode=WAL")
     return db
 
 

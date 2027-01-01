@@ -191,6 +191,7 @@ export function buildFactoryAuditPrompt(task, params, auditJobId) {
     'Exact implementation commit to review and test: ' + implementationSha,
     'Original base branch: ' + (params.baseBranch || 'main'),
     'Read the complete implementation diff against the original base branch. Inspect architecture, correctness, security, error handling, maintainability, and tests.',
+    'Verify docs/architecture.md and docs/implementation-plan.md both exist in the implementation diff and accurately describe the actual implementation. Set design_status to PASS only when both documents pass this check.',
     'Run the relevant automated tests, static checks, and build/smoke commands. Record only commands you actually executed and their real outcomes.',
     'STRICT READ-ONLY RULE: do not edit, format, delete, or create any application source, configuration, test, workflow, or documentation files. Do not push changes to the implementation branch. Do not merge or deploy.',
     'Your only permitted repository change is the audit report JSON at: ' + reportPath,

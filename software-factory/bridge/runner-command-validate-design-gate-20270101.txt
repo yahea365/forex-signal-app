@@ -1,0 +1,1 @@
+Run the full Bridge and Popebot tests for mandatory architecture/implementation-plan evidence and Chief approval validation. No deployment in this run.

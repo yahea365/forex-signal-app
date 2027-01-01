@@ -1,0 +1,1 @@
+Stage the tested Factory agent-completion callback helper and natural-language Telegram Factory intent routing in the existing Popebot event-handler Compose override. Preserve a timestamped backup; do not restart.

@@ -59,12 +59,11 @@ async function bridgeRequest(path, ctx, options = {}) {
 async function loadTools(dependencies = {}) {
   const github = dependencies.github || await import('../../tools/github.js');
   const docker = dependencies.docker || await import('../../tools/docker.js');
-  const agentJobTools = await import('../../tools/create-agent-job.js');
-  const createAgentJob = dependencies.createAgentJob || agentJobTools.createAgentJob;
-  const startFactoryAuditWorker = dependencies.startFactoryAuditWorker || agentJobTools.startFactoryAuditWorker;
+  const createAgentJob = dependencies.createAgentJob
+    || (await import('../../tools/create-agent-job.js')).createAgentJob;
   return {
     createAgentJob,
-    startFactoryAuditWorker,
+    startFactoryAuditWorker: dependencies.startFactoryAuditWorker || null,
     createRepository: dependencies.createRepository || github.createRepository,
     getDefaultBranch: dependencies.getDefaultBranch || github.getDefaultBranch,
     getAgentJobStatus: dependencies.getAgentJobStatus || github.getAgentJobStatus,
@@ -453,10 +452,12 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
         : ((await tools.getDefaultBranch(data.task.repo_full_name)) || 'main');
       try {
         if (target === 'INDEPENDENT_REVIEW') {
-          if (typeof tools.startFactoryAuditWorker !== 'function') {
+          const startAuditWorker = tools.startFactoryAuditWorker
+            || (await import('../../tools/create-agent-job.js')).startFactoryAuditWorker;
+          if (typeof startAuditWorker !== 'function') {
             throw new BridgeError('audit_worker_unavailable', 'Independent audit worker is not available.');
           }
-          await tools.startFactoryAuditWorker(data.task, {
+          await startAuditWorker(data.task, {
             repo: data.task.repo_full_name,
             repoFullName: data.task.repo_full_name,
             baseBranch: implementation.base_branch || baseBranch,

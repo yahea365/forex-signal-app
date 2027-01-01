@@ -199,6 +199,7 @@ async function startFactoryAuditWorker(task, params) {
   const auditJobId = uuidv4();
   const prompt = buildFactoryAuditPrompt(task, {
     ...params,
+    baseBranch: implementation.base_branch || params.baseBranch || 'main',
     implementationSha,
     implementationBranch,
   }, auditJobId);

@@ -523,22 +523,25 @@ jobs:
           assert data.get("api_version")==2, data
           print("BRIDGE_HEALTH=PASS")
           PY
-          python3 - "$DB" <<'PY'
+          python3 - "$DB" "$DB_BACKUP" <<'PY'
           import json,sqlite3,sys
-          db=sqlite3.connect(sys.argv[1])
-          out={
-            "tasks":db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
-            "audit":db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
-            "approvals":db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
-            "scope_counts":db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
-            "project_counts":db.execute("SELECT project_id,COUNT(*) FROM tasks GROUP BY project_id").fetchall(),
-            "foreign_key_violations":db.execute("PRAGMA foreign_key_check").fetchall(),
-            "project_id_column":any(r[1]=="project_id" for r in db.execute("PRAGMA table_info(tasks)")),
-          }
-          db.close()
-          assert out["tasks"]==9 and out["audit"]==17 and out["approvals"]==0, out
+          def snapshot(path):
+            db=sqlite3.connect(path)
+            out={
+              "tasks":db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+              "audit":db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+              "approvals":db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+              "scope_counts":db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
+              "project_counts":db.execute("SELECT project_id,COUNT(*) FROM tasks GROUP BY project_id").fetchall(),
+              "foreign_key_violations":db.execute("PRAGMA foreign_key_check").fetchall(),
+              "project_id_column":any(r[1]=="project_id" for r in db.execute("PRAGMA table_info(tasks)")),
+            }
+            db.close()
+            return out
+          out=snapshot(sys.argv[1]); before=snapshot(sys.argv[2])
+          assert {k:out[k] for k in ("tasks","audit","approvals","scope_counts","project_counts")} == {k:before[k] for k in ("tasks","audit","approvals","scope_counts","project_counts")}, (before,out)
           assert out["project_id_column"] and not out["foreign_key_violations"], out
-          print(json.dumps(out,default=str,sort_keys=True))
+          print(json.dumps({"database_integrity":"PASS","live":out},default=str,sort_keys=True))
           PY
           python3 - "$TARGET/.bridge-token" <<'PY'
           import json,sys,urllib.request

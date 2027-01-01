@@ -368,14 +368,18 @@ jobs:
               id
               echo "=== SERVER.PY SOURCE (NO SECRETS EXPECTED) ==="
               if [ -r "$SERVER" ]; then sed -n "1,280p" "$SERVER"; fi
-              echo "=== FACTORY API SOURCE FILES ==="
-              find "$(dirname "$SERVER")" -maxdepth 2 -type f -name "factory_api.py" -print -exec sed -n "1,900p" {} \\; 2>/dev/null || true
-              echo "=== BRIDGE RUNTIME FILE INVENTORY AND HASHES ==="
-              find "$(dirname "$SERVER")" -maxdepth 2 -type f \\( -name "*.py" -o -name "*.sh" -o -name "*.service" \\) -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum
+              echo "=== FACTORY API SOURCE FILE ==="
+              API_SOURCE="$(find "$(dirname "$SERVER")" -maxdepth 2 -type f -name "factory_api.py" -print -quit 2>/dev/null || true)"
+              if [ -n "$API_SOURCE" ] && [ -r "$API_SOURCE" ]; then
+                echo "FACTORY_API_PATH=$API_SOURCE"
+                sed -n "1,900p" "$API_SOURCE"
+              else
+                echo "FACTORY_API_SOURCE_NOT_FOUND_OR_UNREADABLE"
+              fi
+              echo "=== BRIDGE RUNTIME PYTHON FILE HASHES ==="
+              find "$(dirname "$SERVER")" -maxdepth 2 -type f -name "*.py" -print 2>/dev/null | while IFS= read -r F; do sha256sum "$F"; done
               echo "=== BRIDGE DEPLOY SCRIPT HAZARD SEARCH ==="
-              grep -RInE --include="*.sh" --include="*.py" --include="*.yml" --include="*.yaml" \\
-                "kill[[:space:]]+(-KILL|-9)|127\\.0\\.0\\.1:8091|172\\.18\\.0\\.1:8091|systemctl[[:space:]]+restart" \\
-                "$HOME/imi-runtime/software-factory" "$HOME/popebot-imi" 2>/dev/null | head -n 160 || true
+              grep -RInE --include="*.sh" --include="*.py" --include="*.yml" --include="*.yaml" "kill[[:space:]]+(-KILL|-9)|127\\.0\\.0\\.1:8091|172\\.18\\.0\\.1:8091|systemctl[[:space:]]+restart" "$HOME/imi-runtime/software-factory" "$HOME/popebot-imi" 2>/dev/null | head -n 160 || true
               echo "=== SYSTEMD UNIT CONTENT (NO ENV VALUES) ==="
               systemctl cat imi-factory-bridge.service 2>&1 || true
               echo "=== BRIDGE FILE METADATA ==="

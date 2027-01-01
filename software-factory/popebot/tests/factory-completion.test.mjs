@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postFactoryCompletion, formatFactoryCompletionMessage, sanitizeFactoryError } from '../factory-completion.js';
+import { postFactoryCompletion, attachFactoryWorkerJob, formatFactoryCompletionMessage, sanitizeFactoryError } from '../factory-completion.js';
 
 const params = {
   factoryTaskId: 'task-12345678',
@@ -125,7 +125,7 @@ test('attaches an audit worker using the existing owner-scoped Bridge route', as
       return { ok: true, status: 202, json: async () => ({ task: { stage: 'INDEPENDENT_REVIEW' } }) };
     },
   });
-  assert.equal(posted.headers['X-Popebot-User-Id'], 'undefined');
+  assert.equal(posted.headers['X-Popebot-User-Id'], '');
   assert.equal(posted.body.job_role, 'audit');
   assert.equal(posted.body.agent_job_id, job.agent_job_id);
 });

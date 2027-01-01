@@ -59,10 +59,12 @@ async function bridgeRequest(path, ctx, options = {}) {
 async function loadTools(dependencies = {}) {
   const github = dependencies.github || await import('../../tools/github.js');
   const docker = dependencies.docker || await import('../../tools/docker.js');
-  const createAgentJob = dependencies.createAgentJob
-    || (await import('../../tools/create-agent-job.js')).createAgentJob;
+  const agentJobTools = await import('../../tools/create-agent-job.js');
+  const createAgentJob = dependencies.createAgentJob || agentJobTools.createAgentJob;
+  const startFactoryAuditWorker = dependencies.startFactoryAuditWorker || agentJobTools.startFactoryAuditWorker;
   return {
     createAgentJob,
+    startFactoryAuditWorker,
     createRepository: dependencies.createRepository || github.createRepository,
     getDefaultBranch: dependencies.getDefaultBranch || github.getDefaultBranch,
     getAgentJobStatus: dependencies.getAgentJobStatus || github.getAgentJobStatus,
@@ -445,10 +447,27 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
       if (!data.task.repo_full_name) {
         return { handled: true, reply: 'برای این وظیفه مخزن GitHub ثبت نشده است؛ باید یک وظیفه جدید با /factory create بسازی.' };
       }
+      const implementation = data.task.evidence?.implementation || {};
       const baseBranch = data.task.project_id === 'software-factory'
         ? (dependencies.factoryBaseBranch || process.env.FACTORY_BASE_BRANCH || 'main')
         : ((await tools.getDefaultBranch(data.task.repo_full_name)) || 'main');
       try {
+        if (target === 'INDEPENDENT_REVIEW') {
+          if (typeof tools.startFactoryAuditWorker !== 'function') {
+            throw new BridgeError('audit_worker_unavailable', 'Independent audit worker is not available.');
+          }
+          await tools.startFactoryAuditWorker(data.task, {
+            repo: data.task.repo_full_name,
+            repoFullName: data.task.repo_full_name,
+            baseBranch: implementation.base_branch || baseBranch,
+            factoryTaskId: data.task.id,
+            projectId: data.task.project_id,
+            userId: ctx.userId,
+            channel: ctx.channel,
+            chatId: ctx.channelChatId,
+          });
+          return { handled: true, reply: 'ممیزی مستقل و آزمون‌های نهایی دوباره آغاز شدند.\n' + formatTask(data.task) };
+        }
         const job = await tools.createAgentJob(buildAgentPrompt(data.task, baseBranch), {
           scope: 'agents/software-factory',
           userId: ctx.userId,
@@ -460,15 +479,18 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
           chatId: ctx.channelChatId,
           deferLaunch: true,
         });
-        const attached = await request(`/tasks/${encodeURIComponent(taskId)}/agent-job`, ctx, {
+        const attached = await request('/tasks/' + encodeURIComponent(taskId) + '/agent-job', ctx, {
           method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
         });
-        return { handled: true, reply: `عامل دوباره اجرا شد.\n${formatTask(attached.task || data.task)}` };
+        if (typeof job.start === 'function') {
+          job.start().catch((launchError) => console.error('[factory] Retry agent start failed:', launchError?.message || launchError));
+        }
+        return { handled: true, reply: 'عامل دوباره اجرا شد.\n' + formatTask(attached.task || data.task) };
       } catch (error) {
-        await request(`/tasks/${encodeURIComponent(taskId)}/block`, ctx, {
-          method: 'POST', body: { reason: `Retry agent launch failed: ${String(error.message || error).slice(0, 700)}` },
+        await request('/tasks/' + encodeURIComponent(taskId) + '/block', ctx, {
+          method: 'POST', body: { reason: 'Retry agent launch failed: ' + String(error.message || error).slice(0, 700) },
         }).catch(() => {});
-        return { handled: true, reply: `تلاش مجدد ثبت شد اما عامل اجرا نشد: ${String(error.message || error).slice(0, 250)}` };
+        return { handled: true, reply: 'تلاش مجدد ثبت شد اما عامل اجرا نشد: ' + String(error.message || error).slice(0, 250) };
       }
     }
 

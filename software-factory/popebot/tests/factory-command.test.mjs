@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 
 import { factoryCommand } from '../commands/factory.js';
+import { normalizeFactoryIntent } from '../telegram-response.js';
 
 const ctx = { userId: 'owner-user', channel: 'telegram', channelChatId: '123456789' };
 
@@ -167,4 +168,105 @@ test('Factory command refuses to operate before Telegram identity verification',
   });
   assert.equal(result.handled, true);
   assert.match(result.reply, /با \/verify/);
+});
+
+
+test('natural-language status request returns last completed step and next executable action', async () => {
+  const task = {
+    id: 'task-12345678',
+    project_id: 'inventory-app',
+    repo_full_name: 'yahea365/inventory-app',
+    stage: 'INDEPENDENT_REVIEW',
+    title: 'Build inventory app',
+    version: 4,
+    agent_job_id: '12345678-1234-1234-1234-123456789abc',
+    agent_job_branch: 'agent-job/12345678-1234-1234-1234-123456789abc',
+    evidence: { implementation_pr_url: 'https://github.com/yahea365/inventory-app/pull/7' },
+  };
+  await withBridge((req, res) => {
+    if (req.url === '/tasks/task-12345678' && req.method === 'GET') {
+      json(res, 200, { task });
+      return;
+    }
+    if (req.url === '/tasks/task-12345678/events' && req.method === 'GET') {
+      json(res, 200, { events: [{ action: 'AGENT_IMPLEMENTATION_COMPLETED', created_at: '2027-01-01T08:00:00Z' }] });
+      return;
+    }
+    json(res, 404, { error: 'unexpected_path' });
+  }, async () => {
+    const normalized = normalizeFactoryIntent('لطفاً وضعیت کارخانه و آخرین مرحله تکمیل‌شده را گزارش بده.', 905);
+    assert.equal(normalized, '/factory status');
+    const result = await factoryCommand({
+      args: ['status', 'task-12345678'],
+      ctx,
+      dependencies: {
+        createAgentJob: async () => ({}),
+        github: {
+          getAgentJobStatus: async () => ({ agent_jobs: [{ status: 'completed' }] }),
+          getDefaultBranch: async () => 'main',
+          githubApi: async () => ({}),
+        },
+        docker: { stopContainer: async () => {} },
+      },
+    });
+    assert.match(result.reply, /آخرین مرحله تکمیل‌شده: پیاده‌سازی تکمیل و PR ثبت شد/);
+    assert.match(result.reply, /گام بعدی: ممیزی مستقل کد و اجرای آزمون‌های نهایی/);
+    assert.match(result.reply, /وضعیت عامل: completed/);
+    assert.match(result.reply, /https:\/\/github\.com\/yahea365\/inventory-app\/pull\/7/);
+  });
+});
+
+test('Chief retry at INDEPENDENT_REVIEW restarts the separate audit worker, not implementation', async () => {
+  let started = false;
+  const task = {
+    id: 'task-12345678',
+    project_id: 'inventory-app',
+    repo_full_name: 'yahea365/inventory-app',
+    stage: 'BLOCKED',
+    title: 'Build inventory app',
+    version: 5,
+    agent_job_id: null,
+    evidence: {
+      implementation_sha: 'e'.repeat(40),
+      implementation: {
+        head_sha: 'e'.repeat(40),
+        branch: 'agent-job/implementation-branch',
+        base_branch: 'main',
+      },
+      implementation_pr_url: 'https://github.com/yahea365/inventory-app/pull/7',
+    },
+  };
+  await withBridge((req, res, body) => {
+    if (req.url === '/tasks/task-12345678' && req.method === 'GET') {
+      json(res, 200, { task });
+      return;
+    }
+    if (req.url === '/tasks/task-12345678/retry' && req.method === 'POST') {
+      assert.equal(body.target_stage, 'INDEPENDENT_REVIEW');
+      assert.equal(body.reason, 'rerun audit');
+      json(res, 200, { task: { ...task, stage: 'INDEPENDENT_REVIEW', version: 6 } });
+      return;
+    }
+    json(res, 404, { error: 'unexpected_path' });
+  }, async () => {
+    const result = await factoryCommand({
+      args: ['retry', 'task-12345678', 'INDEPENDENT_REVIEW', 'rerun', 'audit'],
+      ctx,
+      dependencies: {
+        createAgentJob: async () => ({}),
+        getDefaultBranch: async () => 'main',
+        startFactoryAuditWorker: async (retriedTask, params) => {
+          assert.equal(retriedTask.stage, 'INDEPENDENT_REVIEW');
+          assert.equal(params.baseBranch, 'main');
+          assert.equal(params.repoFullName, 'yahea365/inventory-app');
+          started = true;
+          return { agent_job_id: 'audit-job' };
+        },
+        github: { getDefaultBranch: async () => 'main', getAgentJobStatus: async () => ({ agent_jobs: [] }), githubApi: async () => ({}) },
+        docker: { stopContainer: async () => {} },
+      },
+    });
+    assert.equal(started, true);
+    assert.match(result.reply, /ممیزی مستقل و آزمون‌های نهایی دوباره آغاز شدند/);
+  });
 });

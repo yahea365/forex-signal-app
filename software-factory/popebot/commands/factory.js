@@ -254,13 +254,22 @@ async function getAgentLog(task, tools) {
     const ref = await tools.githubApi(`/repos/${owner}/${repo}/git/ref/heads/${task.agent_job_branch}`);
     const sha = ref?.object?.sha;
     if (!sha) return '';
-    const files = await tools.githubApi(
+    const directory = await tools.githubApi(
       `/repos/${owner}/${repo}/contents/logs/${task.agent_job_id}?ref=${encodeURIComponent(sha)}`
     );
-    if (!Array.isArray(files)) return '';
-    const file = files.find((item) => item.name?.endsWith('.jsonl') && item.content);
+    if (!Array.isArray(directory)) return '';
+    const file = directory.find((item) =>
+      typeof item.path === 'string'
+      && item.path.startsWith(`logs/${task.agent_job_id}/`)
+      && item.path.endsWith('.jsonl')
+    );
     if (!file) return '';
-    return Buffer.from(file.content.replace(/\n/g, ''), 'base64').toString('utf8');
+    const encodedPath = file.path.split('/').map(encodeURIComponent).join('/');
+    const detail = await tools.githubApi(
+      `/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(sha)}`
+    );
+    if (typeof detail?.content !== 'string' || !detail.content) return '';
+    return Buffer.from(detail.content.replace(/\s/g, ''), 'base64').toString('utf8');
   } catch {
     return '';
   }

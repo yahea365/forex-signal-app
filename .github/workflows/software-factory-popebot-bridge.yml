@@ -331,6 +331,17 @@ jobs:
                   node --test "$TEST"
                 else echo "TEST_NOT_FOUND=$TEST"; fi
               done
+              echo "=== CUSTOM FACTORY TESTS IN INSTALLED PACKAGE CONTEXT ==="
+              TMP_OVERLAY="$RUNNER_TEMP/popebot-package-overlay"
+              rm -rf "$TMP_OVERLAY"
+              mkdir -p "$TMP_OVERLAY/lib/channels/commands"
+              printf '{"type":"module","private":true}\\n' > "$TMP_OVERLAY/package.json"
+              ln -s "$HOME/.local/lib/node_modules/thepopebot/lib/tools" "$TMP_OVERLAY/lib/tools"
+              cp "$BOTROOT/custom-event-handler/commands/factory.js" "$TMP_OVERLAY/lib/channels/commands/factory.js"
+              cp "$BOTROOT/custom-event-handler/commands/factory.test.js" "$TMP_OVERLAY/lib/channels/commands/factory.test.js"
+              echo "TEST_CONTEXT=$TMP_OVERLAY/lib/channels/commands (tools symlinked to installed Popebot package)"
+              node --test "$TMP_OVERLAY/lib/channels/commands/factory.test.js"
+              rm -rf "$TMP_OVERLAY"
               echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
               for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
                 if [ -r "$F" ]; then

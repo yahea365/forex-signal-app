@@ -604,6 +604,8 @@ jobs:
           for f in /home/imi-runner/imi-runtime/software-factory/bridge/*popebot*; do
             if [ -f "$f" ] && [ -r "$f" ]; then echo "--- $f"; sed -n '1,260p' "$f"; fi
           done
+          echo "=== CURRENT EVENT-HANDLER MOUNT DECLARATIONS ==="
+          grep -nE 'telegram|commands|create-agent-job|imi-factory-bridge-token|docker.sock' /home/imi-runner/popebot-imi/docker-compose.custom.yml || true
           echo "=== COMPOSE ENV FILE REFERENCES ==="
           grep -nE 'env_file:|\.env\.traefik|docker-compose.custom|event-handler:' /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml || true
           echo "=== TRAEFIK ENV FILE METADATA ==="

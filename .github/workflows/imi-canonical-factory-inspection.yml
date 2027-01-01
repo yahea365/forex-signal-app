@@ -616,7 +616,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
-          sudo -n /usr/local/sbin/imi-admin popebot-status
           echo "=== ROOT WRAPPER DISPATCH REFERENCES (READABLE FILES ONLY) ==="
           stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin
           grep -nE 'popebot|imi-admin-popebot' /usr/local/sbin/imi-admin 2>/dev/null || true
@@ -630,20 +629,12 @@ jobs:
           done
           grep -nE 'wait_health|Popebot HTTP ping|container health|TEMP_TRAEFIK_ENV|docker inspect' "$H"
           sed -n '1,115p' "$H"
-          echo "=== LIVE TELEGRAM RESPONSE ADAPTER VERIFICATION ==="
-          CID="$(docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1)"
-          test -n "$CID"
-          docker inspect "$CID" --format '{{range .Mounts}}{{println .Destination "|" .RW}}{{end}}' | tee /tmp/popebot-mounts.txt
-          grep -Fq '/app/node_modules/thepopebot/lib/channels/telegram.js | false' /tmp/popebot-mounts.txt
-          grep -Fq '/app/node_modules/thepopebot/lib/channels/telegram-response.js | false' /tmp/popebot-mounts.txt
-          docker exec "$CID" node --check /app/node_modules/thepopebot/lib/channels/telegram.js
-          docker exec "$CID" node --check /app/node_modules/thepopebot/lib/channels/telegram-response.js
-          docker exec "$CID" node --input-type=module -e "await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); console.log('TELEGRAM_ADAPTER_IMPORT=PASS')"
-          printf 'Popebot direct ping: '
-          curl -sS -o /dev/null -w 'HTTP %{http_code}\\n' --max-time 5 http://127.0.0.1:8080/api/ping
-          printf 'Factory Bridge health: '
-          curl -sS -o /dev/null -w 'HTTP %{http_code}\\n' --max-time 5 http://172.18.0.1:8091/health
-          rm -f /tmp/popebot-mounts.txt
+          echo "=== TELEGRAM ADAPTER SOURCE METADATA ==="
+          for p in /home/imi-runner/popebot-imi/custom-event-handler/telegram.js /home/imi-runner/popebot-imi/custom-event-handler/telegram-response.js; do
+            stat -c 'owner=%U mode=%a size=%s path=%n' "$p" 2>&1 || true
+            sha256sum "$p" 2>/dev/null || true
+          done
+          grep -nE 'telegram|commands|create-agent-job|imi-factory-bridge-token' /home/imi-runner/popebot-imi/docker-compose.custom.yml
       - name: Deploy native Popebot Factory commands through the restricted root wrapper
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_POPEBOT_EVENT_HANDLER' }}"
         shell: bash

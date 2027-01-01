@@ -695,6 +695,23 @@ jobs:
           s = s[:start] + health + s[end:]
           s = s.replace("name={{.Name}} image={{.Config.Image}} state={{.State.Status}} user={{.Config.User}}", "name={{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{.State.Health.Status}} user={{.Config.User}}")
           s = s.replace('dc ps -q "$SERVICE" | head -1', 'docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1')
+          s = s.replace('LOCAL_PING="http://127.0.0.1/api/ping"', 'LOCAL_PING="http://127.0.0.1:8080/api/ping"')
+          s = s.replace("grep -E 'commands|create-agent-job|imi-factory-bridge-token|docker.sock'", "grep -E 'commands|create-agent-job|telegram|imi-factory-bridge-token|docker.sock'")
+          deploy_anchor = '  echo "COMPOSE_BACKUP=$backup"\\n  show_status\\n'
+          verify = """  local verify_cid verify_mounts
+          verify_cid="$(docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1)"
+          [[ -n "$verify_cid" ]]
+          verify_mounts="$(docker inspect "$verify_cid" --format '{{range .Mounts}}{{println .Destination}}{{end}}')"
+          grep -Fxq '/app/node_modules/thepopebot/lib/channels/telegram.js' <<< "$verify_mounts"
+          grep -Fxq '/app/node_modules/thepopebot/lib/channels/telegram-response.js' <<< "$verify_mounts"
+          docker exec "$verify_cid" node --check /app/node_modules/thepopebot/lib/channels/telegram.js
+          docker exec "$verify_cid" node --check /app/node_modules/thepopebot/lib/channels/telegram-response.js
+          docker exec "$verify_cid" node --input-type=module -e "await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); console.log('TELEGRAM_ADAPTER_IMPORT=PASS')"
+          echo "TELEGRAM_RESPONSE_ADAPTER=PASS"
+          """
+          if deploy_anchor not in s:
+              raise SystemExit("deploy verification insertion point missing")
+          s = s.replace(deploy_anchor, deploy_anchor + verify, 1)
           if 'TEMP_TRAEFIK_ENV=0' not in s:
               if needle not in s: raise SystemExit('expected helper insertion point missing')
               pos = s.index(needle) + len(needle)

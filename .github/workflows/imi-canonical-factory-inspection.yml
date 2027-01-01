@@ -594,6 +594,35 @@ jobs:
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
           test "$(hostname -s)" = "azar"
+          HELPER="/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh"
+          test -f "$HELPER" && test -w "$HELPER"
+          cp -a "$HELPER" "$HELPER.pre-empty-traefik-env-$(date -u +%Y%m%dT%H%M%SZ)"
+          python3 - "$HELPER" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          needle = 'cd "$PROJECT_DIR"\\n'
+          block = '''cd "$PROJECT_DIR"
+
+          # The Traefik profile's optional env file is absent on this host.
+          # Compose validates all referenced env files even when only event-handler is targeted.
+          # Supply a temporary empty placeholder only for this event-handler deployment.
+          TEMP_TRAEFIK_ENV=0
+          if [[ ! -e "$PROJECT_DIR/.env.traefik" ]]; then
+            (umask 077; : > "$PROJECT_DIR/.env.traefik")
+            TEMP_TRAEFIK_ENV=1
+          fi
+          cleanup_temp_env() {
+            if [[ "$TEMP_TRAEFIK_ENV" -eq 1 ]]; then rm -f "$PROJECT_DIR/.env.traefik"; fi
+          }
+          trap cleanup_temp_env EXIT
+          '''
+          if 'TEMP_TRAEFIK_ENV=0' not in s:
+              if needle not in s: raise SystemExit('expected helper insertion point missing')
+              s = s.replace(needle, block, 1)
+              p.write_text(s)
+          PY
+          bash -n "$HELPER"
           sudo -n /usr/local/sbin/imi-admin popebot-status
           sudo -n /usr/local/sbin/imi-admin popebot-deploy
           STATUS="$(mktemp)"

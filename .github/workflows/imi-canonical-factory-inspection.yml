@@ -310,6 +310,8 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          echo "=== ROOT WRAPPER SOURCE (NO SECRETS) ==="
+          sed -n '1,280p' /usr/local/sbin/imi-admin
           echo "=== WRAPPER METADATA ==="
           stat -c '%U:%G %a %n' /usr/local/sbin/imi-admin
           echo "=== ALLOWED SUDO COMMANDS ==="

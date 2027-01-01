@@ -1,3 +1,18 @@
+> **Production status (2027-01-01):** This document describes the legacy standalone Python intake adapter only. Do not deploy it as a second Telegram webhook or dispatcher. Production Telegram traffic is handled by the existing Popebot v1.2.82 Telegram adapter and its native command registry, which connects to the existing Factory Bridge V2.
+
+## Current production path
+
+- Telegram messages are received by the existing Popebot event-handler.
+- Explicit natural-language Factory status requests route to /factory status.
+- Explicit one-line build requests use کارخانه: بساز <goal> and route to /factory create <generated-project-id> <goal>.
+- Native commands: /factory help, create, status, projects, logs, cancel, retry, approve, whoami, and register-chief.
+- Implementation jobs are attached to the Factory task before the container starts.
+- Verified implementation completion starts a separate read-only audit/QA worker.
+- Audit/QA PASS advances to CHIEF_APPROVAL; a registered Chief must approve. There is no automatic merge or deployment.
+- Status/logs and completion notifications are returned through the same Telegram chat.
+
+Do not use the legacy telegram_gateway.py in parallel with Popebot. It is not the production command router.
+
 # Telegram intake gateway
 
 This gateway is an intake/status adapter, not a worker. It enqueues validated requests in the factory ledger and reports task IDs/state to the configured Telegram chat. It never runs message text as shell commands.

@@ -23,6 +23,7 @@ on:
           - popebot-start-runtime-trace
           - popebot-start-runtime-trace-v2
           - popebot-start-runtime-trace-v3
+          - popebot-start-runtime-trace-v4
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -59,14 +60,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -195,6 +196,26 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-start-runtime-trace-v4" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/popebot-imi"
+            echo "=== COMPOSE FILE SELECTION (NON-SECRET KEYS ONLY) ==="
+            if [ -r "$ROOT/.env" ]; then
+              grep -nE '^(COMPOSE_FILE|COMPOSE_PROJECT_NAME|THEPOPEBOT_VERSION|EVENT_HANDLER_IMAGE_URL)=' "$ROOT/.env" | sed -E 's/=(.*)$/=[VALUE_REDACTED]/' || true
+            fi
+            echo "=== RUNNER DOCKER CONTEXT ==="
+            printf 'DOCKER_HOST=%s\n' "${DOCKER_HOST:+SET}"
+            stat -c 'socket=%n owner=%U group=%G mode=%a' /run/user/1000/docker.sock /var/run/docker.sock 2>/dev/null || true
+            echo "=== RESTRICTED HELPER COMMAND INVENTORY ==="
+            if [ -r /usr/local/sbin/imi-admin ]; then sed -n '1,260p' /usr/local/sbin/imi-admin; else echo "helper source not readable"; fi
+            echo "=== TELEGRAM STATUS VIA ALLOWED HELPER ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "=== RUNNER DOCKER SOCKET ==="
+            docker context show 2>&1 || true
+            docker ps --format '{{.Names}} {{.Status}} {{.Image}}' 2>&1 || true
             exit 0
           fi
 

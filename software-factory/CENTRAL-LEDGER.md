@@ -73,3 +73,11 @@ Never print bot tokens or environment values. Avoid arbitrary shell execution fr
 - A real product task has not yet been run through implementation → independent audit/QA → Chief approval. The state machine, callbacks, retries and gates are unit-tested, but this is not yet an end-to-end product acceptance.
 - Final operator runbook sign-off remains open. Do not mark the factory DONE until those live acceptance gates pass.
 
+
+
+### Post-deploy runtime verification — 2027-01-01
+- Restricted command imi-admin popebot-status reports the existing Popebot event-handler container Up and healthy, image stephengpope/thepopebot:event-handler-1.2.82, bound on host port 8080.
+- Factory Bridge systemd service is active/running; listener 172.18.0.1:8091 is present.
+- Popebot /api/ping returned HTTP 200.
+- Read-only verification workflow: run 53114927986 PASS.
+- This verifies deployment/runtime health, not yet a real Telegram conversation or a real product job through the entire worker chain.

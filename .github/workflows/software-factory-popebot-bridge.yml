@@ -82,7 +82,7 @@ jobs:
             set -Eeuo pipefail
             BOTROOT="/home/imi-runner/popebot-imi"
             echo "POPEBOT DEPLOY — prepare only the missing optional Traefik env-file placeholder"
-            test -r "$BOTROOT/.env"
+            test -f "$BOTROOT/.env"
             if [ ! -e "$BOTROOT/.env.traefik" ]; then
               install -m 600 /dev/null "$BOTROOT/.env.traefik"
               echo "CREATED_EMPTY_ENV_FILE=$BOTROOT/.env.traefik"

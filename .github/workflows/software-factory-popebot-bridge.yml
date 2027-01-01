@@ -287,6 +287,10 @@ jobs:
                     echo "--- NODE_CHECK=$F"
                     if node --check "$F" 2>&1; then echo "NODE_CHECK=PASS"; else echo "NODE_CHECK=FAIL"; fi
                     sed -n "1,320p" "$F"
+                    if [ "$F" = "$CMDROOT/factory.js" ]; then
+                      echo "--- FACTORY_COMMAND_LINES_321_TO_640"
+                      sed -n "321,640p" "$F"
+                    fi
                     ;;
                   esac
                 done < <(find "$CMDROOT" -maxdepth 2 -type f)

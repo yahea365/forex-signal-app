@@ -92,6 +92,18 @@ jobs:
               ENGINE_SOURCE="/home/imi-runner/imi-runtime/software-factory/v2/current/software_factory_v2/engine.py"
               echo "=== FACTORY V2 ENGINE CONTRACT ==="
               if [ -r "$ENGINE_SOURCE" ]; then sed -n "1,420p" "$ENGINE_SOURCE"; else echo "engine source missing"; fi
+              echo "=== FACTORY API SOURCE AND TEST INVENTORY (READ ONLY) ==="
+              CURRENT="/home/imi-runner/imi-runtime/software-factory/v2/current"
+              find "$CURRENT" -maxdepth 4 -type f \\( -name 'factory_api.py' -o -name 'test_*.py' -o -name '*_test.py' \\) -printf '%p\\n' 2>/dev/null | sort | head -n 160
+              for API_SOURCE in "$CURRENT/factory_api.py" "$CURRENT/software_factory_v2/factory_api.py" "/home/imi-runner/imi-runtime/software-factory/bridge/factory_api.py"; do
+                if [ -r "$API_SOURCE" ]; then
+                  echo "--- FACTORY_API_SOURCE=$API_SOURCE"
+                  wc -l "$API_SOURCE"
+                  sed -n "1,160p" "$API_SOURCE"
+                  echo "--- FACTORY_API_TAIL_FROM_LINE_850"
+                  sed -n "850,1400p" "$API_SOURCE"
+                fi
+              done
               echo "=== INSTALLED POPEBOT COMMAND REGISTRY ==="
               POPEBOT_SOURCE="/home/imi-runner/.local/lib/node_modules/thepopebot"
               for f in lib/channels/commands/index.js lib/channels/commands/verify.js lib/channels/telegram.js; do

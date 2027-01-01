@@ -2,6 +2,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -10,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import factory_api
 from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task, cancel_task,
-    attach_worker_job, create_factory_task, list_task_events, list_tasks, record_agent_completion,
+    attach_worker_job, create_factory_task, get_task, list_projects, list_task_events, list_tasks, record_agent_completion,
     migrate_multi_project_schema, retry_task,
 )
 
@@ -94,6 +95,66 @@ class FactoryAPITests(unittest.TestCase):
                 self.db, request_id="telegram-12345678", project_id="../escape",
                 title="x", goal="y",
             )
+
+    def test_request_id_conflict_rejects_different_payload(self):
+        create_factory_task(
+            self.db, request_id="telegram-conflict1", project_id="inventory-app",
+            title="Create inventory app", goal="Build inventory app",
+        )
+        with self.assertRaises(FactoryAPIError) as ctx:
+            create_factory_task(
+                self.db, request_id="telegram-conflict1", project_id="inventory-app",
+                title="Different app", goal="Build something else",
+            )
+        self.assertEqual(ctx.exception.code, "request_id_conflict")
+
+    def test_concurrent_duplicate_intake_creates_only_one_task(self):
+        def create(_):
+            return create_factory_task(
+                self.db, request_id="telegram-race-1234", project_id="inventory-app",
+                title="Create inventory app", goal="Build inventory app",
+                user_id="owner-1", channel="telegram", chat_id="chat-1",
+            )
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(create, range(4)))
+        self.assertEqual(sum(1 for _, created in results if created), 1)
+        self.assertEqual(len({task["id"] for task, _ in results}), 1)
+        self.assertEqual(len(list_tasks(self.db)), 2)
+
+    def test_task_reads_events_and_project_lists_are_owner_scoped(self):
+        owned, _ = create_factory_task(
+            self.db, request_id="telegram-owner-001", project_id="owner-one",
+            title="Owner one", goal="Private task one", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        other, _ = create_factory_task(
+            self.db, request_id="telegram-owner-002", project_id="owner-two",
+            title="Owner two", goal="Private task two", user_id="owner-2",
+            channel="telegram", chat_id="chat-2",
+        )
+        visible = list_tasks(
+            self.db, user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        self.assertEqual([item["id"] for item in visible], [owned["id"]])
+        self.assertEqual(
+            [item["project_id"] for item in list_projects(
+                self.db, user_id="owner-1", channel="telegram", chat_id="chat-1",
+            )],
+            ["owner-one"],
+        )
+        with self.assertRaises(FactoryAPIError) as ctx:
+            get_task(self.db, other["id"], user_id="owner-1", channel="telegram", chat_id="chat-1")
+        self.assertEqual(ctx.exception.status, 404)
+        with self.assertRaises(FactoryAPIError):
+            list_task_events(
+                self.db, other["id"], user_id="owner-1", channel="telegram", chat_id="chat-1",
+            )
+
+    def test_chief_identity_requires_exact_telegram_user_and_chat(self):
+        with self._register_test_chief():
+            self.assertTrue(factory_api.is_chief("owner-1", "telegram", "chat-1"))
+            self.assertFalse(factory_api.is_chief("owner-2", "telegram", "chat-1"))
+            self.assertFalse(factory_api.is_chief("owner-1", "telegram", "other-chat"))
 
     def test_events_are_append_only_and_visible(self):
         task, _ = create_factory_task(

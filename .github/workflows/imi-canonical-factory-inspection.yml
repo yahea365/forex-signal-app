@@ -697,7 +697,7 @@ jobs:
           s = s.replace('dc ps -q "$SERVICE" | head -1', 'docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1')
           s = s.replace('LOCAL_PING="http://127.0.0.1/api/ping"', 'LOCAL_PING="http://127.0.0.1:8080/api/ping"')
           s = s.replace("grep -E 'commands|create-agent-job|imi-factory-bridge-token|docker.sock'", "grep -E 'commands|create-agent-job|telegram|imi-factory-bridge-token|docker.sock'")
-          deploy_anchor = '  echo "COMPOSE_BACKUP=$backup"\\n  show_status\\n'
+          deploy_anchor = '  echo "COMPOSE_BACKUP=$backup"\n  show_status\n'
           verify = """  local verify_cid verify_mounts
           verify_cid="$(docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1)"
           [[ -n "$verify_cid" ]]

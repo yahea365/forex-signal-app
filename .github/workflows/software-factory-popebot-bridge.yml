@@ -244,6 +244,14 @@ jobs:
                   grep -RInE --include='*.js' --include='*.ts' --include='*.mjs' --include='*.cjs' --include='*.json' --include='*.md' --exclude-dir=node_modules --exclude='*.map' 'workspace|telegram|sendMessage|callback_query|message\.text|update_id|webhook|bot command|chat\.id' "$SRC" 2>/dev/null | head -n 180 || true
                 else echo "NOT_FOUND"; fi
               done
+              echo "=== CUSTOM FACTORY COMMAND MODULES ==="
+              CMDROOT="$BOTROOT/custom-event-handler/commands"
+              if [ -d "$CMDROOT" ]; then
+                find "$CMDROOT" -maxdepth 2 -type f -printf '%P\\n' | sort | head -n 120
+                while IFS= read -r F; do
+                  case "$F" in *.js|*.mjs|*.cjs) echo "--- NODE_CHECK=$F"; node --check "$F" 2>&1 || true ;; esac
+                done < <(find "$CMDROOT" -maxdepth 2 -type f)
+              else echo "CUSTOM_COMMAND_DIRECTORY_NOT_FOUND"; fi
               echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="
               for F in "$BOTROOT/custom-event-handler/telegram.js" "$BOTROOT/custom-event-handler/telegram-response.js"; do
                 echo "--- $F"

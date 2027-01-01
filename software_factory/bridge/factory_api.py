@@ -191,6 +191,8 @@ def create_factory_task(
     if repo_full_name is not None:
         if not isinstance(repo_full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name):
             raise FactoryAPIError("invalid_repo", "repo_full_name is invalid")
+    if project_id != "imi" and not repo_full_name:
+        raise FactoryAPIError("repo_required", "factory projects require a GitHub repository")
     scope = "IMI_ONLY" if project_id == "imi" else "FACTORY_PROJECT"
     now = utc_now()
     task_id = str(uuid.uuid4())
@@ -201,6 +203,19 @@ def create_factory_task(
     with db_session(db_path) as db:
         existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
         if existing:
+            same_request = (
+                existing["project_id"] == project_id
+                and existing["scope"] == scope
+                and existing["title"] == title.strip()
+                and existing["goal"] == goal.strip()
+                and (existing["repo_full_name"] or None) == repo_full_name
+            )
+            if not same_request:
+                raise FactoryAPIError(
+                    "request_id_conflict",
+                    "request_id has already been used for a different factory request",
+                    409,
+                )
             return _task_dict(existing) or {}, False
         db.execute(
             """INSERT INTO tasks
@@ -278,12 +293,22 @@ def attach_agent_job(
             raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach an agent job", 403)
         if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
             raise FactoryAPIError("task_not_runnable", "task is not eligible for an agent job", 409)
+        if row["agent_job_id"]:
+            if row["agent_job_id"] == agent_job_id and row["agent_job_branch"] == branch:
+                return _task_dict(row) or {}
+            raise FactoryAPIError(
+                "agent_job_already_attached",
+                "an active implementation job is already attached to this task",
+                409,
+            )
         next_stage = "SPECIFICATION" if row["stage"] == "INTAKE" else row["stage"]
         next_owner = "architect" if next_stage == "SPECIFICATION" else row["owner_role"]
-        db.execute(
+        updated = db.execute(
             "UPDATE tasks SET agent_job_id=?,agent_job_branch=?,stage=?,owner_role=?,version=version+1,updated_at=? WHERE id=? AND version=?",
             (agent_job_id, branch, next_stage, next_owner, now, task_id, row["version"]),
         )
+        if updated.rowcount != 1:
+            raise FactoryAPIError("stale_task_version", "task changed while attaching agent job", 409)
         details = {
             "agent_job_id": agent_job_id, "branch": branch,
             "repo_full_name": row["repo_full_name"], "project_id": row["project_id"],
@@ -371,8 +396,13 @@ def record_agent_completion(
         raise FactoryAPIError("invalid_summary", "summary is invalid")
     if not isinstance(error_message, str) or len(error_message) > 2000:
         raise FactoryAPIError("invalid_error_message", "error_message is invalid")
-    if report is not None and (not isinstance(report, dict) or len(json.dumps(report, ensure_ascii=False)) > 10000):
-        raise FactoryAPIError("invalid_report", "worker report is invalid or too large")
+    if report is not None:
+        try:
+            report_size = len(json.dumps(report, ensure_ascii=False))
+        except (TypeError, ValueError):
+            raise FactoryAPIError("invalid_report", "worker report must be JSON serializable")
+        if not isinstance(report, dict) or report_size > 10000:
+            raise FactoryAPIError("invalid_report", "worker report is invalid or too large")
 
     sha_valid = bool(re.fullmatch(r"[0-9a-fA-F]{40,64}", str(head_sha or "")))
     pr_valid = bool(re.fullmatch(

@@ -24,6 +24,7 @@ on:
           - popebot-start-runtime-trace-v2
           - popebot-start-runtime-trace-v3
           - popebot-start-runtime-trace-v4
+          - popebot-apply-start-mounts
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -60,14 +61,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -196,6 +197,46 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-apply-start-mounts" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/popebot-imi"
+            COMPOSE="$ROOT/docker-compose.yml"
+            test -r "$COMPOSE"
+            BACKUP="$COMPOSE.before-telegram-start-mounts.$(date -u +%Y%m%dT%H%M%SZ)"
+            cp -a "$COMPOSE" "$BACKUP"
+            python3 - "$COMPOSE" <<'PY'
+          from pathlib import Path
+          import sys
+          path=Path(sys.argv[1])
+          source=path.read_text(encoding="utf-8")
+          anchor="      - ./logs:/app/logs\\n"
+          mounts=(
+              "      - ./custom-event-handler/telegram.js:/app/node_modules/thepopebot/lib/channels/telegram.js:ro\\n"
+              "      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro\\n"
+          )
+          if all(line.strip() in source for line in mounts):
+              print("TELEGRAM_START_MOUNTS=ALREADY_PRESENT")
+          else:
+              if source.count(anchor)!=1:
+                  raise SystemExit("PATCH_ABORTED: expected unique event-handler logs volume anchor")
+              source=source.replace(anchor,anchor+"".join(mounts),1)
+              path.write_text(source,encoding="utf-8")
+              print("TELEGRAM_START_MOUNTS=APPLIED")
+          PY
+            echo "=== COMPOSE CONFIG VALIDATION ==="
+            cd "$ROOT"
+            if command -v docker-compose >/dev/null 2>&1; then docker-compose config -q; else docker compose config -q; fi
+            echo "COMPOSE_CONFIG=VALID"
+            echo "=== DEPLOY EVENT-HANDLER USING INSTALLED RESTRICTED HELPER ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-deploy
+            echo "=== TELEGRAM API / WEBHOOK STATUS ==="
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "=== DEPLOYMENT COMPLETE ==="
+            echo "BACKUP=$BACKUP"
+            echo "POPEBOT_START_MOUNTS_DEPLOYED=YES"
             exit 0
           fi
 

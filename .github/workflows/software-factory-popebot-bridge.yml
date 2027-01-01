@@ -409,6 +409,10 @@ jobs:
               sudo -n -l 2>&1 || true
               echo "=== IMI-ADMIN WRAPPER USAGE (NO ARGUMENTS) ==="
               sudo -n /usr/local/sbin/imi-admin 2>&1 || true
+              echo "=== RESTRICTED HELPER BRIDGE STATUS PROBE ==="
+              sudo -n /usr/local/sbin/imi-admin bridge-status 2>&1 || true
+              echo "=== RESTRICTED HELPER BRIDGE JOURNAL PROBE ==="
+              sudo -n /usr/local/sbin/imi-admin bridge-journal 2>&1 || true
               echo "=== GIT METADATA PATHS ==="
               for P in /opt/imi/repo/.git /opt/imi/repo/independent_market_intelligence/.git; do
                 echo "--- $P"

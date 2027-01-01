@@ -158,5 +158,6 @@ test('native command registry does not expose /factory before Telegram verificat
     { text: '/factory help' },
     { userId: null, channel: 'telegram', channelChatId: '123456789' },
   );
-  assert.equal(result, null);
+  assert.equal(result.handled, true);
+  assert.match(result.reply, /با \/verify/);
 });

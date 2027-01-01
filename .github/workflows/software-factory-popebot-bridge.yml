@@ -82,33 +82,33 @@ jobs:
           if [ "$COMMAND" = "/factory bridge-api-readonly" ]; then
             set -Eeuo pipefail
             python3 - <<'PY'
-import json, os, pathlib, urllib.request, urllib.error
-token_path=pathlib.Path("/home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token")
-token=token_path.read_text(encoding="utf-8").strip()
-if not token: raise SystemExit("BRIDGE_TOKEN_EMPTY")
-base="http://172.18.0.1:8091"
-def get(path):
-    req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
-    with urllib.request.urlopen(req,timeout=8) as r:
-        return r.status,json.load(r)
-for path in ("/projects","/tasks?limit=10"):
-    status,data=get(path)
-    print("GET",path,"HTTP",status)
-    if path=="/projects":
-        print("PROJECTS",json.dumps(data.get("projects",[]),ensure_ascii=False))
-    else:
-        rows=data.get("tasks",[])
-        print("TASK_COUNT_RETURNED",len(rows))
-        for row in rows:
-            print("TASK",json.dumps({k:row.get(k) for k in ("id","title","stage","owner_role","project_id","request_id")},ensure_ascii=False))
-        if rows:
-            task_id=rows[0].get("id")
-            status,events=get("/tasks/"+str(task_id)+"/events")
-            print("EVENTS_HTTP",status,"TASK_ID",task_id,"COUNT",len(events.get("events",[])))
-            for event in events.get("events",[])[:5]:
-                print("EVENT",json.dumps({k:event.get(k) for k in ("action","role","created_at")},ensure_ascii=False))
-print("BRIDGE_API_READONLY=PASS")
-PY
+          import json, pathlib, urllib.request
+          token_path=pathlib.Path("/home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token")
+          token=token_path.read_text(encoding="utf-8").strip()
+          if not token: raise SystemExit("BRIDGE_TOKEN_EMPTY")
+          base="http://172.18.0.1:8091"
+          def get(path):
+              req=urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+              with urllib.request.urlopen(req,timeout=8) as r:
+                  return r.status,json.load(r)
+          for path in ("/projects","/tasks?limit=10"):
+              status,data=get(path)
+              print("GET",path,"HTTP",status)
+              if path=="/projects":
+                  print("PROJECTS",json.dumps(data.get("projects",[]),ensure_ascii=False))
+              else:
+                  rows=data.get("tasks",[])
+                  print("TASK_COUNT_RETURNED",len(rows))
+                  for row in rows:
+                      print("TASK",json.dumps({k:row.get(k) for k in ("id","title","stage","owner_role","project_id","request_id")},ensure_ascii=False))
+                  if rows:
+                      task_id=rows[0].get("id")
+                      status,events=get("/tasks/"+str(task_id)+"/events")
+                      print("EVENTS_HTTP",status,"TASK_ID",task_id,"COUNT",len(events.get("events",[])))
+                      for event in events.get("events",[])[:5]:
+                          print("EVENT",json.dumps({k:event.get(k) for k in ("action","role","created_at")},ensure_ascii=False))
+          print("BRIDGE_API_READONLY=PASS")
+          PY
             exit 0
           fi
 

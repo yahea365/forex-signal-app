@@ -363,7 +363,7 @@ jobs:
           mounts=[
             "      - ./custom-event-handler/commands:/app/node_modules/thepopebot/lib/channels/commands:ro",
             "      - ./custom-event-handler/tools/create-agent-job.js:/app/node_modules/thepopebot/lib/tools/create-agent-job.js:ro",
-  "      - ./custom-event-handler/tools/factory-completion.js:/app/node_modules/thepopebot/lib/tools/factory-completion.js:ro",
+            "      - ./custom-event-handler/tools/factory-completion.js:/app/node_modules/thepopebot/lib/tools/factory-completion.js:ro",
             "      - ./custom-event-handler/telegram.js:/app/node_modules/thepopebot/lib/channels/telegram.js:ro",
             "      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro",
             "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro",

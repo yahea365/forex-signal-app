@@ -18,6 +18,8 @@ on:
           - telegram-discovery
           - popebot-admin-status
           - popebot-telegram-status
+          - popebot-deploy
+          - popebot-restart
   push:
     branches: [main]
     paths:
@@ -50,14 +52,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-deploy"|"/factory popebot-restart") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-deploy|popebot-restart) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -75,6 +77,18 @@ jobs:
           OUT="$RUNNER_TEMP/software-factory-command"
           mkdir -p "$OUT"
           REPORT="$OUT/FACTORY_RUNNER_BRIDGE_STATUS.txt"
+
+          if [ "$COMMAND" = "/factory popebot-deploy" ]; then
+            echo "POPEBOT DEPLOY — invoking existing restricted root helper"
+            sudo -n /usr/local/sbin/imi-admin popebot-deploy
+            exit $?
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-restart" ]; then
+            echo "POPEBOT RESTART — invoking existing restricted root helper"
+            sudo -n /usr/local/sbin/imi-admin popebot-restart
+            exit $?
+          fi
 
           if [ "$COMMAND" = "/factory bridge-config-readonly" ]; then
             {

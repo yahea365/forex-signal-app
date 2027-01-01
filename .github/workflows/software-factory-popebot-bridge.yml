@@ -19,6 +19,7 @@ on:
           - popebot-admin-status
           - popebot-telegram-status
           - popebot-fix-start
+          - popebot-fix-start-live
           - popebot-deep-diagnose
           - popebot-deploy
           - popebot-restart
@@ -55,14 +56,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -191,6 +192,105 @@ jobs:
               echo "No files changed. No permissions changed. No service restarted."
             } > "$REPORT"
             cat "$REPORT"
+            exit 0
+          fi
+
+          if [ "$COMMAND" = "/factory popebot-fix-start-live" ]; then
+            set -Eeuo pipefail
+            BOTROOT="/home/imi-runner/popebot-imi/custom-event-handler"
+            TELEGRAM="$BOTROOT/telegram.js"
+            RESPONSE="$BOTROOT/telegram-response.js"
+            test -r "$TELEGRAM" && test -r "$RESPONSE"
+            cp -a "$TELEGRAM" "$RUNNER_TEMP/telegram.js.before-live-start-fix"
+            cp -a "$RESPONSE" "$RUNNER_TEMP/telegram-response.js.before-live-start-fix"
+            python3 - "$TELEGRAM" "$RESPONSE" <<'PY'
+          from pathlib import Path
+          import sys
+          telegram_path, response_path = map(Path, sys.argv[1:])
+          telegram = telegram_path.read_text(encoding="utf-8")
+          response = response_path.read_text(encoding="utf-8")
+          old_import = "import { collectTelegramResponse, normalizeFactoryIntent } from './telegram-response.js';"
+          new_import = "import { collectTelegramResponse, normalizeFactoryIntent, getTelegramStartReply } from './telegram-response.js';"
+          if new_import not in telegram:
+              if old_import not in telegram: raise SystemExit("PATCH_ABORTED: Telegram response import changed")
+              telegram = telegram.replace(old_import, new_import, 1)
+          anchor = "    let text = message.text || null;\n    const attachments = [];"
+          insertion = """    let text = message.text || null;
+              if (text) {
+                const startReply = getTelegramStartReply(text);
+                if (startReply) {
+                  await sendMessage(this.botToken, chatId, startReply);
+                  return null;
+                }
+              }
+              const attachments = [];"""
+          if "getTelegramStartReply(text)" not in telegram:
+              if anchor not in telegram: raise SystemExit("PATCH_ABORTED: Telegram receive insertion point changed")
+              telegram = telegram.replace(anchor, insertion, 1)
+          helper = """
+          /**
+           * Handle Telegram's /start command before the AI pipeline. Bot commands
+           * may include the bot username (e.g. /start@FactoryBot).
+           */
+          export function getTelegramStartReply(text) {
+            const value = String(text || '').trim();
+            if (!/^\\/start(?:@[A-Za-z0-9_]+)?(?:\\s|$)/i.test(value)) return null;
+            return [
+              'سلام! به کارخانهٔ نرم‌افزارسازی خوش آمدی.',
+              '',
+              'برای اتصال امن حساب، ابتدا کد پیوند را از پنل کارخانه دریافت و ارسال کن:',
+              '/verify <code>',
+              '',
+              'پس از اتصال، می‌توانی از این فرمان‌ها استفاده کنی:',
+              '/factory status — وضعیت درخواست‌ها',
+              '/factory projects — فهرست پروژه‌ها',
+              '/factory create <project-id> <شرح> — ثبت درخواست ساخت',
+              '/session — شروع نشست جدید',
+              '/session list — فهرست نشست‌ها',
+              '',
+              'همچنین می‌توانی شرح نرم‌افزار موردنظرت را مستقیم ارسال کنی.',
+            ].join('\\n');
+          }
+          """
+          if "export function getTelegramStartReply" not in response:
+              response = response.rstrip() + "\n\n" + helper
+          telegram_path.write_text(telegram, encoding="utf-8")
+          response_path.write_text(response, encoding="utf-8")
+          print("LIVE_TELEGRAM_START_INTERCEPT=APPLIED")
+          PY
+            node --check "$TELEGRAM"
+            TMP="$RUNNER_TEMP/popebot-live-start-test"
+            rm -rf "$TMP"
+            mkdir -p "$TMP"
+            printf '%s' '{"type":"module","private":true}' > "$TMP/package.json"
+            cp "$RESPONSE" "$TMP/telegram-response.js"
+            cat > "$TMP/start.test.js" <<'JS'
+          import { test } from 'node:test';
+          import assert from 'node:assert/strict';
+          import { getTelegramStartReply } from './telegram-response.js';
+          test('/start is intercepted and returns Factory menu', () => {
+            const reply = getTelegramStartReply('/start');
+            assert.match(reply, /کارخانه/);
+            assert.match(reply, /\/verify <code>/);
+            assert.match(reply, /\/factory status/);
+            assert.match(reply, /\/factory projects/);
+            assert.match(reply, /\/session list/);
+          });
+          test('/start@BotName is intercepted', () => {
+            assert.match(getTelegramStartReply('/start@FactoryBot'), /خوش آمدی/);
+          });
+          test('ordinary messages and other commands pass through', () => {
+            assert.equal(getTelegramStartReply('سلام'), null);
+            assert.equal(getTelegramStartReply('/factory status'), null);
+          });
+          JS
+            node --test "$TMP/start.test.js"
+            rm -rf "$TMP"
+            echo "Restarting Popebot event-handler after targeted tests."
+            sudo -n /usr/local/sbin/imi-admin popebot-restart
+            echo "Telegram API/webhook check:"
+            sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
+            echo "LIVE_TELEGRAM_START_FIX=DEPLOYED_TESTS_PASS"
             exit 0
           fi
 

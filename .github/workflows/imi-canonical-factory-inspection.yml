@@ -570,3 +570,25 @@ jobs:
           test "$(id -un)" = "imi-runner"
           test "$(hostname -s)" = "azar"
           /opt/imi/factory/factoryctl build python-smoke
+
+      - name: Deploy native Popebot Factory commands through the restricted root wrapper
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_POPEBOT_EVENT_HANDLER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          sudo -n /usr/local/sbin/imi-admin popebot-status
+          sudo -n /usr/local/sbin/imi-admin popebot-deploy
+          STATUS="$(mktemp)"
+          trap 'rm -f "$STATUS"' EXIT
+          sudo -n /usr/local/sbin/imi-admin popebot-status | tee "$STATUS"
+          grep -q 'name=.*state=running' "$STATUS"
+          grep -q '/app/node_modules/thepopebot/lib/channels/commands' "$STATUS"
+          grep -q '/run/secrets/imi-factory-bridge-token' "$STATUS"
+          curl -fsS --max-time 5 http://127.0.0.1/api/ping >/dev/null
+          curl -fsS --max-time 5 http://172.18.0.1:8091/health >/dev/null
+          echo "POPEBOT_EVENT_HANDLER_DEPLOY=PASS"
+          echo "NATIVE_FACTORY_COMMAND_MOUNT=PASS"
+          echo "BRIDGE_TOKEN_MOUNT=PASS"
+          echo "POPEBOT_AND_BRIDGE_HEALTH=PASS"

@@ -216,7 +216,7 @@ jobs:
           s=p.read_text(encoding="utf-8")
           before=s.count(chr(92)+"n")
           if before:
-              s=s.replace(chr(92)+"n","\\n")
+              s=s.replace(chr(92)+"n","\n")
               p.write_text(s,encoding="utf-8")
           print("LITERAL_BACKSLASH_N_REPLACED",before)
           PY

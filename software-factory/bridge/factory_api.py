@@ -199,11 +199,8 @@ def create_factory_task(
         "repo_full_name": repo_full_name,
     }
     with db_session(db_path) as db:
-        existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
-        if existing:
-            return _task_dict(existing) or {}, False
-        db.execute(
-            """INSERT INTO tasks
+        inserted = db.execute(
+            """INSERT OR IGNORE INTO tasks
                (id,request_id,title,goal,scope,project_id,repo_full_name,
                 created_by_user_id,created_by_channel,created_by_chat_id,
                 stage,owner_role,executor,implementation_sha,evidence_json,version,
@@ -214,6 +211,19 @@ def create_factory_task(
              "INTAKE", "project_manager", None, None, json.dumps(details, sort_keys=True),
              1, now, now),
         )
+        if inserted.rowcount != 1:
+            existing = db.execute("SELECT * FROM tasks WHERE request_id=?", (request_id,)).fetchone()
+            if existing is None:
+                raise FactoryAPIError("request_id_conflict", "request id could not be claimed", 409)
+            same_request = (
+                str(existing["project_id"]) == project_id
+                and str(existing["title"]) == title.strip()
+                and str(existing["goal"]) == goal.strip()
+                and str(existing["repo_full_name"] or "") == str(repo_full_name or "")
+            )
+            if not same_request:
+                raise FactoryAPIError("request_id_conflict", "request id was already used for a different request", 409)
+            return _task_dict(existing) or {}, False
         db.execute(
             """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)
                VALUES(?,?,?,?,?,?)""",
@@ -224,25 +234,37 @@ def create_factory_task(
         return _task_dict(row) or {}, True
 
 
-def list_tasks(db_path: str | Path, project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+def list_tasks(
+    db_path: str | Path, project_id: str | None = None, limit: int = 50, *,
+    user_id: str | None = None, channel: str = "", chat_id: str = "",
+) -> list[dict[str, Any]]:
     limit = max(1, min(int(limit), 100))
     with db_connect(db_path) as db:
+        clauses: list[str] = []
+        params: list[Any] = []
         if project_id:
-            rows = db.execute(
-                "SELECT * FROM tasks WHERE project_id=? ORDER BY created_at DESC LIMIT ?",
-                (project_id, limit),
-            ).fetchall()
-        else:
-            rows = db.execute(
-                "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)
-            ).fetchall()
+            clauses.append("project_id=?")
+            params.append(project_id)
+        if user_id is not None and not is_chief(user_id, channel, chat_id):
+            clauses.extend(["created_by_user_id=?", "created_by_channel=?", "created_by_chat_id=?"])
+            params.extend([user_id, channel, chat_id])
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        rows = db.execute(
+            "SELECT * FROM tasks" + where + " ORDER BY created_at DESC LIMIT ?",
+            (*params, limit),
+        ).fetchall()
         return [_task_dict(row) or {} for row in rows]
 
 
-def get_task(db_path: str | Path, task_id: str) -> dict[str, Any]:
+def get_task(
+    db_path: str | Path, task_id: str, *,
+    user_id: str | None = None, channel: str = "", chat_id: str = "",
+) -> dict[str, Any]:
     with db_connect(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if row is None:
+        if row is None or (
+            user_id is not None and not _creator_or_chief(row, user_id, channel, chat_id)
+        ):
             raise FactoryAPIError("task_not_found", "task not found", 404)
         return _task_dict(row) or {}
 
@@ -561,11 +583,16 @@ def block_task(
         return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
 
 
-def list_task_events(db_path: str | Path, task_id: str, limit: int = 100) -> list[dict[str, Any]]:
+def list_task_events(
+    db_path: str | Path, task_id: str, limit: int = 100, *,
+    user_id: str | None = None, channel: str = "", chat_id: str = "",
+) -> list[dict[str, Any]]:
     limit = max(1, min(int(limit), 200))
     with db_connect(db_path) as db:
-        exists = db.execute("SELECT 1 FROM tasks WHERE id=?", (task_id,)).fetchone()
-        if not exists:
+        task = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if task is None or (
+            user_id is not None and not _creator_or_chief(task, user_id, channel, chat_id)
+        ):
             raise FactoryAPIError("task_not_found", "task not found", 404)
         rows = db.execute(
             "SELECT id,task_id,actor,role,action,details_json,created_at "
@@ -583,9 +610,13 @@ def list_task_events(db_path: str | Path, task_id: str, limit: int = 100) -> lis
         return result
 
 
-def list_projects(db_path: str | Path) -> list[dict[str, str]]:
+def list_projects(
+    db_path: str | Path, *, user_id: str | None = None,
+    channel: str = "", chat_id: str = "",
+) -> list[dict[str, str]]:
     projects: dict[str, dict[str, str]] = {}
-    if PROJECTS.is_dir():
+    chief_view = user_id is None or is_chief(user_id, channel, chat_id)
+    if chief_view and PROJECTS.is_dir():
         for path in sorted(PROJECTS.iterdir(), key=lambda p: p.name.lower()):
             if path.is_dir() and PROJECT_RE.fullmatch(path.name):
                 projects[path.name.lower()] = {
@@ -594,10 +625,18 @@ def list_projects(db_path: str | Path) -> list[dict[str, str]]:
                     "repo_full_name": "",
                 }
     with db_session(db_path) as db:
-        rows = db.execute(
-            "SELECT project_id,MAX(repo_full_name) AS repo_full_name "
-            "FROM tasks GROUP BY project_id ORDER BY project_id"
-        ).fetchall()
+        if chief_view:
+            rows = db.execute(
+                "SELECT project_id,MAX(repo_full_name) AS repo_full_name "
+                "FROM tasks GROUP BY project_id ORDER BY project_id"
+            ).fetchall()
+        else:
+            rows = db.execute(
+                "SELECT project_id,MAX(repo_full_name) AS repo_full_name "
+                "FROM tasks WHERE created_by_user_id=? AND created_by_channel=? AND created_by_chat_id=? "
+                "GROUP BY project_id ORDER BY project_id",
+                (user_id, channel, chat_id),
+            ).fetchall()
         for row in rows:
             key = str(row["project_id"]).lower()
             item = projects.setdefault(key, {
@@ -607,8 +646,11 @@ def list_projects(db_path: str | Path) -> list[dict[str, str]]:
     return sorted(projects.values(), key=lambda p: p["project_id"])
 
 
-def get_project_logs(db_path: str | Path, task_id: str, max_lines: int = 100) -> dict[str, Any]:
-    task = get_task(db_path, task_id)
+def get_project_logs(
+    db_path: str | Path, task_id: str, max_lines: int = 100, *,
+    user_id: str | None = None, channel: str = "", chat_id: str = "",
+) -> dict[str, Any]:
+    task = get_task(db_path, task_id, user_id=user_id, channel=channel, chat_id=chat_id)
     project_id = task.get("project_id") or "imi"
     candidates = sorted(
         BUILD_LOGS.glob(f"{project_id}-*.log"),

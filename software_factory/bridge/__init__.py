@@ -1,1 +1,0 @@
-"""Authenticated Factory Bridge API."""

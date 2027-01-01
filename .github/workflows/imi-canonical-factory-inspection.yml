@@ -344,6 +344,8 @@ jobs:
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram.js" "$PROJECT/custom-event-handler/telegram.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram-response.js" "$PROJECT/custom-event-handler/telegram-response.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory/SYSTEM.md" "$PROJECT/agents/software-factory/SYSTEM.md"
+          mkdir -p "$PROJECT/agents/software-factory-auditor"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory-auditor/SYSTEM.md" "$PROJECT/agents/software-factory-auditor/SYSTEM.md"
           install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/imi-admin-popebot.sh" "$BRIDGE/imi-admin-popebot.sh"
           install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/install-imi-admin-popebot.sh" "$BRIDGE/install-imi-admin-popebot.sh"
           bash -n "$BRIDGE/imi-admin-popebot.sh"

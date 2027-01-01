@@ -7,7 +7,7 @@ import { buildCodingAgentSystemPrompt } from '../ai/system-prompt.js';
 import { PROJECT_ROOT } from '../paths.js';
 import { getConfig } from '../config.js';
 import { sendMessage } from '../tools/telegram.js';
-import { postFactoryCompletion, formatFactoryCompletionMessage } from './factory-completion.js';
+import { postFactoryCompletion, attachFactoryWorkerJob, blockFactoryTask, buildFactoryAuditPrompt, formatFactoryCompletionMessage } from './factory-completion.js';
 
 async function generateAgentJobTitle(agentJobDescription) {
   try {
@@ -40,7 +40,7 @@ async function createAgentJob(agentJobDescription, options = {}) {
     throw new Error('Invalid agent-job base branch');
   }
 
-  const agentJobId = uuidv4();
+  const agentJobId = options.agentJobId || uuidv4();
   const branch = `agent-job/${agentJobId}`;
   const repo = `/repos/${repoOwner}/${repoName}`;
   const title = await generateAgentJobTitle(agentJobDescription);
@@ -66,6 +66,8 @@ async function createAgentJob(agentJobDescription, options = {}) {
   }
   if (options.factoryTaskId) config.factory_task_id = options.factoryTaskId;
   if (options.projectId) config.project_id = options.projectId;
+  if (options.factoryStage) config.factory_stage = options.factoryStage;
+  if (options.implementationSha) config.implementation_sha = options.implementationSha;
 
   const tree = await githubApi(`${repo}/git/trees`, {
     method: 'POST',
@@ -111,6 +113,8 @@ async function createAgentJob(agentJobDescription, options = {}) {
     chatId: options.chatId,
     factoryTaskId: options.factoryTaskId,
     projectId: options.projectId,
+    factoryStage: options.factoryStage || 'implementation',
+    implementationSha: options.implementationSha,
   };
   let started = false;
   const start = () => {
@@ -148,10 +152,27 @@ async function launchAgentJobContainer(params) {
 
   try {
     const completion = await postFactoryCompletion(params, exitCode, errorMessage, { githubApi });
+    let notification = formatFactoryCompletionMessage(completion);
+    if (
+      !completion?.duplicate
+      && params.factoryStage === 'implementation'
+      && completion?.task?.stage === 'INDEPENDENT_REVIEW'
+    ) {
+      try {
+        await startFactoryAuditWorker(completion.task, params);
+        notification = 'پیاده‌سازی تکمیل شد؛ ممیزی مستقل و آزمون‌های نهایی به‌صورت خودکار آغاز شدند.';
+      } catch (auditError) {
+        const reason = 'Independent audit worker could not be started: ' + (auditError?.message || 'unknown error');
+        try { await blockFactoryTask(params, reason); } catch (blockError) {
+          console.error('[agent-job] Failed to block task after audit launch error:', blockError?.message || blockError);
+        }
+        notification = 'پیاده‌سازی انجام شد اما ممیزی مستقل شروع نشد؛ وظیفه به BLOCKED منتقل شد. از /factory logs علت را ببین.';
+        console.error('[agent-job] Audit worker launch failed:', auditError?.message || auditError);
+      }
+    }
     if (params.channel === 'telegram' && params.chatId) {
-      const message = formatFactoryCompletionMessage(completion);
       const token = getConfig('TELEGRAM_BOT_TOKEN');
-      if (message && token) await sendMessage(token, params.chatId, message);
+      if (notification && token) await sendMessage(token, params.chatId, notification);
     }
   } catch (err) {
     console.error('[agent-job] Factory completion callback failed for ' + params.agentJobId.slice(0, 8) + ':', err?.message || err);
@@ -167,4 +188,46 @@ async function launchAgentJobContainer(params) {
   }
 }
 
-export { createAgentJob };
+
+async function startFactoryAuditWorker(task, params) {
+  const implementation = task?.evidence?.implementation || {};
+  const implementationSha = task?.implementation_sha || implementation.head_sha || '';
+  const implementationBranch = implementation.branch || '';
+  if (!implementationSha || !implementationBranch) {
+    throw new Error('Implementation SHA or branch is missing from Factory evidence');
+  }
+  const auditJobId = uuidv4();
+  const prompt = buildFactoryAuditPrompt(task, {
+    ...params,
+    implementationSha,
+    implementationBranch,
+  }, auditJobId);
+  const repoFullName = params.repoFullName || params.repo;
+  const job = await createAgentJob(prompt, {
+    repoFullName,
+    baseBranch: implementationBranch,
+    agentBackend: params.codingAgent,
+    llmModel: params.llmModel,
+    scope: 'agents/software-factory-auditor',
+    userId: params.userId,
+    channel: params.channel,
+    chatId: params.chatId,
+    factoryTaskId: task.id,
+    projectId: params.projectId || task.project_id,
+    factoryStage: 'audit',
+    implementationSha,
+    agentJobId: auditJobId,
+    deferLaunch: true,
+  });
+  await attachFactoryWorkerJob({
+    ...params,
+    factoryTaskId: task.id,
+    repoFullName,
+  }, job, 'audit');
+  job.start().catch((error) => {
+    console.error('[agent-job] Independent audit worker failed to start:', error?.message || error);
+  });
+  return job;
+}
+
+export { createAgentJob, startFactoryAuditWorker };

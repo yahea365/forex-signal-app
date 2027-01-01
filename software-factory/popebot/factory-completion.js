@@ -170,3 +170,38 @@ export function formatFactoryCompletionMessage(result) {
   }
   return 'وضعیت وظیفه ' + taskId + ': ' + (task.stage || 'نامشخص');
 }
+
+
+export function buildFactoryAuditPrompt(task, params, auditJobId) {
+  const implementation = task?.evidence?.implementation || {};
+  const implementationSha = task?.implementation_sha || implementation.head_sha || params.implementationSha;
+  const implementationBranch = implementation.branch || params.implementationBranch;
+  const reportPath = 'logs/' + auditJobId + '/audit-report.json';
+  return [
+    'You are the independent software auditor and QA worker. You are not the implementation agent.',
+    'Repository: ' + (params.repoFullName || params.repo),
+    'Implementation branch: ' + implementationBranch,
+    'Exact implementation commit to review and test: ' + implementationSha,
+    'Original base branch: ' + (params.baseBranch || 'main'),
+    'Read the complete implementation diff against the original base branch. Inspect architecture, correctness, security, error handling, maintainability, and tests.',
+    'Run the relevant automated tests, static checks, and build/smoke commands. Record only commands you actually executed and their real outcomes.',
+    'STRICT READ-ONLY RULE: do not edit, format, delete, or create any application source, configuration, test, workflow, or documentation files. Do not push changes to the implementation branch. Do not merge or deploy.',
+    'Your only permitted repository change is the audit report JSON at: ' + reportPath,
+    'Find your own job id by locating the logs/*/agent-job.config.json file whose factory_stage is audit. Write the report beside that config file.',
+    'The report must be valid JSON with this schema:',
+    '{',
+    '  "schema_version": 1,',
+    '  "reviewed_sha": "' + implementationSha + '",',
+    '  "tested_sha": "' + implementationSha + '",',
+    '  "review_status": "PASS | PASS_WITH_NOTES | FAIL",',
+    '  "qa_status": "PASS | FAIL",',
+    '  "summary": "concise factual summary",',
+    '  "findings": [{"severity":"low|medium|high|critical","file":"path","line":1,"issue":"...","recommendation":"..."}],',
+    '  "blockers": [],',
+    '  "commands": ["exact command actually executed"],',
+    '  "results": [{"command":"exact command","status":"PASS|FAIL|SKIPPED","summary":"actual outcome"}]',
+    '}',
+    'PASS is allowed only if there are no blockers, all relevant tests/builds pass, and both SHA fields exactly match the target implementation SHA. Use PASS_WITH_NOTES only for non-blocking findings. If tests cannot be run or any critical/high blocker exists, use FAIL and list blockers.',
+    'Never fabricate test results, test URLs, commit hashes, or review findings. Do not include secrets or environment values in the report.',
+  ].join('\n');
+}

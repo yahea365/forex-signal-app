@@ -1,0 +1,1 @@
+Stage the tested Telegram response adapter into the existing Popebot event-handler project and add read-only mounts to its existing Compose override. Preserve backup and do not restart.

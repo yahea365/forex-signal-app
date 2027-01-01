@@ -382,6 +382,33 @@ jobs:
               grep -RInE --include="*.sh" --include="*.py" --include="*.yml" --include="*.yaml" "kill[[:space:]]+(-KILL|-9)|127\\.0\\.0\\.1:8091|172\\.18\\.0\\.1:8091|systemctl[[:space:]]+restart" "$HOME/imi-runtime/software-factory" "$HOME/popebot-imi" 2>/dev/null | head -n 160 || true
               echo "=== SYSTEMD UNIT CONTENT (NO ENV VALUES) ==="
               systemctl cat imi-factory-bridge.service 2>&1 || true
+              echo "=== SYSTEMD STATUS WITH RECENT LOG VIEW ==="
+              systemctl status imi-factory-bridge.service --no-pager -n 40 2>&1 || true
+              echo "=== GIT CHECKOUT DISCOVERY ==="
+              for ROOT in /opt/imi/repo /opt/imi/repo/independent_market_intelligence /home/imi-runner/actions-runner/_work/forex-signal-app/forex-signal-app; do
+                if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+                  echo "--- GIT_ROOT=$ROOT"
+                  echo "BRANCH=$(git -C "$ROOT" branch --show-current)"
+                  echo "HEAD=$(git -C "$ROOT" rev-parse HEAD)"
+                  git -C "$ROOT" status --short
+                  if git -C "$ROOT" cat-file -e 3b8f5b0a62fba0428476d298d798a395459ba719^{commit} 2>/dev/null; then echo "FACTORY_BRIDGE_MERGE_COMMIT=PRESENT"; else echo "FACTORY_BRIDGE_MERGE_COMMIT=ABSENT"; fi
+                fi
+              done
+              echo "=== ADDITIONAL GIT CHECKOUTS ==="
+              find /opt/imi/repo /home/imi-runner/actions-runner/_work -maxdepth 5 -name .git -print 2>/dev/null | head -n 80 || true
+              echo "=== POPEBOT ENV METADATA AND RUNNER ACCESS (NO VALUES) ==="
+              for P in "$HOME/popebot-imi/.env" "$HOME/popebot-imi/.env.traefik"; do
+                echo "--- $P"
+                if [ -e "$P" ]; then
+                  stat -c 'uid=%u gid=%g mode=%a size=%s path=%n' "$P" 2>&1 || true
+                  if [ -r "$P" ]; then echo "RUNNER_READ=YES"; else echo "RUNNER_READ=NO"; fi
+                  getfacl -cp "$P" 2>&1 || true
+                else echo "FILE_NOT_FOUND"; fi
+              done
+              echo "=== RESTRICTED SUDO POLICY ==="
+              sudo -n -l 2>&1 || true
+              echo "=== ROLLBACK SCRIPT REFERENCES ==="
+              grep -RIn --include="*.sh" "restore-bridge-" "$HOME/imi-runtime/software-factory" 2>/dev/null | head -n 80 || true
               echo "=== BRIDGE FILE METADATA ==="
               stat -c 'owner=%U group=%G mode=%a size=%s path=%n' "$SERVER" 2>&1 || true
               echo "=== FACTORY V2 MANIFEST CONTRACT ==="

@@ -244,6 +244,11 @@ jobs:
                   grep -RInE --include='*.js' --include='*.ts' --include='*.mjs' --include='*.cjs' --include='*.json' --include='*.md' --exclude-dir=node_modules --exclude='*.map' 'workspace|telegram|sendMessage|callback_query|message\.text|update_id|webhook|bot command|chat\.id' "$SRC" 2>/dev/null | head -n 180 || true
                 else echo "NOT_FOUND"; fi
               done
+              echo "=== CUSTOM TELEGRAM HANDLER SOURCE (NO ENV VALUES) ==="
+              for F in "$BOTROOT/custom-event-handler/telegram.js" "$BOTROOT/custom-event-handler/telegram-response.js"; do
+                echo "--- $F"
+                if [ -r "$F" ]; then sed -n "1,360p" "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
+              done
               echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
               for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
                 if [ -r "$F" ]; then

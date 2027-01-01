@@ -377,6 +377,15 @@ jobs:
           for line in reversed(envs):
               if line not in section:
                   section.insert(env_anchor+1,line)
+          if not any(line.strip() == "healthcheck:" for line in section):
+              section.extend([
+                  "    healthcheck:",
+                  "      test: [\\"CMD\\", \\"node\\", \\"--input-type=module\\", \\"-e\\", \\"const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js')\\"]",
+                  "      interval: 15s",
+                  "      timeout: 8s",
+                  "      retries: 5",
+                  "      start_period: 20s",
+              ])
           lines[start:end]=section
           path.write_text(chr(10).join(lines)+chr(10))
           print("Popebot event-handler compose override prepared; no container was restarted.")

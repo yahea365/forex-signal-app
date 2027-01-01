@@ -20,7 +20,7 @@ from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task,
     bootstrap_chief, cancel_task, create_factory_task, get_project_logs,
     get_task, list_projects, list_task_events, list_tasks,
-    migrate_multi_project_schema, record_agent_completion, register_chief, retry_task,
+    attach_worker_job, migrate_multi_project_schema, record_agent_completion, register_chief, retry_task,
 )
 
 
@@ -166,6 +166,16 @@ class Handler(BaseHTTPRequestHandler):
                         channel=ident["channel"], chat_id=ident["chat_id"],
                     )
                     return self.reply(200, {"task": task})
+                if action == "worker-job":
+                    task, duplicate = attach_worker_job(
+                        DB, task_id, job_role=obj.get("job_role", ""),
+                        agent_job_id=obj.get("agent_job_id", ""),
+                        branch=obj.get("branch", ""),
+                        repo_full_name=obj.get("repo_full_name", ""),
+                        user_id=ident["user_id"], channel=ident["channel"],
+                        chat_id=ident["chat_id"],
+                    )
+                    return self.reply(200 if duplicate else 202, {"task": task, "duplicate": duplicate})
                 if action == "agent-completion":
                     task, duplicate = record_agent_completion(
                         DB, task_id,
@@ -173,11 +183,14 @@ class Handler(BaseHTTPRequestHandler):
                         branch=obj.get("branch", ""),
                         repo_full_name=obj.get("repo_full_name", ""),
                         exit_code=obj.get("exit_code"),
+                        job_role=obj.get("job_role", "implementation"),
                         head_sha=obj.get("head_sha", ""),
                         has_implementation_changes=obj.get("has_implementation_changes") is True,
                         pr_url=obj.get("pr_url", ""),
                         summary=obj.get("summary", ""),
                         error_message=obj.get("error_message", ""),
+                        report=obj.get("report"),
+                        test_run_url=obj.get("test_run_url", ""),
                     )
                     return self.reply(200 if duplicate else 202, {"task": task, "duplicate": duplicate})
                 if action == "block":

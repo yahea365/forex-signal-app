@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import factory_api
 from factory_api import (
     FactoryAPIError, approve_task, attach_agent_job, block_task, cancel_task,
-    create_factory_task, list_task_events, list_tasks, record_agent_completion,
+    attach_worker_job, create_factory_task, list_task_events, list_tasks, record_agent_completion,
     migrate_multi_project_schema, retry_task,
 )
 
@@ -214,6 +214,128 @@ class FactoryAPITests(unittest.TestCase):
         self.assertEqual(same["version"], completed["version"])
         events = list_task_events(self.db, task["id"])
         self.assertEqual(sum(e["action"] == "AGENT_IMPLEMENTATION_COMPLETED" for e in events), 1)
+
+    def test_audit_worker_must_be_attached_by_task_owner_and_is_idempotent(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-audit1", project_id="product-audit",
+            title="Audit product", goal="Build then audit",
+            repo_full_name="yahea365/product-audit", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        impl_id = "52345678-1234-1234-1234-123456789abc"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        implementation_sha = "d" * 40
+        implementation, _ = record_agent_completion(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            repo_full_name="yahea365/product-audit", exit_code=0,
+            head_sha=implementation_sha, has_implementation_changes=True,
+            pr_url="https://github.com/yahea365/product-audit/pull/9",
+        )
+        audit_id = "62345678-1234-1234-1234-123456789abc"
+        audit_branch = f"agent-job/{audit_id}"
+        attached, duplicate = attach_worker_job(
+            self.db, task["id"], job_role="audit", agent_job_id=audit_id,
+            branch=audit_branch, repo_full_name="yahea365/product-audit",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        self.assertFalse(duplicate)
+        self.assertEqual(attached["stage"], "INDEPENDENT_REVIEW")
+        same, duplicate = attach_worker_job(
+            self.db, task["id"], job_role="audit", agent_job_id=audit_id,
+            branch=audit_branch, repo_full_name="yahea365/product-audit",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        self.assertTrue(duplicate)
+
+    def test_independent_audit_and_qa_completion_moves_to_chief_approval(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-audit2", project_id="product-audit-pass",
+            title="Audit pass", goal="Pass audit and QA",
+            repo_full_name="yahea365/product-audit-pass", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        impl_id = "72345678-1234-1234-1234-123456789abc"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        impl_sha = "e" * 40
+        task, _ = record_agent_completion(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            repo_full_name="yahea365/product-audit-pass", exit_code=0,
+            head_sha=impl_sha, has_implementation_changes=True,
+            pr_url="https://github.com/yahea365/product-audit-pass/pull/10",
+        )
+        audit_id = "82345678-1234-1234-1234-123456789abc"
+        audit_branch = f"agent-job/{audit_id}"
+        attach_worker_job(
+            self.db, task["id"], job_role="audit", agent_job_id=audit_id,
+            branch=audit_branch, repo_full_name="yahea365/product-audit-pass",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        report = {
+            "schema_version": 1, "reviewed_sha": impl_sha, "tested_sha": impl_sha,
+            "review_status": "PASS", "qa_status": "PASS", "summary": "Review and tests passed.",
+            "findings": [], "blockers": [], "commands": ["python -m unittest"],
+            "results": [{"command": "python -m unittest", "status": "PASS"}],
+        }
+        report_url = f"https://github.com/yahea365/product-audit-pass/blob/{audit_branch}/logs/{audit_id}/audit-report.json"
+        completed, duplicate = record_agent_completion(
+            self.db, task["id"], agent_job_id=audit_id, branch=audit_branch,
+            repo_full_name="yahea365/product-audit-pass", exit_code=0,
+            job_role="audit", head_sha="f" * 40, has_implementation_changes=False,
+            report=report, test_run_url=report_url,
+        )
+        self.assertFalse(duplicate)
+        self.assertEqual(completed["stage"], "CHIEF_APPROVAL")
+        self.assertEqual(completed["evidence"]["reviewer"], audit_id)
+        self.assertEqual(completed["evidence"]["reviewed_sha"], impl_sha)
+        self.assertEqual(completed["evidence"]["tested_sha"], impl_sha)
+        self.assertEqual(completed["evidence"]["qa_status"], "PASS")
+
+    def test_audit_worker_cannot_modify_source_or_report_wrong_sha(self):
+        task, _ = create_factory_task(
+            self.db, request_id="telegram-audit3", project_id="product-audit-fail",
+            title="Audit fail", goal="Reject unsafe audit",
+            repo_full_name="yahea365/product-audit-fail", user_id="owner-1",
+            channel="telegram", chat_id="chat-1",
+        )
+        impl_id = "92345678-1234-1234-1234-123456789abc"
+        attach_agent_job(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        impl_sha = "a" * 40
+        task, _ = record_agent_completion(
+            self.db, task["id"], agent_job_id=impl_id, branch=f"agent-job/{impl_id}",
+            repo_full_name="yahea365/product-audit-fail", exit_code=0,
+            head_sha=impl_sha, has_implementation_changes=True,
+            pr_url="https://github.com/yahea365/product-audit-fail/pull/11",
+        )
+        audit_id = "a2345678-1234-1234-1234-123456789abc"
+        audit_branch = f"agent-job/{audit_id}"
+        attach_worker_job(
+            self.db, task["id"], job_role="audit", agent_job_id=audit_id,
+            branch=audit_branch, repo_full_name="yahea365/product-audit-fail",
+            user_id="owner-1", channel="telegram", chat_id="chat-1",
+        )
+        report = {
+            "reviewed_sha": impl_sha, "tested_sha": impl_sha,
+            "review_status": "PASS", "qa_status": "PASS",
+            "findings": [], "blockers": [], "commands": ["test"],
+            "results": [{"command": "test", "status": "PASS"}],
+        }
+        report_url = f"https://github.com/yahea365/product-audit-fail/blob/{audit_branch}/logs/{audit_id}/audit-report.json"
+        blocked, _ = record_agent_completion(
+            self.db, task["id"], agent_job_id=audit_id, branch=audit_branch,
+            repo_full_name="yahea365/product-audit-fail", exit_code=0,
+            job_role="audit", head_sha="b" * 40, has_implementation_changes=True,
+            report=report, test_run_url=report_url,
+        )
+        self.assertEqual(blocked["stage"], "BLOCKED")
 
     def test_agent_completion_failure_blocks_task(self):
         task, _ = create_factory_task(

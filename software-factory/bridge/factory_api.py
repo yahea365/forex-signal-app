@@ -298,13 +298,62 @@ def attach_agent_job(
 
 
 
+def attach_worker_job(
+    db_path: str | Path, task_id: str, *, job_role: str, agent_job_id: str,
+    branch: str, repo_full_name: str, user_id: str, channel: str, chat_id: str,
+) -> tuple[dict[str, Any], bool]:
+    if job_role != "audit":
+        raise FactoryAPIError("invalid_worker_role", "only the audit worker is supported")
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(agent_job_id)):
+        raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
+    if branch != f"agent-job/{agent_job_id}":
+        raise FactoryAPIError("invalid_agent_job_branch", "agent job branch does not match its id")
+    now = utc_now()
+    with db_session(db_path) as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if row is None:
+            raise FactoryAPIError("task_not_found", "task not found", 404)
+        if not _creator_or_chief(row, user_id, channel, chat_id):
+            raise FactoryAPIError("task_owner_required", "only the task creator or Chief can attach a worker", 403)
+        if row["stage"] != "INDEPENDENT_REVIEW":
+            raise FactoryAPIError("task_not_ready_for_audit", "task is not waiting for independent audit", 409)
+        if repo_full_name != row["repo_full_name"]:
+            raise FactoryAPIError("worker_repo_mismatch", "worker repository does not match the task", 409)
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            evidence = {}
+        current = evidence.get("audit_job")
+        if isinstance(current, dict):
+            if current.get("agent_job_id") == agent_job_id and current.get("branch") == branch:
+                return _task_dict(row) or {}, True
+            raise FactoryAPIError("audit_worker_already_attached", "an audit worker is already attached", 409)
+        evidence["audit_job"] = {
+            "agent_job_id": agent_job_id, "branch": branch,
+            "repo_full_name": repo_full_name, "status": "queued", "attached_at": now,
+        }
+        db.execute(
+            "UPDATE tasks SET evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?",
+            (json.dumps(evidence, ensure_ascii=False, sort_keys=True), now, task_id, row["version"]),
+        )
+        details = {"job_role": job_role, "agent_job_id": agent_job_id, "branch": branch, "repo_full_name": repo_full_name}
+        db.execute(
+            "INSERT INTO audit(task_id,actor,role,action,details_json,created_at) VALUES(?,?,?,?,?,?)",
+            (task_id, "Popebot", "gateway", "AUDIT_JOB_ATTACHED", json.dumps(details, sort_keys=True), now),
+        )
+        return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}, False
+
+
 def record_agent_completion(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
-    repo_full_name: str, exit_code: int | None, head_sha: str = "",
-    has_implementation_changes: bool = False, pr_url: str = "",
-    summary: str = "", error_message: str = "",
+    repo_full_name: str, exit_code: int | None, job_role: str = "implementation",
+    head_sha: str = "", has_implementation_changes: bool = False, pr_url: str = "",
+    summary: str = "", error_message: str = "", report: dict[str, Any] | None = None,
+    test_run_url: str = "",
 ) -> tuple[dict[str, Any], bool]:
-    """Idempotently record the terminal result of the existing Popebot agent job."""
+    """Idempotently record implementation or independent audit/QA completion."""
+    if job_role not in {"implementation", "audit"}:
+        raise FactoryAPIError("invalid_job_role", "job_role is invalid")
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", str(agent_job_id)):
         raise FactoryAPIError("invalid_agent_job_id", "agent_job_id is invalid")
     if branch != f"agent-job/{agent_job_id}":
@@ -321,26 +370,20 @@ def record_agent_completion(
         raise FactoryAPIError("invalid_summary", "summary is invalid")
     if not isinstance(error_message, str) or len(error_message) > 2000:
         raise FactoryAPIError("invalid_error_message", "error_message is invalid")
+    if report is not None and (not isinstance(report, dict) or len(json.dumps(report, ensure_ascii=False)) > 10000):
+        raise FactoryAPIError("invalid_report", "worker report is invalid or too large")
 
     sha_valid = bool(re.fullmatch(r"[0-9a-fA-F]{40,64}", str(head_sha or "")))
     pr_valid = bool(re.fullmatch(
         rf"https://github\.com/{re.escape(repo_full_name)}/pull/[1-9][0-9]*",
         str(pr_url or ""),
     ))
-    success = exit_code == 0 and bool(has_implementation_changes) and sha_valid and pr_valid
     now = utc_now()
 
     with db_session(db_path) as db:
         row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
         if row is None:
             raise FactoryAPIError("task_not_found", "task not found", 404)
-        if (
-            row["agent_job_id"] != agent_job_id
-            or row["agent_job_branch"] != branch
-            or row["repo_full_name"] != repo_full_name
-        ):
-            raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
-
         try:
             evidence = json.loads(row["evidence_json"] or "{}")
         except (TypeError, json.JSONDecodeError):
@@ -348,41 +391,118 @@ def record_agent_completion(
         history = evidence.get("agent_jobs")
         if not isinstance(history, list):
             history = []
-        if any(isinstance(item, dict) and item.get("agent_job_id") == agent_job_id for item in history):
+        if any(
+            isinstance(item, dict) and item.get("agent_job_id") == agent_job_id
+            and item.get("job_role") == job_role for item in history
+        ):
             return _task_dict(row) or {}, True
 
-        record = {
-            "agent_job_id": agent_job_id, "job_role": "implementation",
-            "branch": branch, "repo_full_name": repo_full_name,
-            "exit_code": exit_code, "head_sha": head_sha if sha_valid else "",
-            "has_implementation_changes": bool(has_implementation_changes),
-            "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
-            "error_message": error_message.strip(), "completed_at": now,
-        }
-        history.append(record)
-        evidence["agent_jobs"] = history[-20:]
-
-        if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
-            action = "AGENT_JOB_COMPLETED_AFTER_TERMINAL_STATE"
-            stage, owner_role = row["stage"], row["owner_role"]
-            implementation_sha, executor = row["implementation_sha"], row["executor"]
-        elif success:
-            evidence["implementation"] = record
-            evidence["implementation_sha"] = head_sha.lower()
-            evidence["implementation_pr_url"] = pr_url
-            stage, owner_role = "INDEPENDENT_REVIEW", "reviewer"
-            implementation_sha, executor = head_sha.lower(), agent_job_id
-            action = "AGENT_IMPLEMENTATION_COMPLETED"
+        if job_role == "implementation":
+            if (
+                row["agent_job_id"] != agent_job_id
+                or row["agent_job_branch"] != branch
+                or row["repo_full_name"] != repo_full_name
+            ):
+                raise FactoryAPIError("agent_job_mismatch", "completion does not match the active task job", 409)
+            success = exit_code == 0 and bool(has_implementation_changes) and sha_valid and pr_valid
+            record = {
+                "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
+                "repo_full_name": repo_full_name, "exit_code": exit_code,
+                "head_sha": head_sha if sha_valid else "",
+                "has_implementation_changes": bool(has_implementation_changes),
+                "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
+                "error_message": error_message.strip(), "completed_at": now,
+            }
+            history.append(record)
+            evidence["agent_jobs"] = history[-30:]
+            if row["stage"] in {"CANCELLED", "READY_FOR_MERGE"}:
+                action = "AGENT_JOB_COMPLETED_AFTER_TERMINAL_STATE"
+                stage, owner_role = row["stage"], row["owner_role"]
+                implementation_sha, executor = row["implementation_sha"], row["executor"]
+            elif success:
+                evidence["implementation"] = record
+                evidence["implementation_sha"] = head_sha.lower()
+                evidence["implementation_pr_url"] = pr_url
+                stage, owner_role = "INDEPENDENT_REVIEW", "reviewer"
+                implementation_sha, executor = head_sha.lower(), agent_job_id
+                action = "AGENT_IMPLEMENTATION_COMPLETED"
+            else:
+                failure = error_message.strip() or (
+                    "Agent job exited unsuccessfully." if exit_code != 0
+                    else "Implementation changes, commit SHA, or pull request evidence is missing."
+                )
+                evidence["last_error"] = failure[:2000]
+                evidence["last_failed_job"] = record
+                stage, owner_role = "BLOCKED", "project_manager"
+                implementation_sha, executor = row["implementation_sha"], row["executor"]
+                action = "AGENT_IMPLEMENTATION_FAILED"
         else:
-            failure = error_message.strip() or (
-                "Agent job exited unsuccessfully." if exit_code != 0
-                else "Implementation changes, commit SHA, or pull request evidence is missing."
+            audit_job = evidence.get("audit_job")
+            if (
+                not isinstance(audit_job, dict)
+                or audit_job.get("agent_job_id") != agent_job_id
+                or audit_job.get("branch") != branch
+                or audit_job.get("repo_full_name") != repo_full_name
+                or row["repo_full_name"] != repo_full_name
+            ):
+                raise FactoryAPIError("audit_job_mismatch", "completion does not match the attached audit worker", 409)
+            impl_sha = str(row["implementation_sha"] or "")
+            report = report if isinstance(report, dict) else {}
+            review_status = report.get("review_status")
+            qa_status = report.get("qa_status")
+            reviewed_sha = str(report.get("reviewed_sha") or "")
+            tested_sha = str(report.get("tested_sha") or "")
+            findings = report.get("findings")
+            commands = report.get("commands")
+            results = report.get("results")
+            blockers = report.get("blockers")
+            expected_url = bool(re.fullmatch(
+                rf"https://github\.com/{re.escape(repo_full_name)}/blob/{re.escape(branch)}/logs/{re.escape(agent_job_id)}/audit-report\.json",
+                str(test_run_url or ""),
+            ))
+            success = (
+                row["stage"] == "INDEPENDENT_REVIEW"
+                and exit_code == 0 and sha_valid and not has_implementation_changes
+                and bool(impl_sha) and reviewed_sha == impl_sha and tested_sha == impl_sha
+                and review_status in {"PASS", "PASS_WITH_NOTES"} and qa_status == "PASS"
+                and isinstance(findings, list) and len(findings) <= 30
+                and isinstance(commands, list) and 1 <= len(commands) <= 30
+                and isinstance(results, list) and 1 <= len(results) <= 30
+                and isinstance(blockers, list) and len(blockers) == 0
+                and expected_url
             )
-            evidence["last_error"] = failure[:2000]
-            evidence["last_failed_job"] = record
-            stage, owner_role = "BLOCKED", "project_manager"
-            implementation_sha, executor = row["implementation_sha"], row["executor"]
-            action = "AGENT_IMPLEMENTATION_FAILED"
+            record = {
+                "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
+                "repo_full_name": repo_full_name, "exit_code": exit_code,
+                "head_sha": head_sha if sha_valid else "",
+                "has_implementation_changes": bool(has_implementation_changes),
+                "report": report, "test_run_url": test_run_url if expected_url else "",
+                "error_message": error_message.strip(), "completed_at": now,
+            }
+            history.append(record)
+            evidence["agent_jobs"] = history[-30:]
+            audit_job["status"] = "completed" if success else "failed"
+            audit_job["completed_at"] = now
+            audit_job["head_sha"] = head_sha if sha_valid else ""
+            if success:
+                evidence["review_status"] = review_status
+                evidence["reviewer"] = agent_job_id
+                evidence["reviewed_sha"] = impl_sha
+                evidence["qa_status"] = qa_status
+                evidence["tested_sha"] = impl_sha
+                evidence["test_run_url"] = test_run_url
+                evidence["audit_report"] = report
+                evidence["audit_report_sha"] = head_sha.lower()
+                stage, owner_role = "CHIEF_APPROVAL", "chief"
+                implementation_sha, executor = impl_sha, row["executor"]
+                action = "INDEPENDENT_AUDIT_AND_QA_COMPLETED"
+            else:
+                failure = error_message.strip() or "Independent review or QA evidence did not pass validation."
+                evidence["last_error"] = failure[:2000]
+                evidence["last_failed_job"] = record
+                stage, owner_role = "BLOCKED", "project_manager"
+                implementation_sha, executor = impl_sha, row["executor"]
+                action = "INDEPENDENT_AUDIT_AND_QA_FAILED"
 
         db.execute(
             """UPDATE tasks SET stage=?,owner_role=?,implementation_sha=?,executor=?,
@@ -392,10 +512,13 @@ def record_agent_completion(
              task_id, row["version"]),
         )
         details = {
-            "agent_job_id": agent_job_id, "exit_code": exit_code,
+            "job_role": job_role, "agent_job_id": agent_job_id, "exit_code": exit_code,
             "head_sha": head_sha if sha_valid else None,
             "has_implementation_changes": bool(has_implementation_changes),
-            "pr_url": pr_url if pr_valid else None, "to_stage": stage,
+            "pr_url": pr_url if pr_valid else None,
+            "report_status": report.get("review_status") if job_role == "audit" else None,
+            "qa_status": report.get("qa_status") if job_role == "audit" else None,
+            "to_stage": stage,
         }
         db.execute(
             """INSERT INTO audit(task_id,actor,role,action,details_json,created_at)

@@ -347,6 +347,7 @@ def attach_worker_job(
 def record_agent_completion(
     db_path: str | Path, task_id: str, *, agent_job_id: str, branch: str,
     repo_full_name: str, exit_code: int | None, job_role: str = "implementation",
+    base_branch: str = "",
     head_sha: str = "", has_implementation_changes: bool = False, pr_url: str = "",
     summary: str = "", error_message: str = "", report: dict[str, Any] | None = None,
     test_run_url: str = "",
@@ -407,7 +408,7 @@ def record_agent_completion(
             success = exit_code == 0 and bool(has_implementation_changes) and sha_valid and pr_valid
             record = {
                 "agent_job_id": agent_job_id, "job_role": job_role, "branch": branch,
-                "repo_full_name": repo_full_name, "exit_code": exit_code,
+                "repo_full_name": repo_full_name, "base_branch": base_branch, "exit_code": exit_code,
                 "head_sha": head_sha if sha_valid else "",
                 "has_implementation_changes": bool(has_implementation_changes),
                 "pr_url": pr_url if pr_valid else "", "summary": summary.strip(),
@@ -733,9 +734,29 @@ def retry_task(
             raise FactoryAPIError("task_not_blocked", "only BLOCKED tasks can be retried", 409)
         if expected_version is not None and row["version"] != expected_version:
             raise FactoryAPIError("stale_task_version", "task changed; reload before retry", 409)
+        try:
+            evidence = json.loads(row["evidence_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            evidence = {}
+        if target_stage == "INDEPENDENT_REVIEW":
+            previous = evidence.pop("audit_job", None)
+            if isinstance(previous, dict):
+                history = evidence.get("previous_audit_jobs")
+                if not isinstance(history, list):
+                    history = []
+                history.append(previous)
+                evidence["previous_audit_jobs"] = history[-10:]
+        owner_role = {
+            "INTAKE": "project_manager", "SPECIFICATION": "architect",
+            "ARCHITECTURE": "architect", "IMPLEMENTATION": "developer",
+            "INDEPENDENT_REVIEW": "reviewer", "TESTING": "tester",
+            "CHIEF_APPROVAL": "chief",
+        }.get(target_stage, "project_manager")
         db.execute(
-            "UPDATE tasks SET stage=?,agent_job_id=NULL,agent_job_branch=NULL,version=version+1,updated_at=? WHERE id=? AND version=?",
-            (target_stage, now, task_id, row["version"]),
+            """UPDATE tasks SET stage=?,owner_role=?,agent_job_id=NULL,agent_job_branch=NULL,
+               evidence_json=?,version=version+1,updated_at=? WHERE id=? AND version=?""",
+            (target_stage, owner_role, json.dumps(evidence, ensure_ascii=False, sort_keys=True),
+             now, task_id, row["version"]),
         )
         details = {"reason": reason.strip(), "from": "BLOCKED", "to": target_stage, "channel": channel}
         db.execute(
@@ -744,7 +765,6 @@ def retry_task(
              json.dumps(details, ensure_ascii=False, sort_keys=True), now),
         )
         return _task_dict(db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()) or {}
-
 
 def approve_task(
     db_path: str | Path, task_id: str, *, user_id: str, channel: str,

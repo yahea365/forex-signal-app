@@ -184,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
                         repo_full_name=obj.get("repo_full_name", ""),
                         exit_code=obj.get("exit_code"),
                         job_role=obj.get("job_role", "implementation"),
+                        base_branch=obj.get("base_branch", ""),
                         head_sha=obj.get("head_sha", ""),
                         has_implementation_changes=obj.get("has_implementation_changes") is True,
                         pr_url=obj.get("pr_url", ""),

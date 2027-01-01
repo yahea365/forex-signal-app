@@ -571,18 +571,22 @@ jobs:
           test "$(hostname -s)" = "azar"
           /opt/imi/factory/factoryctl build python-smoke
 
-      - name: Inspect Popebot deploy wrapper and compose references without reading secrets
+      - name: Inspect Popebot deploy helper and Compose references without secrets
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_DEPLOY' }}"
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo -n /usr/local/sbin/imi-admin popebot-status
-          echo "=== ADMIN WRAPPER POPEBOT SECTION ==="
-          sudo -n grep -n -A90 -B10 'popebot-' /usr/local/sbin/imi-admin | sed -n '1,220p'
           echo "=== DEPLOY HELPER FILES ==="
-          find /home/imi-runner/imi-runtime/software-factory/bridge -maxdepth 2 -type f -iname '*popebot*' -printf '%p\n'
+          find /home/imi-runner/imi-runtime/software-factory/bridge -maxdepth 3 -type f -iname '*popebot*' -printf '%p\n'
+          for f in /home/imi-runner/imi-runtime/software-factory/bridge/*popebot*; do
+            if [ -f "$f" ] && [ -r "$f" ]; then echo "--- $f"; sed -n '1,260p' "$f"; fi
+          done
           echo "=== COMPOSE ENV FILE REFERENCES ==="
-          grep -nE 'env_file:|\.env\.traefik|docker-compose.custom|event-handler:' /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml
+          grep -nE 'env_file:|\.env\.traefik|docker-compose.custom|event-handler:' /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml || true
+          echo "=== TRAEFIK ENV FILE METADATA ==="
+          for f in /home/imi-runner/popebot-imi/.env.traefik /home/imi-runner/popebot-imi/.env; do
+            if [ -e "$f" ]; then stat -c 'present owner=%U mode=%a size=%s path=%n' "$f"; else echo "MISSING $f"; fi
+          done
       - name: Deploy native Popebot Factory commands through the restricted root wrapper
         if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_POPEBOT_EVENT_HANDLER' }}"
         shell: bash

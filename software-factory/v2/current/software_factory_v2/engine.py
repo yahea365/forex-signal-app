@@ -220,7 +220,10 @@ def create_task(
     else:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", str(project_id)):
             raise FactoryError("invalid project_id")
-        if not isinstance(repo_full_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name):
+        if repo_full_name is not None and (
+            not isinstance(repo_full_name, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name)
+        ):
             raise FactoryError("invalid repo_full_name")
     if evidence is not None and not isinstance(evidence, dict):
         raise FactoryError("evidence must be an object")

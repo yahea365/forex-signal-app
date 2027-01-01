@@ -239,10 +239,12 @@ def create_factory_task(
         repo_full_name = None
     else:
         scope = "FACTORY_PROJECT"
-        if not isinstance(repo_full_name, str) or not re.fullmatch(
-            r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name
+        if repo_full_name is not None and (
+            not isinstance(repo_full_name, str) or not re.fullmatch(
+                r"[A-Za-z0-9_.-]{1,39}/[A-Za-z0-9_.-]{1,100}", repo_full_name
+            )
         ):
-            raise FactoryAPIError("invalid_repo", "repo_full_name is required for a product project")
+            raise FactoryAPIError("invalid_repo", "repo_full_name is invalid")
     manifest = {
         "operation": "create_task",
         "request_id": request_id,

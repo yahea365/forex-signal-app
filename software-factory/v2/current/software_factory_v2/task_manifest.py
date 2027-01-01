@@ -42,7 +42,9 @@ def dispatch_manifest_data(
     elif scope == "FACTORY_PROJECT":
         if not isinstance(project_id, str) or not PROJECT_ID.fullmatch(project_id):
             raise ValueError("invalid project_id")
-        if not isinstance(repo_full_name, str) or not REPO_FULL_NAME.fullmatch(repo_full_name):
+        if repo_full_name is not None and (
+            not isinstance(repo_full_name, str) or not REPO_FULL_NAME.fullmatch(repo_full_name)
+        ):
             raise ValueError("invalid repo_full_name")
     else:
         raise ValueError("scope is not allowlisted")

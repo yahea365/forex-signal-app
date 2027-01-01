@@ -335,7 +335,9 @@ jobs:
               TMP_OVERLAY="$RUNNER_TEMP/popebot-package-overlay"
               rm -rf "$TMP_OVERLAY"
               mkdir -p "$TMP_OVERLAY/lib/channels/commands"
-              printf '{"type":"module","private":true}\\n' > "$TMP_OVERLAY/package.json"
+              cat > "$TMP_OVERLAY/package.json" <<'JSON'
+              {"type":"module","private":true}
+              JSON
               ln -s "$HOME/.local/lib/node_modules/thepopebot/lib/tools" "$TMP_OVERLAY/lib/tools"
               cp "$BOTROOT/custom-event-handler/commands/factory.js" "$TMP_OVERLAY/lib/channels/commands/factory.js"
               cp "$BOTROOT/custom-event-handler/commands/factory.test.js" "$TMP_OVERLAY/lib/channels/commands/factory.test.js"

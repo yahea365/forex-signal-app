@@ -1,0 +1,1 @@
+Trigger only the existing self-hosted IMI runner workflow to stage the already-reviewed native Popebot Factory command integration. No secrets.

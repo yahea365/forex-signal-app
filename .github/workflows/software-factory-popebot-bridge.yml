@@ -308,6 +308,18 @@ jobs:
                 echo "--- SOURCE=$F"
                 if [ -r "$F" ]; then sed -n '1,260p' "$F"; else echo "NOT_FOUND_OR_UNREADABLE"; fi
               done
+              echo "=== POPEBOT CORE TELEGRAM ACK / ADAPTER REGISTRATION (READ ONLY) ==="
+              POPEBOT_SOURCE="$HOME/.local/lib/node_modules/thepopebot"
+              for F in "$POPEBOT_SOURCE/api/index.js" "$POPEBOT_SOURCE/lib/channels/telegram.js" "$POPEBOT_SOURCE/lib/channels/base.js" "$POPEBOT_SOURCE/lib/channels/index.js" "$POPEBOT_SOURCE/lib/channels/commands/index.js"; do
+                echo "--- CORE_SOURCE=$F"
+                if [ -r "$F" ]; then
+                  case "$F" in */api/index.js) sed -n '240,360p' "$F" ;; *) sed -n '1,280p' "$F" ;; esac
+                else echo "NOT_FOUND_OR_UNREADABLE"; fi
+              done
+              echo "=== ADAPTER REGISTRATION REFERENCES (READ ONLY) ==="
+              for ROOT in "$BOTROOT" "$POPEBOT_SOURCE"; do
+                grep -RInE --include='*.js' --include='*.mjs' --include='*.cjs' --include='*.ts' --exclude-dir=node_modules --exclude='*.map' 'TelegramAdapter|custom-event-handler|new .*Adapter|setMessageReaction|sendMessageReaction|acknowledge' "$ROOT" 2>/dev/null | head -n 220 || true
+              done
               echo "=== EVENT-HANDLER PACKAGE ENTRYPOINTS ==="
               for F in "$BOTROOT/event-handler/package.json" "$BOTROOT/package.json"; do
                 if [ -r "$F" ]; then

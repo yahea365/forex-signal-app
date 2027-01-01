@@ -407,6 +407,16 @@ jobs:
               done
               echo "=== RESTRICTED SUDO POLICY ==="
               sudo -n -l 2>&1 || true
+              echo "=== IMI-ADMIN WRAPPER USAGE (NO ARGUMENTS) ==="
+              sudo -n /usr/local/sbin/imi-admin 2>&1 || true
+              echo "=== GIT METADATA PATHS ==="
+              for P in /opt/imi/repo/.git /opt/imi/repo/independent_market_intelligence/.git; do
+                echo "--- $P"
+                if [ -e "$P" ]; then
+                  stat -c 'type=%F uid=%u gid=%g mode=%a path=%n' "$P" 2>&1 || true
+                  if [ -f "$P" ]; then sed -n "1,3p" "$P"; else ls -ld "$P" 2>&1 || true; fi
+                else echo "NOT_FOUND"; fi
+              done
               echo "=== ROLLBACK SCRIPT REFERENCES ==="
               grep -RIn --include="*.sh" "restore-bridge-" "$HOME/imi-runtime/software-factory" 2>/dev/null | head -n 80 || true
               echo "=== BRIDGE FILE METADATA ==="

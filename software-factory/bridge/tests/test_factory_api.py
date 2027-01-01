@@ -295,6 +295,12 @@ class FactoryAPITests(unittest.TestCase):
         self.assertEqual(completed["evidence"]["reviewed_sha"], impl_sha)
         self.assertEqual(completed["evidence"]["tested_sha"], impl_sha)
         self.assertEqual(completed["evidence"]["qa_status"], "PASS")
+        with self._register_test_chief():
+            approved = approve_task(
+                self.db, task["id"], user_id="owner-1", channel="telegram",
+                chat_id="chat-1", approval_ref="audit-qa-chief-approval",
+            )
+        self.assertEqual(approved["stage"], "READY_FOR_MERGE")
 
     def test_audit_worker_cannot_modify_source_or_report_wrong_sha(self):
         task, _ = create_factory_task(

@@ -6,6 +6,7 @@ on:
     paths:
       - "main.py"
       - "software_factory/bridge/**"
+      - "software_factory/popebot/**"
       - "requirements.txt"
       - "tests/**"
       - "scripts/prepare_online_android_assets.py"
@@ -20,6 +21,7 @@ on:
       - "requirements.txt"
       - "tests/**"
       - "software_factory/bridge/**"
+      - "software_factory/popebot/**"
       - ".github/workflows/backend-ci.yml"
   workflow_dispatch:
 
@@ -44,3 +46,7 @@ jobs:
         run: |
           python -m py_compile software_factory/bridge/server.py software_factory/bridge/factory_api.py
           python -m unittest discover -s software_factory/bridge/tests -v
+      - name: Test Popebot Telegram Factory adapter
+        run: |
+          node --version
+          node --test software_factory/popebot/tests/telegram-response.test.mjs

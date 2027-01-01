@@ -154,5 +154,6 @@ test('builds a strict read-only audit prompt bound to the implementation SHA and
   assert.ok(prompt.includes('logs/' + jobId + '/audit-report.json'));
   assert.match(prompt, /do not edit/i);
   assert.match(prompt, /docs\/architecture\.md/);
+  assert.match(prompt, /docs\/implementation-plan\.md/);
   assert.match(prompt, /design_status/);
 });

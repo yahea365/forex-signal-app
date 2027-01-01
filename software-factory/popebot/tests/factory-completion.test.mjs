@@ -66,3 +66,75 @@ test('formats a plain Persian completion message and redacts credential-shaped e
   assert.match(message, /https:\/\/github\.com/);
   assert.doesNotMatch(sanitizeFactoryError('bad token ghp_abcdefghijklmnopqrstuvwxyz1234567890'), /ghp_/);
 });
+
+
+test('posts an independent audit and QA report against the exact implementation SHA', async () => {
+  const auditId = '12345678-1234-1234-1234-123456789abc';
+  const auditParams = {
+    ...params,
+    agentJobId: auditId,
+    branch: 'agent-job/' + auditId,
+    baseBranch: 'agent-job/implementation',
+    factoryStage: 'audit',
+    implementationSha: 'c'.repeat(40),
+  };
+  const report = {
+    schema_version: 1,
+    reviewed_sha: auditParams.implementationSha,
+    tested_sha: auditParams.implementationSha,
+    review_status: 'PASS',
+    qa_status: 'PASS',
+    summary: 'Independent review and QA passed.',
+    findings: [],
+    blockers: [],
+    commands: ['npm test'],
+    results: [{ command: 'npm test', status: 'PASS' }],
+  };
+  let posted;
+  const result = await postFactoryCompletion(auditParams, 0, '', {
+    bridgeUrl: 'http://127.0.0.1:8091',
+    tokenFile: '/unused',
+    readFile: async () => 'bridge-secret',
+    githubApi: async (path) => {
+      if (path.includes('/git/ref/heads/')) return { object: { sha: 'd'.repeat(40) } };
+      if (path.includes('/compare/')) return { files: [{ filename: 'logs/' + auditId + '/agent-job.config.json' }, { filename: 'logs/' + auditId + '/audit-report.json' }] };
+      if (path.includes('/contents/')) return { content: Buffer.from(JSON.stringify(report)).toString('base64') };
+      throw new Error('unexpected GitHub path');
+    },
+    fetch: async (_url, options) => {
+      posted = JSON.parse(options.body);
+      return { ok: true, status: 202, json: async () => ({ duplicate: false, task: { id: params.factoryTaskId, stage: 'CHIEF_APPROVAL' } }) };
+    },
+  });
+  assert.equal(posted.job_role, 'audit');
+  assert.equal(posted.has_implementation_changes, false);
+  assert.equal(posted.report.reviewed_sha, auditParams.implementationSha);
+  assert.match(posted.test_run_url, /audit-report\\.json$/);
+  assert.equal(result.task.stage, 'CHIEF_APPROVAL');
+});
+
+test('attaches an audit worker using the existing owner-scoped Bridge route', async () => {
+  let posted;
+  const job = { agent_job_id: '22345678-1234-1234-1234-123456789abc', branch: 'agent-job/22345678-1234-1234-1234-123456789abc' };
+  await attachFactoryWorkerJob(params, job, 'audit', {
+    bridgeUrl: 'http://127.0.0.1:8091',
+    tokenFile: '/unused',
+    readFile: async () => 'bridge-secret',
+    fetch: async (_url, options) => {
+      posted = { headers: options.headers, body: JSON.parse(options.body) };
+      return { ok: true, status: 202, json: async () => ({ task: { stage: 'INDEPENDENT_REVIEW' } }) };
+    },
+  });
+  assert.equal(posted.headers['X-Popebot-User-Id'], 'undefined');
+  assert.equal(posted.body.job_role, 'audit');
+  assert.equal(posted.body.agent_job_id, job.agent_job_id);
+});
+
+test('completion notification identifies Chief approval as the final gate', () => {
+  const message = formatFactoryCompletionMessage({
+    duplicate: false,
+    task: { id: 'task-12345678', stage: 'CHIEF_APPROVAL', evidence: { implementation_pr_url: 'https://github.com/yahea365/inventory-app/pull/7' } },
+  });
+  assert.match(message, /در انتظار تصمیم Chief/);
+  assert.match(message, /factory approve/);
+});

@@ -45,8 +45,11 @@ jobs:
           node --check software-factory/popebot/commands/factory.js
           node --check software-factory/popebot/telegram.js
           node --check software-factory/popebot/telegram-response.js
+          node --check software-factory/popebot/tools/create-agent-job.js
+          node --check software-factory/popebot/factory-completion.js
           node --test software-factory/popebot/tests/factory-command.test.mjs
           node --test software-factory/popebot/tests/telegram-response.test.mjs
+          node --test software-factory/popebot/tests/factory-completion.test.mjs
       - name: Inspect canonical Factory and Popebot runtime (read-only)
         shell: bash
         run: |
@@ -337,6 +340,7 @@ jobs:
           trap 'rc=$?; if [ "$PREP_OK" != "1" ]; then cp -p "$COMPOSE_BACKUP" "$COMPOSE" 2>/dev/null || true; fi; exit "$rc"' EXIT
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/commands/"*.js "$PROJECT/custom-event-handler/commands/"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/tools/create-agent-job.js" "$PROJECT/custom-event-handler/tools/create-agent-job.js"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/factory-completion.js" "$PROJECT/custom-event-handler/tools/factory-completion.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram.js" "$PROJECT/custom-event-handler/telegram.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram-response.js" "$PROJECT/custom-event-handler/telegram-response.js"
           cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory/SYSTEM.md" "$PROJECT/agents/software-factory/SYSTEM.md"
@@ -359,6 +363,7 @@ jobs:
           mounts=[
             "      - ./custom-event-handler/commands:/app/node_modules/thepopebot/lib/channels/commands:ro",
             "      - ./custom-event-handler/tools/create-agent-job.js:/app/node_modules/thepopebot/lib/tools/create-agent-job.js:ro",
+  "      - ./custom-event-handler/tools/factory-completion.js:/app/node_modules/thepopebot/lib/tools/factory-completion.js:ro",
             "      - ./custom-event-handler/telegram.js:/app/node_modules/thepopebot/lib/channels/telegram.js:ro",
             "      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro",
             "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro",
@@ -380,7 +385,7 @@ jobs:
           if not any(line.strip() == "healthcheck:" for line in section):
               section.extend([
                   "    healthcheck:",
-                  """      test: ["CMD", "node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js')"]""",
+                  """      test: ["CMD", "node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); await import('file:///app/node_modules/thepopebot/lib/tools/factory-completion.js')"]""",
                   "      interval: 15s",
                   "      timeout: 8s",
                   "      retries: 5",

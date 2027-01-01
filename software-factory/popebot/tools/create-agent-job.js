@@ -5,6 +5,9 @@ import { callHelperLlmStructured } from '../ai/helper-llm.js';
 import { resolveAgentScope } from '../ai/scope.js';
 import { buildCodingAgentSystemPrompt } from '../ai/system-prompt.js';
 import { PROJECT_ROOT } from '../paths.js';
+import { getConfig } from '../config.js';
+import { sendMessage } from '../tools/telegram.js';
+import { postFactoryCompletion, formatFactoryCompletionMessage } from './factory-completion.js';
 
 async function generateAgentJobTitle(agentJobDescription) {
   try {
@@ -92,38 +95,77 @@ async function createAgentJob(agentJobDescription, options = {}) {
   });
 
   const repoSlug = `${repoOwner}/${repoName}`;
-  launchAgentJobContainer({
+  const launchParams = {
     agentJobId,
     repo: repoSlug,
+    repoFullName,
     branch,
+    baseBranch,
     title,
     description: agentJobDescription,
     codingAgent: options.agentBackend,
     llmModel: options.llmModel,
     scope: options.scope,
     userId: options.userId,
-  }).catch(err => {
-    console.error(`[agent-job] Failed to launch container for ${agentJobId}:`, err.message);
-  });
+    channel: options.channel,
+    chatId: options.chatId,
+    factoryTaskId: options.factoryTaskId,
+    projectId: options.projectId,
+  };
+  let started = false;
+  const start = () => {
+    if (started) return Promise.resolve({ alreadyStarted: true });
+    started = true;
+    return launchAgentJobContainer(launchParams);
+  };
+  if (!options.deferLaunch) {
+    start().catch(err => {
+      console.error('[agent-job] Failed to launch container for ' + agentJobId + ':', err.message);
+    });
+  }
 
-  return { agent_job_id: agentJobId, branch, title, repo_full_name: repoFullName, base_branch: baseBranch };
+  return {
+    agent_job_id: agentJobId, branch, title, repo_full_name: repoFullName,
+    base_branch: baseBranch, start,
+  };
 }
 
 async function launchAgentJobContainer(params) {
   const { runAgentJobContainer, waitForContainer, removeVolume } = await import('./docker.js');
-  const { containerName, volumeName } = await runAgentJobContainer(params);
+  let containerName = '';
+  let volumeName = '';
+  let exitCode = null;
+  let errorMessage = '';
+
   try {
-    const exitCode = await waitForContainer(containerName);
-    console.log(`[agent-job] ${params.agentJobId.slice(0, 8)} exited with code ${exitCode}`);
+    ({ containerName, volumeName } = await runAgentJobContainer(params));
+    exitCode = await waitForContainer(containerName);
+    console.log('[agent-job] ' + params.agentJobId.slice(0, 8) + ' exited with code ' + exitCode);
   } catch (err) {
-    console.error(`[agent-job] wait error for ${params.agentJobId.slice(0, 8)}:`, err.message);
+    errorMessage = err?.message || 'Agent container execution failed';
+    console.error('[agent-job] execution error for ' + params.agentJobId.slice(0, 8) + ':', errorMessage);
   }
+
   try {
-    await removeVolume(volumeName);
-    console.log(`[agent-job] volume ${volumeName} removed`);
+    const completion = await postFactoryCompletion(params, exitCode, errorMessage, { githubApi });
+    if (params.channel === 'telegram' && params.chatId) {
+      const message = formatFactoryCompletionMessage(completion);
+      const token = getConfig('TELEGRAM_BOT_TOKEN');
+      if (message && token) await sendMessage(token, params.chatId, message);
+    }
   } catch (err) {
-    console.error(`[agent-job] failed to remove volume ${volumeName}:`, err.message);
+    console.error('[agent-job] Factory completion callback failed for ' + params.agentJobId.slice(0, 8) + ':', err?.message || err);
+  } finally {
+    if (volumeName) {
+      try {
+        await removeVolume(volumeName);
+        console.log('[agent-job] volume ' + volumeName + ' removed');
+      } catch (err) {
+        console.error('[agent-job] failed to remove volume ' + volumeName + ':', err.message);
+      }
+    }
   }
+}
 }
 
 export { createAgentJob };

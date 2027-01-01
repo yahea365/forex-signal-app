@@ -322,10 +322,16 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
           baseBranch,
           factoryTaskId: task.id,
           projectId,
+          channel: ctx.channel,
+          chatId: ctx.channelChatId,
+          deferLaunch: true,
         });
         const attached = await request(`/tasks/${encodeURIComponent(task.id)}/agent-job`, ctx, {
           method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },
         });
+        if (typeof job.start === 'function') {
+          job.start().catch((launchError) => console.error('[factory] Agent start failed:', launchError?.message || launchError));
+        }
         return {
           handled: true,
           reply: `پروژه ثبت شد و عامل اجرایی شروع به کار کرد.\n${formatTask(attached.task || task)}`,
@@ -450,6 +456,9 @@ export async function factoryCommand({ args = [], normalized = {}, ctx = {}, dep
           baseBranch,
           factoryTaskId: data.task.id,
           projectId: data.task.project_id,
+          channel: ctx.channel,
+          chatId: ctx.channelChatId,
+          deferLaunch: true,
         });
         const attached = await request(`/tasks/${encodeURIComponent(taskId)}/agent-job`, ctx, {
           method: 'POST', body: { agent_job_id: job.agent_job_id, branch: job.branch },

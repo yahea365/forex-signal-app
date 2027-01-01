@@ -72,6 +72,7 @@ test('create provisions a private project repo and starts the native agent job',
       assert.equal(req.method, 'POST');
       assert.equal(body.agent_job_id, agentJobId);
       assert.equal(body.branch, `agent-job/${agentJobId}`);
+      attached = true;
       json(res, 200, {
         task: {
           id: 'task-12345678', project_id: 'inventory-app',
@@ -84,7 +85,9 @@ test('create provisions a private project repo and starts the native agent job',
     }
     json(res, 404, { error: 'unexpected_path' });
   }, async () => {
-    let launched = false;
+    let created = false;
+    let attached = false;
+    let started = false;
     const dependencies = {
       repoOwner: 'yahea365',
       defaultRepo: 'forex-signal-app',
@@ -93,14 +96,17 @@ test('create provisions a private project repo and starts the native agent job',
         full_name: `yahea365/${name}`, default_branch: 'main',
       }),
       createAgentJob: async (prompt, options) => {
-        launched = true;
+        created = true;
         assert.match(prompt, /Factory task ID: task-12345678/);
         assert.equal(options.repoFullName, 'yahea365/inventory-app');
         assert.equal(options.baseBranch, 'main');
         assert.equal(options.factoryTaskId, 'task-12345678');
         assert.equal(options.projectId, 'inventory-app');
         assert.equal(options.scope, 'agents/software-factory');
-        return { agent_job_id: agentJobId, branch: `agent-job/${agentJobId}` };
+        assert.equal(options.deferLaunch, true);
+        assert.equal(options.channel, 'telegram');
+        assert.equal(options.chatId, '123456789');
+        return { agent_job_id: agentJobId, branch: `agent-job/${agentJobId}`, start: async () => { assert.equal(attached, true); started = true; } };
       },
       github: {},
       docker: {},
@@ -111,7 +117,9 @@ test('create provisions a private project repo and starts the native agent job',
       ctx,
       dependencies,
     });
-    assert.equal(launched, true);
+    assert.equal(created, true);
+    assert.equal(attached, true);
+    assert.equal(started, true);
     assert.match(result.reply, /عامل اجرایی شروع به کار کرد/);
     assert.match(result.reply, /inventory-app/);
   });

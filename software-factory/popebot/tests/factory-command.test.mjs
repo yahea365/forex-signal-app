@@ -204,6 +204,7 @@ test('Chief cancel stops both implementation and independent audit containers', 
       args: ['cancel', 'task-12345678', 'owner stop'],
       ctx,
       dependencies: {
+        createAgentJob: async () => ({}),
         github: {
           getAgentJobStatus: async (id) => ({
             agent_jobs: [{ agent_job_id: id, container_name: id + '-container' }],
@@ -244,6 +245,7 @@ test('factory logs fetches the JSONL file after listing its directory', async ()
       args: ['logs', 'task-12345678'],
       ctx,
       dependencies: {
+        createAgentJob: async () => ({}),
         githubApi: async (path) => {
           logRequests.push(path);
           if (path.includes('/git/ref/heads/')) return { object: { sha: 'a'.repeat(40) } };

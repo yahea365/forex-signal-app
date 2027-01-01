@@ -593,6 +593,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
+          sudo -n /usr/local/sbin/imi-admin popebot-status
           stat -c 'owner=%U group=%G mode=%a path=%n' "$H"
           grep -nE 'wait_health|Popebot HTTP ping|container health|TEMP_TRAEFIK_ENV|docker inspect' "$H"
           sed -n '1,115p' "$H"

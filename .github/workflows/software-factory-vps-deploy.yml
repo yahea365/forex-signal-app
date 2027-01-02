@@ -32,7 +32,7 @@ jobs:
           test -n "$FACTORY_GH_TOKEN" || { echo "BLOCKED: SOFTWARE_FACTORY_GH_TOKEN secret is missing."; exit 21; }
           python3 - <<'PY'
           import json, pathlib, os
-          p=pathlib.Path("$GITHUB_WORKSPACE/.software-factory-deploy/dispatch.json")
+          p=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/".software-factory-deploy/dispatch.json"
           if not p.exists():
               # workflow_dispatch is permitted only with the same exact marker in the checkout
               raise SystemExit("Deployment marker file is missing.")
@@ -160,7 +160,7 @@ jobs:
           set -a
           . "$CONFIG"
           set +a
-          factory telegram config
+          "$RELEASE/.venv/bin/factory" telegram config
           python3 - <<'PY'
           import json, os, urllib.parse, urllib.request
           token=os.environ["TELEGRAM_BOT_TOKEN"]

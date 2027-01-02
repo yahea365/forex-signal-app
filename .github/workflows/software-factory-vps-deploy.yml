@@ -1,0 +1,278 @@
+name: Software Factory VPS Deploy
+
+on:
+  push:
+    branches:
+      - independent-market-intelligence/bootstrap
+    paths:
+      - ".software-factory-deploy/dispatch.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-factory-vps-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, imi-dedicated2]
+    timeout-minutes: 35
+    steps:
+      - name: Verify dedicated VPS runner and deployment instruction
+        shell: bash
+        env:
+          COMMAND_MESSAGE: ${{ github.event.head_commit.message }}
+          FACTORY_GH_TOKEN: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname)" = "azar.win2612211"
+          test -n "$FACTORY_GH_TOKEN" || { echo "BLOCKED: SOFTWARE_FACTORY_GH_TOKEN secret is missing."; exit 21; }
+          python3 - <<'PY'
+          import json, pathlib, os
+          p=pathlib.Path("$GITHUB_WORKSPACE/.software-factory-deploy/dispatch.json")
+          if not p.exists():
+              # workflow_dispatch is permitted only with the same exact marker in the checkout
+              raise SystemExit("Deployment marker file is missing.")
+          d=json.loads(p.read_text())
+          expected={"operation":"deploy_software_factory","repository":"yahea365/software-factory","ref":"feat/production-mvp"}
+          if d != expected:
+              raise SystemExit("Deployment marker is not the exact allowlisted operation.")
+          print("RUNNER=azar/imi-runner")
+          print("TARGET=yahea365/software-factory@feat/production-mvp")
+          print("SECRET_PRESENT=SOFTWARE_FACTORY_GH_TOKEN")
+          PY
+
+      - name: Checkout the factory source into an isolated workspace
+        uses: actions/checkout@v4
+        with:
+          repository: yahea365/software-factory
+          ref: feat/production-mvp
+          token: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
+          path: software-factory-source
+          clean: true
+          persist-credentials: false
+
+      - name: Install, run the full verification suite and prepare an immutable release
+        id: build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          SRC="$GITHUB_WORKSPACE/software-factory-source"
+          test -f "$SRC/pyproject.toml"
+          test -f "$SRC/FACTORY_LEDGER.md"
+          python3 --version
+          python3 - <<'PY'
+          import sys
+          if sys.version_info < (3,11):
+              raise SystemExit("Python 3.11+ is required.")
+          PY
+          python3 -m venv "$RUNNER_TEMP/software-factory-venv"
+          VENV="$RUNNER_TEMP/software-factory-venv"
+          "$VENV/bin/python" -m pip install --upgrade pip ruff
+          "$VENV/bin/python" -m pip install -e "$SRC"
+          cd "$SRC"
+          "$VENV/bin/ruff" check --select E9,F factory_core tests scripts
+          "$VENV/bin/python" -m unittest discover -s tests -v
+          "$VENV/bin/python" scripts/smoke_test.py
+          RELEASE_SHA="$(git -C "$SRC" rev-parse HEAD)"
+          BASE="$HOME/.local/opt/software-factory"
+          RELEASE="$BASE/releases/$RELEASE_SHA"
+          mkdir -p "$BASE/releases"
+          if [ ! -d "$RELEASE" ]; then
+            mkdir "$RELEASE"
+            cp -a "$SRC/." "$RELEASE/"
+          fi
+          "$VENV/bin/python" -m venv "$RELEASE/.venv"
+          "$RELEASE/.venv/bin/python" -m pip install --upgrade pip
+          "$RELEASE/.venv/bin/python" -m pip install -e "$RELEASE"
+          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA=$RELEASE_SHA" >> "$GITHUB_ENV"
+          echo "Factory source, full tests, smoke test and release installation passed."
+
+      - name: Prepare private runtime configuration and verify Telegram credentials
+        id: config
+        shell: bash
+        env:
+          SECRET_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SECRET_TELEGRAM_OWNER_USER_ID: ${{ secrets.TELEGRAM_OWNER_USER_ID }}
+          SECRET_TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
+          SECRET_FACTORY_LLM_API_KEY: ${{ secrets.FACTORY_LLM_API_KEY }}
+          SECRET_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -Eeuo pipefail
+          CONFIG="$HOME/.config/software-factory/runtime.env"
+          DATA="$HOME/.local/share/software-factory"
+          mkdir -p "$(dirname "$CONFIG")" "$DATA/db" "$DATA/projects" "$DATA/workspaces" "$HOME/.config/systemd/user"
+          chmod 700 "$(dirname "$CONFIG")" "$DATA"
+          if [ -f "$CONFIG" ]; then
+            cp --preserve=mode,ownership "$CONFIG" "$CONFIG.backup.$(date -u +%Y%m%dT%H%M%SZ)"
+          fi
+          export CONFIG
+          python3 - <<'PY'
+          import os, pathlib, tempfile
+          path=pathlib.Path(os.environ["CONFIG"])
+          values={}
+          if path.exists():
+              for line in path.read_text().splitlines():
+                  if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+                      k,v=line.split("=",1); values[k.strip()]=v.strip().strip('"').strip("'")
+          def choose(*keys):
+              for key in keys:
+                  v=os.environ.get(key,"").strip()
+                  if v: return v
+              return ""
+          values["TELEGRAM_BOT_TOKEN"]=choose("SECRET_TELEGRAM_BOT_TOKEN") or values.get("TELEGRAM_BOT_TOKEN","")
+          values["TELEGRAM_OWNER_USER_ID"]=choose("SECRET_TELEGRAM_OWNER_USER_ID") or values.get("TELEGRAM_OWNER_USER_ID","")
+          values["TELEGRAM_ALLOWED_USER_IDS"]=choose("SECRET_TELEGRAM_ALLOWED_USER_IDS") or values.get("TELEGRAM_ALLOWED_USER_IDS","")
+          values["FACTORY_LLM_API_KEY"]=choose("SECRET_FACTORY_LLM_API_KEY","SECRET_GEMINI_API_KEY") or values.get("FACTORY_LLM_API_KEY","")
+          if not values["TELEGRAM_BOT_TOKEN"] or not (values["TELEGRAM_OWNER_USER_ID"] or values["TELEGRAM_ALLOWED_USER_IDS"]):
+              raise SystemExit("BLOCKED: Telegram bot token and an owner/user allowlist must be configured as repository secrets or in the private factory runtime file.")
+          values.update({
+              "FACTORY_LLM_BASE_URL": values.get("FACTORY_LLM_BASE_URL","https://generativelanguage.googleapis.com/v1beta/openai"),
+              "FACTORY_LLM_MODEL": values.get("FACTORY_LLM_MODEL","gemini-3.8-flash"),
+              "FACTORY_LLM_ENABLED": "1" if values["FACTORY_LLM_API_KEY"] else "0",
+              "FACTORY_DB_PATH": str(pathlib.Path.home()/".local/share/software-factory/db/factory.sqlite3"),
+              "FACTORY_PROJECTS_DIR": str(pathlib.Path.home()/".local/share/software-factory/projects"),
+              "FACTORY_WORKSPACE_DIR": str(pathlib.Path.home()/".local/share/software-factory/workspaces"),
+              "FACTORY_MAX_WORKERS": "2",
+          })
+          for k,v in values.items():
+              if "\n" in v or "\r" in v:
+                  raise SystemExit(f"Invalid newline in {k}")
+          fd,tmp=tempfile.mkstemp(prefix=".runtime.env.",dir=path.parent,text=True)
+          try:
+              with os.fdopen(fd,"w") as f:
+                  for k,v in sorted(values.items()): f.write(f"{k}={v}\n")
+                  f.flush(); os.fsync(f.fileno())
+              os.chmod(tmp,0o600); os.replace(tmp,path)
+          finally:
+              if os.path.exists(tmp): os.unlink(tmp)
+          print("TELEGRAM_TOKEN=CONFIGURED")
+          print("TELEGRAM_OWNER_ALLOWLIST=CONFIGURED")
+          print("GEMINI_CREDENTIAL="+("CONFIGURED" if values["FACTORY_LLM_API_KEY"] else "MISSING"))
+          print("SECRET_VALUES=NOT_PRINTED")
+          PY
+          chmod 600 "$CONFIG"
+          set -a
+          . "$CONFIG"
+          set +a
+          factory telegram config
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          token=os.environ["TELEGRAM_BOT_TOKEN"]
+          for method in ("getMe","getWebhookInfo"):
+              req=urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}")
+              with urllib.request.urlopen(req,timeout=15) as r: data=json.load(r)
+              if not data.get("ok"): raise SystemExit(f"Telegram {method} failed.")
+              if method=="getMe":
+                  print("TELEGRAM_BOT_API=OK")
+                  print("TELEGRAM_BOT_USERNAME="+data["result"].get("username","unknown"))
+              else:
+                  url=data["result"].get("url","")
+                  if url: raise SystemExit("Telegram webhook is already configured; refusing to change it or start competing long polling.")
+                  print("TELEGRAM_WEBHOOK=NOT_CONFIGURED")
+          PY
+
+      - name: Verify Gemini live endpoint when a credential is configured
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set -a; . "$HOME/.config/software-factory/runtime.env"; set +a
+          if [ "${FACTORY_LLM_ENABLED:-0}" != "1" ]; then
+            echo "GEMINI_LIVE_TEST=BLOCKED_NO_CREDENTIAL"
+            exit 0
+          fi
+          cd "$RELEASE"
+          "$RELEASE/.venv/bin/python" - <<'PY'
+          from factory_core.llm.registry import ModelGateway
+          gateway=ModelGateway.from_env()
+          result=gateway.complete("software_architect","deployment connectivity check","Reply with exactly OK.",max_tokens=8)
+          if not result.ok:
+              raise SystemExit("Gemini live request failed: "+(result.error or "unknown error"))
+          print("GEMINI_LIVE_TEST=PASS")
+          print("GEMINI_PROVIDER="+str(result.response.provider))
+          print("GEMINI_MODEL="+str(result.response.model))
+          print("GEMINI_RESPONSE_RECEIVED=YES")
+          PY
+
+      - name: Back up persistent data, switch release and install user services
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          DATA="$HOME/.local/share/software-factory"
+          BACKUP="$HOME/.local/backups/software-factory"
+          mkdir -p "$BACKUP"
+          if [ -d "$DATA" ] && find "$DATA" -mindepth 1 -print -quit | grep -q .; then
+            tar -czf "$BACKUP/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C "$HOME/.local/share" software-factory
+          fi
+          ln -s "$RELEASE" "$BASE/current.next"
+          mv -Tf "$BASE/current.next" "$BASE/current"
+          CURRENT="$BASE/current"
+          UNITDIR="$HOME/.config/systemd/user"
+          cat > "$UNITDIR/software-factory-api.service" <<EOF
+          [Unit]
+          Description=Software Factory local API
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          WorkingDirectory=$CURRENT
+          EnvironmentFile=$HOME/.config/software-factory/runtime.env
+          ExecStart=$CURRENT/.venv/bin/factory serve --host 127.0.0.1 --port 18080
+          Restart=on-failure
+          RestartSec=5
+          NoNewPrivileges=true
+          PrivateTmp=true
+          [Install]
+          WantedBy=default.target
+          EOF
+          cat > "$UNITDIR/software-factory-telegram.service" <<EOF
+          [Unit]
+          Description=Software Factory Telegram control centre and worker
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          WorkingDirectory=$CURRENT
+          EnvironmentFile=$HOME/.config/software-factory/runtime.env
+          ExecStart=$CURRENT/.venv/bin/factory telegram serve
+          Restart=on-failure
+          RestartSec=10
+          NoNewPrivileges=true
+          PrivateTmp=true
+          [Install]
+          WantedBy=default.target
+          EOF
+          systemctl --user daemon-reload
+          systemctl --user enable --now software-factory-api.service software-factory-telegram.service
+          for i in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:18080/health -o "$RUNNER_TEMP/factory-health.json"; then break; fi
+            sleep 2
+          done
+          python3 - "$RUNNER_TEMP/factory-health.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d.get("status")=="ok" and d.get("service")=="software-factory", d
+          print("FACTORY_API_HEALTH=PASS")
+          PY
+          systemctl --user is-active --quiet software-factory-api.service
+          systemctl --user is-active --quiet software-factory-telegram.service
+          echo "FACTORY_API_BIND=127.0.0.1:18080"
+          echo "FACTORY_TELEGRAM_SERVICE=ACTIVE"
+          echo "FACTORY_RELEASE=$RELEASE_SHA"
+          echo "PERSISTENT_DATA=$DATA"
+          echo "LIVE_TRADING=NOT_PRESENT_IN_FACTORY"
+
+      - name: Upload redacted deployment evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: software-factory-vps-deploy-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/factory-health.json
+          if-no-files-found: ignore
+          retention-days: 30

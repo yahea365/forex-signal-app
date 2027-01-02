@@ -49,7 +49,9 @@ jobs:
           echo "OLLAMA_LISTEN_SOCKET:"
           ss -ltn 2>/dev/null | grep ':11434 ' || true
           echo "OPENHANDS_TO_HOST_OLLAMA:"
-          docker exec openhands-agent-canvas python -c 'import urllib.request; u="http://172.17.0.1:11434/api/tags"; print("DOCKER_OLLAMA_HTTP="+str(urllib.request.urlopen(u,timeout=3).status))' 2>&1 || true
+          GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' openhands-agent-canvas)"
+          echo "DOCKER_GATEWAY=$GW"
+          docker exec openhands-agent-canvas python -c 'import sys,urllib.request; u="http://"+sys.argv[1]+":11434/api/tags"; print("DOCKER_OLLAMA_HTTP="+str(urllib.request.urlopen(u,timeout=5).status))' "$GW" 2>&1 || true
           echo "SOFTWARE_FACTORY_GIT_AUTH:"
           if git ls-remote https://github.com/yahea365/software-factory.git refs/heads/feat/production-mvp >/dev/null 2>&1; then echo "SOFTWARE_FACTORY_GIT=PASS"; else echo "SOFTWARE_FACTORY_GIT=FAIL"; fi
           echo "CLOUDFLARED_SERVICE:"

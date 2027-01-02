@@ -53,34 +53,49 @@ jobs:
           echo "DOCKER_GATEWAY=$GW"
           if docker run --rm --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=5).status)' 2>/dev/null | grep -qx 200; then
             if ! docker container inspect imi-ollama-bridge >/dev/null 2>&1; then
-              docker run -d --name imi-ollama-bridge --restart unless-stopped --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import socket,threading,select; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("172.17.0.1",11435)); s.listen(32); 
-          def h(c):
-           try:
-            u=socket.create_connection(("127.0.0.1",11434)); a=[c,u]
-            while True:
-             r,_,e=select.select(a,[],a,300)
-             if e or not r: break
-             for x in r:
-              b=x.recv(65536)
-              if not b: return
-              (u if x is c else c).sendall(b)
-           except Exception: pass
-           finally:
-            c.close()
-            try: u.close()
-            except Exception: pass
+              cat >/tmp/ollama_bridge.py <<'PY'
+          import socket, threading, select
+          server = socket.socket()
+          server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          server.bind(("172.17.0.1", 11435))
+          server.listen(32)
+          def handle(client):
+              upstream = None
+              try:
+                  upstream = socket.create_connection(("127.0.0.1", 11434))
+                  peers = [client, upstream]
+                  while True:
+                      readable, _, exceptional = select.select(peers, [], peers, 300)
+                      if exceptional or not readable:
+                          break
+                      for source in readable:
+                          data = source.recv(65536)
+                          if not data:
+                              return
+                          (upstream if source is client else client).sendall(data)
+              except Exception:
+                  pass
+              finally:
+                  client.close()
+                  if upstream:
+                      upstream.close()
           while True:
-           c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()' >/dev/null
+              client, _ = server.accept()
+              threading.Thread(target=handle, args=(client,), daemon=True).start()
+          PY
+              docker run -d --name imi-ollama-bridge --restart unless-stopped --network host --volume /tmp/ollama_bridge.py:/tmp/ollama_bridge.py:ro --entrypoint python ghcr.io/openhands/agent-canvas:latest /tmp/ollama_bridge.py >/dev/null
             fi
             for i in $(seq 1 10); do
               if docker exec openhands-agent-canvas python -c 'import urllib.request; print(urllib.request.urlopen("http://172.17.0.1:11435/api/tags",timeout=3).status)' 2>/dev/null | grep -qx 200; then
                 echo "OPENHANDS_OLLAMA_BRIDGE=PASS"
+                echo "OPENHANDS_OLLAMA_BRIDGE=PASS" >> "$GITHUB_STEP_SUMMARY"
                 break
               fi
               sleep 1
             done
           else
             echo "HOST_NETWORK_OLLAMA_ACCESS=FAIL"
+          fi
           fi
           echo "SOFTWARE_FACTORY_GIT_AUTH:"
           if git ls-remote https://github.com/yahea365/software-factory.git refs/heads/feat/production-mvp >/dev/null 2>&1; then echo "SOFTWARE_FACTORY_GIT=PASS"; else echo "SOFTWARE_FACTORY_GIT=FAIL"; fi

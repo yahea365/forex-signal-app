@@ -33,6 +33,7 @@ on:
           - popebot-restart
           - bridge-api-readonly
           - software-factory-access-check
+          - software-factory-deploy
   push:
     branches: [main]
     paths:
@@ -45,7 +46,7 @@ permissions:
 jobs:
   factory-command:
     runs-on: [self-hosted, linux, x64, azar-vps]
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Verify runner identity and inspect existing Factory bridge
         id: inspect
@@ -58,6 +59,7 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
           HEAD_MESSAGE: ${{ github.event.head_commit.message }}
           INPUT_COMMAND: ${{ inputs.command }}
+          SOFTWARE_FACTORY_GH_TOKEN: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
           COMMAND: "${{ github.event_name == 'issue_comment' && github.event.comment.body || (github.event_name == 'workflow_dispatch' && format('/factory {0}', inputs.command)) || (github.event.head_commit.message == 'FACTORY_CMD: BRIDGE_CONFIG_READONLY' && '/factory bridge-config-readonly') || (github.event.head_commit.message == 'FACTORY_CMD: TELEGRAM_DISCOVERY' && '/factory telegram-discovery') || (github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_ADMIN_STATUS' && '/factory popebot-admin-status') || (github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_TELEGRAM_STATUS' && '/factory popebot-telegram-status') }}"
         run: |
           set -Eeuo pipefail
@@ -65,14 +67,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-repair-compose-newlines"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory software-factory-access-check") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-repair-compose-newlines"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory software-factory-access-check"|"/factory software-factory-deploy") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-repair-compose-newlines|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly|software-factory-access-check) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-repair-compose-newlines|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly|software-factory-access-check|software-factory-deploy) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -610,6 +612,123 @@ jobs:
             exit 0
           fi
 
+
+
+          if [ "$COMMAND" = "/factory software-factory-deploy" ]; then
+            set -Eeuo pipefail
+            ROOT="/home/imi-runner/software-factory"
+            EXPECTED_SHA="d847c6159afae4cd7c2d344b126a164ae15cb32f"
+            REPO_URL="https://github.com/yahea365/software-factory.git"
+            echo "SOFTWARE_FACTORY_DEPLOY — isolated install; existing Factory/IMI/ELIA services untouched"
+            test "$(id -un)" = "imi-runner"
+            test "$(hostname -s)" = "azar"
+            test -n "$SOFTWARE_FACTORY_GH_TOKEN" || { echo "SOFTWARE_FACTORY_GH_TOKEN_MISSING"; exit 2; }
+            PYTHON_BIN="$(command -v python3.11 || true)"
+            if [ -z "$PYTHON_BIN" ] && [ -x /opt/imi/tools/python311-runtime/bin/python3.11 ]; then
+              PYTHON_BIN="/opt/imi/tools/python311-runtime/bin/python3.11"
+            fi
+            test -n "$PYTHON_BIN" && test -x "$PYTHON_BIN" || { echo "PYTHON_311_NOT_FOUND"; exit 3; }
+            "$PYTHON_BIN" --version
+
+            if [ -d "$ROOT/.git" ]; then
+              test -z "$(git -C "$ROOT" status --porcelain)" || { echo "ABORT_DIRTY_EXISTING_CHECKOUT"; exit 4; }
+            elif [ -e "$ROOT" ]; then
+              echo "ABORT_TARGET_PATH_EXISTS_NOT_GIT"
+              exit 4
+            fi
+
+            AUTH_B64="$(printf 'x-access-token:%s' "$SOFTWARE_FACTORY_GH_TOKEN" | base64 -w0)"
+            unset SOFTWARE_FACTORY_GH_TOKEN
+            export GIT_CONFIG_COUNT=1
+            export GIT_CONFIG_KEY_0=http.extraheader
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
+            unset AUTH_B64
+            if [ -d "$ROOT/.git" ]; then
+              git -C "$ROOT" fetch --prune origin +refs/heads/feat/production-mvp:refs/remotes/origin/feat/production-mvp
+            else
+              mkdir -p "$(dirname "$ROOT")"
+              git clone --branch feat/production-mvp --single-branch "$REPO_URL" "$ROOT"
+            fi
+            unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+            REMOTE_SHA="$(git -C "$ROOT" rev-parse refs/remotes/origin/feat/production-mvp)"
+            test "$REMOTE_SHA" = "$EXPECTED_SHA" || { echo "REMOTE_HEAD_MISMATCH expected=$EXPECTED_SHA actual=$REMOTE_SHA"; exit 5; }
+            git -C "$ROOT" checkout --detach "$EXPECTED_SHA"
+            test "$(git -C "$ROOT" rev-parse HEAD)" = "$EXPECTED_SHA"
+            echo "SOURCE_COMMIT=$EXPECTED_SHA"
+            echo "SOURCE_PATH=$ROOT"
+
+            TEST_LOG="$RUNNER_TEMP/software-factory-unit-tests.log"
+            if ! (cd "$ROOT" && "$PYTHON_BIN" -m unittest discover -s tests -v) >"$TEST_LOG" 2>&1; then
+              tail -n 100 "$TEST_LOG"
+              exit 6
+            fi
+            tail -n 18 "$TEST_LOG"
+            echo "UNIT_TESTS=PASS"
+
+            SMOKE_LOG="$RUNNER_TEMP/software-factory-smoke.log"
+            if ! (cd "$ROOT" && "$PYTHON_BIN" scripts/smoke_test.py) >"$SMOKE_LOG" 2>&1; then
+              cat "$SMOKE_LOG"
+              exit 7
+            fi
+            cat "$SMOKE_LOG"
+            echo "SMOKE_TEST=PASS"
+
+            "$PYTHON_BIN" -m venv "$ROOT/.venv"
+            "$ROOT/.venv/bin/python" -m pip install --upgrade "setuptools>=68"
+            "$ROOT/.venv/bin/python" -m pip install --no-deps -e "$ROOT"
+            "$ROOT/.venv/bin/factory" --help >/dev/null
+            "$ROOT/.venv/bin/factory" project --help >/dev/null
+            echo "EDITABLE_INSTALL=PASS"
+            echo "FACTORY_CLI=PASS"
+
+            if ss -ltn 2>/dev/null | grep -qE '127\.0\.0\.1:8092|0\.0\.0\.0:8092|\[::\]:8092'; then
+              echo "API_SERVICE=NOT_STARTED_PORT_8092_ALREADY_IN_USE"
+            elif systemctl --user show-environment >/dev/null 2>&1; then
+              DATA="$ROOT/data"
+              mkdir -p "$DATA" "$HOME/.config/systemd/user"
+              cat > "$HOME/.config/systemd/user/software-factory-api.service" <<EOF
+          [Unit]
+          Description=Independent Software Factory API
+          After=network.target
+
+          [Service]
+          Type=simple
+          WorkingDirectory=$ROOT
+          Environment=FACTORY_DB_PATH=$DATA/factory.sqlite3
+          Environment=FACTORY_PROJECTS_DIR=$DATA/projects
+          Environment=FACTORY_WORKSPACE_DIR=$DATA/workspaces
+          Environment=FACTORY_MAX_WORKERS=2
+          Environment=FACTORY_LLM_ENABLED=0
+          ExecStart=$ROOT/.venv/bin/factory serve --host 127.0.0.1 --port 8092
+          Restart=on-failure
+          RestartSec=5
+          NoNewPrivileges=true
+          PrivateTmp=true
+
+          [Install]
+          WantedBy=default.target
+          EOF
+              systemctl --user daemon-reload
+              systemctl --user enable --now software-factory-api.service
+              for n in $(seq 1 15); do
+                if curl -fsS --max-time 2 http://127.0.0.1:8092/health >/dev/null; then
+                  echo "API_SERVICE=ACTIVE"
+                  echo "API_HEALTH=PASS"
+                  break
+                fi
+                sleep 2
+              done
+              curl -fsS --max-time 3 http://127.0.0.1:8092/health
+            else
+              echo "API_SERVICE=NOT_STARTED_USER_SYSTEMD_UNAVAILABLE"
+              echo "API_INSTALL=COMPLETE; CLI is installed and tested."
+            fi
+
+            echo "TELEGRAM_WORKER=NOT_STARTED (existing Popebot Telegram transport preserved; no duplicate polling)"
+            echo "IMI_ELIA_SERVICES=UNCHANGED"
+            echo "SOFTWARE_FACTORY_DEPLOY=PASS"
+            exit 0
+          fi
 
           if [ "$COMMAND" = "/factory software-factory-access-check" ]; then
             set -Eeuo pipefail

@@ -30,4 +30,13 @@ jobs:
           echo "LLM_PROVIDERS:"
           curl -fsS "$BASE/api/llm/providers" -H "X-Session-API-Key: $KEY" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d,ensure_ascii=False)[:4000])'
           echo "FACTORY_LLM_API_KEY_IN_THIS_REPO=${{ secrets.FACTORY_LLM_API_KEY != '' }}"
+          echo "CLOUDFLARED_SERVICE:"
+          systemctl show cloudflared -p ActiveState -p SubState -p FragmentPath 2>/dev/null | sed 's/^/  /' || true
+          echo "TUNNEL_HOSTNAMES:"
+          for cfg in /etc/cloudflared/config.yml /etc/cloudflared/config.yaml /home/imi-runner/.cloudflared/config.yml /home/imi-runner/.cloudflared/config.yaml; do
+            if [ -r "$cfg" ]; then
+              echo "CONFIG_FOUND=$cfg"
+              grep -E '^[[:space:]]*hostname:' "$cfg" | sed -E 's/^[[:space:]]*hostname:[[:space:]]*/  /' || true
+            fi
+          done
           echo "STATUS_RESULT=PASS"

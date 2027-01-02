@@ -639,17 +639,19 @@ jobs:
 
             AUTH_B64="$(printf 'x-access-token:%s' "$SOFTWARE_FACTORY_GH_TOKEN" | base64 -w0)"
             unset SOFTWARE_FACTORY_GH_TOKEN
-            export GIT_CONFIG_COUNT=1
-            export GIT_CONFIG_KEY_0=http.extraheader
-            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
+            AUTH_ENV_FILE="$(mktemp)"
+            chmod 600 "$AUTH_ENV_FILE"
+            printf 'GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=http.extraheader\nGIT_CONFIG_VALUE_0=AUTHORIZATION: basic %s\n' "$AUTH_B64" > "$AUTH_ENV_FILE"
             unset AUTH_B64
+            trap 'rm -f "$AUTH_ENV_FILE"' EXIT
+            mkdir -p "$ROOT"
             if [ -d "$ROOT/.git" ]; then
-              git -C "$ROOT" fetch --prune origin +refs/heads/feat/production-mvp:refs/remotes/origin/feat/production-mvp
+              docker run --rm --user "$(id -u):$(id -g)" --env-file "$AUTH_ENV_FILE" -v "$ROOT:/workspace" alpine/git:latest -C /workspace fetch --prune origin +refs/heads/feat/production-mvp:refs/remotes/origin/feat/production-mvp
             else
-              mkdir -p "$(dirname "$ROOT")"
-              git clone --branch feat/production-mvp --single-branch "$REPO_URL" "$ROOT"
+              docker run --rm --user "$(id -u):$(id -g)" --env-file "$AUTH_ENV_FILE" -v "$ROOT:/workspace" alpine/git:latest clone --branch feat/production-mvp --single-branch "$REPO_URL" /workspace
             fi
-            unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+            rm -f "$AUTH_ENV_FILE"
+            trap - EXIT
             REMOTE_SHA="$(git -C "$ROOT" rev-parse refs/remotes/origin/feat/production-mvp)"
             test "$REMOTE_SHA" = "$EXPECTED_SHA" || { echo "REMOTE_HEAD_MISMATCH expected=$EXPECTED_SHA actual=$REMOTE_SHA"; exit 5; }
             git -C "$ROOT" checkout --detach "$EXPECTED_SHA"

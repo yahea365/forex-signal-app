@@ -633,8 +633,12 @@ jobs:
             if [ -d "$ROOT/.git" ]; then
               test -z "$(git -C "$ROOT" status --porcelain)" || { echo "ABORT_DIRTY_EXISTING_CHECKOUT"; exit 4; }
             elif [ -e "$ROOT" ]; then
-              echo "ABORT_TARGET_PATH_EXISTS_NOT_GIT"
-              exit 4
+              if [ -d "$ROOT" ] && [ -z "$(find "$ROOT" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+                rmdir "$ROOT"
+              else
+                echo "ABORT_TARGET_PATH_EXISTS_NOT_GIT"
+                exit 4
+              fi
             fi
 
             AUTH_B64="$(printf 'x-access-token:%s' "$SOFTWARE_FACTORY_GH_TOKEN" | base64 -w0)"

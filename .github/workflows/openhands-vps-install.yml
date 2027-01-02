@@ -1,0 +1,69 @@
+name: OpenHands Self-Hosted on azar VPS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.factory-commands/openhands-vps-install.json'
+
+permissions:
+  contents: read
+
+jobs:
+  install-openhands:
+    runs-on: [self-hosted, linux, x64, azar-vps]
+    timeout-minutes: 25
+    steps:
+      - name: Install and verify OpenHands Agent Canvas
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          echo "RUNNER_IDENTITY=PASS"
+          command -v docker
+          docker info >/dev/null
+          echo "DOCKER_ENGINE=READY"
+          PORT=8020
+          if ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "(:|\\.)${PORT}$"; then
+            echo "PORT_${PORT}_ALREADY_IN_USE=STOP"
+            exit 20
+          fi
+          docker pull ghcr.io/openhands/agent-canvas:latest
+          docker volume create openhands-data >/dev/null
+          WORKSPACE="/home/imi-runner/openhands-workspaces"
+          install -d -m 0750 "$WORKSPACE"
+          # The official image runs as UID 10001; use a dedicated, empty workspace.
+          if [ -z "$(find "$WORKSPACE" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+            chown 10001:10001 "$WORKSPACE"
+          fi
+          if docker container inspect openhands-agent-canvas >/dev/null 2>&1; then
+            docker rm -f openhands-agent-canvas
+          fi
+          docker run -d \
+            --name openhands-agent-canvas \
+            --restart unless-stopped \
+            --publish 127.0.0.1:${PORT}:8000 \
+            --volume openhands-data:/home/openhands/.openhands \
+            --volume "$WORKSPACE:/projects" \
+            ghcr.io/openhands/agent-canvas:latest
+          echo "WAITING_FOR_HTTP"
+          for i in $(seq 1 60); do
+            if curl -fsS "http://127.0.0.1:${PORT}/canvas" >/dev/null; then
+              echo "OPENHANDS_HTTP=PASS"
+              break
+            fi
+            if [ "$i" -eq 60 ]; then
+              echo "OPENHANDS_HTTP=FAIL"
+              docker logs --tail 100 openhands-agent-canvas
+              exit 21
+            fi
+            sleep 5
+          done
+          docker ps --filter name=openhands-agent-canvas --format 'OPENHANDS_CONTAINER={{.Status}}'
+          echo "OPENHANDS_LOCAL_URL=http://127.0.0.1:${PORT}/canvas"
+          echo "OPENHANDS_WORKSPACE=$WORKSPACE"
+          echo "OPENHANDS_PERSISTENCE=openhands-data"
+          echo "PUBLIC_PORT_EXPOSURE=NONE"
+          echo "INSTALL_RESULT=PASS"

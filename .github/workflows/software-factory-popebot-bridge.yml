@@ -32,6 +32,7 @@ on:
           - popebot-deploy
           - popebot-restart
           - bridge-api-readonly
+          - software-factory-access-check
   push:
     branches: [main]
     paths:
@@ -64,14 +65,14 @@ jobs:
             issue_comment)
               test "$COMMENT_LOGIN" = "yahea365" && test "$COMMENT_ASSOCIATION" = "OWNER"
               case "$COMMENT_BODY" in
-                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-repair-compose-newlines"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly") ;;
+                "/factory popebot-inspect"|"/factory bridge-status"|"/factory bridge-db-diagnostics"|"/factory bridge-db-backup"|"/factory bridge-config-readonly"|"/factory telegram-discovery"|"/factory popebot-admin-status"|"/factory popebot-telegram-status"|"/factory popebot-fix-start"|"/factory popebot-fix-start-live"|"/factory popebot-start-runtime-trace"|"/factory popebot-start-runtime-trace-v2"|"/factory popebot-start-runtime-trace-v3"|"/factory popebot-start-runtime-trace-v4"|"/factory popebot-apply-start-mounts"|"/factory popebot-activate-start-mounts"|"/factory popebot-patch-default-compose"|"/factory popebot-repair-compose-newlines"|"/factory popebot-deep-diagnose"|"/factory popebot-deploy"|"/factory popebot-restart"|"/factory bridge-api-readonly"|"/factory software-factory-access-check") ;;
                 *) echo "Unauthorized or unsupported issue comment"; exit 78 ;;
               esac
               ;;
             workflow_dispatch)
               test "$ACTOR" = "yahea365"
               case "$INPUT_COMMAND" in
-                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-repair-compose-newlines|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly) ;;
+                popebot-inspect|bridge-status|bridge-db-diagnostics|bridge-db-backup|bridge-config-readonly|telegram-discovery|popebot-admin-status|popebot-telegram-status|popebot-fix-start|popebot-fix-start-live|popebot-start-runtime-trace|popebot-start-runtime-trace-v2|popebot-start-runtime-trace-v3|popebot-start-runtime-trace-v4|popebot-apply-start-mounts|popebot-activate-start-mounts|popebot-patch-default-compose|popebot-repair-compose-newlines|popebot-deep-diagnose|popebot-deploy|popebot-restart|bridge-api-readonly|software-factory-access-check) ;;
                 *) echo "Unauthorized or unsupported manual command"; exit 78 ;;
               esac
               ;;
@@ -606,6 +607,34 @@ jobs:
             echo "Checking Telegram API/webhook after restart (token redacted by helper)."
             sudo -n /usr/local/sbin/imi-admin popebot-telegram-status
             echo "POPEBOT_START_FIX=PASS"
+            exit 0
+          fi
+
+
+          if [ "$COMMAND" = "/factory software-factory-access-check" ]; then
+            set -Eeuo pipefail
+            echo "SOFTWARE_FACTORY_ACCESS_CHECK — READ ONLY"
+            echo "HOST=$(hostname -s) USER=$(id -un)"
+            TARGET="git@github.com:yahea365/software-factory.git"
+            HTTPS="https://github.com/yahea365/software-factory.git"
+            if [ -d /home/imi-runner/software-factory/.git ]; then
+              echo "LOCAL_REPO=PRESENT"
+              git -C /home/imi-runner/software-factory rev-parse HEAD
+              git -C /home/imi-runner/software-factory status --short
+            else
+              echo "LOCAL_REPO=ABSENT"
+            fi
+            if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8" git ls-remote "$TARGET" refs/heads/feat/production-mvp >/dev/null 2>&1; then
+              echo "PRIVATE_REPO_SSH_READ=OK"
+            else
+              echo "PRIVATE_REPO_SSH_READ=DENIED_OR_UNAVAILABLE"
+            fi
+            if GIT_TERMINAL_PROMPT=0 git -c credential.interactive=never ls-remote "$HTTPS" refs/heads/feat/production-mvp >/dev/null 2>&1; then
+              echo "PRIVATE_REPO_HTTPS_READ=OK"
+            else
+              echo "PRIVATE_REPO_HTTPS_READ=DENIED_OR_UNAVAILABLE"
+            fi
+            echo "No files, credentials, permissions or services changed."
             exit 0
           fi
 

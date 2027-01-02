@@ -33,6 +33,18 @@ jobs:
           echo "OPENHANDS_LLM_API_KEY_IN_THIS_REPO=${{ secrets.OPENHANDS_LLM_API_KEY != '' }}"
           echo "OPENHANDS_CLOUD_API_KEY_IN_THIS_REPO=${{ secrets.OPENHANDS_CLOUD_API_KEY != '' }}"
           echo "GEMINI_API_KEY_IN_THIS_REPO=${{ secrets.GEMINI_API_KEY != '' }}"
+          echo "OLLAMA_HOST_API:"
+          if curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags -o /tmp/ollama-tags.json; then
+            python3 -c 'import json; d=json.load(open("/tmp/ollama-tags.json")); print("OLLAMA_HTTP=PASS"); print("OLLAMA_MODELS="+",".join(x.get("name","") for x in d.get("models",[])))'
+          else
+            echo "OLLAMA_HTTP=FAIL"
+          fi
+          echo "OLLAMA_LISTEN_SOCKET:"
+          ss -ltn 2>/dev/null | grep ':11434 ' || true
+          echo "OPENHANDS_TO_HOST_OLLAMA:"
+          docker exec openhands-agent-canvas python -c 'import urllib.request; u="http://172.17.0.1:11434/api/tags"; print("DOCKER_OLLAMA_HTTP="+str(urllib.request.urlopen(u,timeout=3).status))' 2>&1 || true
+          echo "SOFTWARE_FACTORY_GIT_AUTH:"
+          if git ls-remote https://github.com/yahea365/software-factory.git refs/heads/feat/production-mvp >/dev/null 2>&1; then echo "SOFTWARE_FACTORY_GIT=PASS"; else echo "SOFTWARE_FACTORY_GIT=FAIL"; fi
           echo "CLOUDFLARED_SERVICE:"
           systemctl show cloudflared -p ActiveState -p SubState -p FragmentPath 2>/dev/null | sed 's/^/  /' || true
           echo "TUNNEL_HOSTNAMES:"

@@ -87,25 +87,22 @@ jobs:
           # The OpenHands container shares this named volume at /projects.
           mkdir -p /tmp/openhands-git-auth
           AUTH_B64="$(printf 'x-access-token:%s' "$SOFTWARE_FACTORY_GH_TOKEN" | base64 -w0)"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
-          unset SOFTWARE_FACTORY_GH_TOKEN AUTH_B64
+          unset SOFTWARE_FACTORY_GH_TOKEN
+          AUTH_ENV_FILE="$(mktemp)"
+          chmod 600 "$AUTH_ENV_FILE"
+          printf 'GIT_CONFIG_COUNT=1\nGIT_CONFIG_KEY_0=http.extraheader\nGIT_CONFIG_VALUE_0=AUTHORIZATION: basic %s\n' "$AUTH_B64" > "$AUTH_ENV_FILE"
+          unset AUTH_B64
+          trap 'rm -f "$AUTH_ENV_FILE"' EXIT
 
-          if [ ! -d /var/lib/docker/volumes/openhands-projects/_data/software-factory/.git ]; then
-            docker run --rm -v openhands-projects:/projects alpine/git:latest \
-              clone --branch feat/production-mvp --single-branch \
-              https://github.com/yahea365/software-factory.git /projects/software-factory
+          if ! docker run --rm -v openhands-projects:/projects alpine/git:latest -C /projects/software-factory rev-parse --git-dir >/dev/null 2>&1; then
+            docker run --rm --env-file "$AUTH_ENV_FILE" -v openhands-projects:/projects alpine/git:latest clone --branch feat/production-mvp --single-branch https://github.com/yahea365/software-factory.git /projects/software-factory
           else
-            docker run --rm -v openhands-projects:/projects alpine/git:latest \
-              -C /projects/software-factory fetch origin feat/production-mvp
-            docker run --rm -v openhands-projects:/projects alpine/git:latest \
-              -C /projects/software-factory checkout feat/production-mvp
-            docker run --rm -v openhands-projects:/projects alpine/git:latest \
-              -C /projects/software-factory pull --ff-only origin feat/production-mvp
+            docker run --rm --env-file "$AUTH_ENV_FILE" -v openhands-projects:/projects alpine/git:latest -C /projects/software-factory fetch origin feat/production-mvp
+            docker run --rm -v openhands-projects:/projects alpine/git:latest -C /projects/software-factory checkout feat/production-mvp
+            docker run --rm --env-file "$AUTH_ENV_FILE" -v openhands-projects:/projects alpine/git:latest -C /projects/software-factory pull --ff-only origin feat/production-mvp
           fi
-          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
-
+          rm -f "$AUTH_ENV_FILE"
+          trap - EXIT
           KEY="$(docker exec openhands-agent-canvas sh -lc 'cat /home/openhands/.openhands/agent-canvas/api-key.txt')"
           TASK="${TASK_TEXT#/openhands-task }"
           export SESSION_KEY="$KEY" TASK

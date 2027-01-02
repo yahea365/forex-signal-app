@@ -47,7 +47,7 @@ jobs:
           python3 - "$SOURCE/.imi-commands/dispatch.json" "$COMMAND_MESSAGE" <<'PY'
           import json, pathlib, sys
           payload=json.loads(pathlib.Path(sys.argv[1]).read_text())
-          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: TELEGRAM_DISCOVERY":"telegram_discovery"}
+          allowed={"IMI_CMD: POPEBOT_INSPECT":"popebot_inspect","IMI_CMD: QWEN_AUDIT":"qwen_audit","IMI_CMD: REDQUEEN_INSTALL":"redqueen_install","IMI_CMD: TELEGRAM_DISCOVERY":"telegram_discovery","IMI_CMD: SOFTWARE_FACTORY_DEPLOY":"software_factory_deploy"}
           expected=allowed.get(sys.argv[2])
           if expected is None or payload != {"operation": expected}:
               raise SystemExit("Rejected: command marker does not exactly match the allowlisted commit message.")
@@ -225,6 +225,217 @@ jobs:
           echo "No redqueen init, service install, GitHub token creation, or worker launch was performed." | tee -a "$REPORT"
           echo "No IMI application files, databases, ELIA projects, or trading settings were modified."
           test -s "$REPORT"
+
+
+      - name: Deploy and verify the independent Software Factory
+        id: software_factory_deploy
+        if: github.event.head_commit.message == 'IMI_CMD: SOFTWARE_FACTORY_DEPLOY'
+        shell: bash
+        env:
+          FACTORY_GH_TOKEN: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
+          TELEGRAM_BOT_TOKEN_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_USER_ID_SECRET: ${{ secrets.TELEGRAM_OWNER_USER_ID }}
+          TELEGRAM_ALLOWED_USER_IDS_SECRET: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
+          FACTORY_LLM_API_KEY_SECRET: ${{ secrets.FACTORY_LLM_API_KEY }}
+          GEMINI_API_KEY_SECRET: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -Eeuo pipefail
+          REPORT="$RUNNER_TEMP/imi-command/SOFTWARE_FACTORY_DEPLOY_REPORT.txt"
+          mkdir -p "$RUNNER_TEMP/imi-command"
+          {
+            echo "INDEPENDENT SOFTWARE FACTORY DEPLOYMENT"
+            echo "UTC: $(date -u +%FT%TZ)"
+            echo "Runner: $(hostname -f 2>/dev/null || hostname)"
+            echo "User: $(id -un)"
+            echo "Target: yahea365/software-factory@feat/production-mvp"
+          } | tee "$REPORT"
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          test -n "$FACTORY_GH_TOKEN" || { echo "BLOCKED: SOFTWARE_FACTORY_GH_TOKEN secret is missing." | tee -a "$REPORT"; exit 21; }
+
+          ASKPASS="$RUNNER_TEMP/imi-command/factory-git-askpass.sh"
+          cat > "$ASKPASS" <<'ASK'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' 'x-access-token' ;;
+            *Password*) printf '%s\n' "$FACTORY_GH_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASK
+          chmod 700 "$ASKPASS"
+          export GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0
+          SRC="$RUNNER_TEMP/software-factory-source"
+          rm -rf "$SRC"
+          git clone --depth 1 --branch feat/production-mvp https://github.com/yahea365/software-factory.git "$SRC" >> "$REPORT" 2>&1
+          unset GIT_ASKPASS FACTORY_GH_TOKEN
+          rm -f "$ASKPASS"
+          SHA="$(git -C "$SRC" rev-parse HEAD)"
+          echo "SOURCE_COMMIT=$SHA" | tee -a "$REPORT"
+
+          python3 - <<'PY'
+          import sys
+          if sys.version_info < (3,11): raise SystemExit("Python 3.11+ required")
+          print("PYTHON="+sys.version.split()[0])
+          PY
+          VENV="$RUNNER_TEMP/software-factory-venv"
+          python3 -m venv "$VENV"
+          "$VENV/bin/python" -m pip install --upgrade pip ruff >> "$REPORT" 2>&1
+          "$VENV/bin/python" -m pip install -e "$SRC" >> "$REPORT" 2>&1
+          cd "$SRC"
+          "$VENV/bin/ruff" check --select E9,F factory_core tests scripts | tee -a "$REPORT"
+          "$VENV/bin/python" -m unittest discover -s tests -v 2>&1 | tee -a "$REPORT"
+          "$VENV/bin/python" scripts/smoke_test.py 2>&1 | tee -a "$REPORT"
+          echo "FULL_TEST_SUITE=PASS" | tee -a "$REPORT"
+          echo "SMOKE_TEST=PASS" | tee -a "$REPORT"
+
+          BASE="$HOME/.local/opt/software-factory"
+          DATA="$HOME/.local/share/software-factory"
+          CONFIG="$HOME/.config/software-factory/runtime.env"
+          mkdir -p "$BASE/releases" "$DATA/db" "$DATA/projects" "$DATA/workspaces" "$(dirname "$CONFIG")" "$HOME/.config/systemd/user" "$HOME/.local/backups/software-factory"
+          chmod 700 "$DATA" "$(dirname "$CONFIG")"
+          if find "$DATA" -mindepth 1 -print -quit | grep -q .; then
+            tar -czf "$HOME/.local/backups/software-factory/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C "$HOME/.local/share" software-factory
+          fi
+          RELEASE="$BASE/releases/$SHA"
+          if [ ! -d "$RELEASE" ]; then mkdir "$RELEASE"; cp -a "$SRC/." "$RELEASE/"; fi
+          python3 -m venv "$RELEASE/.venv"
+          "$RELEASE/.venv/bin/python" -m pip install --upgrade pip >> "$REPORT" 2>&1
+          "$RELEASE/.venv/bin/python" -m pip install -e "$RELEASE" >> "$REPORT" 2>&1
+
+          export CONFIG
+          export TELEGRAM_BOT_TOKEN_SECRET TELEGRAM_OWNER_USER_ID_SECRET TELEGRAM_ALLOWED_USER_IDS_SECRET
+          export FACTORY_LLM_API_KEY_SECRET GEMINI_API_KEY_SECRET
+          python3 - <<'PY'
+          import os, pathlib, tempfile
+          p=pathlib.Path(os.environ["CONFIG"])
+          vals={}
+          if p.exists():
+              for line in p.read_text().splitlines():
+                  if line.strip() and not line.lstrip().startswith("#") and "=" in line:
+                      k,v=line.split("=",1); vals[k.strip()]=v.strip().strip('"').strip("'")
+          def choose(*names):
+              for n in names:
+                  v=os.environ.get(n,"").strip()
+                  if v: return v
+              return ""
+          vals["TELEGRAM_BOT_TOKEN"]=choose("TELEGRAM_BOT_TOKEN_SECRET") or vals.get("TELEGRAM_BOT_TOKEN","")
+          vals["TELEGRAM_OWNER_USER_ID"]=choose("TELEGRAM_OWNER_USER_ID_SECRET") or vals.get("TELEGRAM_OWNER_USER_ID","")
+          vals["TELEGRAM_ALLOWED_USER_IDS"]=choose("TELEGRAM_ALLOWED_USER_IDS_SECRET") or vals.get("TELEGRAM_ALLOWED_USER_IDS","")
+          vals["FACTORY_LLM_API_KEY"]=choose("FACTORY_LLM_API_KEY_SECRET","GEMINI_API_KEY_SECRET") or vals.get("FACTORY_LLM_API_KEY","")
+          vals.update({
+            "FACTORY_LLM_BASE_URL": vals.get("FACTORY_LLM_BASE_URL","https://generativelanguage.googleapis.com/v1beta/openai"),
+            "FACTORY_LLM_MODEL": vals.get("FACTORY_LLM_MODEL","gemini-3.8-flash"),
+            "FACTORY_LLM_ENABLED": "1" if vals["FACTORY_LLM_API_KEY"] else "0",
+            "FACTORY_DB_PATH": str(pathlib.Path.home()/".local/share/software-factory/db/factory.sqlite3"),
+            "FACTORY_PROJECTS_DIR": str(pathlib.Path.home()/".local/share/software-factory/projects"),
+            "FACTORY_WORKSPACE_DIR": str(pathlib.Path.home()/".local/share/software-factory/workspaces"),
+            "FACTORY_MAX_WORKERS": "2",
+          })
+          for k,v in vals.items():
+              if "\n" in v or "\r" in v: raise SystemExit("Invalid newline in "+k)
+          fd,tmp=tempfile.mkstemp(prefix=".runtime.env.",dir=p.parent,text=True)
+          try:
+              with os.fdopen(fd,"w") as f:
+                  for k,v in sorted(vals.items()): f.write(f"{k}={v}\n")
+                  f.flush(); os.fsync(f.fileno())
+              os.chmod(tmp,0o600); os.replace(tmp,p)
+          finally:
+              if os.path.exists(tmp): os.unlink(tmp)
+          print("TELEGRAM_CREDENTIALS="+("PRESENT" if vals["TELEGRAM_BOT_TOKEN"] and (vals["TELEGRAM_OWNER_USER_ID"] or vals["TELEGRAM_ALLOWED_USER_IDS"]) else "MISSING"))
+          print("GEMINI_CREDENTIAL="+("PRESENT" if vals["FACTORY_LLM_API_KEY"] else "MISSING"))
+          print("SECRETS=REDACTED")
+          PY
+          chmod 600 "$CONFIG"
+          ln -s "$RELEASE" "$BASE/current.next"
+          mv -Tf "$BASE/current.next" "$BASE/current"
+          CURRENT="$BASE/current"
+          UNITDIR="$HOME/.config/systemd/user"
+          cat > "$UNITDIR/software-factory-api.service" <<EOF
+          [Unit]
+          Description=Software Factory local API
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          WorkingDirectory=$CURRENT
+          EnvironmentFile=$CONFIG
+          ExecStart=$CURRENT/.venv/bin/factory serve --host 127.0.0.1 --port 18080
+          Restart=on-failure
+          RestartSec=5
+          NoNewPrivileges=true
+          PrivateTmp=true
+          [Install]
+          WantedBy=default.target
+          EOF
+          systemctl --user daemon-reload
+          systemctl --user enable --now software-factory-api.service
+          for i in $(seq 1 30); do
+            if curl --fail --silent --show-error --max-time 2 http://127.0.0.1:18080/health -o "$RUNNER_TEMP/factory-health.json"; then break; fi
+            sleep 2
+          done
+          python3 - "$RUNNER_TEMP/factory-health.json" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d.get("status")=="ok" and d.get("service")=="software-factory", d
+          print("FACTORY_API_HEALTH=PASS")
+          PY
+          systemctl --user is-active --quiet software-factory-api.service
+          echo "FACTORY_API_BIND=127.0.0.1:18080" | tee -a "$REPORT"
+          echo "FACTORY_API_SERVICE=ACTIVE" | tee -a "$REPORT"
+          echo "FACTORY_RELEASE=$SHA" | tee -a "$REPORT"
+
+          set -a
+          . "$CONFIG"
+          set +a
+          if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && { [ -n "${TELEGRAM_OWNER_USER_ID:-}" ] || [ -n "${TELEGRAM_ALLOWED_USER_IDS:-}" ]; }; then
+            python3 - <<'PY'
+          import json,os,urllib.request
+          token=os.environ["TELEGRAM_BOT_TOKEN"]
+          for method in ("getMe","getWebhookInfo"):
+              with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/{method}",timeout=15) as r: d=json.load(r)
+              if not d.get("ok"): raise SystemExit("Telegram "+method+" failed")
+              if method=="getMe": print("TELEGRAM_BOT_API=PASS username="+d["result"].get("username","unknown"))
+              elif d["result"].get("url"): raise SystemExit("Webhook exists; refusing to replace it or start competing polling.")
+          PY
+            cat > "$UNITDIR/software-factory-telegram.service" <<EOF
+          [Unit]
+          Description=Software Factory Telegram control centre and worker
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          Type=simple
+          WorkingDirectory=$CURRENT
+          EnvironmentFile=$CONFIG
+          ExecStart=$CURRENT/.venv/bin/factory telegram serve
+          Restart=on-failure
+          RestartSec=10
+          NoNewPrivileges=true
+          PrivateTmp=true
+          [Install]
+          WantedBy=default.target
+          EOF
+            systemctl --user daemon-reload
+            systemctl --user enable --now software-factory-telegram.service
+            systemctl --user is-active --quiet software-factory-telegram.service
+            echo "TELEGRAM_WORKER_SERVICE=ACTIVE" | tee -a "$REPORT"
+          else
+            echo "TELEGRAM_WORKER_SERVICE=BLOCKED_MISSING_BOT_TOKEN_OR_OWNER_ALLOWLIST" | tee -a "$REPORT"
+          fi
+
+          if [ -n "${FACTORY_LLM_API_KEY:-}" ]; then
+            "$CURRENT/.venv/bin/python" - <<'PY'
+          from factory_core.llm.registry import ModelGateway
+          g=ModelGateway.from_env()
+          r=g.complete("software_architect","deployment connectivity check","Reply with exactly OK.",max_tokens=8)
+          if not r.ok: raise SystemExit("Gemini live request failed: "+(r.error or "unknown error"))
+          print("GEMINI_LIVE_TEST=PASS provider="+str(r.response.provider)+" model="+str(r.response.model))
+          PY
+          else
+            echo "GEMINI_LIVE_TEST=BLOCKED_MISSING_CREDENTIAL" | tee -a "$REPORT"
+          fi
+          echo "Persistent project and database data: $DATA" | tee -a "$REPORT"
+          echo "Backups: $HOME/.local/backups/software-factory" | tee -a "$REPORT"
+          echo "API is loopback-only; no public unauthenticated endpoint was exposed." | tee -a "$REPORT"
 
       - name: Upload command evidence
         if: always()

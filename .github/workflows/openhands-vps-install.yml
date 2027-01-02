@@ -2,6 +2,8 @@ name: OpenHands Self-Hosted on azar VPS
 
 on:
   workflow_dispatch:
+  issue_comment:
+    types: [created]
   push:
     branches: [main]
     paths:
@@ -12,6 +14,7 @@ permissions:
 
 jobs:
   install-openhands:
+    if: github.event_name == 'push' || (github.event_name == 'issue_comment' && github.actor == 'yahea365' && github.event.comment.author_association == 'OWNER' && github.event.comment.body == '/openhands-vps-install')
     runs-on: [self-hosted, linux, x64, azar-vps]
     timeout-minutes: 25
     steps:

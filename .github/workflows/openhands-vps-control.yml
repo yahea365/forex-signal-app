@@ -1,0 +1,33 @@
+name: OpenHands VPS Control Bridge
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  openhands-status:
+    if: github.event.issue.pull_request != null && github.actor == 'yahea365' && github.event.comment.author_association == 'OWNER' && github.event.comment.body == '/openhands-status'
+    runs-on: [self-hosted, linux, x64, azar-vps]
+    timeout-minutes: 3
+    steps:
+      - name: Verify local OpenHands and inspect model readiness
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          docker inspect -f '{{.State.Running}}' openhands-agent-canvas | grep -qx true
+          KEY="$(docker exec openhands-agent-canvas sh -lc 'cat /home/openhands/.openhands/agent-canvas/api-key.txt')"
+          test -n "$KEY"
+          BASE="http://127.0.0.1:8020"
+          echo "OPENHANDS_CONTAINER=RUNNING"
+          echo "OPENHANDS_UI_HTTP=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/canvas")"
+          echo "AGENT_SERVER_INFO:"
+          curl -fsS "$BASE/server_info" -H "X-Session-API-Key: $KEY" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps({k:d.get(k) for k in ("version","uptime","tools","agent_server_version") if k in d},ensure_ascii=False))'
+          echo "LLM_PROVIDERS:"
+          curl -fsS "$BASE/api/llm/providers" -H "X-Session-API-Key: $KEY" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(json.dumps(d,ensure_ascii=False)[:4000])'
+          echo "FACTORY_LLM_API_KEY_IN_THIS_REPO=${{ secrets.FACTORY_LLM_API_KEY != '' }}"
+          echo "STATUS_RESULT=PASS"

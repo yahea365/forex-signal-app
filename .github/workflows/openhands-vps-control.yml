@@ -71,33 +71,55 @@ jobs:
   run-openhands-task:
     if: github.event.issue.pull_request != null && github.actor == 'yahea365' && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, '/openhands-task ')
     runs-on: [self-hosted, linux, x64, azar-vps]
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
-      - name: Start task in the self-hosted OpenHands agent
+      - name: Prepare private factory workspace and start local OpenHands with Ollama
         shell: bash
         env:
           TASK_TEXT: ${{ github.event.comment.body }}
-          OPENHANDS_LLM_API_KEY: ${{ secrets.OPENHANDS_LLM_API_KEY }}
+          SOFTWARE_FACTORY_GH_TOKEN: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
           test "$(hostname -s)" = "azar"
-          if [ -z "$OPENHANDS_LLM_API_KEY" ]; then
-            echo "OPENHANDS_LLM_API_KEY_MISSING"
-            echo "Add the existing OpenHands LLM API Key as repository secret OPENHANDS_LLM_API_KEY."
-            exit 2
+          test -n "$SOFTWARE_FACTORY_GH_TOKEN" || { echo "SOFTWARE_FACTORY_GH_TOKEN_MISSING"; exit 2; }
+
+          # The OpenHands container shares this named volume at /projects.
+          mkdir -p /tmp/openhands-git-auth
+          AUTH_B64="$(printf 'x-access-token:%s' "$SOFTWARE_FACTORY_GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_B64"
+          unset SOFTWARE_FACTORY_GH_TOKEN AUTH_B64
+
+          if [ ! -d /var/lib/docker/volumes/openhands-projects/_data/software-factory/.git ]; then
+            docker run --rm -v openhands-projects:/projects alpine/git:latest \
+              clone --branch feat/production-mvp --single-branch \
+              https://github.com/yahea365/software-factory.git /projects/software-factory
+          else
+            docker run --rm -v openhands-projects:/projects alpine/git:latest \
+              -C /projects/software-factory fetch origin feat/production-mvp
+            docker run --rm -v openhands-projects:/projects alpine/git:latest \
+              -C /projects/software-factory checkout feat/production-mvp
+            docker run --rm -v openhands-projects:/projects alpine/git:latest \
+              -C /projects/software-factory pull --ff-only origin feat/production-mvp
           fi
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+
           KEY="$(docker exec openhands-agent-canvas sh -lc 'cat /home/openhands/.openhands/agent-canvas/api-key.txt')"
           TASK="${TASK_TEXT#/openhands-task }"
           export SESSION_KEY="$KEY" TASK
+          # Confirm that the container can reach the host Ollama endpoint before creating an agent.
+          docker exec openhands-agent-canvas python -c 'import urllib.request; print("OLLAMA_CONTAINER_HTTP="+str(urllib.request.urlopen("http://172.17.0.1:11434/api/tags",timeout=8).status))'
           python3 - <<'PY'
           import json, os, urllib.request
           payload = {
               "agent": {
                   "kind": "Agent",
                   "llm": {
-                      "model": "openhands/deepseek-v4-flash",
-                      "api_key": os.environ["OPENHANDS_LLM_API_KEY"],
+                      "model": "ollama/qwen2.5-coder:3b",
+                      "api_key": "ollama",
+                      "base_url": "http://172.17.0.1:11434",
                   },
                   "tools": [
                       {"name": "terminal"},
@@ -105,7 +127,7 @@ jobs:
                       {"name": "task_tracker"},
                   ],
               },
-              "workspace": {"kind": "LocalWorkspace", "working_dir": "/projects"},
+              "workspace": {"kind": "LocalWorkspace", "working_dir": "/projects/software-factory"},
               "initial_message": {
                   "content": [{"type": "text", "text": os.environ["TASK"]}],
                   "run": True,
@@ -129,9 +151,10 @@ jobs:
               raise
           conversation_id = result.get("id")
           if not conversation_id:
-              print("OPENHANDS_UNEXPECTED_RESPONSE=" + json.dumps(result)[:1500])
+              print("OPENHANDS_UNEXPECTED_RESPONSE=" + json.dumps(result)[:1000])
               raise SystemExit(1)
           print("OPENHANDS_TASK_STARTED=PASS")
           print("CONVERSATION_ID=" + conversation_id)
-          print("LOCAL_URL=http://127.0.0.1:8020/conversations/" + conversation_id)
+          print("WORKSPACE=/projects/software-factory")
+          print("MODEL=ollama/qwen2.5-coder:3b")
           PY

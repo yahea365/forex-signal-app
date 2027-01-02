@@ -35,10 +35,17 @@ jobs:
           echo "GEMINI_API_KEY_IN_THIS_REPO=${{ secrets.GEMINI_API_KEY != '' }}"
           echo "OLLAMA_HOST_API:"
           if curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags -o /tmp/ollama-tags.json; then
-            python3 -c 'import json; d=json.load(open("/tmp/ollama-tags.json")); print("OLLAMA_HTTP=PASS"); print("OLLAMA_MODELS="+",".join(x.get("name","") for x in d.get("models",[])))'
+            OLLAMA_MODELS="$(python3 -c 'import json; d=json.load(open("/tmp/ollama-tags.json")); print(",".join(x.get("name","") for x in d.get("models",[])))')"
+            echo "OLLAMA_HTTP=PASS MODELS=$OLLAMA_MODELS"
+            echo "OLLAMA_HTTP=PASS MODELS=$OLLAMA_MODELS" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "OLLAMA_HTTP=FAIL"
+            echo "OLLAMA_HTTP=FAIL" >> "$GITHUB_STEP_SUMMARY"
           fi
+          echo "OLLAMA_SERVICE=$(systemctl is-active ollama 2>/dev/null || true)"
+          echo "OLLAMA_SERVICE=$(systemctl is-active ollama 2>/dev/null || true)" >> "$GITHUB_STEP_SUMMARY"
+          echo "OLLAMA_SOCKET=$(ss -ltn 2>/dev/null | grep ':11434 ' | tr '\n' ' ' || true)"
+          echo "OLLAMA_SOCKET=$(ss -ltn 2>/dev/null | grep ':11434 ' | tr '\n' ' ' || true)" >> "$GITHUB_STEP_SUMMARY"
           echo "OLLAMA_LISTEN_SOCKET:"
           ss -ltn 2>/dev/null | grep ':11434 ' || true
           echo "OPENHANDS_TO_HOST_OLLAMA:"

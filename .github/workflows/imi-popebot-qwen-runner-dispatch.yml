@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   dispatch:
-    runs-on: [self-hosted, imi-dedicated2]
+    runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 360
     steps:
       - name: Checkout the exact command commit in an isolated workspace
@@ -37,6 +37,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(id -un)" = "imi-runner"
+          test "$RUNNER_NAME" = "IMI-RUNNER"
           HOST_SHORT="$(hostname -s)"
           HOST_FQDN="$(hostname -f 2>/dev/null || hostname)"
           test "$HOST_SHORT" = "azar" || test "$HOST_FQDN" = "azar.win2612211"
@@ -227,12 +228,16 @@ jobs:
           test -s "$REPORT"
 
 
+      - name: Set up Python 3.11 for the factory runtime
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
       - name: Deploy and verify the independent Software Factory
         id: software_factory_deploy
         if: github.event.head_commit.message == 'IMI_CMD: SOFTWARE_FACTORY_DEPLOY'
         shell: bash
         env:
-          FACTORY_GH_TOKEN: ${{ secrets.SOFTWARE_FACTORY_GH_TOKEN }}
           TELEGRAM_BOT_TOKEN_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_OWNER_USER_ID_SECRET: ${{ secrets.TELEGRAM_OWNER_USER_ID }}
           TELEGRAM_ALLOWED_USER_IDS_SECRET: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
@@ -251,24 +256,9 @@ jobs:
           } | tee "$REPORT"
           test "$(id -un)" = "imi-runner"
           test "$(hostname -s)" = "azar"
-          test -n "$FACTORY_GH_TOKEN" || { echo "BLOCKED: SOFTWARE_FACTORY_GH_TOKEN secret is missing." | tee -a "$REPORT"; exit 21; }
-
-          ASKPASS="$RUNNER_TEMP/imi-command/factory-git-askpass.sh"
-          cat > "$ASKPASS" <<'ASK'
-          #!/bin/sh
-          case "$1" in
-            *Username*) printf '%s\n' 'x-access-token' ;;
-            *Password*) printf '%s\n' "$FACTORY_GH_TOKEN" ;;
-            *) exit 1 ;;
-          esac
-          ASK
-          chmod 700 "$ASKPASS"
-          export GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0
           SRC="$RUNNER_TEMP/software-factory-source"
           rm -rf "$SRC"
           git clone --depth 1 --branch feat/production-mvp https://github.com/yahea365/software-factory.git "$SRC" >> "$REPORT" 2>&1
-          unset GIT_ASKPASS FACTORY_GH_TOKEN
-          rm -f "$ASKPASS"
           SHA="$(git -C "$SRC" rev-parse HEAD)"
           echo "SOURCE_COMMIT=$SHA" | tee -a "$REPORT"
 

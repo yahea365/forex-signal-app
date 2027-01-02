@@ -47,7 +47,13 @@ jobs:
           echo "OLLAMA_SOCKET=$(ss -ltn 2>/dev/null | grep ':11434 ' | tr '\n' ' ' || true)"
           echo "OLLAMA_SOCKET=$(ss -ltn 2>/dev/null | grep ':11434 ' | tr '\n' ' ' || true)" >> "$GITHUB_STEP_SUMMARY"
           echo "OLLAMA_LISTEN_SOCKET:"
-          ss -ltn 2>/dev/null | grep ':11434 ' || true
+          ss -ltnp 2>/dev/null | grep ':11434 ' || true
+          echo "OLLAMA_SYSTEMD_CONFIG:"
+          systemctl show ollama -p Environment -p ExecStart 2>/dev/null || true
+          echo "DOCKER0_ADDRESS:"
+          ip -4 addr show docker0 2>/dev/null || true
+          echo "HOST_GATEWAY_OLLAMA_TEST:"
+          curl -sS -o /dev/null -w "HOST_GATEWAY_HTTP=%{http_code}\n" --max-time 3 http://172.17.0.1:11434/api/tags || true
           echo "OPENHANDS_TO_HOST_OLLAMA:"
           GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' openhands-agent-canvas)"
           echo "DOCKER_GATEWAY=$GW"

@@ -59,6 +59,8 @@ jobs:
           echo "DOCKER_GATEWAY=$GW"
           echo "HOST_NETWORK_TEST:"
           docker run --rm --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import urllib.request; print("HOST_NET_OLLAMA_HTTP="+str(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=5).status))' 2>&1 || echo "HOST_NET_OLLAMA_FAIL"
+          echo "OPENHANDS_DOCKER_NETWORK:"
+          docker inspect -f 'MODE={{.HostConfig.NetworkMode}} NETWORKS={{json .NetworkSettings.Networks}}' openhands-agent-canvas
           echo "OPENHANDS_CONTAINER_CMD:"
           docker inspect -f 'PATH={{.Path}} ARGS={{json .Args}}' openhands-agent-canvas
           echo "SOFTWARE_FACTORY_GIT_AUTH:"

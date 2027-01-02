@@ -746,13 +746,20 @@ jobs:
             echo "HOST=$(hostname -s) USER=$(id -un)"
             TARGET="git@github.com:yahea365/software-factory.git"
             HTTPS="https://github.com/yahea365/software-factory.git"
-            if [ -d /home/imi-runner/software-factory/.git ]; then
+            ROOT="/home/imi-runner/software-factory"
+            if [ -d "$ROOT/.git" ]; then
               echo "LOCAL_REPO=PRESENT"
-              git -C /home/imi-runner/software-factory rev-parse HEAD
-              git -C /home/imi-runner/software-factory status --short
+              echo "DEPLOYED_COMMIT=$(git -C "$ROOT" rev-parse HEAD)"
+              git -C "$ROOT" status --short
             else
               echo "LOCAL_REPO=ABSENT"
+              exit 10
             fi
+            test -x "$ROOT/.venv/bin/factory" && echo "FACTORY_CLI=INSTALLED"
+            echo "API_SERVICE=$(systemctl --user is-active software-factory-api.service 2>/dev/null || true)"
+            echo "API_BIND=$(ss -ltn 2>/dev/null | grep '127.0.0.1:8092' || true)"
+            echo "API_HEALTH=$(curl -fsS --max-time 5 http://127.0.0.1:8092/health)"
+            echo "TELEGRAM_WORKER=NOT_STARTED"
             if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8" git ls-remote "$TARGET" refs/heads/feat/production-mvp >/dev/null 2>&1; then
               echo "PRIVATE_REPO_SSH_READ=OK"
             else

@@ -52,7 +52,12 @@ jobs:
           systemctl show ollama -p Environment -p ExecStart 2>/dev/null || true
           echo "DOCKER0_ADDRESS:"
           ip -4 addr show docker0 2>/dev/null || true
-          echo "HOST_GATEWAY_OLLAMA_TEST:"
+          echo "FIREWALL_DIAGNOSTICS:"
+          (sudo -n iptables -S INPUT 2>/dev/null || iptables -S INPUT 2>/dev/null || true) | head -40
+          (sudo -n iptables -S DOCKER-USER 2>/dev/null || iptables -S DOCKER-USER 2>/dev/null || true) | head -40
+          echo "SUDO_CAPABILITIES:"
+          sudo -n -l 2>/dev/null | head -30 || true
+                    echo "HOST_GATEWAY_OLLAMA_TEST:"
           curl -sS -o /dev/null -w "HOST_GATEWAY_HTTP=%{http_code}\n" --max-time 3 http://172.17.0.1:11434/api/tags || true
           echo "OPENHANDS_TO_HOST_OLLAMA:"
           GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' openhands-agent-canvas)"

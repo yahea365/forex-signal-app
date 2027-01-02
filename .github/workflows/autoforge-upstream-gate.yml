@@ -1,0 +1,88 @@
+name: AutoForge upstream compatibility gate
+
+on:
+  push:
+    branches:
+      - imi/autoforge-controller-sandbox-20261229
+    paths:
+      - .github/workflows/autoforge-upstream-gate.yml
+      - docs/autoforge-sandbox/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoforge-upstream-gate
+  cancel-in-progress: false
+
+jobs:
+  upstream-checks:
+    name: Pinned AutoForge checks (no agents, no secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout sandbox branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify scope and pinned source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "yahea365/forex-signal-app"
+          test "$GITHUB_REF" = "refs/heads/imi/autoforge-controller-sandbox-20261229"
+          echo "SCOPE=AUTOFORGE_SANDBOX_ONLY"
+          echo "NO_IMI_CHECKOUT=true"
+          echo "NO_SECRETS=true"
+          echo "NO_AGENT_EXECUTION=true"
+          echo "NO_VPS_ACCESS=true"
+          echo "NO_ELIA_CHANGES=true"
+          echo "AUTOFORGE_COMMIT=74ef889db550093a76f40887f2fc7332306e0e81"
+
+      - name: Checkout pinned AutoForge source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: iceboundrock/AutoForge
+          ref: 74ef889db550093a76f40887f2fc7332306e0e81
+          path: autoforge-upstream
+          persist-credentials: false
+
+      - name: Set up Python and uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: autoforge-upstream/uv.lock
+
+      - name: Run upstream locked checks
+        working-directory: autoforge-upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --locked --group dev
+          make check
+
+      - name: Install bubblewrap on disposable GitHub-hosted runner
+        run: sudo apt-get update --quiet && sudo apt-get install --yes --quiet --no-install-recommends bubblewrap
+
+      - name: Measure and test the real sandbox backend
+        working-directory: autoforge-upstream
+        run: make test-sandbox-measured
+
+      - name: Publish safety receipt
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## AutoForge sandbox receipt"
+            echo "- Upstream commit: `74ef889db550093a76f40887f2fc7332306e0e81`"
+            echo "- Upstream make check: see preceding step"
+            echo "- Real sandbox backend: measured; see preceding step and its host capability summary"
+            echo "- Worker agents executed: no"
+            echo "- GitHub credentials passed to agents: no"
+            echo "- IMI VPS accessed: no"
+            echo "- ELIA projects modified: no"
+            echo "- Merge/deploy performed: no"
+          } >> "$GITHUB_STEP_SUMMARY"

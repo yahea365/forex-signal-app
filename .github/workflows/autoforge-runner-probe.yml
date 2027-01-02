@@ -1,0 +1,87 @@
+name: AutoForge IMI runner capability probe
+
+on:
+  # Manual only: never schedule this read-only inventory on PR updates or pushes.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoforge-runner-probe
+  cancel-in-progress: false
+
+jobs:
+  readonly-probe:
+    name: Read-only probe on existing IMI self-hosted runner
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Verify repository and runner identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "yahea365/forex-signal-app"
+          HEAD_BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          test "$HEAD_BRANCH" = "imi/autoforge-controller-sandbox-20261229"
+          test "$(id -un)" = "imi-runner"
+          HOST="$(hostname -s)"
+          test "$HOST" = "azar"
+          echo "runner_user=$(id -un)"
+          echo "hostname_short=$HOST"
+          echo "kernel=$(uname -r)"
+          echo "os=$( . /etc/os-release && echo "$PRETTY_NAME" )"
+          echo "repo_workspace=$GITHUB_WORKSPACE"
+
+      - name: Read-only capability inventory
+        shell: bash
+        run: |
+          set -u
+          echo "## Runner capability probe"
+          echo "### System"
+          uname -a
+          df -h /
+          free -h
+          echo "### Runtime tools"
+          for c in python3 python3.11 python3.12 uv git gh docker podman popebot ollama; do
+            if command -v "$c" >/dev/null 2>&1; then
+              printf '%s: ' "$c"
+              command -v "$c"
+              case "$c" in
+                python3|python3.11|python3.12) "$c" --version 2>&1 || true ;;
+                uv) uv --version 2>&1 || true ;;
+                git) git --version 2>&1 || true ;;
+                gh) gh --version 2>&1 | head -n 1 || true ;;
+                docker) docker --version 2>&1 || true ;;
+                podman) podman --version 2>&1 || true ;;
+                popebot) popebot --version 2>&1 || true ;;
+                ollama) ollama --version 2>&1 || true ;;
+              esac
+            else
+              echo "$c: NOT_FOUND"
+            fi
+          done
+          echo "### Ollama local API"
+          if command -v curl >/dev/null 2>&1; then
+            curl --max-time 3 -fsS http://127.0.0.1:11434/api/tags || echo "OLLAMA_API_UNAVAILABLE"
+          else
+            echo "curl: NOT_FOUND"
+          fi
+          echo "### Existing checkout"
+          if test -d /opt/imi/repo/independent_market_intelligence/.git; then
+            git -C /opt/imi/repo/independent_market_intelligence rev-parse --show-toplevel
+            git -C /opt/imi/repo/independent_market_intelligence branch --show-current
+            git -C /opt/imi/repo/independent_market_intelligence status --short
+          else
+            echo "IMI_CHECKOUT_NOT_FOUND"
+          fi
+          echo "### AutoForge sandbox paths"
+          for p in /opt/imi/autoforge-sandbox /home/imi-runner/autoforge-sandbox; do
+            if test -e "$p"; then echo "$p: EXISTS"; else echo "$p: ABSENT"; fi
+          done
+          echo "### Safety"
+          echo "No package installation performed."
+          echo "No files changed."
+          echo "No services restarted."
+          echo "No agents executed."
+          echo "No secrets read."

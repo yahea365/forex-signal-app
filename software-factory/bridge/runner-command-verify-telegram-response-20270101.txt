@@ -1,0 +1,1 @@
+Verify the deployed Telegram response adapter mounts and imports in the active Popebot event-handler; check direct health endpoints only.

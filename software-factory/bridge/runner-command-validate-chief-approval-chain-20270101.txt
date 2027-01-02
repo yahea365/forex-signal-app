@@ -1,0 +1,1 @@
+Validate the complete Bridge state chain: implementation completion, independent audit/QA PASS, then Chief approval to READY_FOR_MERGE.

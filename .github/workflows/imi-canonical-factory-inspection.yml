@@ -1,0 +1,760 @@
+# Prepare the native Popebot Factory command mount without restarting the live container
+# Inspect the existing restricted admin wrapper help and status only
+# Deploy multi-project Bridge API with backup and rollback
+# Dry-run full multi-project and agent-job schema migration on a live DB copy
+# Inspect native job status exports
+# Inspect native agent-job launch contracts
+# Read-only inspection of native Popebot job APIs
+# Inspect Popebot native agent-job API without changing runtime
+# Dry-run multi-project schema migration against a consistent database copy
+# Read-only Popebot runtime and permission checks
+# Inspect native Bridge and Popebot integration; read-only
+# Owner-authorized production patch: backup, deploy, smoke-test, rollback on failure
+# Execute only the allowlisted python-smoke build for this command commit
+# Owner-authorized read-only VPS discovery
+# Admin privilege discovery for controlled Bridge deployment
+name: IMI Canonical Factory VPS Inspection
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - ".github/workflows/imi-canonical-factory-inspection.yml"
+      - "software-factory/canonical/**"
+      - "software-factory/bridge/**"
+      - "software-factory/popebot/**"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: [self-hosted, linux, x64, azar-vps]
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact command commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Test canonical Factory scripts in an isolated temporary root
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash software-factory/canonical/tests/test_factoryctl.sh
+          python3 -m py_compile software-factory/bridge/server.py software-factory/bridge/factory_api.py software-factory/v2/current/software_factory_v2/engine.py software-factory/v2/current/software_factory_v2/task_manifest.py
+          PYTHONPATH=software-factory/v2/current:software-factory/bridge python3 -m unittest discover -s software-factory/bridge/tests -p 'test_*.py' -v
+          PYTHONPATH=software-factory/v2/current python3 -m unittest discover -s software-factory/v2/current/software_factory_v2 -p 'test_factory_project_engine.py' -v
+          node --check software-factory/popebot/tools/create-agent-job.js
+          node --check software-factory/popebot/commands/factory.js
+          node --check software-factory/popebot/telegram.js
+          node --check software-factory/popebot/telegram-response.js
+          node --check software-factory/popebot/tools/create-agent-job.js
+          node --check software-factory/popebot/factory-completion.js
+          node --test software-factory/popebot/tests/factory-command.test.mjs
+          node --test software-factory/popebot/tests/telegram-response.test.mjs
+          node --test software-factory/popebot/tests/factory-completion.test.mjs
+      - name: Inspect canonical Factory and Popebot runtime (read-only)
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          echo "=== RUNNER IDENTITY ==="
+          printf 'user=%s host=%s groups=%s\n' "$(id -un)" "$(hostname -f)" "$(id -nG)"
+          echo "=== CANONICAL FACTORY ROOT ==="
+          for p in /opt/imi/factory /opt/imi/factory/factoryctl /opt/imi/factory/logs; do
+            if [ -e "$p" ]; then
+              stat -c 'type=%F owner=%U group=%G mode=%a size=%s path=%n' "$p"
+              namei -l "$p" | tail -8
+            else
+              echo "MISSING $p"
+            fi
+          done
+          echo "=== CANONICAL FACTORY FILE INVENTORY ==="
+          find /opt/imi/factory -maxdepth 4 -type f \
+            ! -path '*/.git/*' ! -path '*/__pycache__/*' \
+            ! -name '.env' ! -name '.env.*' ! -iname '*secret*' ! -iname '*token*' \
+            -printf '%P\n' 2>/dev/null | sort | sed -n '1,250p' || true
+          echo "=== FACTORY SCRIPT FILE OWNERSHIP ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh 2>&1 || true
+          echo "=== IMI ADMIN HELP PROBE (READ ONLY) ==="
+          sudo -n /usr/local/sbin/imi-admin help 2>&1 || true
+          sudo -n /usr/local/sbin/imi-admin --help 2>&1 || true
+          echo "=== FACTORYCTL AND SCRIPT SOURCE ==="
+          for f in /opt/imi/factory/factoryctl /opt/imi/factory/create-project.sh /opt/imi/factory/build-test.sh /opt/imi/factory/run-project.sh; do
+            if [ -r "$f" ]; then
+              echo "--- $f"
+              sed -n '1,260p' "$f"
+            fi
+          done
+          echo "=== FACTORY CONFIG KEY NAMES ONLY ==="
+          if [ -r /opt/imi/factory/config/factory.env ]; then
+            sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' /opt/imi/factory/config/factory.env | sort | sed -n '1,100p'
+          else
+            echo "FACTORY_ENV_NOT_READABLE"
+          fi
+          echo "=== FACTORY GIT STATE ==="
+          if git -C /opt/imi/factory rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git -C /opt/imi/factory status --short --branch
+            git -C /opt/imi/factory rev-parse HEAD
+          else
+            echo "NOT_A_GIT_CHECKOUT"
+          fi
+          echo "=== FACTORYCTL HELP AND LIST (READ ONLY) ==="
+          /opt/imi/factory/factoryctl --help 2>&1 || true
+          /opt/imi/factory/factoryctl list 2>&1 || true
+          echo "=== POPEBOT PACKAGE VERSION ==="
+          if [ -f /home/imi-runner/.local/lib/node_modules/thepopebot/package.json ]; then
+            node -e 'const p=require("/home/imi-runner/.local/lib/node_modules/thepopebot/package.json"); console.log(JSON.stringify({name:p.name,version:p.version},null,2))'
+          else
+            echo "PACKAGE_METADATA_MISSING"
+          fi
+          echo "=== POPEBOT PROJECT FILES (NAMES ONLY) ==="
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f \
+            ! -path '*/node_modules/*' ! -path '*/.git/*' \
+            ! -name '.env' ! -name '.env.*' ! -name '*.db' ! -name '*.sqlite*' \
+            ! -iname '*secret*' ! -iname '*token*' -printf '%P\n' 2>/dev/null | sort | sed -n '1,180p' || true
+          echo "=== POPEBOT COMPOSE SERVICES ==="
+          if [ -f /home/imi-runner/popebot-imi/docker-compose.yml ]; then
+            (cd /home/imi-runner/popebot-imi && docker compose config --services 2>&1) || true
+            (cd /home/imi-runner/popebot-imi && docker compose ps 2>&1) || true
+          fi
+          echo "=== RUNNER DOCKER CONTAINERS (METADATA ONLY) ==="
+          python3 - <<'PY'
+          import json, subprocess
+          ids=subprocess.run(["docker","ps","-aq"],capture_output=True,text=True,check=False).stdout.split()
+          for cid in ids[:30]:
+              raw=subprocess.run(["docker","inspect",cid],capture_output=True,text=True,check=False)
+              if raw.returncode: continue
+              try: c=json.loads(raw.stdout)[0]
+              except Exception: continue
+              cfg=c.get("Config") or {}
+              state=c.get("State") or {}
+              mounts=[{"source":m.get("Source"),"destination":m.get("Destination"),"rw":m.get("RW")} for m in c.get("Mounts",[])]
+              networks=list((c.get("NetworkSettings") or {}).get("Networks",{}))
+              ports=(c.get("NetworkSettings") or {}).get("Ports")
+              env_names=sorted({x.split("=",1)[0] for x in cfg.get("Env",[]) if "=" in x})
+              print(json.dumps({"name":(c.get("Name") or "").lstrip("/"),"image":cfg.get("Image"),"status":state.get("Status"),"ports":ports,"mounts":mounts,"networks":networks,"environment_keys":env_names},ensure_ascii=False))
+          PY
+          echo "=== SYSTEMD SERVICES ==="
+          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -Ei 'popebot|factory|telegram|cloudflared' | sed -n '1,80p' || true
+          echo "=== FACTORY BRIDGE SERVICE ==="
+          systemctl show imi-factory-bridge.service \
+            -p LoadState -p ActiveState -p SubState -p User -p Group \
+            -p ExecStart -p WorkingDirectory -p ReadWritePaths -p ProtectHome -p ProtectSystem 2>&1 || true
+          echo "=== LISTENING PORTS ==="
+          ss -ltn 2>/dev/null | grep -E '8091|8092|:80 |:443 |:8080 ' || true
+          echo "=== IMI ADMIN STATUS (READ ONLY) ==="
+          sudo -n /usr/local/sbin/imi-admin status 2>&1 | sed -n '1,100p' || true
+          echo "=== COMPLETED — NO FILES, SERVICES, DATABASES, WEBHOOKS OR CREDENTIALS CHANGED ==="
+      - name: Dry-run multi-project database migration on a consistent copy
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DRYRUN_MULTI_PROJECT_MIGRATION' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+          test -r "$DB"
+          TMP="$(mktemp -d)"
+          trap 'rm -rf "$TMP"' EXIT
+          python3 - "$DB" "$TMP/factory-copy.db" <<'PY'
+          import sqlite3, sys
+          src=sqlite3.connect(sys.argv[1])
+          dst=sqlite3.connect(sys.argv[2])
+          src.backup(dst)
+          src.close()
+          dst.close()
+          PY
+          PYTHONPATH=software-factory/bridge python3 - "$TMP/factory-copy.db" <<'PY'
+          import json, sqlite3, sys
+          from factory_api import migrate_multi_project_schema
+          path=sys.argv[1]
+          db=sqlite3.connect(path)
+          before={
+            "tasks": db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+            "audit": db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+            "approvals": db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+          }
+          db.close()
+          result=migrate_multi_project_schema(path)
+          db=sqlite3.connect(path)
+          after={
+            "tasks": db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+            "audit": db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+            "approvals": db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+            "scope_counts": db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
+            "foreign_key_violations": db.execute("PRAGMA foreign_key_check").fetchall(),
+            "required_columns": sorted(
+              { "project_id", "repo_full_name", "agent_job_id", "agent_job_branch",
+                "created_by_user_id", "created_by_channel", "created_by_chat_id" }
+              & {r[1] for r in db.execute("PRAGMA table_info(tasks)")}
+            ),
+          }
+          db.close()
+          assert before == {k:after[k] for k in before}, (before,after)
+          assert not after["foreign_key_violations"], after
+          assert len(after["required_columns"]) == 7, after
+          print(json.dumps({"migration":result,"before":before,"after":after},default=str,sort_keys=True))
+          PY
+      - name: Inspect existing Bridge and Popebot integration (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_BRIDGE_AND_POPEBOT' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== BRIDGE SERVER SOURCE ==="
+          if [ -r /home/imi-runner/imi-runtime/software-factory/bridge/server.py ]; then
+            sed -n '1,420p' /home/imi-runner/imi-runtime/software-factory/bridge/server.py
+          fi
+          echo "=== BRIDGE SERVICE RESTART POLICY ==="
+          systemctl show imi-factory-bridge.service \
+            -p ActiveState -p SubState -p MainPID -p User -p Restart -p RestartUSec \
+            -p FragmentPath -p ExecStart -p ReadWritePaths -p ProtectHome -p ProtectSystem 2>&1 || true
+          echo "=== BRIDGE SERVICE UNIT ==="
+          systemctl cat imi-factory-bridge.service 2>&1 || true
+          echo "=== LIVE BRIDGE ROUTE PROBES (NO AUTH OR SECRETS) ==="
+          for url in http://172.18.0.1:8091/health http://127.0.0.1:8091/health http://172.18.0.1:8091/; do
+            printf '%s ' "$url"
+            curl -sS -D - --max-time 4 "$url" -o /tmp/imi-bridge-probe-body 2>&1 | sed -n '1,8p' || true
+            if [ -f /tmp/imi-bridge-probe-body ]; then head -c 500 /tmp/imi-bridge-probe-body; echo; rm -f /tmp/imi-bridge-probe-body; fi
+          done
+          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || true)"
+          if [[ "$PID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "BRIDGE_PID=$PID"
+            printf 'CMDLINE='; tr '\\0' ' ' < "/proc/$PID/cmdline"; echo
+            printf 'CWD='; readlink "/proc/$PID/cwd" || true
+            echo "BRIDGE_SOURCE_ROUTE:"
+            grep -n -A5 -B2 'def do_GET' /home/imi-runner/imi-runtime/software-factory/bridge/server.py 2>/dev/null | head -20 || true
+          fi
+          echo "=== BRIDGE RECENT JOURNAL (LAST 40, REDACTED STRUCTURE ONLY) ==="
+          journalctl -u imi-factory-bridge.service -n 40 --no-pager 2>&1 | sed -E 's/(Bearer )[A-Za-z0-9._-]+/\\1[REDACTED]/g' | tail -40 || true
+          echo "=== POPEBOT COMPOSE TOPOLOGY (NO ENV VALUES) ==="
+          for f in /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml; do
+            if [ -r "$f" ]; then
+              echo "--- $f"
+              grep -nE '^(services:|  [A-Za-z0-9_-]+:)|^[[:space:]]+(image|build|container_name|ports|volumes|user|command|network_mode|depends_on|env_file):|^[[:space:]]+-[[:space:]]+[^=]+' "$f" | sed -n '1,220p' || true
+            fi
+          done
+          echo "=== POPEBOT PACKAGE COMMAND REGISTRY ==="
+          PKG=/home/imi-runner/.local/lib/node_modules/thepopebot/lib/channels/commands
+          for f in "$PKG/index.js" "$PKG/verify.js" "$PKG/session.js"; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n '1,260p' "$f"; fi
+          done
+          echo "=== POPEBOT TELEGRAM ADAPTER COMMAND FLOW ==="
+          TG=/home/imi-runner/.local/lib/node_modules/thepopebot/lib/channels/telegram.js
+          if [ -r "$TG" ]; then grep -nE 'dispatchPreAuthCommand|dispatchCommand|userId|channelChatId|reactToMessage|formatToolCall|sendMessage|streamChatResponse' "$TG" | sed -n '1,180p'; fi
+          echo "=== HOST DOCKER DAEMONS AND SOCKET PERMISSIONS ==="
+          systemctl is-active docker.service containerd.service 2>&1 || true
+          stat -c 'owner=%U group=%G mode=%a type=%F path=%n' /var/run/docker.sock 2>&1 || true
+          docker context show 2>&1 || true
+          ps -eo user,pid,comm | grep -E 'dockerd|containerd|cloudflared|node|thepopebot' | sed -n '1,100p' || true
+          echo "=== POPEBOT DATA FILE METADATA (NAMES ONLY) ==="
+          find /home/imi-runner/popebot-imi/data -maxdepth 5 -type f \
+            \( -name '*.db' -o -name '*.sqlite' -o -name '*.sqlite3' \) \
+            -printf '%p\n' 2>/dev/null | sed -n '1,100p' || true
+          echo "=== END READ-ONLY INTEGRATION INSPECTION ==="
+      - name: Probe Popebot runtime and deployment boundaries (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: POPEBOT_HEALTH' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== POPEBOT PROJECT PERMISSIONS ==="
+          for p in /home/imi-runner/popebot-imi /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml /home/imi-runner/popebot-imi/.env /home/imi-runner/popebot-imi/event-handler /home/imi-runner/popebot-imi/skills /home/imi-runner/popebot-imi/agents; do
+            stat -c 'owner=%U group=%G mode=%a type=%F path=%n' "$p" 2>&1 || true
+          done
+          echo "=== POPEBOT HTTP HEALTH PROBES (STATUS ONLY) ==="
+          for port in 80 8080; do
+            for path in / /api/ping /api/health /admin/event-handler/telegram /profile/telegram; do
+              printf 'port=%s path=%s ' "$port" "$path"
+              curl -sS -o /dev/null -w 'HTTP=%{http_code} remote=%{remote_ip}\n' --max-time 4 "http://127.0.0.1:$port$path" 2>&1 || true
+            done
+          done
+          echo "=== ROOTFUL DOCKER SERVICE AND SOCKET ==="
+          systemctl show docker.service -p ActiveState -p SubState -p MainPID 2>&1 || true
+          stat -c 'owner=%U group=%G mode=%a type=%F path=%n' /var/run/docker.sock 2>&1 || true
+          echo "=== RESTRICTED SUDO POLICY ==="
+          sudo -n -l 2>&1 || true
+          echo "=== RESTRICTED POPEBOT STATUS ==="
+          sudo -n /usr/local/sbin/imi-admin popebot-status
+          echo "=== ADMIN WRAPPER METADATA ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin /usr/local/sbin 2>&1 || true
+          echo "=== END POPEBOT HEALTH PROBES ==="
+      - name: Inspect Popebot native agent-job API (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_JOB_HANDLER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          PKG=/home/imi-runner/.local/lib/node_modules/thepopebot
+          echo "=== AGENT/JOB/CHAT SOURCE FILES ==="
+          find "$PKG/lib" -maxdepth 4 -type f \
+            | grep -Ei '/(agent|agents|job|jobs|chat|channels)/|agent-job' | sort | sed -n '1,180p' || true
+          echo "=== EXISTING JOB API SYMBOLS ==="
+          echo "--- create-agent-job.js"
+          sed -n '1,220p' "$PKG/lib/tools/create-agent-job.js"
+          echo "--- docker.js agent job launch and exports"
+          sed -n '870,990p' "$PKG/lib/tools/docker.js"
+          echo "--- github.js agent job status and logs"
+          sed -n '1,230p' "$PKG/lib/tools/github.js"
+          echo "--- github.js exports"
+          grep -n '^export' "$PKG/lib/tools/github.js" || true
+          tail -n 100 "$PKG/lib/tools/github.js"
+          grep -R -nE 'createAgentJob|runAgentJob|spawnAgentJob|startAgentJob|executeAgentJob|launchAgentJob|agentJob|createJob|runJob|startJob' "$PKG/lib" 2>/dev/null | sed -n '1,240p' || true
+          echo "=== TELEGRAM COMMAND DISPATCH FLOW ==="
+          sed -n '95,150p' "$PKG/lib/channels/telegram.js"
+          echo "=== AGENT JOB PROJECT FILES ==="
+          find /home/imi-runner/popebot-imi/agent-job -maxdepth 3 -type f -printf '%P\n' 2>/dev/null | sort | sed -n '1,120p' || true
+          echo "=== AGENT JOB CONFIG FILE CONTENTS (NO ENV FILES) ==="
+          for f in /home/imi-runner/popebot-imi/agent-job/Dockerfile /home/imi-runner/popebot-imi/agent-job/entrypoint.sh /home/imi-runner/popebot-imi/agent-job/package.json; do
+            if [ -r "$f" ]; then echo "--- $f"; sed -n '1,240p' "$f"; fi
+          done
+          echo "=== END POPEBOT JOB API INSPECTION ==="
+      - name: Inspect existing restricted imi-admin command surface (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_IMI_ADMIN_HELP' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== ROOT WRAPPER SOURCE (NO SECRETS) ==="
+          sed -n '1,280p' /usr/local/sbin/imi-admin
+          echo "=== WRAPPER METADATA ==="
+          stat -c '%U:%G %a %n' /usr/local/sbin/imi-admin
+          echo "=== ALLOWED SUDO COMMANDS ==="
+          sudo -n -l 2>&1 || true
+          echo "=== WRAPPER HELP ==="
+          sudo -n /usr/local/sbin/imi-admin --help 2>&1 || true
+          sudo -n /usr/local/sbin/imi-admin help 2>&1 || true
+          echo "=== WRAPPER STATUS ==="
+          sudo -n /usr/local/sbin/imi-admin status 2>&1 || true
+          echo "=== WRAPPER INSPECTION COMPLETE ==="
+      - name: Prepare native Popebot Factory commands and restricted admin extension
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: PREPARE_POPEBOT_COMMANDS' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          PROJECT="/home/imi-runner/popebot-imi"
+          BRIDGE="/home/imi-runner/imi-runtime/software-factory/bridge"
+          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          COMPOSE="$PROJECT/docker-compose.custom.yml"
+          COMPOSE_BACKUP="$BACKUP_DIR/docker-compose.custom.yml.pre-factory-$TS"
+          PREP_OK=0
+          mkdir -p "$BACKUP_DIR" "$PROJECT/custom-event-handler/commands" "$PROJECT/custom-event-handler/tools" "$PROJECT/agents/software-factory"
+          test -d "$PROJECT" && test -w "$PROJECT"
+          test -w "$BRIDGE"
+          test -s "$BRIDGE/.bridge-token"
+          if command -v setfacl >/dev/null 2>&1; then echo "SETFACL=AVAILABLE"; else echo "SETFACL=MISSING (restricted admin deploy will require acl package)"; fi
+          test -s "$COMPOSE"
+          cp -p "$COMPOSE" "$COMPOSE_BACKUP"
+          trap 'rc=$?; if [ "$PREP_OK" != "1" ]; then cp -p "$COMPOSE_BACKUP" "$COMPOSE" 2>/dev/null || true; fi; exit "$rc"' EXIT
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/commands/"*.js "$PROJECT/custom-event-handler/commands/"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/tools/create-agent-job.js" "$PROJECT/custom-event-handler/tools/create-agent-job.js"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/factory-completion.js" "$PROJECT/custom-event-handler/tools/factory-completion.js"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram.js" "$PROJECT/custom-event-handler/telegram.js"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/telegram-response.js" "$PROJECT/custom-event-handler/telegram-response.js"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory/SYSTEM.md" "$PROJECT/agents/software-factory/SYSTEM.md"
+          mkdir -p "$PROJECT/agents/software-factory-auditor"
+          cp -p "$GITHUB_WORKSPACE/software-factory/popebot/agents/software-factory-auditor/SYSTEM.md" "$PROJECT/agents/software-factory-auditor/SYSTEM.md"
+          install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/imi-admin-popebot.sh" "$BRIDGE/imi-admin-popebot.sh"
+          install -m 750 "$GITHUB_WORKSPACE/software-factory/popebot/admin/install-imi-admin-popebot.sh" "$BRIDGE/install-imi-admin-popebot.sh"
+          bash -n "$BRIDGE/imi-admin-popebot.sh"
+          bash -n "$BRIDGE/install-imi-admin-popebot.sh"
+          python3 - "$COMPOSE" <<'PY'
+          import pathlib, sys
+          path=pathlib.Path(sys.argv[1])
+          lines=path.read_text().splitlines()
+          start=next((i for i,line in enumerate(lines) if line.strip()=="event-handler:" and line.startswith("  ")),None)
+          if start is None:
+              raise SystemExit("event-handler service not found; compose file unchanged")
+          end=next((i for i in range(start+1,len(lines)) if lines[i].startswith("  ") and not lines[i].startswith("   ") and lines[i].strip().endswith(":")),len(lines))
+          section=lines[start:end]
+          volume_anchor=next((i for i,line in enumerate(section) if "/var/run/docker.sock:/var/run/docker.sock" in line),None)
+          if volume_anchor is None:
+              raise SystemExit("event-handler Docker socket volume not found; compose file unchanged")
+          mounts=[
+            "      - ./custom-event-handler/commands:/app/node_modules/thepopebot/lib/channels/commands:ro",
+            "      - ./custom-event-handler/tools/create-agent-job.js:/app/node_modules/thepopebot/lib/tools/create-agent-job.js:ro",
+            "      - ./custom-event-handler/tools/factory-completion.js:/app/node_modules/thepopebot/lib/tools/factory-completion.js:ro",
+            "      - ./custom-event-handler/telegram.js:/app/node_modules/thepopebot/lib/channels/telegram.js:ro",
+            "      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro",
+            "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro",
+          ]
+          for line in reversed(mounts):
+              if line not in section:
+                  section.insert(volume_anchor+1,line)
+          env_anchor=next((i for i,line in enumerate(section) if "TRAEFIK_CONFIG_DIR=/traefik-config" in line),None)
+          if env_anchor is None:
+              raise SystemExit("event-handler environment anchor not found; compose file unchanged")
+          envs=[
+            "      - FACTORY_BRIDGE_URL=http://172.18.0.1:8091",
+            "      - FACTORY_BRIDGE_TOKEN_FILE=/run/secrets/imi-factory-bridge-token",
+            "      - FACTORY_BASE_BRANCH=factory-workspace-completion-2026-12-31",
+          ]
+          for line in reversed(envs):
+              if line not in section:
+                  section.insert(env_anchor+1,line)
+          if not any(line.strip() == "healthcheck:" for line in section):
+              section.extend([
+                  "    healthcheck:",
+                  """      test: ["CMD", "node", "--input-type=module", "-e", "const r=await fetch('http://127.0.0.1/api/ping'); if(!r.ok) process.exit(1); await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); await import('file:///app/node_modules/thepopebot/lib/tools/factory-completion.js'); await import('file:///app/node_modules/thepopebot/lib/tools/create-agent-job.js')"]""",
+                  "      interval: 15s",
+                  "      timeout: 8s",
+                  "      retries: 5",
+                  "      start_period: 20s",
+              ])
+          lines[start:end]=section
+          path.write_text(chr(10).join(lines)+chr(10))
+          print("Popebot event-handler compose override prepared; no container was restarted.")
+          PY
+          echo "=== PREPARED COMMAND FILES ==="
+          find "$PROJECT/custom-event-handler" -maxdepth 3 -type f -print | sort
+          echo "=== FACTORY EXECUTION SCOPE ==="
+          test -s "$PROJECT/agents/software-factory/SYSTEM.md" && echo "SYSTEM_MD=READY"
+          echo "=== COMPOSE OVERRIDE ADDED ==="
+          grep -nE 'custom-event-handler|imi-factory-bridge-token|FACTORY_BRIDGE_URL|FACTORY_BASE_BRANCH' "$COMPOSE"
+          echo "=== ADMIN INSTALLER STAGED ==="
+          ls -l "$BRIDGE/imi-admin-popebot.sh" "$BRIDGE/install-imi-admin-popebot.sh"
+          echo "COMPOSE_BACKUP=$COMPOSE_BACKUP"
+          echo "POPEBOT_COMMANDS_PREPARED=1"
+          echo "NOTE: active event-handler container not recreated by this preparation step."
+          PREP_OK=1
+      - name: Deploy multi-project Bridge API with database backup and service rollback
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_MULTI_PROJECT_BRIDGE' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
+          SOURCE="$GITHUB_WORKSPACE/software-factory/bridge"
+          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          DB_BACKUP="$BACKUP_DIR/factory.db.pre-multiproject-$TS"
+          CODE_BACKUP="$BACKUP_DIR/bridge-code.pre-multiproject-$TS.tar.gz"
+          ROLLBACK="$BACKUP_DIR/restore-bridge-$TS.sh"
+          TMP="$(mktemp -d)"
+          DEPLOY_OK=0
+          trap 'rc=$?; if [ "$DEPLOY_OK" != "1" ]; then echo "DEPLOY_FAILED — automatic rollback"; bash "$ROLLBACK" "$DB_BACKUP" "$CODE_BACKUP" || true; fi; rm -rf "$TMP"; exit "$rc"' EXIT
+          test -d "$TARGET" && test -w "$TARGET"
+          test -r "$DB" && test -w "$DB"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+          test -s "$SOURCE/server.py" && test -s "$SOURCE/factory_api.py"
+          python3 -m py_compile "$SOURCE/server.py" "$SOURCE/factory_api.py"
+          PYTHONPATH="$SOURCE" python3 -m unittest discover -s "$SOURCE/tests" -p 'test_*.py' -v
+          python3 - "$DB" "$DB_BACKUP" <<'PY'
+          import sqlite3, sys
+          src=sqlite3.connect(sys.argv[1])
+          dst=sqlite3.connect(sys.argv[2])
+          src.backup(dst)
+          src.close()
+          dst.close()
+          PY
+          chmod 600 "$DB_BACKUP"
+          mkdir -p "$TMP/old-code"
+          cp -p "$TARGET/server.py" "$TMP/old-code/server.py"
+          if [ -f "$TARGET/factory_api.py" ]; then
+            cp -p "$TARGET/factory_api.py" "$TMP/old-code/factory_api.py"
+            echo "1" > "$TMP/old-code/factory_api.existed"
+          else
+            echo "0" > "$TMP/old-code/factory_api.existed"
+          fi
+          tar -czf "$CODE_BACKUP" -C "$TMP/old-code" .
+          chmod 600 "$CODE_BACKUP"
+          cat > "$ROLLBACK" <<'EOF'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          TARGET="/home/imi-runner/imi-runtime/software-factory/bridge"
+          DB="/home/imi-runner/imi-runtime/software-factory/v2/data/factory.db"
+          DB_BACKUP="${1:?database backup path required}"
+          CODE_BACKUP="${2:?code backup path required}"
+          TMP_RB="$(mktemp -d)"
+          cleanup() { rm -rf "$TMP_RB"; }
+          trap cleanup EXIT
+          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
+          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
+            kill -KILL "$PID" 2>/dev/null || true
+            sleep 1
+          fi
+          tar -xzf "$CODE_BACKUP" -C "$TMP_RB"
+          install -m 644 "$TMP_RB/server.py" "$TARGET/server.py"
+          if [[ "$(cat "$TMP_RB/factory_api.existed")" == "1" ]]; then
+            install -m 644 "$TMP_RB/factory_api.py" "$TARGET/factory_api.py"
+          else
+            rm -f "$TARGET/factory_api.py"
+          fi
+          python3 - "$DB_BACKUP" "$DB" <<'PY'
+          import sqlite3, sys
+          src=sqlite3.connect(sys.argv[1])
+          dst=sqlite3.connect(sys.argv[2])
+          src.backup(dst)
+          src.close()
+          dst.close()
+          PY
+          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value 2>/dev/null || echo 0)"
+          if [[ "$PID" =~ ^[0-9]+$ ]] && [[ "$PID" -gt 1 ]] && [[ "$(ps -o user= -p "$PID" 2>/dev/null | xargs)" == "imi-runner" ]]; then
+            kill -KILL "$PID" 2>/dev/null || true
+          fi
+          echo "BRIDGE_ROLLBACK_RESTORED=1"
+          EOF
+          chmod 700 "$ROLLBACK"
+          bash -n "$ROLLBACK"
+          echo "ROLLBACK_SCRIPT_SYNTAX=PASS"
+          echo "BACKUP_DB=$DB_BACKUP"
+          echo "BACKUP_CODE=$CODE_BACKUP"
+          echo "ROLLBACK=$ROLLBACK"
+          echo "=== INSTALL BRIDGE CODE ==="
+          install -m 644 "$SOURCE/server.py" "$TARGET/server.py"
+          install -m 644 "$SOURCE/factory_api.py" "$TARGET/factory_api.py"
+          python3 -m py_compile "$TARGET/server.py" "$TARGET/factory_api.py"
+          echo "=== RESTART EXISTING BRIDGE VIA ITS ON-FAILURE RESTART POLICY ==="
+          PID="$(systemctl show imi-factory-bridge.service -p MainPID --value)"
+          test "$PID" -gt 1
+          test "$(ps -o user= -p "$PID" | xargs)" = "imi-runner"
+          kill -KILL "$PID"
+          HEALTH=0
+          for _ in $(seq 1 120); do
+            if curl -fsS --max-time 2 http://172.18.0.1:8091/health > "$TMP/health.json" 2>/dev/null; then
+              HEALTH=1
+              break
+            fi
+            sleep 1
+          done
+          test "$HEALTH" = "1"
+          python3 - "$TMP/health.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1]))
+          assert data.get("status")=="ok", data
+          assert data.get("api_version")==2, data
+          print("BRIDGE_HEALTH=PASS")
+          PY
+          python3 - "$DB" "$DB_BACKUP" <<'PY'
+          import json,sqlite3,sys
+          def snapshot(path):
+            db=sqlite3.connect(path)
+            out={
+              "tasks":db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+              "audit":db.execute("SELECT COUNT(*) FROM audit").fetchone()[0],
+              "approvals":db.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+              "scope_counts":db.execute("SELECT scope,COUNT(*) FROM tasks GROUP BY scope").fetchall(),
+              "project_counts":db.execute("SELECT project_id,COUNT(*) FROM tasks GROUP BY project_id").fetchall(),
+              "foreign_key_violations":db.execute("PRAGMA foreign_key_check").fetchall(),
+              "project_id_column":any(r[1]=="project_id" for r in db.execute("PRAGMA table_info(tasks)")),
+            }
+            db.close()
+            return out
+          out=snapshot(sys.argv[1]); before=snapshot(sys.argv[2])
+          assert {k:out[k] for k in ("tasks","audit","approvals","scope_counts","project_counts")} == {k:before[k] for k in ("tasks","audit","approvals","scope_counts","project_counts")}, (before,out)
+          assert out["project_id_column"] and not out["foreign_key_violations"], out
+          print(json.dumps({"database_integrity":"PASS","live":out},default=str,sort_keys=True))
+          PY
+          python3 - "$TARGET/.bridge-token" <<'PY'
+          import json,sys,urllib.request
+          token=open(sys.argv[1]).read().strip()
+          req=urllib.request.Request("http://172.18.0.1:8091/projects",headers={"Authorization":"Bearer "+token})
+          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
+          assert isinstance(data.get("projects"),list), data
+          print("PROJECTS_API=PASS count="+str(len(data["projects"])))
+          req=urllib.request.Request("http://172.18.0.1:8091/tasks",headers={"Authorization":"Bearer "+token})
+          with urllib.request.urlopen(req,timeout=5) as r: data=json.load(r)
+          assert isinstance(data.get("tasks"),list), data
+          print("TASKS_API=PASS count="+str(len(data["tasks"])))
+          PY
+          DEPLOY_OK=1
+          echo "BRIDGE_DEPLOYMENT=SUCCESS"
+          echo "DB_BACKUP_SHA256=$(sha256sum "$DB_BACKUP" | awk '{print $1}')"
+          echo "CODE_BACKUP_SHA256=$(sha256sum "$CODE_BACKUP" | awk '{print $1}')"
+      - name: Deploy canonical Factory compatibility repair with backup and rollback
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_CANONICAL_BUILD_FIX' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          TARGET="/opt/imi/factory"
+          SOURCE="$GITHUB_WORKSPACE/software-factory/canonical"
+          BACKUP_DIR="/home/imi-runner/imi-runtime/software-factory/backups"
+          TS="$(date -u +%Y%m%dT%H%M%SZ)"
+          BACKUP="$BACKUP_DIR/canonical-factory-scripts.pre-$TS.tar.gz"
+          ROLLBACK="$BACKUP_DIR/restore-canonical-factory-scripts-$TS.sh"
+          test -d "$TARGET" && test -w "$TARGET"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+          tar -czf "$BACKUP" -C "$TARGET" factoryctl create-project.sh build-test.sh run-project.sh
+          chmod 600 "$BACKUP"
+          SHA256="$(sha256sum "$BACKUP" | awk '{print $1}')"
+          cat > "$ROLLBACK" <<EOF
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          tar --no-same-owner -xzf "$BACKUP" -C "$TARGET"
+          chmod 755 "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
+          echo "ROLLBACK_RESTORED=$BACKUP"
+          EOF
+          chmod 700 "$ROLLBACK"
+          restore_on_error() {
+            rc=$?
+            trap - ERR
+            echo "DEPLOY_FAILED — restoring previous canonical scripts"
+            "$ROLLBACK" || true
+            exit "$rc"
+          }
+          trap restore_on_error ERR
+          for f in factoryctl create-project.sh build-test.sh run-project.sh; do
+            test -s "$SOURCE/$f"
+            bash -n "$SOURCE/$f"
+            install -m 755 "$SOURCE/$f" "$TARGET/$f"
+          done
+          bash -n "$TARGET/factoryctl" "$TARGET/create-project.sh" "$TARGET/build-test.sh" "$TARGET/run-project.sh"
+          "$TARGET/factoryctl" build python-smoke
+          "$TARGET/factoryctl" status python-smoke
+          trap - ERR
+          echo "DEPLOYMENT=SUCCESS"
+          echo "BACKUP=$BACKUP"
+          echo "BACKUP_SHA256=$SHA256"
+          echo "ROLLBACK=$ROLLBACK"
+      - name: Build and test existing Python smoke project
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: BUILD_PYTHON_SMOKE' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          /opt/imi/factory/factoryctl build python-smoke
+
+      - name: Inspect Popebot deploy helper and Compose references without secrets
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_DEPLOY' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "=== DEPLOY HELPER FILES ==="
+          find /home/imi-runner/imi-runtime/software-factory/bridge -maxdepth 3 -type f -iname '*popebot*' -printf '%p\n'
+          for f in /home/imi-runner/imi-runtime/software-factory/bridge/*popebot*; do
+            if [ -f "$f" ] && [ -r "$f" ]; then echo "--- $f"; sed -n '1,260p' "$f"; fi
+          done
+          echo "=== CURRENT EVENT-HANDLER MOUNT DECLARATIONS ==="
+          grep -nE 'telegram|commands|create-agent-job|imi-factory-bridge-token|docker.sock' /home/imi-runner/popebot-imi/docker-compose.custom.yml || true
+          echo "=== COMPOSE ENV FILE REFERENCES ==="
+          grep -nE 'env_file:|\.env\.traefik|docker-compose.custom|event-handler:' /home/imi-runner/popebot-imi/docker-compose.yml /home/imi-runner/popebot-imi/docker-compose.custom.yml || true
+          echo "=== TRAEFIK ENV FILE METADATA ==="
+          for f in /home/imi-runner/popebot-imi/.env.traefik /home/imi-runner/popebot-imi/.env; do
+            if [ -e "$f" ]; then stat -c 'present owner=%U mode=%a size=%s path=%n' "$f"; else echo "MISSING $f"; fi
+          done
+      - name: Inspect deployed Popebot helper state (read only)
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: INSPECT_POPEBOT_HELPER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          H=/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh
+          echo "=== ROOT WRAPPER DISPATCH REFERENCES (READABLE FILES ONLY) ==="
+          stat -c 'owner=%U group=%G mode=%a path=%n' /usr/local/sbin/imi-admin
+          grep -nE 'popebot|imi-admin-popebot' /usr/local/sbin/imi-admin 2>/dev/null || true
+          grep -R -n 'Popebot HTTP ping did not recover' /home/imi-runner/imi-runtime/software-factory/bridge /usr/local/sbin 2>/dev/null || true
+          stat -c 'owner=%U group=%G mode=%a path=%n' "$H"
+          echo "=== CUSTOM COMPOSE OVERRIDE (NO SECRETS) ==="
+          sed -n '1,150p' /home/imi-runner/popebot-imi/docker-compose.custom.yml
+          echo "=== MOUNT SOURCE METADATA ==="
+          for p in /home/imi-runner/popebot-imi/custom-event-handler/commands /home/imi-runner/popebot-imi/custom-event-handler/tools/create-agent-job.js /home/imi-runner/popebot-imi/agents/software-factory/SYSTEM.md /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token; do
+            if [ -e "$p" ]; then stat -c 'type=%F owner=%U group=%G mode=%a path=%n' "$p"; else echo "MISSING $p"; fi
+          done
+          grep -nE 'wait_health|Popebot HTTP ping|container health|TEMP_TRAEFIK_ENV|docker inspect' "$H"
+          sed -n '1,115p' "$H"
+          echo "=== TELEGRAM ADAPTER SOURCE METADATA ==="
+          for p in /home/imi-runner/popebot-imi/custom-event-handler/telegram.js /home/imi-runner/popebot-imi/custom-event-handler/telegram-response.js; do
+            stat -c 'owner=%U mode=%a size=%s path=%n' "$p" 2>&1 || true
+            sha256sum "$p" 2>/dev/null || true
+          done
+          grep -nE 'telegram|commands|create-agent-job|imi-factory-bridge-token' /home/imi-runner/popebot-imi/docker-compose.custom.yml
+      - name: Deploy native Popebot Factory commands through the restricted root wrapper
+        if: "${{ github.event.head_commit.message == 'FACTORY_CMD: DEPLOY_POPEBOT_EVENT_HANDLER' }}"
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          HELPER="/home/imi-runner/imi-runtime/software-factory/bridge/imi-admin-popebot.sh"
+          test -f "$HELPER" && test -w "$HELPER"
+          cp -a "$HELPER" "$HELPER.pre-empty-traefik-env-$(date -u +%Y%m%dT%H%M%SZ)"
+          python3 - "$HELPER" <<'PY'
+          import pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          needle = 'cd "$PROJECT_DIR"'
+          block = """
+
+          # Temporary empty placeholder for the optional Traefik env file.
+          # Compose validates all env_file references even when only event-handler is targeted.
+          TEMP_TRAEFIK_ENV=0
+          if [[ ! -e "$PROJECT_DIR/.env.traefik" ]]; then
+            (umask 077; : > "$PROJECT_DIR/.env.traefik")
+            TEMP_TRAEFIK_ENV=1
+          fi
+          cleanup_temp_env() {
+            if [[ "$TEMP_TRAEFIK_ENV" -eq 1 ]]; then rm -f "$PROJECT_DIR/.env.traefik"; fi
+          }
+          trap cleanup_temp_env EXIT
+          """
+          start = s.index('wait_health() {')
+          end = s.index('deploy_event_handler() {', start)
+          health = """wait_health() {
+            local cid status
+            for _ in $(seq 1 45); do
+              cid="$(dc ps -q "$SERVICE" | head -1)"
+              if [[ -n "$cid" ]]; then
+                status="$(docker inspect "$cid" --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}')"
+                if [[ "$status" == "healthy" ]]; then
+                  curl -fsS --max-time 5 "$BRIDGE_HEALTH" >/dev/null
+                  return 0
+                fi
+              fi
+              sleep 1
+            done
+            echo "Popebot container health check did not recover" >&2
+            return 1
+          }
+          """
+          s = s[:start] + health + s[end:]
+          s = s.replace("name={{.Name}} image={{.Config.Image}} state={{.State.Status}} user={{.Config.User}}", "name={{.Name}} image={{.Config.Image}} state={{.State.Status}} health={{.State.Health.Status}} user={{.Config.User}}")
+          s = s.replace('dc ps -q "$SERVICE" | head -1', 'docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1')
+          s = s.replace('LOCAL_PING="http://127.0.0.1/api/ping"', 'LOCAL_PING="http://127.0.0.1:8080/api/ping"')
+          s = s.replace("grep -E 'commands|create-agent-job|imi-factory-bridge-token|docker.sock'", "grep -E 'commands|create-agent-job|telegram|imi-factory-bridge-token|docker.sock'")
+          deploy_anchor = '  echo "COMPOSE_BACKUP=$backup"\n  show_status\n'
+          verify = """  local verify_cid verify_mounts
+          verify_cid="$(docker ps -q --filter "name=^/thepopebot-event-handler$" | head -1)"
+          [[ -n "$verify_cid" ]]
+          verify_mounts="$(docker inspect "$verify_cid" --format '{{range .Mounts}}{{println .Destination}}{{end}}')"
+          grep -Fxq '/app/node_modules/thepopebot/lib/channels/telegram.js' <<< "$verify_mounts"
+          grep -Fxq '/app/node_modules/thepopebot/lib/channels/telegram-response.js' <<< "$verify_mounts"
+          docker exec "$verify_cid" node --check /app/node_modules/thepopebot/lib/channels/telegram.js
+          docker exec "$verify_cid" node --check /app/node_modules/thepopebot/lib/channels/telegram-response.js
+          docker exec "$verify_cid" node --input-type=module -e "await import('file:///app/node_modules/thepopebot/lib/channels/telegram.js'); console.log('TELEGRAM_ADAPTER_IMPORT=PASS')"
+          echo "TELEGRAM_RESPONSE_ADAPTER=PASS (container healthcheck imports patched adapter)"
+          """
+          if deploy_anchor not in s:
+              raise SystemExit("deploy verification insertion point missing")
+          s = s.replace(deploy_anchor, deploy_anchor + verify, 1)
+          if 'TEMP_TRAEFIK_ENV=0' not in s:
+              if needle not in s: raise SystemExit('expected helper insertion point missing')
+              pos = s.index(needle) + len(needle)
+              s = s[:pos] + block + s[pos:]
+          p.write_text(s)
+          PY
+          bash -n "$HELPER"
+          ENV_FILE="/home/imi-runner/popebot-imi/.env.traefik"
+          TEMP_ENV=0
+          if [[ ! -e "$ENV_FILE" ]]; then
+            (umask 077; : > "$ENV_FILE")
+            TEMP_ENV=1
+          fi
+          cleanup_outer_env() { if [[ "$TEMP_ENV" -eq 1 ]]; then rm -f "$ENV_FILE"; fi; }
+          trap cleanup_outer_env EXIT
+          STATUS="$(mktemp)"
+          cleanup_status() { rm -f "$STATUS"; cleanup_outer_env; }
+          trap cleanup_status EXIT
+          sudo -n /usr/local/sbin/imi-admin popebot-deploy | tee "$STATUS"
+          grep -q 'name=.*state=running.*health=healthy' "$STATUS"
+          grep -q '/app/node_modules/thepopebot/lib/channels/commands' "$STATUS"
+          grep -q '/run/secrets/imi-factory-bridge-token' "$STATUS"
+          curl -fsS --max-time 5 http://172.18.0.1:8091/health >/dev/null
+          echo "POPEBOT_EVENT_HANDLER_DEPLOY=PASS"
+          echo "NATIVE_FACTORY_COMMAND_MOUNT=PASS"
+          echo "TELEGRAM_RESPONSE_ADAPTER=PASS"
+          echo "BRIDGE_TOKEN_MOUNT=PASS"
+          echo "POPEBOT_AND_BRIDGE_HEALTH=PASS"

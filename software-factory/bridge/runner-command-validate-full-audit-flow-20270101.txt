@@ -1,0 +1,1 @@
+Run the full Bridge, Telegram adapter, Factory command, completion callback and independent audit worker test suite after the status/report update.

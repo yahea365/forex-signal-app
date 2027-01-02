@@ -1,0 +1,1 @@
+Prepare the independent auditor/QA scope, latest job-completion callback, owner-scoped worker attachment, Telegram completion notifications, and status/log reporting in the existing Popebot event-handler. Preserve backups and do not restart.

@@ -1,0 +1,1 @@
+Deploy the tested Bridge agent-completion callback to the existing Factory Bridge service. Use the workflow's database backup, syntax/tests, health verification and automatic rollback.

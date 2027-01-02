@@ -1,0 +1,1 @@
+Recreate only the existing Popebot event-handler with the prepared natural-language Factory router, completion callback, audit/QA worker launcher and read-only auditor scope. Require healthy module imports and rollback on failure.

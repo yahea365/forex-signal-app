@@ -1,0 +1,1 @@
+Deploy native /factory commands to the existing Popebot event-handler through the restricted imi-admin wrapper, then verify mounts and health.

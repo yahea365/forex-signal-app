@@ -1,0 +1,1 @@
+Recreate only the existing Popebot event-handler using the prepared Telegram adapter mounts and healthcheck. Require container healthy and Bridge health; automatic rollback remains enabled.

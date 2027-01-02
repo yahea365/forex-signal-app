@@ -1,0 +1,1 @@
+Read-only inspect deployed Popebot helper, adapter source hashes, and Compose mounts; no service changes.

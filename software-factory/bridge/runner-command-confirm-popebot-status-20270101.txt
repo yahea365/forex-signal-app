@@ -1,0 +1,1 @@
+Run read-only Popebot health verification through the restricted imi-admin popebot-status command.

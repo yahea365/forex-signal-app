@@ -1,0 +1,32 @@
+name: Popebot Telegram Host Check
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - '.github/workflows/popebot-telegram-host-check.yml'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: self-hosted
+    timeout-minutes: 2
+    steps:
+      - name: Identify host and Popebot deployment layout
+        shell: bash
+        run: |
+          set +e
+          echo "HOST=$(hostname)"
+          id
+          echo "POPEBOT_DIR:"
+          ls -ld /home/imi-runner/popebot-imi 2>&1
+          echo "POPEBOT_FILES:"
+          find /home/imi-runner/popebot-imi -maxdepth 2 -type f 2>/dev/null | head -50
+          echo "SERVICE_UNITS:"
+          systemctl list-unit-files --type=service --no-pager 2>/dev/null | grep -iE 'pope|telegram|factory' | head -30
+          echo "CONTAINERS:"
+          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}' 2>/dev/null | head -30
+          echo "BRIDGE:"
+          curl --max-time 2 -s -o /dev/null -w 'loopback_http=%{http_code}\\n' http://127.0.0.1:8091/health
+          curl --max-time 2 -s -o /dev/null -w 'dockerhost_http=%{http_code}\\n' http://172.18.0.1:8091/health
+          echo "END"

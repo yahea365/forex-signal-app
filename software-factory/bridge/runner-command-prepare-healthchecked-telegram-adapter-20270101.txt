@@ -1,0 +1,1 @@
+Prepare the tested Telegram adapter mounts and add a container health check that verifies the live Popebot ping endpoint and imports the patched Telegram adapter. Back up Compose; do not restart.

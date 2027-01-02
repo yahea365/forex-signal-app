@@ -1,0 +1,1 @@
+Read-only inspect Bridge live GET health route, process, and journal using the added diagnostic probes. No service changes.

@@ -1,0 +1,57 @@
+name: Popebot Telegram Diagnostics on IMI VPS
+on:
+  push:
+    branches:
+      - factory-workspace-completion-2026-12-31
+    paths:
+      - '.github/workflows/popebot-telegram-imi-vps.yml'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: [self-hosted, Linux, X64, IMI-RUNNER]
+    timeout-minutes: 3
+    steps:
+      - name: Inspect actual IMI VPS configuration safely
+        shell: bash
+        run: |
+          set +e
+          echo "=== RUNNER IDENTITY ==="
+          id
+          hostname
+          echo "=== ENV FILE ==="
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          p = Path("/home/imi-runner/popebot-imi/.env")
+          print("EXISTS:", p.exists(), "READABLE:", p.is_file() and os.access(str(p), os.R_OK))
+          if p.is_file() and os.access(str(p), os.R_OK):
+              keys=[]
+              for raw in p.read_text(errors="replace").splitlines():
+                  line=raw.strip()
+                  if line and not line.startswith("#") and "=" in line:
+                      key=line.split("=",1)[0].strip()
+                      if key.startswith("export "): key=key[7:].strip()
+                      if re.search(r"TELEGRAM|BOT|APP_URL|WEBHOOK|POPE",key,re.I): keys.append(key)
+              print("KEYS:", ", ".join(sorted(set(keys))) if keys else "NONE")
+          PY
+          echo "=== SERVICES ==="
+          systemctl is-active popebot 2>/dev/null
+          systemctl is-active imi-factory-bridge 2>/dev/null
+          systemctl list-units --all --type=service --no-pager 2>/dev/null | grep -iE 'pope|telegram|factory' | head -30
+          echo "=== DOCKER ==="
+          docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}}' 2>/dev/null | head -30
+          echo "=== BRIDGE SOCKETS ==="
+          ss -ltn 2>/dev/null | grep -E '8091|8092' | head -20
+          echo "=== BRIDGE HTTP STATUS ==="
+          python3 - <<'PY'
+          import urllib.request
+          for url in ("http://127.0.0.1:8091/health","http://172.18.0.1:8091/health","http://127.0.0.1:8092/health"):
+              try:
+                  x=urllib.request.urlopen(url,timeout=2)
+                  print(url, x.status)
+              except Exception as e: print(url,type(e).__name__)
+          PY
+          echo "=== POPEBOT FILE NAMES ==="
+          find /home/imi-runner/popebot-imi -maxdepth 3 -type f -printf '%p\\n' 2>/dev/null | head -60
+          echo "=== COMPLETE ==="

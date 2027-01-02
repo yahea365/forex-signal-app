@@ -1,0 +1,1 @@
+Read-only verification after the latest Popebot event-handler and Bridge deployments: check active event-handler health, mounted native adapter/helper, and Factory Bridge health without printing secrets.

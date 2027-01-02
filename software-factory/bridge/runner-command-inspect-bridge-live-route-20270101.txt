@@ -1,0 +1,1 @@
+Read-only inspect the active Bridge service, GET /health route, process, port and Popebot Telegram integration. Do not modify or restart services.

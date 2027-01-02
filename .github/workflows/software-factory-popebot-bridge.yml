@@ -327,11 +327,10 @@ jobs:
                   raise SystemExit("MOUNT_VERIFY_FAILED: "+dest)
               print("MOUNT_VERIFY=PASS",dest)
           PY
-            cd "$ROOT"
-            if command -v docker-compose >/dev/null 2>&1; then docker-compose config -q; else docker compose config -q; fi
-            echo "COMPOSE_CONFIG=VALID"
+            echo "COMPOSE_SOURCE_MOUNTS=VERIFIED"
+            echo "TOKEN_FILE_PRESENT=YES"
             echo "TOKEN_FILE_PERMISSION=$(stat -c '%U:%G %a' "$TOKEN")"
-            echo "=== DEPLOY THROUGH EXISTING RESTRICTED HELPER ==="
+            echo "=== VALIDATE AND DEPLOY THROUGH EXISTING RESTRICTED HELPER ==="
             sudo -n /usr/local/sbin/imi-admin popebot-deploy
             echo "=== VERIFY TELEGRAM WEBHOOK ==="
             sudo -n /usr/local/sbin/imi-admin popebot-telegram-status

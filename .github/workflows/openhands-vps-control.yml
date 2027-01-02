@@ -43,3 +43,71 @@ jobs:
             fi
           done
           echo "STATUS_RESULT=PASS"
+
+  run-openhands-task:
+    if: github.event.issue.pull_request != null && github.actor == 'yahea365' && github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, '/openhands-task ')
+    runs-on: [self-hosted, linux, x64, azar-vps]
+    timeout-minutes: 10
+    steps:
+      - name: Start task in the self-hosted OpenHands agent
+        shell: bash
+        env:
+          TASK_TEXT: ${{ github.event.comment.body }}
+          OPENHANDS_LLM_API_KEY: ${{ secrets.OPENHANDS_LLM_API_KEY }}
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "imi-runner"
+          test "$(hostname -s)" = "azar"
+          if [ -z "$OPENHANDS_LLM_API_KEY" ]; then
+            echo "OPENHANDS_LLM_API_KEY_MISSING"
+            echo "Add the existing OpenHands LLM API Key as repository secret OPENHANDS_LLM_API_KEY."
+            exit 2
+          fi
+          KEY="$(docker exec openhands-agent-canvas sh -lc 'cat /home/openhands/.openhands/agent-canvas/api-key.txt')"
+          TASK="${TASK_TEXT#/openhands-task }"
+          export SESSION_KEY="$KEY" TASK
+          python3 - <<'PY'
+          import json, os, urllib.request
+          payload = {
+              "agent": {
+                  "kind": "Agent",
+                  "llm": {
+                      "model": "openhands/deepseek-v4-flash",
+                      "api_key": os.environ["OPENHANDS_LLM_API_KEY"],
+                  },
+                  "tools": [
+                      {"name": "terminal"},
+                      {"name": "file_editor"},
+                      {"name": "task_tracker"},
+                  ],
+              },
+              "workspace": {"kind": "LocalWorkspace", "working_dir": "/projects"},
+              "initial_message": {
+                  "content": [{"type": "text", "text": os.environ["TASK"]}],
+                  "run": True,
+              },
+          }
+          req = urllib.request.Request(
+              "http://127.0.0.1:8020/api/conversations",
+              data=json.dumps(payload).encode(),
+              headers={
+                  "X-Session-API-Key": os.environ["SESSION_KEY"],
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=60) as response:
+                  result = json.load(response)
+          except Exception as exc:
+              print("OPENHANDS_TASK_START_FAILED=" + type(exc).__name__)
+              raise
+          conversation_id = result.get("id")
+          if not conversation_id:
+              print("OPENHANDS_UNEXPECTED_RESPONSE=" + json.dumps(result)[:1500])
+              raise SystemExit(1)
+          print("OPENHANDS_TASK_STARTED=PASS")
+          print("CONVERSATION_ID=" + conversation_id)
+          print("LOCAL_URL=http://127.0.0.1:8020/conversations/" + conversation_id)
+          PY

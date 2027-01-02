@@ -300,13 +300,13 @@ jobs:
           import sys
           p=Path(sys.argv[1])
           s=p.read_text(encoding="utf-8")
-          anchor="      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro\\n"
+          anchor="      - ./custom-event-handler/telegram-response.js:/app/node_modules/thepopebot/lib/channels/telegram-response.js:ro\n"
           mounts=(
-              "      - ./custom-event-handler/commands/index.js:/app/node_modules/thepopebot/lib/channels/commands/index.js:ro\\n",
-              "      - ./custom-event-handler/commands/factory.js:/app/node_modules/thepopebot/lib/channels/commands/factory.js:ro\\n",
-              "      - ./custom-event-handler/commands/session.js:/app/node_modules/thepopebot/lib/channels/commands/session.js:ro\\n",
-              "      - ./custom-event-handler/commands/verify.js:/app/node_modules/thepopebot/lib/channels/commands/verify.js:ro\\n",
-              "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro\\n",
+              "      - ./custom-event-handler/commands/index.js:/app/node_modules/thepopebot/lib/channels/commands/index.js:ro\n",
+              "      - ./custom-event-handler/commands/factory.js:/app/node_modules/thepopebot/lib/channels/commands/factory.js:ro\n",
+              "      - ./custom-event-handler/commands/session.js:/app/node_modules/thepopebot/lib/channels/commands/session.js:ro\n",
+              "      - ./custom-event-handler/commands/verify.js:/app/node_modules/thepopebot/lib/channels/commands/verify.js:ro\n",
+              "      - /home/imi-runner/imi-runtime/software-factory/bridge/.bridge-token:/run/secrets/imi-factory-bridge-token:ro\n",
           )
           destinations=[line.split(":",2)[1] for line in mounts]
           for dest,line in zip(destinations,mounts):

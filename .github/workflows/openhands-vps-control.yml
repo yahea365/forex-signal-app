@@ -51,52 +51,10 @@ jobs:
           echo "OPENHANDS_TO_HOST_OLLAMA:"
           GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' openhands-agent-canvas)"
           echo "DOCKER_GATEWAY=$GW"
-          if docker run --rm --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=5).status)' 2>/dev/null | grep -qx 200; then
-            if ! docker container inspect imi-ollama-bridge >/dev/null 2>&1; then
-              cat >/tmp/ollama_bridge.py <<'PY'
-          import socket, threading, select
-          server = socket.socket()
-          server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-          server.bind(("172.17.0.1", 11435))
-          server.listen(32)
-          def handle(client):
-              upstream = None
-              try:
-                  upstream = socket.create_connection(("127.0.0.1", 11434))
-                  peers = [client, upstream]
-                  while True:
-                      readable, _, exceptional = select.select(peers, [], peers, 300)
-                      if exceptional or not readable:
-                          break
-                      for source in readable:
-                          data = source.recv(65536)
-                          if not data:
-                              return
-                          (upstream if source is client else client).sendall(data)
-              except Exception:
-                  pass
-              finally:
-                  client.close()
-                  if upstream:
-                      upstream.close()
-          while True:
-              client, _ = server.accept()
-              threading.Thread(target=handle, args=(client,), daemon=True).start()
-          PY
-              docker run -d --name imi-ollama-bridge --restart unless-stopped --network host --volume /tmp/ollama_bridge.py:/tmp/ollama_bridge.py:ro --entrypoint python ghcr.io/openhands/agent-canvas:latest /tmp/ollama_bridge.py >/dev/null
-            fi
-            for i in $(seq 1 10); do
-              if docker exec openhands-agent-canvas python -c 'import urllib.request; print(urllib.request.urlopen("http://172.17.0.1:11435/api/tags",timeout=3).status)' 2>/dev/null | grep -qx 200; then
-                echo "OPENHANDS_OLLAMA_BRIDGE=PASS"
-                echo "OPENHANDS_OLLAMA_BRIDGE=PASS" >> "$GITHUB_STEP_SUMMARY"
-                break
-              fi
-              sleep 1
-            done
-          else
-            echo "HOST_NETWORK_OLLAMA_ACCESS=FAIL"
-          fi
-          fi
+          echo "HOST_NETWORK_TEST:"
+          docker run --rm --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import urllib.request; print("HOST_NET_OLLAMA_HTTP="+str(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=5).status))' 2>&1 || echo "HOST_NET_OLLAMA_FAIL"
+          echo "OPENHANDS_CONTAINER_CMD:"
+          docker inspect -f 'PATH={{.Path}} ARGS={{json .Args}}' openhands-agent-canvas
           echo "SOFTWARE_FACTORY_GIT_AUTH:"
           if git ls-remote https://github.com/yahea365/software-factory.git refs/heads/feat/production-mvp >/dev/null 2>&1; then echo "SOFTWARE_FACTORY_GIT=PASS"; else echo "SOFTWARE_FACTORY_GIT=FAIL"; fi
           echo "CLOUDFLARED_SERVICE:"

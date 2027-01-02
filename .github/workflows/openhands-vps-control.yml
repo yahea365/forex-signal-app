@@ -51,7 +51,37 @@ jobs:
           echo "OPENHANDS_TO_HOST_OLLAMA:"
           GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' openhands-agent-canvas)"
           echo "DOCKER_GATEWAY=$GW"
-          docker exec openhands-agent-canvas python -c 'import sys,urllib.request; u="http://"+sys.argv[1]+":11434/api/tags"; print("DOCKER_OLLAMA_HTTP="+str(urllib.request.urlopen(u,timeout=5).status))' "$GW" 2>&1 || true
+          if docker run --rm --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:11434/api/tags",timeout=5).status)' 2>/dev/null | grep -qx 200; then
+            if ! docker container inspect imi-ollama-bridge >/dev/null 2>&1; then
+              docker run -d --name imi-ollama-bridge --restart unless-stopped --network host --entrypoint python ghcr.io/openhands/agent-canvas:latest -c 'import socket,threading,select; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(("172.17.0.1",11435)); s.listen(32); 
+          def h(c):
+           try:
+            u=socket.create_connection(("127.0.0.1",11434)); a=[c,u]
+            while True:
+             r,_,e=select.select(a,[],a,300)
+             if e or not r: break
+             for x in r:
+              b=x.recv(65536)
+              if not b: return
+              (u if x is c else c).sendall(b)
+           except Exception: pass
+           finally:
+            c.close()
+            try: u.close()
+            except Exception: pass
+          while True:
+           c,_=s.accept(); threading.Thread(target=h,args=(c,),daemon=True).start()' >/dev/null
+            fi
+            for i in $(seq 1 10); do
+              if docker exec openhands-agent-canvas python -c 'import urllib.request; print(urllib.request.urlopen("http://172.17.0.1:11435/api/tags",timeout=3).status)' 2>/dev/null | grep -qx 200; then
+                echo "OPENHANDS_OLLAMA_BRIDGE=PASS"
+                break
+              fi
+              sleep 1
+            done
+          else
+            echo "HOST_NETWORK_OLLAMA_ACCESS=FAIL"
+          fi
           echo "SOFTWARE_FACTORY_GIT_AUTH:"
           if git ls-remote https://github.com/yahea365/software-factory.git refs/heads/feat/production-mvp >/dev/null 2>&1; then echo "SOFTWARE_FACTORY_GIT=PASS"; else echo "SOFTWARE_FACTORY_GIT=FAIL"; fi
           echo "CLOUDFLARED_SERVICE:"
